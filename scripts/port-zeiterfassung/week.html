@@ -268,10 +268,7 @@
           <scell><col gap=1 align=start><badge tint="{{ color }}">{{ type }}</badge>{{#each tagNames}}<badge color=teal>{{ this }}</badge>{{/each}}{{#if mark}}<small tip="{{ markTitle }}">{{ mark }}</small>{{/if}}</col></scell>
           <scell>
             <row gap=0 justify=end wrap=false>
-              {{#if ctxCount}}<button action="state" state="ctxentry" value="{{ id }}" label="💬 {{ ctxCount }}" tip="Context" variant=quiet/>{{/if}}
               <button action="state" state="entryedit" value="{{ id }}" label="✎" tip="Edit this entry" variant=quiet/>
-              <button action="state" state="ctxentry" value="{{ id }}" label="＋" tip="Context" variant=quiet/>
-              <button action="state" state="groupedit" value="{{ id }}" label="⛓" tip="Group" variant=quiet/>
               <button action="state" state="entrycopy" value="{{ id }}" label="⧉" tip="Copy to another day" variant=quiet/>
               <button run="zeiterfassung.delete-entry" with="id={{ id }}" confirm="Delete this entry?" emit="time-changed" done="Deleted." label="✕" variant=quiet/>
             </row>
@@ -310,7 +307,11 @@
         <input bind="ee_tags" label="Tags" value="{{ tagsText }}"/>
         <input bind="ee_comment" label="Comment" value="{{ comment }}"/>
       </grid>
-      <button action="state" state="ee_group" value="{{ grp == 'true' ? 'false' : 'true' }}" label="{{ grp == 'true' ? '☑' : '☐' }} Group entry" variant=quiet/>
+      <row gap=2 wrap=true>
+        <button action="state" state="ee_group" value="{{ grp == 'true' ? 'false' : 'true' }}" label="{{ grp == 'true' ? '☑' : '☐' }} Group entry" variant=quiet/>
+        {{#if ctxCount}}<button action="state" state="ctxentry" value="{{ id }}" label="💬 Context ({{ ctxCount }})" variant=quiet/>{{#else}}<button action="state" state="ctxentry" value="{{ id }}" label="＋ Context" variant=quiet/>{{/if}}
+        <button action="state" state="groupedit" value="{{ id }}" label="⛓ Group…" variant=quiet/>
+      </row>
       <row gap=2>
         <button run="zeiterfassung.entry-op" with="op=update, id={{ id }}, date={{ state.ee_date | default(date) }}, bookOn={{ state.ee_bookon | default(bookOn) }}, hours={{ state.ee_hours | default(hours) }}, type={{ state.ee_type | default(typeKey) }}, ticket={{ state.ee_ticket | default(ticket) }}, start={{ state.ee_start | default(start) }}, description={{ state.ee_description | default(description) }}, tags={{ state.ee_tags | default(tagsText) }}, comment={{ state.ee_comment | default(comment) }}, isGroup={{ grp }}" emit="time-changed" then="entryedit=" done="Saved." label="Save" variant=primary/>
       </row>
