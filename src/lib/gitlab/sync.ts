@@ -49,7 +49,7 @@ export async function syncGitlab({ background = false } = {}): Promise<{ ok: boo
         async (call) => resultToPayload(await call("gitlab_items", { baseUrl: base, sinceIso, days: DAYS, openIfMissing: true, launch: !background })),
         240000,
       );
-      data = (typeof out === "string" ? JSON.parse(out) : out) as { items?: GitlabItemInput[] };
+      data = (await import("@/lib/mcp/stdio")).driverJson(out) as { items?: GitlabItemInput[] };
       if (!Array.isArray(data.items)) throw new Error(typeof out === "string" ? out.slice(0, 300) : t("GitLab returned nothing readable."));
     }
     const items = data.items ?? [];

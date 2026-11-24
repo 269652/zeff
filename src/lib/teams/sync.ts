@@ -39,7 +39,7 @@ export async function syncTeams({ background = false } = {}): Promise<{ ok: bool
     let data: { messages?: TeamsMessageInput[]; unresolved?: number };
     if (viaApi) data = await (await import("@/lib/microsoft/teams-api")).readTeams({ pmDays: PM_DAYS, chatDays: CHAT_DAYS });
     else {
-      const { resultToPayload } = await import("@/lib/mcp/stdio");
+      const { resultToPayload, driverJson } = await import("@/lib/mcp/stdio");
       const out = await runDriver(
         "teams",
         "Teams sync",
@@ -47,7 +47,7 @@ export async function syncTeams({ background = false } = {}): Promise<{ ok: bool
         async (call) => resultToPayload(await call("teams_messages", { pmDays: PM_DAYS, chatDays: CHAT_DAYS, openIfMissing: true, launch: !background })),
         180000,
       );
-      data = (typeof out === "string" ? JSON.parse(out) : out) as { messages?: TeamsMessageInput[]; unresolved?: number };
+      data = driverJson(out) as { messages?: TeamsMessageInput[]; unresolved?: number };
       if (!Array.isArray(data.messages)) throw new Error(typeof out === "string" ? out.slice(0, 300) : t("{source} returned nothing readable.", { source: "Teams" }));
     }
     const { added, total } = saveTeamsMessages(data.messages ?? []);

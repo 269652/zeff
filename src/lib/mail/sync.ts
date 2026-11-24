@@ -97,7 +97,7 @@ async function readMailbox(source: Source, days: number, background: boolean, gm
       ),
     600000, // two months of the list: scrolled (paged) through, row by row
   );
-  const data = (typeof out === "string" ? JSON.parse(out) : out) as { messages?: MailInput[]; missing?: string[] };
+  const data = (await import("@/lib/mcp/stdio")).driverJson(out) as { messages?: MailInput[]; missing?: string[] };
   if (!Array.isArray(data.messages)) throw new Error(typeof out === "string" ? out.slice(0, 300) : t("{source} returned nothing readable.", { source: SOURCE_LABELS[source] }));
   return { messages: data.messages, missing: data.missing };
 }

@@ -123,6 +123,14 @@ export async function checkAllLoginsAction(): Promise<ActionState> {
 
 /** Signed in: try the service again (its sync, or its status) — the request goes once it works. */
 export async function retryServiceAction(service: string): Promise<ActionState> {
+  const r = await tryServiceAgain(service);
+  // (it works: the request for its sign-in goes at once — not at the next sync that happens to clear it)
+  if (r?.ok) (await import("@/lib/attention")).clearAttention(`login:${service}`);
+  revalidateAll();
+  return r;
+}
+
+async function tryServiceAgain(service: string): Promise<ActionState> {
   try {
     if (service === "teams") return await syncTeamsAction();
     if (service === "outlook" || service === "gmail") return await syncMailAction();

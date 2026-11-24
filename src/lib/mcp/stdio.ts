@@ -170,6 +170,17 @@ function unwrap(v: unknown): unknown {
   return v;
 }
 
+/**
+ * A driver's answer as data: a text that is no JSON is its error message ("Error: Teams shows its sign-in page …") — thrown as it is, so the
+ * sync says what is wrong (and a sign-in request can be raised/cleared by it), not "Unexpected token 'E' … is not valid JSON".
+ */
+export function driverJson(out: unknown): unknown {
+  if (typeof out !== "string") return out;
+  const s = out.trim();
+  if (/^[[{]/.test(s)) return JSON.parse(s);
+  throw new Error(s.replace(/^Error:s*/i, "").slice(0, 300) || "The driver answered with nothing readable.");
+}
+
 /** Extract usable JSON (or text) from an MCP tools/call result envelope. */
 export function resultToPayload(result: unknown): unknown {
   if (result && typeof result === "object") {
