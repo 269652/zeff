@@ -37,7 +37,7 @@ export type IntegrationMeta = {
 
 /** A Next.js page of an integration, as its module: the page and its metadata (it renders at /export/<id> or /settings/<id>). */
 export type IntegrationPage = {
-  default: (props: { searchParams: Promise<Record<string, string | string[] | undefined>> }) => ReactNode | Promise<ReactNode>;
+  default: (props: { searchParams: Promise<Record<string, string | string[] | undefined>>; /** The plugin whose route was opened (/export/<id>). */ id?: string }) => ReactNode | Promise<ReactNode>;
   generateMetadata?: () => Metadata | Promise<Metadata>;
 };
 
