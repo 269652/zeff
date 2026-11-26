@@ -321,7 +321,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     summary:
       "One todo with what its panel shows: its words, kind, owner, ticket, due day, source and note; your notes and the runs' reports (each with its author and link); its actions (each in words — the title, what exactly, the text it would send — and whether Zeff can run it here or it only links somewhere) and why they were proposed; the time reported on it; its merge requests; the steps planned after it; where it comes from (the comments, messages and mails it cites).",
     input: [f("id", "number", { required: true })],
-    output: "{ found, id, ref, text, kind, kindLabel, owner, status, ticket, due, source, note, notes: [{ at, by, text, url, urlLabel, instruction, own }], ops: [{ index, type, title, heading, detail, body, runnable }], opsWhy, blockedBy, time: [{ id, ref, minutes, note, by, at }], totalMinutes, mrs: [{ ref, url, title, state }], planned: [{ path, steps: [{ text, kind, owner }] }], sources: [{ ref, label, at, author, headline, text, convId, subject }] }",
+    output: "{ found, id, ref, text, kind, kindLabel, owner, status, ticket, due, source, note, notes: [{ at, by, text, url, urlLabel, instruction, own }], ops: [{ index, type, title, heading, detail, body, runnable }], opsWhy, blockedBy, time: [{ id, ref, minutes, note, by, at }], totalMinutes, reminder, mrs: [{ ref, url, title, state }], planned: [{ path, steps: [{ text, kind, owner }] }], sources: [{ ref, label, at, author, headline, text, convId, subject }] }",
     run: async (i) => {
       const store = await import("@/lib/todos/store");
       const { withAlternatives } = await import("@/lib/todos/alternatives");
@@ -375,6 +375,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
         blockedBy: t.blockedBy ?? "",
         time: (t.time ?? []).map((r) => ({ id: r.id, ref: r.ref, minutes: r.minutes, note: r.note, by: r.by, at: r.at })),
         totalMinutes: (t.time ?? []).reduce((a, r) => a + r.minutes, 0),
+        reminder: (await import("@/lib/reminders")).nextRemindersOf([t.id]).get(t.id)?.at ?? "",
         mrs: t.links?.mrs ?? [],
         planned: t.planned.map((p) => ({ path: p.path ?? "", steps: p.steps.map((s) => ({ text: s.text, kind: TODO_KIND_LABELS[s.kind], owner: s.owner })) })),
         sources: cited.map((s) => {
