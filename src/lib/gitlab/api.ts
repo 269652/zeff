@@ -97,7 +97,7 @@ export function parseNoteUrl(noteUrl: string): { project: string; iid: number; n
 }
 
 /** Merge requests you wrote, are assigned to or review, their comments and your recent branches — the driver's `gitlab_items`. */
-export async function readItems(o: { sinceIso?: string; days?: number }): Promise<{ user: { username: string; name: string }; items: GitlabItemInput[] }> {
+export async function readItems(o: { sinceIso?: string; days?: number; branches?: { project: string; branch: string }[] }): Promise<{ user: { username: string; name: string }; items: GitlabItemInput[] }> {
   const days = Math.max(1, Math.min(3650, Number(o.days) || 90));
   const fallback = new Date(Date.now() - days * 864e5).toISOString();
   const sinceIso = o.sinceIso && !Number.isNaN(Date.parse(o.sinceIso)) ? new Date(o.sinceIso).toISOString() : fallback;
@@ -111,6 +111,14 @@ export async function readItems(o: { sinceIso?: string; days?: number }): Promis
   ]);
   const mrs = new Map<number, Mr>();
   for (const mr of lists.flat()) mrs.set(mr.id, mr);
+  // Merge requests of branches Zeff knows of (a todo's work), whoever opened them: not only yours, assigned or reviewed.
+  for (const b of o.branches ?? []) {
+    try {
+      for (const mr of await list<Mr>(`/projects/${encodeURIComponent(b.project)}/merge_requests?state=all&source_branch=${encodeURIComponent(b.branch)}`, 1)) mrs.set(mr.id, mr);
+    } catch {
+      // not readable: the branch stays without
+    }
+  }
   const items: GitlabItemInput[] = [];
   const projectOf = (mr: Mr) => ({ project: String(mr.references?.full ?? "").replace(/!\d+$/, "") || String(mr.project_id), projectUrl: String(mr.web_url).split("/-/")[0] });
   for (const mr of mrs.values()) {
@@ -188,6 +196,35 @@ export async function readItems(o: { sinceIso?: string; days?: number }): Promis
         branch: b.name,
         parent: mr ? `mr:${p.project}!${mr.iid}` : null,
       } as GitlabItemInput);
+    }
+  }
+  // Branches a todo's work is on: asked for by name — whoever committed last, with or without a merge request of yours.
+  for (const nb of o.branches ?? []) {
+    const key = `branch:${nb.project}:${nb.branch}`;
+    if (items.some((i) => i.key === key)) continue;
+    try {
+      const b = (await get(`/projects/${encodeURIComponent(nb.project)}/repository/branches/${encodeURIComponent(nb.branch)}`)) as Branch;
+      const c = b.commit ?? {};
+      const mr = [...mrs.values()].find((m) => (m.references?.full ?? "").replace(/!\d+$/, "") === nb.project && m.source_branch === nb.branch);
+      const projectUrl = String(b.web_url ?? "").split("/-/")[0] || `${baseUrl()}/${nb.project}`;
+      items.push({
+        key,
+        kind: "branch",
+        project: nb.project,
+        projectUrl,
+        ref: nb.branch,
+        title: nb.branch,
+        body: c.message || c.title || "",
+        author: c.author_name ?? null,
+        state: b.merged ? "merged" : b.default ? "default" : mr ? `!${mr.iid} ${mr.state}` : null,
+        createdAt: c.created_at || c.committed_date,
+        updatedAt: c.committed_date || c.created_at,
+        url: b.web_url || `${projectUrl}/-/tree/${encodeURIComponent(nb.branch)}`,
+        branch: nb.branch,
+        parent: mr ? `mr:${nb.project}!${mr.iid}` : null,
+      } as GitlabItemInput);
+    } catch {
+      // not on GitLab (404) or not readable: it stays as it is
     }
   }
   return { user: { username: me.username, name: me.name }, items };

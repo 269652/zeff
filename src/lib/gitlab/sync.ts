@@ -39,7 +39,7 @@ export async function syncGitlab({ background = false } = {}): Promise<{ ok: boo
     if (!viaApi && background && !(await chromeUp())) return { ok: true, message: t("The automation Chrome isn't running — later.") };
     const sinceIso = s.lastOk && s.lastSyncAt ? new Date(new Date(s.lastSyncAt).getTime() - 864e5).toISOString() : undefined;
     let data: { items?: GitlabItemInput[] };
-    if (viaApi) data = await (await import("./api")).readItems({ sinceIso, days: DAYS });
+    if (viaApi) data = await (await import("./api")).readItems({ sinceIso, days: DAYS, branches: (await import("@/lib/work/branch-context")).unconfirmedBranches() });
     else {
       const { resultToPayload } = await import("@/lib/mcp/stdio");
       const out = await runDriver(
@@ -89,6 +89,7 @@ export async function keepGitlabItems(items: GitlabItemInput[]): Promise<{ added
     // The feature branches and merge requests of the work on open todos (now synced): linked as their context.
     try {
       const { listTodos } = await import("@/lib/todos/store");
+      await (await import("@/lib/work/branch-context")).confirmPushedBranches();
       (await import("@/lib/work/branch-context")).linkBranchContext(listTodos({ status: "open" }).map((x) => x.id));
     } catch {
       // without the links, then

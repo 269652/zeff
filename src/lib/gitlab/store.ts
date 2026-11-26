@@ -213,10 +213,13 @@ export function conversationsOf(parents: string[], max = 12): Map<string, Gitlab
 
 /** The synced items with these keys, by key. */
 export function gitlabItemsByKeys(keys: string[]): Map<string, GitlabItemView> {
-  const wanted = [...new Set(keys.filter(Boolean))].slice(0, 50);
-  if (!wanted.length) return new Map();
-  const rows = getDb().select().from(gitlabItems).where(inArray(gitlabItems.key, wanted)).all();
-  return new Map(rows.map((r) => [r.key, toView(r)]));
+  // All of them, in chunks (a todo list asks for every todo's items at once — a cap would drop the later ones).
+  const wanted = [...new Set(keys.filter(Boolean))];
+  const out = new Map<string, GitlabItemView>();
+  for (let i = 0; i < wanted.length; i += 400) {
+    for (const r of getDb().select().from(gitlabItems).where(inArray(gitlabItems.key, wanted.slice(i, i + 400))).all()) out.set(r.key, toView(r));
+  }
+  return out;
 }
 
 /** How many items there are, by kind. */

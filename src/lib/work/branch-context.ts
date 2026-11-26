@@ -4,6 +4,7 @@ import type { TodoOp, TodoView } from "@/lib/todos/shared";
 import { getTodo, recordBranch } from "@/lib/todos/store";
 import { listRepos } from "@/lib/repos";
 import { repoWebUrl } from "./remote";
+import { gitText } from "@/lib/git";
 
 const { gitlabItems, todos, workRuns } = schema;
 
@@ -130,4 +131,27 @@ export function linkBranchContext(todoIds: number[]): number {
     for (const [name, repo] of found) if (recordBranch(id, name, repo, "run")) added++;
   }
   return added;
+}
+
+/** The branches Zeff noted as "not pushed" that GitLab's sync has not shown: project and name. */
+export function unconfirmedBranches(): { project: string; branch: string }[] {
+  return getDb().select().from(gitlabItems).where(eq(gitlabItems.state, "not pushed")).all().filter((r) => r.kind === "branch" && r.branch).map((r) => ({ project: r.project, branch: r.branch! }));
+}
+
+/**
+ * A branch noted "not pushed" may be on the remote after all (pushed by hand or by the worker's own git, from an
+ * author the sync does not count as yours, in a project without a merge request of yours). Ask the repo itself:
+ * what the remote has is no longer "not pushed".
+ */
+export async function confirmPushedBranches(): Promise<number> {
+  let fixed = 0;
+  for (const u of unconfirmedBranches()) {
+    const repo = listRepos().find((r) => r.gitlabProject === u.project);
+    if (!repo) continue;
+    const out = await gitText(repo.path, ["ls-remote", "--heads", "origin", u.branch], { maxBuffer: 1024 * 1024 });
+    if (!out || !out.includes(`refs/heads/${u.branch}`)) continue;
+    getDb().update(gitlabItems).set({ state: null }).where(eq(gitlabItems.key, `branch:${u.project}:${u.branch}`)).run();
+    fixed++;
+  }
+  return fixed;
 }
