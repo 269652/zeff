@@ -279,7 +279,7 @@ export const VIEW_TAGS: Record<string, TagDef> = {
   // sidebar on the left that folds away (kept in this browser under store). <card>: a framed card (gap=2 tighter; flush=phone: no frame on a phone).
   // <segmented bind options='[["open","Yours","3"],…]'>: a segmented switch with counts. <checklist spacing=loose>: the list; <checkrow id label checked tone look=suggest>:
   // a row with a round tick box (its click: the action attributes), the content, and a <hoverbar pin=true> of buttons shown on hover in its top-right corner
-  // (<vrule/>: a thin line between them). <iconbtn glyph=flag|flag-on|top|bottom|clock|calendar|close|note|spark|clip|time|attach|reply|qr|book|x size=sm on reveal tone dot>:
+  // (<vrule/>: a thin line between them). <iconbtn glyph=flag|flag-on|top|bottom|clock|calendar|close|note|spark|clip|time|bell|attach|reply|qr|book|x size=sm on reveal tone dot>:
   // a button that is an icon (its label is its name). <pill look=… on tone>…</pill>: a rounded label or button (see pill). <line look=…>: a line of
   // text in a look (h1, h2, lead, struck, aside, meta, note, ask, error, caption, heading, small, faint, chips, bar, tools, between, body, bullets, bullet).
   // <ink tone="bad warn good accent link mono code faint muted strong medium chip tag label flag sign lead" href>: words inline in a tone. <caption dot="#hex" n="3" tone=bad>:

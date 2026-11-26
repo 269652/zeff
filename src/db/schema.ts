@@ -446,6 +446,30 @@ export const todoLinks = sqliteTable(
 );
 export type TodoLink = typeof todoLinks.$inferSelect;
 
+/**
+ * A reminder: something to be told at a time, optionally about a todo. It is also an appointment in the
+ * "Reminders" calendar (event_id), so it shows in the calendar. announced_at: the minute tick told the
+ * page (attention); done_at: you saw it (done, or snoozed — a snooze clears both and moves `at`).
+ */
+export const reminders = sqliteTable(
+  "reminders",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    todoId: integer("todo_id"),
+    text: text("text").notNull(),
+    /** Local time, "YYYY-MM-DDTHH:MM". */
+    at: text("at").notNull(),
+    eventId: integer("event_id"),
+    announcedAt: text("announced_at"),
+    doneAt: text("done_at"),
+    /** Who made it: you, or an agent's name. */
+    by: text("by").notNull().default(""),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [index("reminders_todo_idx").on(t.todoId), index("reminders_due_idx").on(t.doneAt, t.at)],
+);
+export type Reminder = typeof reminders.$inferSelect;
+
 export const teamsMessages = sqliteTable(
   "teams_messages",
   {

@@ -20,6 +20,7 @@ import { registerKnowledgeTools, registerAddKnowledgeTool } from "./tools/knowle
 import { registerMergeRequestTools } from "./tools/merge-requests";
 import { registerTodoTools } from "./tools/todos";
 import { registerTodoClockTools } from "./tools/todo-clock";
+import { registerReminderTools } from "./tools/reminders";
 import { registerTodoFinishTools } from "./tools/todo-finish";
 import { run, ok, fail } from "./tools/kit";
 
@@ -76,6 +77,7 @@ export function registerZeffTools(server: McpServer): void {
   registerAddKnowledgeTool(server);
   registerTodoTools(server);
   registerTodoClockTools(server);
+  registerReminderTools(server);
   registerTodoFinishTools(server);
   registerBookingTools(server);
 

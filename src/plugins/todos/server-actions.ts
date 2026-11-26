@@ -104,6 +104,32 @@ export async function setTodoDueAction(todoId: number, due: string | null): Prom
   }
 }
 
+/** A todo's reminder ("YYYY-MM-DDTHH:MM", local): set (replacing its open one), or taken away with null. */
+export async function setTodoReminderAction(todoId: number, at: string | null): Promise<ActionState & { reminder?: import("@/lib/reminders").ReminderView | null }> {
+  try {
+    const r = await import("@/lib/reminders");
+    for (const old of r.listReminders({ todoId })) r.deleteReminder(old.id);
+    const reminder = at ? r.createReminder({ at, todoId, by: "you" }) : null;
+    revalidateAll();
+    return { ok: true, reminder };
+  } catch (err) {
+    return { ok: false, error: errorMessage(err) };
+  }
+}
+
+/** A reminder that fell due: seen (done), or told again in `minutes` minutes. */
+export async function answerReminderAction(id: number, snoozeMinutes: number | null): Promise<ActionState> {
+  try {
+    const r = await import("@/lib/reminders");
+    if (snoozeMinutes) r.snoozeReminder(id, snoozeMinutes);
+    else r.doneReminder(id);
+    revalidateAll();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: errorMessage(err) };
+  }
+}
+
 /** Time you spent on a todo, by hand: minutes and one line (a record like the agents'). The record saved — shown at once, before the page's refresh comes. */
 export async function addTodoTimeAction(todoId: number, minutes: number, note: string): Promise<ActionState & { record?: import("@/lib/work/shared").TimeRecord }> {
   try {

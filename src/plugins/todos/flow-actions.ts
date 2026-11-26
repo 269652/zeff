@@ -44,7 +44,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     summary:
       "The open todos with what an AI step looks at: id, ticket, kind, owner, text, source, note, the first plan, the last three notes, how many actions they have and the reason they were proposed, whether they recur, when changed and last reviewed for actions, the project the knowledge picked, the calendar actions' times, and for a todo of review comments the open threads (gapOpen) — ids: only those.",
     input: [f("ids", "list")],
-    output: "{ todos: [{ id, ticket, kind, kindLabel, owner, text, source, note, planned, notes, opsCount, autoOpsWhy, recurring, updatedAt, reviewedAt, repo, calendarOps, refs, gapOpen }] }",
+    output: "{ todos: [{ id, ticket, kind, kindLabel, owner, text, source, note, planned, notes, opsCount, autoOpsWhy, recurring, reminderAt, updatedAt, reviewedAt, repo, calendarOps, refs, gapOpen }] }",
     run: async (i) => {
       const { listTodos } = await import("@/lib/todos/store");
       const { TODO_KIND_LABELS } = await import("@/lib/todos/shared");
@@ -132,6 +132,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
       const { getTodoDisplayOff } = await import("@/lib/todo-display-store");
       const { areaOn } = await import("@/lib/todo-display");
       const off = getTodoDisplayOff();
+      const reminderOf = (await import("@/lib/reminders")).nextRemindersOf(shown.map((x) => x.id));
       const sourceMap = todoSources([...rich.values()], run?.tickets ?? []);
       const en = translator("en");
       const rows = shown.map((t0) => {
@@ -174,6 +175,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
           away: (t.away ?? []).map((a) => ({ name: a.name, until: a.until })),
           workRun: busy[t.id] ?? 0,
           timeMinutes: (t.time ?? []).reduce((a, r) => a + r.minutes, 0),
+          reminderAt: reminderOf.get(t.id)?.at ?? "",
           mrs: (t.links?.mrs ?? []).map((m) => ({ ref: m.ref, url: m.url, title: m.title, state: m.state ?? "" })),
           merged: !!t.mergedAt && !!seenAt && t.mergedAt > seenAt,
           // (What its quick buttons offer: a reply to the message it is about, a payment it names.)
@@ -247,6 +249,24 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
       if (!ctx.perms.todos) throw new Error("This flow may not change todos — grant it under the flow's permissions (todos).");
       if (!ctx.dryRun) (await import("@/lib/todos/store")).setTodoDeferred(Number(i.id), i.deferred === true || i.deferred === "true");
       return {};
+    },
+  },
+  {
+    name: "todos.set-reminder",
+    group: "todos",
+    label: "A todo's reminder",
+    summary: "A reminder on a todo at a time (YYYY-MM-DDTHH:MM, local; empty: none) — it replaces the todo's open one. At that time Zeff sends a browser notification, and the reminder is in the Reminders calendar. Needs the flow's todos permission.",
+    input: [f("id", "number", { required: true }), f("at", "text")],
+    output: "{ reminder: string }",
+    writes: true,
+    run: async (i, ctx) => {
+      if (!ctx.perms.todos) throw new Error("This flow may not change todos — grant it under the flow's permissions (todos).");
+      const at = typeof i.at === "string" ? i.at.trim() : "";
+      if (ctx.dryRun) return { reminder: at };
+      const r = await import("@/lib/reminders");
+      for (const old of r.listReminders({ todoId: Number(i.id) })) r.deleteReminder(old.id);
+      const made = at ? r.createReminder({ at, todoId: Number(i.id), by: "you" }) : null;
+      return { reminder: made?.at ?? "" };
     },
   },
   {

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { signInHref } from "@/lib/sign-in-href";
 import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { answerReminderAction } from "@/plugins/todos/server-actions";
 import { dismissAttentionAction, openServiceLoginAction, retryServiceAction, runSyncAction, signInWithCredentialsAction } from "@/app/actions";
 import type { Attention } from "@/lib/attention";
 import { toast } from "./Toaster";
@@ -116,7 +117,7 @@ export function AttentionBar({ items }: { items: Attention[] }) {
       // toasted again next time, then
     }
   }, [items, t, inSetup]);
-  const logins = items.filter((a) => a.kind === "login");
+  const logins = items.filter((a) => a.kind === "login" || a.kind === "reminder");
   if (!logins.length) return null;
   return (
     <div className="mx-auto w-full max-w-6xl space-y-2 px-4 pt-3">
@@ -164,7 +165,7 @@ function AttentionRow({ a }: { a: Attention }) {
     // The text on top, its actions in a row of their own below (not squeezed beside it).
     <div className="flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100" role="alert">
       <div className="min-w-0">
-        <strong>{a.kind === "question" ? "❗ " : "🔑 "}{a.title}</strong>
+        <strong>{a.kind === "question" ? "❗ " : a.kind === "reminder" ? "" : "🔑 "}{a.title}</strong>
         {a.body && <div className="text-xs">{a.body}</div>}
       </div>
       {a.kind === "login" && a.service && (
@@ -188,6 +189,21 @@ function AttentionRow({ a }: { a: Attention }) {
           </button>
           <button type="button" className="btn btn-sm" disabled={pending} onClick={() => act("later", "", () => dismissAttentionAction(a.key).then((r) => (r?.ok ? { ok: true, message: t("Hidden until it asks again.") } : r)))} title={t("Hide until the service asks again")}>
             {label("later", t("Later"))}
+          </button>
+        </div>
+      )}
+      {a.kind === "reminder" && a.reminderId != null && (
+        <div className="flex flex-wrap gap-1.5">
+          {a.href && (
+            <Link href={a.href} className="btn btn-sm btn-primary">
+              {t("View")}
+            </Link>
+          )}
+          <button type="button" className="btn btn-sm" disabled={pending} onClick={() => act("done", "", () => answerReminderAction(a.reminderId!, null))}>
+            {label("done", t("Done"))}
+          </button>
+          <button type="button" className="btn btn-sm" disabled={pending} onClick={() => act("snooze", "", () => answerReminderAction(a.reminderId!, 10).then((r) => (r?.ok ? { ok: true, message: t("Reminding you again in 10 minutes.") } : r)))}>
+            {label("snooze", t("In 10 min"))}
           </button>
         </div>
       )}

@@ -78,7 +78,7 @@ export async function openInAutomationChrome(url: string, label: string): Promis
 /** Something that needs you: a service to sign in to, an agent's question, a source that isn't well (source health). */
 export type Attention = {
   key: string;
-  kind: "login" | "question" | "source";
+  kind: "login" | "question" | "source" | "reminder";
   title: string;
   body: string;
   at: string;
@@ -86,6 +86,8 @@ export type Attention = {
   service?: ServiceId;
   /** login: the service can sign in by itself with a login saved in Zeff (the notice offers "Sign in with credentials"). */
   credentials?: boolean;
+  /** reminder: which one (it can be done, or snoozed). */
+  reminderId?: number;
   /** Where to answer (a todo). */
   href?: string;
   /** source: the sync step (it can be run again). */
@@ -198,7 +200,18 @@ export async function listAttention(): Promise<Attention[]> {
       .filter((a) => !a.service || serviceAvailable(a.service))
       .map(async (a): Promise<Attention> => (a.kind === "login" && a.service && (await canSignInWithCredentials(a.service)) ? { ...a, credentials: true } : a)),
   );
-  return [...logins, ...questions, ...live, ...claude, ...sources];
+  // Reminders that have fallen due and weren't seen: shown (and pinged) till they are done or snoozed.
+  const { dueReminders, reminderRef } = await import("@/lib/reminders");
+  const reminders = dueReminders().map((r): Attention => ({
+    key: `reminder:${r.id}`,
+    kind: "reminder",
+    reminderId: r.id,
+    title: `🔔 ${t("Reminder")} ${reminderRef(r.id)}${r.todoId != null ? ` · T-${r.todoId}` : ""}`,
+    body: r.text,
+    at: r.at,
+    href: r.todoId != null ? `/t/${r.todoId}` : "/calendar",
+  }));
+  return [...reminders, ...logins, ...questions, ...live, ...claude, ...sources];
 }
 
 /** Whether a service can sign in by itself with a login saved in Zeff (a mounted integration's `service.credentials`). */

@@ -9,6 +9,7 @@ import type { ExtraTodo } from "@/lib/items/shared";
 import { setTodoStatusConfirmed } from "@/components/boards/todo-status";
 import { addCardTodoAction, setTodoDueAction, setTodoStatusAction, setTodoTextAction } from "@/plugins/todos/server-actions";
 import { TodoCheck } from "@/components/TodoCheck";
+import { ReminderBell } from "@/components/todos/ReminderBell";
 
 /**
  * The todos of a ticket, a card, a row — the one block that shows them everywhere (a card's checklist, a row's panel, a
@@ -71,6 +72,7 @@ export function TodoBlock({ k, todos, onChanged, compact = false }: { k: string;
             {x.due ? x.due.slice(5).split("-").reverse().join(".") : "📅"}
             <DateField className="sr-only" value={x.due} onCommit={(v) => act(() => setTodoDueAction(x.id, v))} aria-label={t("Due")} />
           </label>
+          <ReminderBell todoId={x.id} at={x.reminder ?? null} onChanged={onChanged} />
           <a href={`/t/${x.id}`} className="invisible shrink-0 text-[11px] text-zinc-400 group-hover/todo:visible hover:text-zinc-700" title={t("Open the todo")}>
             T-{x.id}
           </a>

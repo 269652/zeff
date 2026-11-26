@@ -185,6 +185,13 @@ function Glyph({ name }: { name: string }) {
           <path d="M10 6v4l2.5 2" />
         </svg>
       );
+    case "bell":
+      return (
+        <svg viewBox="0 0 20 20" className={s} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M5 8a5 5 0 0 1 10 0c0 4 1.5 5 1.5 5h-13S5 12 5 8Z" />
+          <path d="M8.5 16.5a1.6 1.6 0 0 0 3 0" />
+        </svg>
+      );
     case "attach":
       return (
         <svg viewBox="0 0 20 20" className={s} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>

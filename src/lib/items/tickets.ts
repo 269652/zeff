@@ -4,6 +4,7 @@ import { contextByTicket, lageByTicket, type TicketContextItem } from "@/lib/run
 import { ticketChats, type ChatItem } from "@/lib/runs/ticket-chat";
 import type { TicketAction, TicketQuestion } from "@/lib/runs/shared";
 import { listTodos } from "@/lib/todos/store";
+import { nextRemindersOf } from "@/lib/reminders";
 import { t } from "@/lib/i18n/server";
 import type { TicketCard } from "@/lib/jira/ticket-card-shared";
 import { isInstalled } from "@/plugins/state";
@@ -89,10 +90,12 @@ export function ticketExtras(keys: string[]): Record<string, TicketExtras> {
   if (!isInstalled("todos")) return {};
   const wanted = new Set(keys.map((k) => k.trim().toUpperCase()));
   const todos = new Map<string, ExtraTodo[]>();
-  for (const todo of listTodos({ status: "all" })) {
+  const allTodos = listTodos({ status: "all" });
+  const reminderOf = nextRemindersOf(allTodos.map((x) => x.id));
+  for (const todo of allTodos) {
     if (todo.status === "dismissed") continue;
     for (const k of new Set([todo.ticket, ...todo.alsoTickets].map((x) => x.toUpperCase())))
-      if (wanted.has(k)) todos.set(k, [...(todos.get(k) ?? []), { id: todo.id, text: todo.text, owner: todo.owner, status: todo.status === "done" ? "done" : "open", due: todo.due }]);
+      if (wanted.has(k)) todos.set(k, [...(todos.get(k) ?? []), { id: todo.id, text: todo.text, owner: todo.owner, status: todo.status === "done" ? "done" : "open", due: todo.due, reminder: reminderOf.get(todo.id)?.at ?? null }]);
   }
   const { byKey } = lageByTicket();
   const out: Record<string, TicketExtras> = {};

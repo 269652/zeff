@@ -170,6 +170,12 @@ export function startSyncScheduler(): void {
         } catch (e) {
           console.error("[timeline]", e);
         }
+        // Reminders that have fallen due: told to the open pages (a browser notification) — at any hour.
+        try {
+          (await import("@/lib/reminders")).announceDueReminders();
+        } catch (e) {
+          console.error("[reminders]", e);
+        }
         // Today's and tomorrow's appointments as todos (calendars set so) — at any hour.
         try {
           await (await import("@/lib/calendar/todos")).calendarTodosWhenDue();
