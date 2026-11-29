@@ -185,8 +185,11 @@ export function registerTodoTools(server: McpServer): void {
             const mimeType = f.mime.startsWith("image/") ? f.mime : ext === "jpg" || ext === "jpeg" ? "image/jpeg" : `image/${ext || "png"}`;
             content.push({ type: "image", data: fs.readFileSync(f.path).toString("base64"), mimeType });
           } else {
-            const text = documentText(d.id).trim();
-            content.push({ type: "text", text: text ? (text.length > 12000 ? `${text.slice(0, 12000)}\n… (cut)` : text) : "(no text read from it)" });
+            // Source files (an HTML page, a script, a stylesheet …): the file itself — the text read out of an HTML page leaves its code out, and the code is what a session works from.
+            const f = documentFile(d.id);
+            const raw = f && /\.(html?|js|mjs|cjs|ts|tsx|jsx|css|json|svg|md|txt|csv|xml|ya?ml)$/i.test(f.name) ? (await import("node:fs")).readFileSync(f.path, "utf8") : "";
+            const text = (raw || documentText(d.id)).trim();
+            content.push({ type: "text", text: text ? (text.length > 60000 ? `${text.slice(0, 60000)}\n… (cut)` : text) : "(no text read from it)" });
           }
         }
         return { content };

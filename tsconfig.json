@@ -49,6 +49,8 @@
     "node_modules",
     "knowledge",
     "dist",
-    "launcher"
+    "launcher",
+    ".claude",
+    "data"
   ]
 }

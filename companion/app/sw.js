@@ -7,7 +7,7 @@
 // 2. Zeff itself in the app's frame: every request the frame makes (its pages, scripts, data, Server Actions, the live
 //    events) is handed to the app's page, which asks Zeff on the PC through its WebRTC connection and streams the
 //    answer back here. The frame's address stays app.getzeff.com/… — Zeff's own paths.
-const CACHE = "zeff-companion-v20";
+const CACHE = "zeff-companion-v21";
 /** Zeff's own files (/_next/…) as last fetched, each with its hash — kept across versions of the app. */
 const FILES = "zeff-files";
 /** Zeff's pages as last seen (their HTML, the newest 80) — readable offline in the app ("Seen"; companion/offline/seen.tsx). */

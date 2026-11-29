@@ -78,7 +78,7 @@ export function TodoContextBlock({ todo, summary, show = "context" }: { todo: nu
   })();
   if (show === "knowledge") return ctx?.knowledge ? <KnowledgeToggle todo={todo} k={ctx.knowledge} /> : null;
   if (!ctx) return first && first.n > 0 ? <ContextSummaryToggle summary={first} onOpen={() => setTick((n) => n + 1)} loading /> : null;
-  return <LoadedContext todo={todo} ctx={ctx} />;
+  return <LoadedContext todo={todo} ctx={ctx} onChanged={() => setTick((n) => n + 1)} />;
 }
 
 /** "Knowledge (n)": what the knowledge base has on the todo — hover it for a preview, open it for the pages, entities and links. */
@@ -109,7 +109,7 @@ function KnowledgeToggle({ todo, k }: { todo: number; k: TodoKnowledge }) {
   );
 }
 
-function LoadedContext({ todo, ctx }: { todo: number; ctx: TodoContext }) {
+function LoadedContext({ todo, ctx, onChanged }: { todo: number; ctx: TodoContext; onChanged: () => void }) {
   const [open, setOpen] = useState(false);
   const { items, unread, markSeen } = useContextItems(ctx.sources, ctx.notes, todo);
   if (!items.length) return null;
@@ -126,7 +126,7 @@ function LoadedContext({ todo, ctx }: { todo: number; ctx: TodoContext }) {
       />
       {open && (
         <span className="order-last mt-0.5 flex basis-full flex-col gap-1.5">
-          <ContextList items={items} todoId={todo} />
+          <ContextList items={items} todoId={todo} onChanged={onChanged} />
           <LinkedPanel target={{ todoId: todo }} />
         </span>
       )}

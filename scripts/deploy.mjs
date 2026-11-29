@@ -352,7 +352,8 @@ async function main() {
     run("Lint (Fehler)", "npx", ["eslint", "src", "--quiet"]);
     run("Tests", "npm", ["test", "--silent"]);
   } else log("⚠ Ohne Typecheck, Lint und Tests (--skip-checks).");
-  build("Build", ROOT, { typecheck: !args.has("--skip-checks") });
+  // (The types were checked just above — the build doesn't check them a second time.)
+  build("Build", ROOT, { typecheck: false });
   if (args.has("--knowledge")) build("Build (Wissens-Server)", apps[1], { typecheck: !args.has("--skip-checks") });
   // The sync host (once there is one, or with --sync the first time): its copy of the build, before the pages' swap moves it away.
   const hostWanted = !args.has("--no-sync") && (args.has("--sync") || fs.existsSync(path.join(ROOT, SYNC.LIVE, "BUILD_ID")));

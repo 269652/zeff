@@ -2,7 +2,7 @@
 
 import { ChatIcon } from "@/components/MailBadge";
 import { mergeJiraNotes, sourceKey, todoRef, type SyncedComment, type TodoSource, type TodoUserNote, type TodoView } from "@/lib/todos/shared";
-import { NoteBadge, NoteRow } from "./NoteBadge";
+import { NoteBadge, NoteDetails, NoteRow } from "./NoteBadge";
 import { DismissButton } from "../DismissButton";
 import { SourceBadge, SourceDetails } from "../SourceBadge";
 import { entityHeadline, entityText, entityWhoWhen } from "@/lib/entities-shared";
@@ -202,7 +202,7 @@ export function ContextToggle({ items, unread, open, onToggle }: { items: Item[]
 
 /** The context itself: of each kind the latest three — the rest behind "Show more"; hover one for all of it. */
 /** A source in a todo's context: its badge, what Zeff did with it — and, from the badge's title, all of it in a lightbox. */
-function ContextSource({ s, todoId }: { s: TodoSource; todoId?: number }) {
+function ContextSource({ s, todoId, onChanged }: { s: TodoSource; todoId?: number; onChanged?: () => void }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const posted = s.source === "jira-comment" ? s.comment.postedBy : undefined;
@@ -224,7 +224,11 @@ function ContextSource({ s, todoId }: { s: TodoSource; todoId?: number }) {
       {todoId !== undefined && (
         <DismissButton
           className="absolute top-2 right-2 rounded-full bg-white/90 shadow-sm [@media(hover:none)]:opacity-100 group-focus-within:opacity-100 dark:bg-zinc-900/90"
-          onDismiss={() => dismissTodoContextAction(todoId, sourceKey(s))}
+          onDismiss={async () => {
+            const r = await dismissTodoContextAction(todoId, sourceKey(s));
+            if (r?.ok) onChanged?.();
+            return r;
+          }}
           title={t("Dismiss — takes it out of this todo's context for good")}
           label={t("Dismiss this context item")}
         />
@@ -251,32 +255,111 @@ const onColumnsChange = (fn: () => void) => {
 };
 const useContextColumns = () => useSyncExternalStore(onColumnsChange, columnsNow, () => 4);
 
-export function ContextList({ items, todoId }: { items: Item[]; todoId?: number }) {
+/** From this many items on the context is a list (one line each) instead of cards — you can switch (kept in this browser). */
+const MANY_ITEMS = 8;
+const VIEW_KEY = "zeff-context-view";
+const readView = (): "cards" | "list" | null => {
+  try {
+    const v = localStorage.getItem(VIEW_KEY);
+    return v === "cards" || v === "list" ? v : null;
+  } catch {
+    return null;
+  }
+};
+
+/** A context item as one line: its kind's icon, who or what, how long ago, a line of it — a click opens all of it; sources can be dismissed. */
+function ContextListRow({ it, todoId, onChanged }: { it: Item; todoId?: number; onChanged?: () => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const { kind, at } = itemKind(it);
+  const icon = CONTEXT_GROUPS.find((g) => g.group === groupOf(kind))?.icon;
+  const head = "n" in it ? (it.n.by ? t("AI report") : t("Your note")) : entityHeadline(it.s);
+  const body = ("n" in it ? it.n.text : entityText(it.s)).replace(/\s+/g, " ").trim();
+  const when = at && !Number.isNaN(Date.parse(normal(at))) ? formatAgo(normal(at)) : "";
+  return (
+    <li className="group relative flex min-w-0 items-center gap-2 py-1">
+      <button type="button" className="flex min-w-0 flex-1 items-baseline gap-2 text-left text-sm" onClick={() => setOpen(true)} title={body || head}>
+        <span className="shrink-0 self-center" aria-hidden>
+          {icon}
+        </span>
+        <span className="max-w-[40%] shrink-0 truncate font-medium text-zinc-800 dark:text-zinc-100">{head}</span>
+        <span className="min-w-0 flex-1 truncate text-zinc-500 dark:text-zinc-400">{body !== head ? body : ""}</span>
+        {when && <span className="shrink-0 text-[11px] text-zinc-400">{when}</span>}
+      </button>
+      <ContentLightbox open={open} onClose={() => setOpen(false)} label={"n" in it ? t("Note") : t("Context")}>
+        {"n" in it ? <NoteDetails n={it.n} jira={it.jira} /> : <SourceDetails entity={it.s} />}
+      </ContentLightbox>
+      {todoId !== undefined && "s" in it && (
+        <DismissButton
+          className="[@media(hover:none)]:opacity-100"
+          onDismiss={async () => {
+            const r = await dismissTodoContextAction(todoId, sourceKey(it.s));
+            if (r?.ok) onChanged?.();
+            return r;
+          }}
+          title={t("Dismiss — takes it out of this todo's context for good")}
+          label={t("Dismiss this context item")}
+        />
+      )}
+    </li>
+  );
+}
+
+export function ContextList({ items, todoId, onChanged }: { items: Item[]; todoId?: number; /** Called after an item was taken out (the list that holds the items reads them again). */ onChanged?: () => void }) {
   const t = useT();
   const [all, setAll] = useState(false);
+  const [chosen, setChosen] = useState<"cards" | "list" | null>(() => (typeof window === "undefined" ? null : readView()));
+  const mode = chosen ?? (items.length > MANY_ITEMS ? "list" : "cards");
+  const pick = (v: "cards" | "list") => {
+    setChosen(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      // (not kept)
+    }
+  };
   const { shown, hidden } = latestPerKind(items, itemKind, all);
   const CONTEXT_COLUMNS = useContextColumns();
   return (
     <span className="flex w-full flex-col items-start gap-2">
-      {/* Columns in a row across the whole width (1 on a phone, 2 from md, 4 from lg — each a column of cards, dealt out in turn), 20% smaller than the page (text, padding, pictures). */}
-      <ScaledBox className="w-full">
-        <div className="flex w-full items-start gap-3">
-          {Array.from({ length: CONTEXT_COLUMNS }, (_, c) => (
-            <div key={c} className="flex min-w-0 flex-1 flex-col gap-3">
-              {shown
-                .filter((_, i) => i % CONTEXT_COLUMNS === c)
-                .map((it) =>
-                  "n" in it ? (
-                    <NoteRow key={`note:${it.n.from ?? ""}:${it.n.at}`} n={it.n} jira={it.jira} todoId={todoId} />
-                  ) : (
-                    <ContextSource key={sourceKey(it.s)} s={it.s} todoId={todoId} />
-                  ),
-                )}
-            </div>
+      {items.length > 3 && (
+        <span role="group" aria-label={t("Show the context as")} className="inline-flex rounded-md border border-zinc-200 text-xs dark:border-zinc-700">
+          {(["cards", "list"] as const).map((v) => (
+            <button key={v} type="button" aria-pressed={mode === v} onClick={() => pick(v)} className={`px-2 py-0.5 first:rounded-l-md last:rounded-r-md ${mode === v ? "bg-zinc-100 font-medium dark:bg-zinc-800" : "text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-900"}`}>
+              {v === "cards" ? t("Cards") : t("List")}
+            </button>
           ))}
-        </div>
-      </ScaledBox>
-      <ShowMoreToggle hidden={hidden} open={all} onToggle={() => setAll(!all)} />
+        </span>
+      )}
+      {mode === "list" ? (
+        <ul className="w-full divide-y divide-zinc-100 dark:divide-zinc-800">
+          {items.map((it) => (
+            <ContextListRow key={"n" in it ? `note:${it.n.from ?? ""}:${it.n.at}` : sourceKey(it.s)} it={it} todoId={todoId} onChanged={onChanged} />
+          ))}
+        </ul>
+      ) : (
+        <>
+          {/* Columns in a row across the whole width (1 on a phone, 2 from md, 4 from lg — each a column of cards, dealt out in turn), 20% smaller than the page (text, padding, pictures). */}
+          <ScaledBox className="w-full">
+            <div className="flex w-full items-start gap-3">
+              {Array.from({ length: CONTEXT_COLUMNS }, (_, c) => (
+                <div key={c} className="flex min-w-0 flex-1 flex-col gap-3">
+                  {shown
+                    .filter((_, i) => i % CONTEXT_COLUMNS === c)
+                    .map((it) =>
+                      "n" in it ? (
+                        <NoteRow key={`note:${it.n.from ?? ""}:${it.n.at}`} n={it.n} jira={it.jira} todoId={todoId} onChanged={onChanged} />
+                      ) : (
+                        <ContextSource key={sourceKey(it.s)} s={it.s} todoId={todoId} onChanged={onChanged} />
+                      ),
+                    )}
+                </div>
+              ))}
+            </div>
+          </ScaledBox>
+          <ShowMoreToggle hidden={hidden} open={all} onToggle={() => setAll(!all)} />
+        </>
+      )}
     </span>
   );
 }

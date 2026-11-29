@@ -21,7 +21,14 @@
       <span id="installBtn" class="install-go"></span>
       <button id="installClose" type="button" class="install-x" aria-label="✕">✕</button>
     </div>
-    <div id="frameLoading" class="frame-loading" role="status" hidden><span class="spinner" aria-hidden="true"></span><span data-t="Loading Zeff …"></span></div>
+    <div id="frameLoading" class="frame-loading" role="status" hidden>
+      <span class="spinner" aria-hidden="true"></span><span data-t="Loading Zeff …"></span>
+      <label id="loadAccountBox" class="account" hidden><span id="loadAccountDot" class="dot"></span><span class="sr" data-t="Account"></span><select id="loadAccount"></select></label>
+      <span id="loadSlow" class="load-slow" hidden>
+        <span data-t="This takes longer than usual."></span>
+        <span class="load-slow-buttons"><button id="loadRetry" type="button" class="load-btn" data-t="Try again"></button><button id="loadLite" type="button" class="load-btn" data-t="Show my todos offline"></button></span>
+      </span>
+    </div>
     <div id="lite">
     <header>
       <h1>Zeff</h1>

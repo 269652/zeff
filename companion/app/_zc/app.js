@@ -34,6 +34,9 @@ const WORDS = {
   "This phone sends from": ["This phone sends from", "Das Handy sendet von"],
   Steps: ["Steps", "Ablauf"],
   "Loading Zeff …": ["Loading Zeff …", "Zeff lädt …"],
+  "This takes longer than usual.": ["This takes longer than usual.", "Das dauert länger als sonst."],
+  "Try again": ["Try again", "Nochmal versuchen"],
+  "Show my todos offline": ["Show my todos offline", "Meine Todos offline zeigen"],
   "Install as an app": ["Install as an app", "Als App installieren"],
   iosInstall: ["On the iPhone: the Share button (□↑) → “Add to Home Screen”.", "Auf dem iPhone: Teilen-Knopf (□↑) → „Zum Home-Bildschirm“."],
   "Last attempt": ["Last attempt", "Letzter Versuch"],
@@ -266,14 +269,25 @@ $("shareLink").onclick = async () => {
 /** The switcher: only with more than one account; each with its colour, a lock where Zeff's lock guards it. */
 const COLORS = { indigo: "#6366f1", emerald: "#10b981", amber: "#f59e0b", rose: "#f43f5e", sky: "#0ea5e9", violet: "#8b5cf6" };
 function renderAccounts() {
-  const box = $("accountBox");
-  box.hidden = !pairing || accounts.length < 2;
-  if (box.hidden) return;
-  const sel = $("account");
-  sel.replaceChildren(...accounts.map((a) => el("option", { value: a.id, textContent: `${a.locked ? "🔒 " : ""}${a.name}`, selected: a.id === account })));
-  $("accountDot").style.background = COLORS[accounts.find((a) => a.id === account)?.color] ?? "var(--muted)";
+  // (the header's switcher, and the one on the loading screen: while Zeff loads, the header isn't in reach)
+  for (const [boxId, selId, dotId] of [["accountBox", "account", "accountDot"], ["loadAccountBox", "loadAccount", "loadAccountDot"]]) {
+    const box = $(boxId);
+    box.hidden = !pairing || accounts.length < 2;
+    if (box.hidden) continue;
+    $(selId).replaceChildren(...accounts.map((a) => el("option", { value: a.id, textContent: `${a.locked ? "🔒 " : ""}${a.name}`, selected: a.id === account })));
+    $(dotId).style.background = COLORS[accounts.find((a) => a.id === account)?.color] ?? "var(--muted)";
+  }
 }
 $("account").onchange = (e) => switchTo(e.target.value);
+// On the loading screen: another account loads its own Zeff (its route, "/privat/todos"), whatever the frame was waiting for.
+$("loadAccount").onchange = (e) => {
+  const id = e.target.value;
+  switchTo(id);
+  renderAccounts();
+  const to = `${accounts.find((a) => a.id === id)?.prefix ?? ""}/todos`;
+  showLoading();
+  frame.src = to;
+};
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The connection: tried when the page opens, comes back to the front, the network changes — and every 20 s
@@ -567,24 +581,49 @@ function onHttp(msg) {
  */
 const frame = $("zeff");
 let hideTimer = null;
+let slowTimer = null;
+let frameSkipped = false; // "Show my todos offline" on the loading screen: the app's own view until the page is opened again
+/** The loading screen: it stays usable — the account can be switched at once, and after a while it offers to try again or to show the offline todos. */
+function showLoading() {
+  $("frameLoading").hidden = false;
+  $("loadSlow").hidden = true;
+  clearTimeout(slowTimer);
+  slowTimer = setTimeout(() => ($("loadSlow").hidden = false), 8000);
+  renderAccounts();
+}
+function hideLoading() {
+  clearTimeout(slowTimer);
+  $("frameLoading").hidden = true;
+  $("loadSlow").hidden = true;
+}
+$("loadRetry").onclick = () => {
+  const src = frame.getAttribute("src");
+  showLoading();
+  frame.removeAttribute("src");
+  if (src) setTimeout(() => (frame.src = src), 50);
+};
+$("loadLite").onclick = () => {
+  frameSkipped = true;
+  showZeff(false);
+};
 function showZeff(on) {
   // ("zeff.liteOnly": the app's own view even while connected — companion/check.cjs tests the todos and the queue so.)
-  if (on && store.get("liteOnly", false)) on = false;
+  if (on && (store.get("liteOnly", false) || frameSkipped)) on = false;
   frame.hidden = !on;
   $("lite").hidden = on;
   document.body.classList.toggle("full", on);
   if (on && !frame.getAttribute("src")) {
     const here = location.pathname + location.search;
-    $("frameLoading").hidden = false;
+    showLoading();
     frame.src = here === "/" || here.startsWith("/_zc/") ? "/todos" : here;
   }
   if (!on) {
     frame.removeAttribute("src");
-    $("frameLoading").hidden = true;
+    hideLoading();
   }
 }
 frame.addEventListener("load", () => {
-  $("frameLoading").hidden = true;
+  hideLoading();
   try {
     const w = frame.contentWindow;
     if (w?.location.origin !== location.origin) return;

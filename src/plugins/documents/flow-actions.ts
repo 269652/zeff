@@ -52,8 +52,8 @@ export const DOCUMENTS_FLOW_ACTIONS: FlowAction[] = [
     group: "documents",
     label: "Add a file to the document server",
     summary:
-      "Keeps a file a sync brought (name, its content as base64, mime) among the documents — read, described and searched like one uploaded by hand (a voice message is transcribed when a transcriber is set). The same content twice is one document. source + key (the message it came from) are remembered, so documents.taken can say what was taken already. { id, ref, name, fresh } — fresh false: it was there already. Only a sync flow (permission sync).",
-    input: [f("name", "text", { required: true }), f("base64", "text", { required: true }), f("mime", "text"), f("source", "text"), f("key", "text")],
+      "Keeps a file a sync brought (name, its content as base64, mime) among the documents — read, described and searched like one uploaded by hand (a voice message is transcribed when a transcriber is set). The same content twice is one document. source + key (the message it came from) and conv (the conversation in the messages table, e.g. wa:Michel) are remembered, so a todo made from the file can cite that conversation, so documents.taken can say what was taken already. { id, ref, name, fresh } — fresh false: it was there already. Only a sync flow (permission sync).",
+    input: [f("name", "text", { required: true }), f("base64", "text", { required: true }), f("mime", "text"), f("source", "text"), f("key", "text"), f("conv", "text")],
     output: "{ id, ref, name, fresh }",
     writes: true,
     run: async (i, ctx) => {
@@ -68,7 +68,12 @@ export const DOCUMENTS_FLOW_ACTIONS: FlowAction[] = [
         const { getSqlite } = await import("@/db");
         const db = getSqlite();
         db.exec("create table if not exists document_origins (source text not null, key text not null, doc_id integer not null, at text not null, primary key (source, key))");
-        db.prepare("insert or replace into document_origins (source, key, doc_id, at) values (?, ?, ?, ?)").run(source, key, doc.id, new Date().toISOString());
+        try {
+          db.exec("alter table document_origins add column conv text not null default ''");
+        } catch {
+          // (there already)
+        }
+        db.prepare("insert or replace into document_origins (source, key, doc_id, at, conv) values (?, ?, ?, ?, ?)").run(source, key, doc.id, new Date().toISOString(), text(i.conv).slice(0, 200));
       }
       // (reading it — text, a recording's transcript — starts in the background, as for an upload)
       if (fresh) (await import("./process")).startProcessing();
@@ -450,6 +455,24 @@ export const DOCUMENTS_FLOW_ACTIONS: FlowAction[] = [
         // A todo that comes back (a rate every month): its rule is kept on it — the calendar shows the series, done it comes again.
         if (td.repeat?.freq && ["daily", "weekly", "monthly", "yearly"].includes(td.repeat.freq) && made.outcome !== "known") {
           (await import("@/lib/todos/recurring")).setRecurrence(made.id, { freq: td.repeat.freq as "monthly", interval: 1, ...(td.repeat.until ? { until: td.repeat.until } : {}), ...(td.repeat.start ? { start: td.repeat.start } : {}) });
+        }
+        // A file that came in a conversation (a WhatsApp chat): the todo cites its latest messages too — what it is about and who to answer (a reply is proposed from them).
+        if (made.outcome !== "known") {
+          try {
+            const { getSqlite } = await import("@/db");
+            const db = getSqlite();
+            const convs = new Set<string>();
+            for (const ref of list(td.refs)) {
+              const m = /^doc:(\d+)$/.exec(ref);
+              if (m) for (const r of db.prepare("select conv from document_origins where doc_id = ? and conv != ''").all(Number(m[1])) as { conv: string }[]) convs.add(r.conv);
+            }
+            for (const conv of convs) {
+              const keys = (db.prepare("select key from emails where conv_id = ? order by received_at desc limit 3").all(conv) as { key: string }[]).map((r) => `mail:${r.key}`);
+              if (keys.length) (await import("@/lib/todos/store")).addTodoContext(made.id, keys, "", "Dokument-Durchsicht");
+            }
+          } catch {
+            // (no origins table or messages: the todo stays as it is)
+          }
         }
         // The context for whoever works on it (a code session, say): kept as a note of the todo — also on one it was merged into.
         if (text(td.note).trim() && made.outcome !== "known") (await import("@/lib/todos/store")).addTodoUserNote(made.id, text(td.note));

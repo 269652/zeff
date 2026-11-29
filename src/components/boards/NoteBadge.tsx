@@ -111,7 +111,7 @@ export function NoteDetails({ n, jira }: { n: TodoUserNote; todoId?: number; jir
  * note can be changed (✎, in place) and put on its Jira ticket (⇄ Jira); any can be dismissed (×, as
  * everywhere). A note shown from another todo (`from`) is only shown.
  */
-export function NoteRow({ n, todoId, jira }: { n: TodoUserNote; todoId?: number; jira?: TodoSource }) {
+export function NoteRow({ n, todoId, jira, onChanged }: { n: TodoUserNote; todoId?: number; jira?: TodoSource; /** Called after a note was taken out (a list that holds its own copy reads again). */ onChanged?: () => void }) {
   const t = useT();
   const [pending, start] = useTransition();
   const [editing, setEditing] = useState(false);
@@ -159,7 +159,11 @@ export function NoteRow({ n, todoId, jira }: { n: TodoUserNote; todoId?: number;
             {pending ? "…" : sync === "changed" ? t("Sync again") : t("Sync to Jira")}
           </button>
         )}
-        {own && <DismissButton className="opacity-100" onDismiss={() => removeTodoNoteAction(todoId!, n.at)} title={t("Dismiss — takes it out of this todo's context for good")} label={t("Dismiss this context item")} />}
+        {own && <DismissButton className="opacity-100" onDismiss={async () => {
+          const r = await removeTodoNoteAction(todoId!, n.at);
+          if (r?.ok) onChanged?.();
+          return r;
+        }} title={t("Dismiss — takes it out of this todo's context for good")} label={t("Dismiss this context item")} />}
           </span>
         )}
       </span>
