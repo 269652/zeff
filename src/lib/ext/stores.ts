@@ -98,7 +98,8 @@ function ensure(s: { decl: StoreDecl; table: string }): void {
       return ensure(s);
     }
     const missing = s.decl.columns.filter((c) => !have.includes(c.name)).map((c) => c.name);
-    if (missing.length) throw new Error(`The table “${s.table}” has no column ${missing.join(", ")}.`);
+    // (a column the port declares that the built-in never had: added, empty — like a store of the plugin's own)
+    for (const c of s.decl.columns.filter((x) => missing.includes(x.name))) db.exec(`alter table ${ident(s.table)} add column ${ident(c.name)} ${SQL_TYPE[c.type]}`);
     return;
   }
   if (!have.length) {

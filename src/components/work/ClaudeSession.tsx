@@ -136,13 +136,13 @@ export function ClaudeSession({ run, wide = false }: { run: WorkRunView; /** Fil
         }
         actions={
           <>
-            <button type="button" className={quiet} disabled={pending || working} onClick={() => act({ do: "wrap-up" })} title={t("It sums up and gives its result — that ends the session: its todo ticked off, the time suggested.")}>
+            <button type="button" className={quiet} disabled={pending || working} aria-busy={!!pending || undefined} onClick={() => act({ do: "wrap-up" })} title={t("It sums up and gives its result — that ends the session: its todo ticked off, the time suggested.")}>
               {t("Finish")}
             </button>
             <button
               type="button"
               className={quiet}
-              disabled={pending}
+              disabled={pending} aria-busy={!!pending || undefined}
               onClick={() => confirm(t("Close the session without a result? (Nothing is ticked off or booked.)")) && act({ do: "close" })}
               title={t("End it without a result")}
             >
@@ -395,7 +395,7 @@ function Composer({
             <button
               type="button"
               className="ml-1 grid size-8 shrink-0 place-items-center rounded-full bg-zinc-900 text-white transition hover:bg-zinc-700 disabled:bg-zinc-200 disabled:text-zinc-400 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white dark:disabled:bg-zinc-800 dark:disabled:text-zinc-600"
-              disabled={pending || (!text.trim() && !images.length)}
+              disabled={pending || (!text.trim() && !images.length)} aria-busy={!!pending || undefined}
               onClick={send}
               aria-label={shell ? t("Run") : working ? t("Queue") : t("Send")}
               title={shell ? t("Run") : working ? t("Queue — it reads it after this step") : t("Send")}
@@ -464,21 +464,21 @@ function AskCard({ ask, more, act, pending, allowBypass }: { ask: ClaudeAsk; mor
     );
     buttons = (
       <>
-        <button type="button" className="btn btn-sm btn-primary" disabled={pending} onClick={() => answer({ behavior: "allow", then: "acceptEdits" })}>
+        <button type="button" className="btn btn-sm btn-primary" disabled={pending} aria-busy={!!pending || undefined} onClick={() => answer({ behavior: "allow", then: "acceptEdits" })}>
           {t("Yes — accept its edits")}
         </button>
-        <button type="button" className="btn btn-sm" disabled={pending} onClick={() => answer({ behavior: "allow", then: "auto" })}>
+        <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => answer({ behavior: "allow", then: "auto" })}>
           {t("Yes — in Auto")}
         </button>
-        <button type="button" className="btn btn-sm" disabled={pending} onClick={() => answer({ behavior: "allow", then: "default" })}>
+        <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => answer({ behavior: "allow", then: "default" })}>
           {t("Yes — ask me for each step")}
         </button>
         {allowBypass && (
-          <button type="button" className="btn btn-sm" disabled={pending} onClick={() => answer({ behavior: "allow", then: "bypassPermissions" })}>
+          <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => answer({ behavior: "allow", then: "bypassPermissions" })}>
             {t("Yes — bypass")}
           </button>
         )}
-        <button type="button" className="btn btn-sm" disabled={pending} onClick={() => (noting && note.trim() ? answer({ behavior: "deny", message: `Keep planning: ${note}` }) : setNoting(true))}>
+        <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => (noting && note.trim() ? answer({ behavior: "deny", message: `Keep planning: ${note}` }) : setNoting(true))}>
           {noting ? t("Send feedback") : t("No — keep planning")}
         </button>
       </>
@@ -509,23 +509,23 @@ function AskCard({ ask, more, act, pending, allowBypass }: { ask: ClaudeAsk; mor
     const rule = alwaysLabel(ask.suggestions, t);
     buttons = (
       <>
-        <button type="button" className="btn btn-sm btn-primary" disabled={pending} onClick={() => answer({ behavior: "allow" })} title={t("Enter")}>
+        <button type="button" className="btn btn-sm btn-primary" disabled={pending} aria-busy={!!pending || undefined} onClick={() => answer({ behavior: "allow" })} title={t("Enter")}>
           {t("Allow")}
         </button>
         {rule && (
-          <button type="button" className="btn btn-sm" disabled={pending} onClick={() => answer({ behavior: "allow", always: true })} title={t("Allow, and from now on: {rule}", { rule })}>
+          <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => answer({ behavior: "allow", always: true })} title={t("Allow, and from now on: {rule}", { rule })}>
             {t("Always: {rule}", { rule })}
           </button>
         )}
-        <button type="button" className="btn btn-sm" disabled={pending} onClick={() => (noting ? answer({ behavior: "deny", message: note || undefined }) : answer({ behavior: "deny" }))}>
+        <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => (noting ? answer({ behavior: "deny", message: note || undefined }) : answer({ behavior: "deny" }))}>
           {noting ? t("Deny with this") : t("Deny")}
         </button>
         {!noting && (
-          <button type="button" className="btn btn-sm" disabled={pending} onClick={() => setNoting(true)}>
+          <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => setNoting(true)}>
             {t("Deny and say why …")}
           </button>
         )}
-        <button type="button" className="btn btn-sm" disabled={pending} onClick={() => answer({ behavior: "deny", interrupt: true, message: note || undefined })} title={t("Deny and stop its turn")}>
+        <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => answer({ behavior: "deny", interrupt: true, message: note || undefined })} title={t("Deny and stop its turn")}>
           {t("Deny & stop")}
         </button>
       </>
@@ -596,10 +596,10 @@ function Questions({ ask, more, answer, pending }: { ask: ClaudeAsk; more: numbe
         </fieldset>
       ))}
       <div className="flex flex-wrap items-center gap-1.5">
-        <button type="button" className="btn btn-sm btn-primary" disabled={pending || !ready} onClick={submit}>
+        <button type="button" className="btn btn-sm btn-primary" disabled={pending || !ready} aria-busy={!!pending || undefined} onClick={submit}>
           {t("Answer")}
         </button>
-        <button type="button" className="btn btn-sm" disabled={pending} onClick={() => answer({ behavior: "deny", message: "The user didn't answer — decide yourself, or ask in plain words." })}>
+        <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => answer({ behavior: "deny", message: "The user didn't answer — decide yourself, or ask in plain words." })}>
           {t("Skip")}
         </button>
         {more > 0 && <span className="text-xs text-zinc-500">{t("(+{n} more)", { n: more })}</span>}

@@ -31,11 +31,11 @@ export function DayPlan() {
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={ask} disabled={pending} className="rounded-md border border-zinc-200 px-2.5 py-1 text-sm hover:bg-zinc-50 disabled:opacity-60 dark:border-zinc-700 dark:hover:bg-zinc-800">
+        <button type="button" onClick={ask} disabled={pending} aria-busy={!!pending || undefined} className="rounded-md border border-zinc-200 px-2.5 py-1 text-sm hover:bg-zinc-50 disabled:opacity-60 dark:border-zinc-700 dark:hover:bg-zinc-800">
           {pending && !plan ? t("Planning…") : plan ? t("✨ Plan again") : t("✨ Plan my day")}
         </button>
         {plan && plan.blocks.length > 0 && (
-          <button type="button" onClick={apply} disabled={pending} className="rounded-md border border-indigo-300 px-2.5 py-1 text-sm text-indigo-700 hover:bg-indigo-50 disabled:opacity-60 dark:border-indigo-800 dark:text-indigo-300 dark:hover:bg-indigo-950">
+          <button type="button" onClick={apply} disabled={pending} aria-busy={!!pending || undefined} className="rounded-md border border-indigo-300 px-2.5 py-1 text-sm text-indigo-700 hover:bg-indigo-50 disabled:opacity-60 dark:border-indigo-800 dark:text-indigo-300 dark:hover:bg-indigo-950">
             {t("Apply")}
           </button>
         )}

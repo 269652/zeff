@@ -99,7 +99,7 @@ function MetricCard({ m, onChanged, onInsert }: { m: MetricView; onChanged: () =
           type="button"
           className="btn btn-sm"
           aria-pressed={!!m.today}
-          disabled={pending}
+          disabled={pending} aria-busy={!!pending || undefined}
           title={m.today ? t("Shown on Today — click to take it off") : t("Show it in the metrics strip on Today")}
           onClick={() =>
             start(async () => {
@@ -120,7 +120,7 @@ function MetricCard({ m, onChanged, onInsert }: { m: MetricView; onChanged: () =
           <button
             type="button"
             className="btn btn-sm"
-            disabled={pending}
+            disabled={pending} aria-busy={!!pending || undefined}
             onClick={() => {
               if (!confirmAction(t("Remove the metric “{name}”? Formulas and pages that name it show nothing then.", { name: m.label }))) return;
               start(async () => {
@@ -171,7 +171,7 @@ function MetricCard({ m, onChanged, onInsert }: { m: MetricView; onChanged: () =
             <button type="button" className="btn btn-sm" onClick={() => setEditing(false)}>
               {t("Cancel")}
             </button>
-            <button type="button" className="btn btn-sm btn-primary" disabled={pending} onClick={save}>
+            <button type="button" className="btn btn-sm btn-primary" disabled={pending} aria-busy={!!pending || undefined} onClick={save}>
               {t("Save")}
             </button>
           </div>
@@ -237,7 +237,7 @@ export function MetricsBoard({ initial }: { initial: MetricView[] }) {
           <button
             type="button"
             className="btn btn-primary btn-sm"
-            disabled={pending || !draft.name.trim() || !draft.formula.trim()}
+            disabled={pending || !draft.name.trim() || !draft.formula.trim()} aria-busy={!!pending || undefined}
             onClick={() =>
               start(async () => {
                 const r = await defineMetricAction(draft);

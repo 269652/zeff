@@ -37,10 +37,10 @@ export function ChatReply({ rowId, conv, channel, chat, onSent, bar = false }: {
   };
   const buttons = (
     <>
-      <button type="button" className="btn btn-sm" disabled={busy} title={t("Draft with AI")} onClick={() => void draft()}>
+      <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} title={t("Draft with AI")} onClick={() => void draft()}>
         ✨
       </button>
-      <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !text.trim()}>
+      <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !text.trim()} aria-busy={!!busy || undefined}>
         {busy ? "…" : t("Send")}
       </button>
     </>

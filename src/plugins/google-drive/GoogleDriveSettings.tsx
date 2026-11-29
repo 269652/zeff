@@ -93,7 +93,7 @@ export function GoogleDriveSettings({ s, steps, error, justConnected, redirectUr
             <input id="gd-client-secret" type="password" className="input font-mono text-xs" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder={s.hasSecret ? t("saved — type a new one to change it") : ""} autoComplete="new-password" />
           </div>
         </div>
-        <button className="btn btn-primary" disabled={pending || !clientId.trim()} onClick={() => run(() => saveDriveClientAction({ clientId, clientSecret: secret }), () => setSecret(""))}>
+        <button className="btn btn-primary" disabled={pending || !clientId.trim()} aria-busy={!!pending || undefined} onClick={() => run(() => saveDriveClientAction({ clientId, clientSecret: secret }), () => setSecret(""))}>
           {t("Save the client")}
         </button>
       </section>
@@ -114,7 +114,7 @@ export function GoogleDriveSettings({ s, steps, error, justConnected, redirectUr
               <a className="btn" href="/api/google-drive/connect">
                 {t("Connect again")}
               </a>
-              <button className="btn btn-danger" disabled={pending} onClick={() => run(() => disconnectDriveAction())}>
+              <button className="btn btn-danger" disabled={pending} aria-busy={!!pending || undefined} onClick={() => run(() => disconnectDriveAction())}>
                 {t("Disconnect")}
               </button>
             </div>
@@ -163,7 +163,7 @@ export function GoogleDriveSettings({ s, steps, error, justConnected, redirectUr
             <span className="block text-xs text-zinc-500">{t("A backup is your whole database — without a password anyone with the file can read it. Off: they stay here.")}</span>
           </span>
         </label>
-        <button className="btn btn-primary" disabled={pending} onClick={() => run(() => saveDriveSettingsAction({ folderName, mirrorBackupRetention: mirror, uploadUnencrypted: unencrypted, pullDocuments: pull }))}>
+        <button className="btn btn-primary" disabled={pending} aria-busy={!!pending || undefined} onClick={() => run(() => saveDriveSettingsAction({ folderName, mirrorBackupRetention: mirror, uploadUnencrypted: unencrypted, pullDocuments: pull }))}>
           {t("Save")}
         </button>
       </section>
@@ -182,7 +182,7 @@ export function GoogleDriveSettings({ s, steps, error, justConnected, redirectUr
                   {st.key === "drivedocs" ? ` · ${t("{n} in Drive", { n: s.documentsInDrive })}` : ` · ${t("{n} in Drive", { n: s.backupsInDrive })}`}
                 </span>
                 {st.on ? (
-                  <button className="btn btn-sm ml-auto" disabled={pending || !s.connected} onClick={() => run(() => syncDriveNowAction(st.key))}>
+                  <button className="btn btn-sm ml-auto" disabled={pending || !s.connected} aria-busy={!!pending || undefined} onClick={() => run(() => syncDriveNowAction(st.key))}>
                     {t("Sync now")}
                   </button>
                 ) : (

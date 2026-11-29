@@ -64,7 +64,7 @@ export function InstallPrereq({ id, label }: { id: string; label?: string }) {
       <button
         type="button"
         className="btn btn-sm btn-primary"
-        disabled={pending || running}
+        disabled={pending || running} aria-busy={!!pending || undefined}
         onClick={() =>
           start(async () => {
             const r = await installPrerequisiteAction(id);

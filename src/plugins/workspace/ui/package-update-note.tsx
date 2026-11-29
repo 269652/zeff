@@ -67,10 +67,10 @@ export function PackageUpdateNote({ dbId, reload }: { /** A page of the app (its
         <b>✨ {t("A new version of {name} is there", { name: u.name })}</b>
         <div className="text-xs">{t("Version {from} → {to}. Your own entries stay as they are.", { from: u.from, to: u.to })}</div>
       </div>
-      <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void bring()}>
+      <button type="button" className="btn btn-sm btn-primary" disabled={busy} aria-busy={!!busy || undefined} onClick={() => void bring()}>
         {busy ? t("Updating …") : t("Update now")}
       </button>
-      <button type="button" className="btn btn-sm" disabled={busy} onClick={later}>
+      <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={later}>
         {t("Later")}
       </button>
     </div>

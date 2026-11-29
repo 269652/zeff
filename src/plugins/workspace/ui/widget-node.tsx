@@ -146,7 +146,7 @@ function ItemRow({ item, busy, act }: { item: WidgetItem; busy: boolean; act: (a
               <button
                 key={a.id}
                 type="button"
-                disabled={busy}
+                disabled={busy} aria-busy={!!busy || undefined}
                 title={a.label}
                 aria-label={a.label}
                 onClick={() => act(a.id, item.id)}

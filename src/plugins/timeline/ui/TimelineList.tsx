@@ -95,7 +95,7 @@ export function TimelineList({ entity, row, limit = 30, filters = true, sources:
       )}
       {error ? <p className="text-sm text-red-600">{error}</p> : events === null ? <p className="text-sm text-zinc-400">…</p> : <TimelineView events={events} lastSeen={lastSeen ?? null} compact={compact} />}
       {more && events && (
-        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void load({ at: events[events.length - 1].at, id: events[events.length - 1].id })}>
+        <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={() => void load({ at: events[events.length - 1].at, id: events[events.length - 1].id })}>
           {busy ? "…" : t("Older")}
         </button>
       )}

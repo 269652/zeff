@@ -93,13 +93,13 @@ export function CalendarWeek({
             : t("{n} meetings ticked · {hours} h — imports up to today", { n: toImport.length, hours: formatHours(hours) })}
         </span>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className="btn btn-sm" onClick={() => setSelected(defaults())} disabled={pending}>
+          <button type="button" className="btn btn-sm" onClick={() => setSelected(defaults())} disabled={pending} aria-busy={!!pending || undefined}>
             {t("Reset")}
           </button>
-          <button type="button" className="btn btn-sm" onClick={() => setSelected(new Set())} disabled={pending}>
+          <button type="button" className="btn btn-sm" onClick={() => setSelected(new Set())} disabled={pending} aria-busy={!!pending || undefined}>
             {t("None")}
           </button>
-          <button type="button" className="btn btn-primary btn-sm" onClick={importSelected} disabled={pending || toImport.length === 0}>
+          <button type="button" className="btn btn-primary btn-sm" onClick={importSelected} disabled={pending || toImport.length === 0} aria-busy={!!pending || undefined}>
             {pending ? t("Importing…") : toImport.length === 1 ? t("Import 1 meeting") : t("Import {n} meetings", { n: toImport.length })}
           </button>
         </div>

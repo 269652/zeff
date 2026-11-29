@@ -92,7 +92,7 @@ export function ContextStepForm({ step, prefs, installed, prompt = null }: { ste
       </label>
       )}
       <div className="flex items-center gap-2">
-        <button type="button" className="btn btn-sm btn-primary" disabled={pending || !dirty} onClick={() => save({ numbers, extra })}>
+        <button type="button" className="btn btn-sm btn-primary" disabled={pending || !dirty} aria-busy={!!pending || undefined} onClick={() => save({ numbers, extra })}>
           {pending ? t("Saving…") : t("Save")}
         </button>
         {dirty && <span className="text-xs text-amber-600 dark:text-amber-400">{t("Not saved")}</span>}

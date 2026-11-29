@@ -32,7 +32,7 @@ export function TemplatePreview({ preview: p, places }: { preview: Preview; plac
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/50 dark:text-amber-200" data-builtin-bar>
         <span className="flex-1">🔒 {t("Built-in template — read only")}</span>
-        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void go(duplicateTemplateAction(p.key))}>
+        <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={() => void go(duplicateTemplateAction(p.key))}>
           ⧉ {t("Duplicate as my template")}
         </button>
         <select className="input w-auto py-1 text-sm" aria-label={t("Where")} value={where} onChange={(e) => setWhere(e.target.value)}>
@@ -44,7 +44,7 @@ export function TemplatePreview({ preview: p, places }: { preview: Preview; plac
             </option>
           ))}
         </select>
-        <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void go(createPageAction({ templateKey: p.key, parentId: where ? Number(where) : null }))}>
+        <button type="button" className="btn btn-sm btn-primary" disabled={busy} aria-busy={!!busy || undefined} onClick={() => void go(createPageAction({ templateKey: p.key, parentId: where ? Number(where) : null }))}>
           {t("Use")}
         </button>
       </div>

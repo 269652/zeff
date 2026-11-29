@@ -23,7 +23,7 @@ export function FailedRun({ runId, error, text }: { runId: number; error: string
           <button
             type="button"
             className="btn btn-sm btn-primary"
-            disabled={pending}
+            disabled={pending} aria-busy={!!pending || undefined}
             onClick={() =>
               start(async () => {
                 const r = await chatSendAction({ text, runId }).catch((e: unknown) => ({ ok: false as const, error: String(e) }));

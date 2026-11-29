@@ -24,7 +24,7 @@ export function SignalButton({ run, label, busy, title, primary = false }: { run
     });
   return (
     <span className="flex flex-wrap items-center gap-2">
-      <button type="button" className={`btn btn-sm ${primary ? "btn-primary" : ""}`} disabled={pending} onClick={click} title={title}>
+      <button type="button" className={`btn btn-sm ${primary ? "btn-primary" : ""}`} disabled={pending} aria-busy={!!pending || undefined} onClick={click} title={title}>
         {pending ? busy : label}
       </button>
       {result && !pending && <span className="text-xs text-zinc-500">{result}</span>}

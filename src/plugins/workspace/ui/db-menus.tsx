@@ -618,7 +618,7 @@ export function SchemaModal({ schema, data, dbId, databases, onSave, onClose }: 
           <button
             type="button"
             className="btn btn-primary btn-sm"
-            disabled={busy}
+            disabled={busy} aria-busy={!!busy || undefined}
             onClick={async () => {
               const bad = draft.properties.find((p) => (p.type === "formula" && p.formula && checkFormula(p.formula)) || (p.auto?.formula && checkFormula(p.auto.formula)));
               if (bad) return setErr(t("The formula of “{name}” has an error.", { name: bad.name }));

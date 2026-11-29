@@ -175,7 +175,7 @@ function NewNote(p: PartProps) {
           <button type="button" className="btn btn-sm" onClick={close}>
             {t("Cancel")}
           </button>
-          <button className="btn btn-primary btn-sm" disabled={busy || !title.trim()}>
+          <button className="btn btn-primary btn-sm" disabled={busy || !title.trim()} aria-busy={!!busy || undefined}>
             {t("Add note")}
           </button>
         </div>

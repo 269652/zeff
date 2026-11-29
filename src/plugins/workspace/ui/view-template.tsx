@@ -317,6 +317,28 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
   }, [r.nodes]);
   const handlersRef = useRef(handlers);
   const runRef = useRef<(a: Record<string, string>) => Promise<void>>(async () => undefined);
+  // Buttons that wait for the server (run, do, say …): shown as working at once and not pressable again until through.
+  // lock="name" ties buttons together (the four grades of a card: one press, the others wait).
+  const [working, setWorking] = useState<ReadonlySet<string>>(new Set());
+  const workingRef = useRef<Set<string>>(new Set());
+  const lockOf = (a: Record<string, string>): string | null => {
+    const act = a.action || (a.run ? "run" : a.do ? "do" : "");
+    if (!["run", "do", "say", "transition", "assistant"].includes(act)) return null;
+    return a.lock ? `lock:${a.lock}` : `${act}|${a.run ?? a.do ?? a.transition ?? a.text ?? ""}|${a.with ?? ""}|${a.row ?? ""}`;
+  };
+  const pressLocked = async (a: Record<string, string>): Promise<void> => {
+    const k = lockOf(a);
+    if (!k) return void (await runRef.current(a));
+    if (workingRef.current.has(k)) return;
+    workingRef.current.add(k);
+    setWorking(new Set(workingRef.current));
+    try {
+      await runRef.current(a);
+    } finally {
+      workingRef.current.delete(k);
+      setWorking(new Set(workingRef.current));
+    }
+  };
   useEffect(() => {
     const keyed = handlers.filter((h) => h.a.keys);
     if (!keyed.length) return;
@@ -628,6 +650,13 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
           </div>
         );
       }
+      case "stick":
+        // (a side column's upper part: it stays at the top while the page scrolls and covers what scrolls under it — the page's own background behind it)
+        return (
+          <div key={key} className="z-10 bg-background pb-3 lg:sticky" style={{ top: (Number(a.top) || 0) * 4 }}>
+            {kids(n.c)}
+          </div>
+        );
       case "grid":
         // (masonry: the cells in columns of their own, each cell in the shortest — CSS columns balance the heights)
         if (a.masonry === "true") {
@@ -1226,12 +1255,13 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
           <button
             key={key}
             type="button"
-            disabled={a.disabled === "true"}
+            disabled={a.disabled === "true" || (lockOf(a) !== null && working.has(lockOf(a)!))}
+            aria-busy={lockOf(a) !== null && working.has(lockOf(a)!) ? true : undefined}
             title={a.tip || (a.keys ? `${a.label ?? a.action} (${a.keys})` : undefined)}
             aria-keyshortcuts={a.keys || undefined}
             aria-label={(sign || a.variant === "send") && a.tip ? a.tip : undefined}
-            className={`${a.size === "md" ? variant.replace(" btn-sm", "").replace("btn-sm ", "") : variant} ${sign ? "min-w-7 justify-center" : ""} ${a.wide === "true" ? "w-full justify-center" : ""} ${a.print === "true" ? "" : "print:hidden"} ${a.action === "print" ? "max-sm:hidden" : ""}`}
-            onClick={(e) => (e.stopPropagation(), void run(a))}
+            className={`${a.size === "md" ? variant.replace(" btn-sm", "").replace("btn-sm ", "") : variant} ${sign ? "min-w-7 justify-center" : ""} ${a.wide === "true" ? "w-full justify-center" : ""} ${lockOf(a) !== null && working.has(lockOf(a)!) ? "cursor-wait" : ""} ${a.print === "true" ? "" : "print:hidden"} ${a.action === "print" ? "max-sm:hidden" : ""}`}
+            onClick={(e) => (e.stopPropagation(), void pressLocked(a))}
           >
             {a.variant === "send" ? (
               a.icon === "stop" ? (
@@ -1896,7 +1926,7 @@ Repair its template (workspace_database_schema to read it, workspace_view_templa
           ))}
         </ul>
       </details>
-      <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void fix()}>
+      <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={() => void fix()}>
         {busy ? t("The AI is on it …") : `✨ ${t("Repair with the AI")}`}
       </button>
     </div>

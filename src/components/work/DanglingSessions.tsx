@@ -53,7 +53,7 @@ export function DanglingSessions({ waiting = false, className = "", action }: { 
             {list.map((d) => `${d.ref} (${d.why})`).join(", ")}
           </p>
           <div>
-            <button type="button" className="btn btn-sm btn-primary" disabled={pending} onClick={kill}>
+            <button type="button" className="btn btn-sm btn-primary" disabled={pending} aria-busy={!!pending || undefined} onClick={kill}>
               {pending ? t("Ending …") : t("Kill all dangling sessions")}
             </button>
           </div>

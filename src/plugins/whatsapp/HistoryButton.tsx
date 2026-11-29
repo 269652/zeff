@@ -30,7 +30,7 @@ export function HistoryButton({ chat }: { chat: string }) {
   };
   return (
     <span className="flex flex-wrap items-center gap-2">
-      <button type="button" className="btn btn-sm" disabled={pending} onClick={run} title={t("All messages of this chat since the beginning — for the knowledge")}>
+      <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={run} title={t("All messages of this chat since the beginning — for the knowledge")}>
         {pending ? t("Loading the history … (can take minutes)") : t("Load the whole history")}
       </button>
       {result && !pending && <span className="text-xs text-zinc-500">{result}</span>}

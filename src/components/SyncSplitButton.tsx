@@ -82,7 +82,7 @@ export function SyncSplitButton({ sources }: { sources: SyncSource[] }) {
             <div key={s.key} className="space-y-1 px-3 py-2.5 text-sm">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-medium">{s.label}</span>
-                <button type="button" className="btn btn-sm" disabled={pending} onClick={() => run([s])}>
+                <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => run([s])}>
                   {pending && running === s.key ? t("Syncing…") : t("Now")}
                 </button>
               </div>

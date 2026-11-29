@@ -105,7 +105,7 @@ export function CapturePage() {
           </button>
         ))}
       </div>
-      <button type="button" className="btn btn-primary w-full py-3 text-base" disabled={busy} onClick={send}>
+      <button type="button" className="btn btn-primary w-full py-3 text-base" disabled={busy} aria-busy={!!busy || undefined} onClick={send}>
         {busy ? "…" : t("Save")}
       </button>
       {msg && <p role="status" className="text-sm text-zinc-500">{msg}</p>}

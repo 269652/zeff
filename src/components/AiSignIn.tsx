@@ -46,7 +46,7 @@ export function AiSignIn({ provider }: { provider: string }) {
       <button
         type="button"
         className="btn btn-sm"
-        disabled={pending || running}
+        disabled={pending || running} aria-busy={!!pending || undefined}
         onClick={() =>
           start(async () => {
             const r = await aiLoginAction(provider);

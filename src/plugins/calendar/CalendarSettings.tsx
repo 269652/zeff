@@ -101,7 +101,7 @@ export function CalendarSettings({
                     <button
                       type="button"
                       className="btn btn-sm text-red-600 dark:text-red-400"
-                      disabled={pending}
+                      disabled={pending} aria-busy={!!pending || undefined}
                       onClick={() => {
                         if (confirmAction(t("Delete the calendar “{name}” with all its events?", { name: c.name }))) start(async () => void done(await deleteCalendarAction(c.id)));
                       }}
@@ -133,7 +133,7 @@ export function CalendarSettings({
               >
                 <input className="input min-w-0 flex-1 basis-40" aria-label={t("New calendar name")} placeholder={t("New calendar, e.g. Personal")} value={fresh.name} onChange={(e) => setFresh({ ...fresh, name: e.target.value })} />
                 <Colors value={fresh.color} onChange={(color) => setFresh({ ...fresh, color })} />
-                <button type="submit" className="btn btn-primary btn-sm" disabled={pending || !fresh.name.trim()}>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={pending || !fresh.name.trim()} aria-busy={!!pending || undefined}>
                   {t("Create")}
                 </button>
               </form>
@@ -182,10 +182,10 @@ export function CalendarSettings({
                   <span className="block text-xs text-zinc-500">{t("Months back")}</span>
                   <input type="number" min={0} max={24} className="input w-20" value={g.pastMonths} onChange={(e) => setG({ ...g, pastMonths: Number(e.target.value) })} />
                 </label>
-                <button type="button" className="btn btn-sm" disabled={pending} onClick={() => start(async () => void done(await saveGoogleCalendarSettingsAction(g)))}>
+                <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => start(async () => void done(await saveGoogleCalendarSettingsAction(g)))}>
                   {t("Save")}
                 </button>
-                <button type="button" className="btn btn-primary btn-sm" disabled={pending} onClick={() => start(async () => void done(await syncCalendarsAction()))}>
+                <button type="button" className="btn btn-primary btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => start(async () => void done(await syncCalendarsAction()))}>
                   {pending ? t("Reading …") : t("Sync now")}
                 </button>
                 <span className="text-xs text-zinc-500">
@@ -216,7 +216,7 @@ export function CalendarSettings({
               aria-label={t("Days ahead")}
             />
             <span>{t("days ahead (1–30)")}</span>
-            <button type="button" className="btn" disabled={pending} onClick={() => start(async () => void done(await saveTodoDaysAction(days)))}>
+            <button type="button" className="btn" disabled={pending} aria-busy={!!pending || undefined} onClick={() => start(async () => void done(await saveTodoDaysAction(days)))}>
               {t("Save")}
             </button>
           </label>

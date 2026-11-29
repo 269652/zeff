@@ -11,7 +11,7 @@ export function DemoButton({ to, label, className }: { to: "demo" | "own"; label
     <button
       type="button"
       className={className}
-      disabled={pending}
+      disabled={pending} aria-busy={!!pending || undefined}
       onClick={() =>
         start(async () => {
           const r = await (to === "demo" ? startDemoAction() : leaveDemoAction());

@@ -37,7 +37,7 @@ export function TodayTodo({ id, todoRef, text, when, overdue }: { id: number; to
       <Link href={`/t/${id}`} className="shrink-0 font-mono text-xs text-zinc-400 hover:underline">
         {todoRef}
       </Link>
-      <button type="button" disabled={pending} onClick={() => set("dismissed")} aria-label={t("Dismiss")} title={t("Dismiss — not to be done")} className="shrink-0 text-xs text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200">
+      <button type="button" disabled={pending} aria-busy={!!pending || undefined} onClick={() => set("dismissed")} aria-label={t("Dismiss")} title={t("Dismiss — not to be done")} className="shrink-0 text-xs text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200">
         ✕
       </button>
     </li>

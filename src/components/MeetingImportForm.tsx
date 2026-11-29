@@ -222,7 +222,7 @@ export function MeetingImportForm({
             hours: Math.round(selectedHours * 100) / 100,
           })}
         </p>
-        <button type="submit" className="btn btn-primary" disabled={pending || selectedRows.length === 0}>
+        <button type="submit" className="btn btn-primary" disabled={pending || selectedRows.length === 0} aria-busy={!!pending || undefined}>
           {pending
             ? t("Booking…")
             : selectedRows.length === 1

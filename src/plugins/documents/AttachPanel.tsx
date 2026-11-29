@@ -77,7 +77,7 @@ export function AttachPanel({ todoId, onClose }: { todoId: number; onClose: () =
     >
       <div className="flex flex-wrap items-center gap-2">
         <input autoFocus className="input min-w-0 flex-1 basis-48 text-sm" aria-label={t("Search documents")} placeholder={t("Search the documents …")} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Escape" && onClose()} />
-        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => input.current?.click()}>
+        <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={() => input.current?.click()}>
           {busy ? t("Uploading …") : t("Upload new …")}
         </button>
         <input ref={input} type="file" multiple className="hidden" aria-hidden tabIndex={-1} onChange={(e) => void take([...(e.target.files ?? [])])} />
@@ -103,7 +103,7 @@ export function AttachPanel({ todoId, onClose }: { todoId: number; onClose: () =
                 </span>
                 <span className="line-clamp-2 text-xs text-zinc-500">{d.status === "ready" ? d.abstract : d.error || t("being read …")}</span>
               </span>
-              <button type="button" className="btn btn-sm shrink-0" disabled={pending} onClick={() => attach(d)}>
+              <button type="button" className="btn btn-sm shrink-0" disabled={pending} aria-busy={!!pending || undefined} onClick={() => attach(d)}>
                 {t("Attach")}
               </button>
             </li>

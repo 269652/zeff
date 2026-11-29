@@ -19,7 +19,7 @@ export function ExtToggle({ id, name, enabled, permissions }: { id: string; name
     <button
       type="button"
       className={`btn btn-sm ${enabled ? "" : "btn-primary"}`}
-      disabled={pending}
+      disabled={pending} aria-busy={!!pending || undefined}
       onClick={() => {
         if (!enabled) {
           const list = permissions.length ? permissions.map((p) => `• ${p}`).join("\n") : t("(nothing special)");

@@ -86,7 +86,7 @@ export function BoardLageButton({ state }: { state: NonNullable<RichBoard["board
       <button
         type="button"
         className="btn btn-primary btn-sm whitespace-nowrap"
-        disabled={running}
+        disabled={running} aria-busy={!!running || undefined}
         onClick={() =>
           start(async () => {
             const r = await startBoardLageAction({ all });

@@ -36,7 +36,7 @@ export function SubmitButton({
   return (
     <button
       type="submit"
-      disabled={pending}
+      disabled={pending} aria-busy={!!pending || undefined}
       className={className}
       name={name}
       value={value}

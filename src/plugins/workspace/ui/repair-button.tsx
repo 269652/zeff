@@ -19,7 +19,7 @@ export function RepairButton({ request, pageId, label, className, onDone }: { re
     <button
       type="button"
       className={className ?? "btn btn-sm"}
-      disabled={busy}
+      disabled={busy} aria-busy={!!busy || undefined}
       title={t("The Workspace assistant looks for what is wrong, repairs it and tells you what it did")}
       onClick={async () => {
         setBusy(true);

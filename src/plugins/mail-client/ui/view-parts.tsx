@@ -75,7 +75,7 @@ function ArchivePart(p: PartProps) {
     toast(t("Archived."));
   };
   return (
-    <button type="button" className="btn btn-sm print:hidden" disabled={busy} onClick={() => void archive()} title={t("Out of the inbox — on the mail server too")}>
+    <button type="button" className="btn btn-sm print:hidden" disabled={busy} aria-busy={!!busy || undefined} onClick={() => void archive()} title={t("Out of the inbox — on the mail server too")}>
       🗄 {busy ? t("Archiving …") : t("Archive")}
     </button>
   );
@@ -97,7 +97,7 @@ function ArchiveReadPart(p: PartProps) {
     toast(r.failed.length ? r.failed.join(" · ") : t("{n} archived.", { n: r.archived }), { tone: r.failed.length ? "error" : "ok" });
   };
   return (
-    <button type="button" className="rounded px-1.5 py-0.5 text-xs text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 print:hidden dark:hover:bg-zinc-800" disabled={busy} onClick={() => void go()}>
+    <button type="button" className="rounded px-1.5 py-0.5 text-xs text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 print:hidden dark:hover:bg-zinc-800" disabled={busy} aria-busy={!!busy || undefined} onClick={() => void go()}>
       {busy ? t("Archiving …") : t("Archive read")}
     </button>
   );

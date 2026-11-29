@@ -145,7 +145,7 @@ export function NewApp({ onMade }: { onMade: (dbId: number) => void }) {
           </button>
         ))}
       </div>
-      <button type="button" className="btn btn-primary" disabled={busy || !title.trim()} onClick={() => void make()}>
+      <button type="button" className="btn btn-primary" disabled={busy || !title.trim()} aria-busy={!!busy || undefined} onClick={() => void make()}>
         {busy ? t("Working …") : t("Make it")}
       </button>
     </div>

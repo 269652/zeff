@@ -67,7 +67,7 @@ export function KnowPanel({ event, occurrence, row, refs, title, compact = false
       <h3 className="flex items-center justify-between gap-2 text-xs font-semibold tracking-wide text-amber-800 uppercase dark:text-amber-300">
         <span>💡 {title ?? t("What you should know")}</span>
         {a.canSummarize && !briefEmpty(b) && (
-          <button type="button" className="btn btn-sm normal-case" disabled={busy} onClick={() => void summarize(!!s?.current)} title={t("The AI sums up what is below in a few points — again only when something changed")}>
+          <button type="button" className="btn btn-sm normal-case" disabled={busy} aria-busy={!!busy || undefined} onClick={() => void summarize(!!s?.current)} title={t("The AI sums up what is below in a few points — again only when something changed")}>
             {busy ? "…" : s?.current ? t("Sum up again") : t("Sum up")}
           </button>
         )}

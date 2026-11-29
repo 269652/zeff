@@ -20,7 +20,7 @@ export function StuckRun({ runId }: { runId: number }) {
       <button
         type="button"
         className="btn btn-sm"
-        disabled={pending}
+        disabled={pending} aria-busy={!!pending || undefined}
         onClick={() =>
           start(async () => {
             const r = await cancelWorkAction(runId);

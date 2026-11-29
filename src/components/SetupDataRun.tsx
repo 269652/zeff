@@ -50,11 +50,11 @@ export function SetupDataRun({ next }: { next: string }) {
     <section className="card space-y-3 p-4 text-sm">
       <div className="flex flex-wrap items-center gap-3">
         {running ? (
-          <button type="button" className="btn btn-sm text-red-600 dark:text-red-400" disabled={pending} onClick={() => start(async () => void (await stopSyncAllAction()))}>
+          <button type="button" className="btn btn-sm text-red-600 dark:text-red-400" disabled={pending} aria-busy={!!pending || undefined} onClick={() => start(async () => void (await stopSyncAllAction()))}>
             {t("Cancel")}
           </button>
         ) : (
-          <button type="button" className="btn btn-primary btn-sm" disabled={pending || !data} onClick={go}>
+          <button type="button" className="btn btn-primary btn-sm" disabled={pending || !data} aria-busy={!!pending || undefined} onClick={go}>
             {finished ? t("Once more") : t("Fetch everything and run the AI steps")}
           </button>
         )}

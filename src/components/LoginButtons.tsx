@@ -31,12 +31,12 @@ export function LoginButtons({ service, label, checkable, href, credentials }: {
   return (
     <div className="flex shrink-0 gap-2">
       {checkable && (
-        <button type="button" className="btn btn-sm" disabled={pending} onClick={() => act(() => checkLoginAction(service))} title={t("Asks {service} in the automation Chrome whether you are signed in — opens nothing", { service: label })}>
+        <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => act(() => checkLoginAction(service))} title={t("Asks {service} in the automation Chrome whether you are signed in — opens nothing", { service: label })}>
           {pending ? "…" : t("Check")}
         </button>
       )}
       {credentials && (
-        <button type="button" className="btn btn-sm" disabled={pending} onClick={() => act(() => signInWithCredentialsAction(service))} title={t("Signs in by itself with the login saved on Settings → Secrets")}>
+        <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => act(() => signInWithCredentialsAction(service))} title={t("Signs in by itself with the login saved on Settings → Secrets")}>
           {pending ? "…" : t("Sign in with credentials")}
         </button>
       )}
@@ -48,7 +48,7 @@ export function LoginButtons({ service, label, checkable, href, credentials }: {
       <button
         type="button"
         className="btn btn-sm btn-primary"
-        disabled={pending}
+        disabled={pending} aria-busy={!!pending || undefined}
         onClick={() => act(() => openServiceLoginAction(service))}
         title={t("Brings {service} to the front in the automation Chrome (opens it, starts Chrome if needed) — you sign in there yourself", { service: label })}
       >
@@ -64,7 +64,7 @@ export function OpenAllSignInsButton() {
   const t = useT();
   const [pending, act] = useAct();
   return (
-    <button type="button" className="btn btn-sm btn-primary" disabled={pending} onClick={() => act(openAllSignInsAction)} title={t("Opens the sign-in page of every service that isn't signed in yet, each in its own tab — you sign in yourself")}>
+    <button type="button" className="btn btn-sm btn-primary" disabled={pending} aria-busy={!!pending || undefined} onClick={() => act(openAllSignInsAction)} title={t("Opens the sign-in page of every service that isn't signed in yet, each in its own tab — you sign in yourself")}>
       {pending ? t("Opening …") : t("Open all sign-in pages")}
     </button>
   );
@@ -75,7 +75,7 @@ export function CheckAllLoginsButton() {
   const t = useT();
   const [pending, act] = useAct();
   return (
-    <button type="button" className="btn btn-sm" disabled={pending} onClick={() => act(checkAllLoginsAction)}>
+    <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => act(checkAllLoginsAction)}>
       {pending ? t("Checking…") : t("Check all")}
     </button>
   );

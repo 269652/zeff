@@ -102,7 +102,7 @@ export function GitlabConnection({ s, error, justConnected, redirectUri }: { s: 
       )}
 
       <div className="flex flex-wrap items-center gap-2">
-        <button className="btn btn-primary" disabled={pending || saved} onClick={save}>
+        <button className="btn btn-primary" disabled={pending || saved} aria-busy={!!pending || undefined} onClick={save}>
           {t("Save")}
         </button>
         {driver === "api" && s.driver === "api" && saved && authKind === "oauth" && !s.connected && (
@@ -112,7 +112,7 @@ export function GitlabConnection({ s, error, justConnected, redirectUri }: { s: 
         )}
         {driver === "api" && s.driver === "api" && saved && s.connected && (
           <>
-            <button className="btn" disabled={pending} onClick={() => run(() => testGitlabApiAction())}>
+            <button className="btn" disabled={pending} aria-busy={!!pending || undefined} onClick={() => run(() => testGitlabApiAction())}>
               {t("Test")}
             </button>
             {authKind === "oauth" && (
@@ -120,7 +120,7 @@ export function GitlabConnection({ s, error, justConnected, redirectUri }: { s: 
                 {t("Connect again")}
               </a>
             )}
-            <button className="btn btn-danger" disabled={pending} onClick={() => run(() => disconnectGitlabAction())}>
+            <button className="btn btn-danger" disabled={pending} aria-busy={!!pending || undefined} onClick={() => run(() => disconnectGitlabAction())}>
               {t("Disconnect")}
             </button>
           </>

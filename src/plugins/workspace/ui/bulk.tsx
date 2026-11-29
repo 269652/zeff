@@ -133,7 +133,7 @@ export function BulkBar({ ids, schema, dbId, onChanged, onClear, onHide }: { ids
         {(close) => (
           <div className="max-h-72 w-64 overflow-y-auto p-1">
             {databases.map((d) => (
-              <button key={d.id} type="button" disabled={busy} className="block w-full truncate rounded px-2 py-1.5 text-left text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800" onClick={() => void move(d, close)}>
+              <button key={d.id} type="button" disabled={busy} aria-busy={!!busy || undefined} className="block w-full truncate rounded px-2 py-1.5 text-left text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800" onClick={() => void move(d, close)}>
                 🗂 {d.title || t("Untitled")}
               </button>
             ))}
@@ -143,11 +143,11 @@ export function BulkBar({ ids, schema, dbId, onChanged, onClear, onHide }: { ids
       </Dropdown>
       {onHide && (
         // All picked hidden already: shown again; else hidden.
-        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onHide(!ids.every((id) => schema.hiddenRows?.includes(id)))}>
+        <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={() => onHide(!ids.every((id) => schema.hiddenRows?.includes(id)))}>
           {ids.every((id) => schema.hiddenRows?.includes(id)) ? `👁 ${t("Show again")}` : `🙈 ${t("Hide rows")}`}
         </button>
       )}
-      <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => void trash()}>
+      <button type="button" className="btn btn-sm btn-danger" disabled={busy} aria-busy={!!busy || undefined} onClick={() => void trash()}>
         🗑 {t("Delete")}
       </button>
       <span className="flex-1" />

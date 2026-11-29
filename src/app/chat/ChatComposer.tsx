@@ -38,7 +38,7 @@ export function ChatComposer({ runId, placeholder, suggestions = [], stay = fals
       {suggestions.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {suggestions.map((s) => (
-            <button key={s} type="button" className="btn btn-sm text-left" disabled={pending} onClick={() => send(s)}>
+            <button key={s} type="button" className="btn btn-sm text-left" disabled={pending} aria-busy={!!pending || undefined} onClick={() => send(s)}>
               {s}
             </button>
           ))}
@@ -71,7 +71,7 @@ export function ChatComposer({ runId, placeholder, suggestions = [], stay = fals
           disabled={pending}
           className="min-h-11 flex-1 resize-none rounded-xl border border-zinc-300 bg-white px-3 py-2.5 text-[15px] focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900"
         />
-        <button type="submit" className="btn btn-primary min-h-11 px-4" disabled={pending || !text.trim()}>
+        <button type="submit" className="btn btn-primary min-h-11 px-4" disabled={pending || !text.trim()} aria-busy={!!pending || undefined}>
           {pending ? t("Sending …") : t("Send")}
         </button>
       </form>

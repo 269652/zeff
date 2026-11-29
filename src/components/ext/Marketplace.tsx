@@ -560,7 +560,7 @@ function SourcesList({ view, t, busy, run }: { view: MarketView; t: T; busy: boo
                 }}
               >
                 <input className="input py-0.5 text-xs" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder={t("Token (empty: none)")} aria-label={t("Token")} />
-                <button type="submit" className="btn btn-sm" disabled={busy}>
+                <button type="submit" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined}>
                   {t("Save")}
                 </button>
               </form>

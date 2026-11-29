@@ -174,7 +174,7 @@ function Editor({ block, onChanged, onGone, openFlow }: { block: BlockDef; onCha
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn btn-primary" disabled={busy || !dirty} onClick={() => void save()}>
+        <button type="button" className="btn btn-primary" disabled={busy || !dirty} aria-busy={!!busy || undefined} onClick={() => void save()}>
           {t("Save")}
         </button>
         <button type="button" className="btn" disabled={!dirty} onClick={() => (setDef(block), setProblems(null))}>
@@ -335,7 +335,7 @@ function NewBlock({ onMade }: { onMade: (name: string) => void }) {
         ))}
       </div>
       {kind === "widget" && <textarea className="input h-24" placeholder={t("A calculator for …")} value={ask} onChange={(e) => setAsk(e.target.value)} />}
-      <button type="button" className="btn btn-primary" disabled={busy || !nameOk(name) || (kind === "widget" && !ask.trim())} onClick={() => void make()}>
+      <button type="button" className="btn btn-primary" disabled={busy || !nameOk(name) || (kind === "widget" && !ask.trim())} aria-busy={!!busy || undefined} onClick={() => void make()}>
         {busy ? t("Working…") : t("Make it")}
       </button>
     </div>

@@ -95,7 +95,7 @@ export function AssignToMe({ rowId, assignee, jiraMe = [] }: { rowId: number; as
     <button
       type="button"
       className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-indigo-700 hover:bg-indigo-50 disabled:opacity-50 dark:text-indigo-300 dark:hover:bg-indigo-950/50"
-      disabled={busy}
+      disabled={busy} aria-busy={!!busy || undefined}
       title={t("Assign this ticket to you — in Jira and here")}
       onClick={async (e) => {
         e.stopPropagation();

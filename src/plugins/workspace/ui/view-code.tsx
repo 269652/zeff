@@ -153,7 +153,7 @@ export function ViewCode({ view, dbId, meta, draft, setDraft, errors, onSave, on
                 </label>
               )}
               <span className="flex-1" />
-              <button className="btn btn-primary btn-sm" disabled={busy || !ask.trim()}>
+              <button className="btn btn-primary btn-sm" disabled={busy || !ask.trim()} aria-busy={!!busy || undefined}>
                 {busy ? "…" : t("Send")}
               </button>
             </div>

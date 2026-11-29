@@ -28,7 +28,7 @@ export function GmailLabelsForm({ labels }: { labels: string[] }) {
           {t("Gmail labels as folders")}
         </label>
         <input id="gmail-labels" className="input max-w-md flex-1" value={text} onChange={(e) => setText(e.target.value)} placeholder="notifications/GitHub, Rechnungen" />
-        <button type="submit" className="btn btn-sm" disabled={pending}>
+        <button type="submit" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined}>
           {t("Save")}
         </button>
         {state && <span className={`text-xs ${state.ok ? "text-emerald-600" : "text-red-600"}`}>{state.ok ? state.message : state.error}</span>}

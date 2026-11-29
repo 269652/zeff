@@ -480,7 +480,7 @@ function AiBlockView({ node, updateAttributes, editor, extension, getPos, delete
             {t("with the briefing")}
           </label>
         )}
-        <button type="button" className="btn btn-sm" disabled={busy || !prompt.trim()} onClick={() => void write()}>
+        <button type="button" className="btn btn-sm" disabled={busy || !prompt.trim()} aria-busy={!!busy || undefined} onClick={() => void write()}>
           {busy ? "…" : text ? t("Write again") : t("Write")}
         </button>
       </div>

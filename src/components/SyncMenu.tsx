@@ -110,7 +110,7 @@ export function SyncStepRow({ s, disabled, onRun, onStop, onNavigate, running = 
           </svg>
         </button>
       ) : (
-        <button type="button" className="icon-btn" disabled={running || disabled} onClick={onRun} title={t("{step} now — {what}", { step: s.label, what: s.what })} aria-label={t("{step} now", { step: s.label })}>
+        <button type="button" className="icon-btn" disabled={running || disabled} aria-busy={!!running || undefined} onClick={onRun} title={t("{step} now — {what}", { step: s.label, what: s.what })} aria-label={t("{step} now", { step: s.label })}>
           <SyncIcon />
         </button>
       )}

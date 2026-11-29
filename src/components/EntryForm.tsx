@@ -330,7 +330,7 @@ export function EntryForm({
           </details>
         )}
         <div className="flex items-end">
-          <button type="submit" className="btn btn-primary w-full" disabled={pending || (withContext && context.fetching > 0)}>
+          <button type="submit" className="btn btn-primary w-full" disabled={pending || (withContext && context.fetching > 0)} aria-busy={!!pending || undefined}>
             {pending ? t("Saving…") : withContext && context.fetching > 0 ? t("Fetching pictures…") : (submitLabel ?? t("Add entry"))}
           </button>
         </div>

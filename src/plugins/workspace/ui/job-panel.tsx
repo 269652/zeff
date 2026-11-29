@@ -78,7 +78,7 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send();
             }}
           />
-          <button type="button" className="btn btn-primary btn-sm mt-1" disabled={busy || !answer.trim()} onClick={() => void send()}>
+          <button type="button" className="btn btn-primary btn-sm mt-1" disabled={busy || !answer.trim()} aria-busy={!!busy || undefined} onClick={() => void send()}>
             {t("Answer")}
           </button>
         </div>
@@ -126,7 +126,7 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
       {panel.state === "Zur Prüfung" && (
         <div className="flex flex-wrap items-center gap-1.5">
           {!hasPush && (
-            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void act(() => proposeJobDeliveryAction(rowId), t("Delivery proposed."))} title={t("Look at the worker's branch and propose push and merge request")}>
+            <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={() => void act(() => proposeJobDeliveryAction(rowId), t("Delivery proposed."))} title={t("Look at the worker's branch and propose push and merge request")}>
               ⚡ {t("Propose delivery")}
             </button>
           )}
@@ -155,7 +155,7 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
                 // One button per action, in order: push, then the merge request (each runs on its own; what ran leaves the list).
                 <div className="flex flex-wrap items-center gap-1.5">
                   {d.ops.map((o, i) => (
-                    <button key={o.at} type="button" className={`btn btn-sm ${i === 0 ? "btn-primary" : ""}`} disabled={busy} title={o.label} onClick={() => void deliver(o.at)}>
+                    <button key={o.at} type="button" className={`btn btn-sm ${i === 0 ? "btn-primary" : ""}`} disabled={busy} aria-busy={!!busy || undefined} title={o.label} onClick={() => void deliver(o.at)}>
                       {o.type === "git-push" ? `⬆ ${t("Push")}` : o.type === "gitlab-open-mr" ? `⎇ ${t("Open MR")}` : o.type === "gitlab-merge" ? `⎇ ${t("Merge")}` : o.type === "git-merge-main" ? `⎇ ${t("Merge into main")}` : o.label}
                     </button>
                   ))}

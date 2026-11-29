@@ -65,19 +65,19 @@ export function GmailAccountsForm({ signedIn, configured }: { signedIn: SignedIn
         {!rows.length && <li className="px-3 py-2.5 text-sm text-zinc-500">{t("No account yet.")}</li>}
       </ul>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn btn-primary btn-sm" disabled={pending} onClick={() => act(() => saveGmailAccountsAction(rows.filter((r) => r.read).map((r) => ({ account: r.account, label: r.label }))))}>
+        <button type="button" className="btn btn-primary btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => act(() => saveGmailAccountsAction(rows.filter((r) => r.read).map((r) => ({ account: r.account, label: r.label }))))}>
           {pending ? "…" : t("Save")}
         </button>
         <button
           type="button"
           className="btn btn-sm"
-          disabled={pending}
+          disabled={pending} aria-busy={!!pending || undefined}
           onClick={() => act(openGmailAddAccountAction)}
           title={t("Brings Google's sign-in to the front in the automation Chrome — sign in there with the other account")}
         >
           {t("+ Add account")}
         </button>
-        <button type="button" className="btn btn-sm" disabled={pending} onClick={() => router.refresh()}>
+        <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => router.refresh()}>
           {t("Reload")}
         </button>
       </div>

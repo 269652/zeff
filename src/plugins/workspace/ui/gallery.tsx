@@ -213,7 +213,7 @@ function NoteComposer({ add }: { add: (cells: Record<string, unknown>, title: st
         <button type="button" className="btn btn-sm" onClick={reset}>
           {t("Discard")}
         </button>
-        <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void save()}>
+        <button type="button" className="btn btn-primary btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={() => void save()}>
           {t("Save")}
         </button>
       </div>

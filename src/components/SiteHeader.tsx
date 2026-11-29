@@ -198,7 +198,7 @@ export function SiteHeader({
     <button
       type="button"
       className="-ml-1.5 flex min-h-6 min-w-6 shrink-0 cursor-grab items-center justify-center rounded text-zinc-400 hover:text-zinc-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40 dark:hover:text-zinc-200"
-      disabled={saving}
+      disabled={saving} aria-busy={!!saving || undefined}
       title={t("Drag to reorder (or ↑/↓)")}
       aria-label={t("Move {label} (arrow keys)", { label })}
       onKeyDown={(e) => {
@@ -243,7 +243,7 @@ export function SiteHeader({
         <li key={l.href} {...(keys ? dnd(keys.join("|"), keys, l.href) : {})} className={`flex items-center gap-2 rounded-md py-1.5 ${sub ? "pr-2 pl-7" : "px-3"} ${off ? "opacity-50" : ""} ${dropMark(l.href)}`}>
           {keys && arrows(l.label, keys, i)}
           <span className="min-w-0 flex-1 truncate text-sm font-medium">{l.label}</span>
-          <button type="button" className="icon-btn text-xs" disabled={saving} onClick={() => save({ href: l.href, hidden: !off })} title={off ? t("Show in the menu") : t("Hide from the menu")} aria-label={off ? t("Show {label}", { label: l.label }) : t("Hide {label}", { label: l.label })}>
+          <button type="button" className="icon-btn text-xs" disabled={saving} aria-busy={!!saving || undefined} onClick={() => save({ href: l.href, hidden: !off })} title={off ? t("Show in the menu") : t("Hide from the menu")} aria-label={off ? t("Show {label}", { label: l.label }) : t("Hide {label}", { label: l.label })}>
             {off ? t("Show") : t("Off")}
           </button>
         </li>
@@ -549,7 +549,7 @@ export function SiteHeader({
                             <button
                               key={p}
                               type="button"
-                              disabled={saving}
+                              disabled={saving} aria-busy={!!saving || undefined}
                               aria-pressed={a.place === p}
                               onClick={() => save({ href: a.href, place: p })}
                               className={`min-h-6 px-2 py-0.5 ${a.place === p ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"}`}

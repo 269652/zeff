@@ -24,6 +24,7 @@ import { TodoView } from "./todo-view";
 import { CardEditor } from "./card-editor";
 import { FilterEditor, PropertiesMenu, SchemaModal, SortEditor } from "./db-menus";
 import { Dropdown, MenuItem, Modal } from "./kit";
+import { PREFIX_ATTR, withPrefix } from "@/lib/account-routes";
 import { PipelineEditor, PipelineSummaries } from "./pipeline";
 import { AppViewHost, appAvailable, type RowOps } from "./app-view";
 import { ViewCode } from "./view-code";
@@ -75,6 +76,7 @@ export function DatabaseView({ initial, dbId, viewId, onView, embedded = false, 
   }, [q, dbId]);
   const onPage = q.trim() && pageHits?.q === q.trim() ? pageHits.ids : undefined;
   const [schemaOpen, setSchemaOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [cardOpen, setCardOpen] = useState(false);
   // ?steps=1 (a derived database just made): its Sources & steps open, to say what it keeps.
   const [pipelineOpen, setPipelineOpen] = useState(() => search.get("steps") === "1");
@@ -413,6 +415,11 @@ export function DatabaseView({ initial, dbId, viewId, onView, embedded = false, 
   return (
     // (data-app-screen: an app with a screen of its own — full screen, the Workspace's bars around it go: globals.css)
     <div className="space-y-2" data-app-screen={appScreen || undefined}>
+      {settingsOpen && data.extras?.settingsPage && (
+        <Modal title={data.extras.settingsPage.title} onClose={() => setSettingsOpen(false)} wide>
+          <iframe src={withPrefix(document.documentElement.getAttribute(PREFIX_ATTR) ?? "", `/workspace/${data.extras.settingsPage.id}?focus=1`)} title={data.extras.settingsPage.title} className="h-[70vh] w-full rounded-md border border-zinc-200 dark:border-zinc-800" />
+        </Modal>
+      )}
       {appScreen && <FocusExit />}
       <div ref={setBar} className={`ws-viewbar ${bare ? "hidden" : "flex"} items-center gap-1 ${narrow ? "flex-nowrap" : "flex-wrap"}`}>
         {/* Narrow (a phone): one row — the views scroll sideways instead of wrapping into rows of their own. */}
@@ -482,6 +489,9 @@ export function DatabaseView({ initial, dbId, viewId, onView, embedded = false, 
               ))]
             }
           </Dropdown>
+          {view.type === "app" && data.extras?.settingsPage && (
+            <button type="button" className="icon-btn shrink-0" title={t("Settings")} aria-label={t("Settings")} onClick={() => setSettingsOpen(true)}>⚙</button>
+          )}
         </div>
         {!narrow && <span className="flex-1" />}
         {appScreen ? null : !narrow || searchOpen || q ? (

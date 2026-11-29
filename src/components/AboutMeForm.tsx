@@ -42,7 +42,7 @@ export function AboutMeForm({ initial, compact = false }: { initial: string; com
         placeholder={t("e.g. I teach F4 at a vocational school. I work part-time, never on Fridays. Mails from parents go first.")}
       />
       <div className="flex items-center gap-2">
-        <button type="submit" className="btn btn-primary btn-sm" disabled={pending || !changed}>
+        <button type="submit" className="btn btn-primary btn-sm" disabled={pending || !changed} aria-busy={!!pending || undefined}>
           {t("Save")}
         </button>
         <span className="text-xs text-zinc-500">{t("{n} / 6000 characters", { n: text.trim().length })}</span>

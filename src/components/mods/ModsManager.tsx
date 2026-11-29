@@ -178,7 +178,7 @@ function ModCode({ id, files, onClose, onSaved }: { id: string; files: Record<st
         <button
           type="button"
           className="btn btn-sm btn-primary"
-          disabled={busy}
+          disabled={busy} aria-busy={!!busy || undefined}
           onClick={async () => {
             setBusy(true);
             const { ["zeff-mod.json"]: manifest, ...rest } = draft;

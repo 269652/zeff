@@ -64,7 +64,7 @@ export function ScopeChoice({ title, onPick, onCancel, pending }: { title: strin
         <button type="button" className="btn btn-sm" onClick={onCancel}>
           {t("Cancel")}
         </button>
-        <button type="button" className="btn btn-primary btn-sm" disabled={pending} onClick={() => onPick(scope)} autoFocus>
+        <button type="button" className="btn btn-primary btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => onPick(scope)} autoFocus>
           {t("OK")}
         </button>
       </div>
@@ -396,7 +396,7 @@ export function EventEditor({
             <div className="flex items-center gap-2 pt-1">
               {v.id && google && <span className="text-xs text-zinc-500">{t("Zeff never deletes Google events — delete it in Google Calendar.")}</span>}
               {v.id && !google && (
-                <button type="button" className="btn btn-sm text-red-600 dark:text-red-400" disabled={pending} onClick={() => (series ? setAsking("delete") : remove())}>
+                <button type="button" className="btn btn-sm text-red-600 dark:text-red-400" disabled={pending} aria-busy={!!pending || undefined} onClick={() => (series ? setAsking("delete") : remove())}>
                   {t("Delete")}
                 </button>
               )}
@@ -405,12 +405,12 @@ export function EventEditor({
                 {t("Cancel")}
               </button>
               {proposing && (
-                <button type="button" className={`btn btn-sm border-dashed ${extra.length ? "btn-primary" : ""}`} disabled={pending || !v.title.trim()} onClick={propose} title={t("Proposed: dashed in the calendar until you accept or dismiss it — it blocks no time")}>
+                <button type="button" className={`btn btn-sm border-dashed ${extra.length ? "btn-primary" : ""}`} disabled={pending || !v.title.trim()} aria-busy={!!pending || undefined} onClick={propose} title={t("Proposed: dashed in the calendar until you accept or dismiss it — it blocks no time")}>
                   {extra.length ? t("Propose {n} options", { n: extra.length + 1 }) : t("As a proposal")}
                 </button>
               )}
               {!(proposing && extra.length) && (
-                <button type="submit" className="btn btn-primary btn-sm" disabled={pending || !v.title.trim()}>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={pending || !v.title.trim()} aria-busy={!!pending || undefined}>
                   {pending ? t("Saving…") : t("Save")}
                 </button>
               )}

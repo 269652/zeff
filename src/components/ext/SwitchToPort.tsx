@@ -17,7 +17,7 @@ export function SwitchToPort({ builtin, switched = false }: { builtin: string; s
       <button
         type="button"
         className="btn btn-sm"
-        disabled={busy}
+        disabled={busy} aria-busy={!!busy || undefined}
         onClick={() =>
           start(async () => {
             const r = await switchToPortAction(builtin);

@@ -130,7 +130,7 @@ export function BackupMenu() {
       {open && (
         <div id="backup-menu" role="dialog" aria-label={t("Backup")} className="absolute right-0 z-50 mt-2 w-[22rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-zinc-950">
           <div className="flex items-center justify-between gap-3 border-b border-zinc-200 px-3 py-2.5 dark:border-zinc-800">
-            <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void run()}>
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={() => void run()}>
               <BackupIcon className="size-4" /> {t("Back up now")}
             </button>
             <span className="truncate text-xs text-zinc-500">{t("A fresh copy, saved on this device")}</span>

@@ -28,6 +28,7 @@ export const REVIEW_SCHEMA = {
           refs: { type: "array", items: { type: "string" } },
           repeat: { type: "string", enum: ["daily", "weekly", "monthly", "yearly"], description: "Nur wenn die Aufgabe regelmäßig wiederkehrt (z. B. eine Rate jeden Monat am 15.) — sonst weglassen." },
           repeatFrom: { type: "string", description: "Der erste Tag der Wiederholungen (JJJJ-MM-TT), wenn er nicht die Frist (due) ist — z. B. heute fällig und danach jeden 15., ab 15.11." },
+          note: { type: "string", description: "Nur für einen Auftrag aus einer WhatsApp-Datei: der ausführliche Kontext für die Umsetzung (Wunsch, Anforderungen, Verhalten des Prototyps, offene Fragen, Ausgangsdatei) — sonst weglassen." },
           repeatUntil: { type: "string", description: "Der letzte Tag der Wiederholungen (JJJJ-MM-TT), wenn das Dokument ein Ende nennt." },
         },
         required: ["text", "refs"],
@@ -36,13 +37,15 @@ export const REVIEW_SCHEMA = {
   },
   required: ["todos"],
 };
-export type Answer = { todos?: { text?: string; kind?: string; owner?: string; ticket?: string; due?: string; refs?: string[]; repeat?: string; repeatFrom?: string; repeatUntil?: string }[] };
+export type Answer = { todos?: { text?: string; kind?: string; owner?: string; ticket?: string; due?: string; refs?: string[]; repeat?: string; repeatFrom?: string; repeatUntil?: string; note?: string }[] };
 
 export const REVIEW_INSTRUCTIONS = `Du gehst meine abgelegten Dokumente durch (Briefe, Rechnungen, Verträge, Berichte, Protokolle, Formulare, Notizen, Scans) und findest, was ICH zu tun habe. Unten stehen die Dokumente (Kennung in eckigen Klammern, z. B. [doc:12], dann Name, Art, Ablagedatum, Kurzfassung und Text — bei langen Dokumenten Anfang und Ende), meine Tickets und die Todos, die schon offen sind.
 
 Lege für jede Aufgabe, die ein Dokument an mich stellt, ein Todo an: ein Satz, Verb zuerst, prüfbar, mit Frist, wenn das Dokument eine nennt (die Frist auch als Datum unter due, JJJJ-MM-TT) — z. B. „Rechnung 4711 über 186,83 € bis 16.10. bezahlen“, „Mietvertrag bis zum 3. Werktag kündigen, falls nicht verlängert werden soll“, „Offene Frage zur Spalte ‚Anmerkung‘ im Migrationsbericht klären“, „Formular unterschreiben und zurücksenden“. Kehrt eine Aufgabe regelmäßig wieder (eine Rate jeden Monat am 15., eine Gebühr jedes Jahr), ist es EIN Todo mit repeat (daily, weekly, monthly, yearly): unter due die Frist der ersten Fälligkeit (auch wenn sie eine einmalige ist — „heute 300 € überweisen, danach jeden 15.“), unter repeatFrom der erste Tag der Wiederholungen, wenn er ein anderer ist (15.11.), unter repeatUntil der letzte Tag, wenn das Dokument ein Ende nennt — die folgenden legt Zeff selbst an. Gehören mehrere Punkte zusammen, ist es EIN Todo — auch die Schritte desselben Vorgangs (erst einen Termin vereinbaren, dann den Ausweis abholen; erst das Formular ausfüllen, dann einreichen): das Ziel als Text, die Schritte darin, die Frist die des Ziels („Personalausweis vor dem 20.01. abholen — vorher den Abholtermin vereinbaren“). Verschiedene Aufgaben desselben Absenders (eine Rechnung bezahlen UND ein Formular zurücksenden) bleiben getrennte Todos. Zu jedem Todo unter refs die Kennungen der Dokumente, aus denen es folgt. Gehört es zu einem meiner Tickets, gib dessen Schlüssel unter ticket an, sonst lass ticket leer. owner = other nur, wenn ich auf jemand anderen warte (eine Antwort, eine Lieferung).
 
-KEINE Todos für: reine Information und Nachschlagewerke, Berichte über Vergangenes ohne offene Punkte oder Fragen, Werbung, Zugangsdaten, Erledigtes (schon bezahlt, schon abgegeben, laut Dokument abgeschlossen) — und nichts, was ein schon offenes Todo abdeckt. Ein Dokument ohne Aufgabe ergibt kein Todo; gibt es insgesamt nichts zu tun, ist die Liste leer.`;
+KEINE Todos für: reine Information und Nachschlagewerke, Berichte über Vergangenes ohne offene Punkte oder Fragen, Werbung, Zugangsdaten, Erledigtes (schon bezahlt, schon abgegeben, laut Dokument abgeschlossen) — und nichts, was ein schon offenes Todo abdeckt. Ein Dokument ohne Aufgabe ergibt kein Todo; gibt es insgesamt nichts zu tun, ist die Liste leer.
+
+Dateien und Sprachnachrichten, die mir jemand über WhatsApp geschickt hat, erkennst du am Namen „WhatsApp <Name> - …“ (Sprachnachrichten stehen als Transkript da; mehrere Dateien desselben Absenders aus derselben Zeit gehören meist zusammen). Bittet die Person mich, etwas zu bauen, zu erstellen, zu prüfen oder umzusetzen (zum Beispiel eine App aus einem mitgeschickten Prototyp), lege EIN Todo für das Ergebnis an, das die Sache beim Namen nennt und für wen: „Erstelle <das Gewünschte> für <Name>“ (nicht „antworten und entscheiden“), mit allen zugehörigen Dokumenten unter refs. Schreibe dazu unter note den ausführlichen Kontext, damit eine Code-Session sofort loslegen kann, ohne die Nachricht zu kennen: was gewünscht ist und warum, die Anforderungen und das Verhalten des Prototyps (aus dem Dateitext), offene Fragen, und dass die Datei der Ausgangspunkt ist (nenne den Dokumentnamen und die Kennung). note nur für solche Aufträge, sonst weglassen.`;
 
 
 /** A document as the review reads it: what the store holds of it. */
@@ -80,7 +83,7 @@ export function reviewPrompt(o: { instructions: string; todayLong: string; today
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-export type ProposedTodo = { text: string; refs: string[]; ticket: string; kind: string; owner: "me" | "other"; due: string | null; repeat: { freq: string; until?: string; start?: string } | null };
+export type ProposedTodo = { text: string; refs: string[]; ticket: string; kind: string; owner: "me" | "other"; due: string | null; repeat: { freq: string; until?: string; start?: string } | null; /** An order from a WhatsApp file: the context for whoever carries it out (kept as a note of the todo). */ note?: string };
 
 /** What an answer holds as todos: each with its text and the documents of the batch it follows from (the ones without are dropped), the rest cleaned. */
 export function proposedTodos(answer: Answer | null | undefined, known: Set<string>, tickets: string[]): ProposedTodo[] {
@@ -91,7 +94,7 @@ export function proposedTodos(answer: Answer | null | undefined, known: Set<stri
     if (!text || !refs.length) continue;
     const ticket = td.ticket?.trim().toUpperCase() ?? "";
     const repeat = td.repeat && ["daily", "weekly", "monthly", "yearly"].includes(td.repeat) ? { freq: td.repeat, ...(DAY.test(td.repeatUntil ?? "") ? { until: td.repeatUntil } : {}), ...(DAY.test(td.repeatFrom ?? "") ? { start: td.repeatFrom } : {}) } : null;
-    out.push({ text, refs, ticket: tickets.includes(ticket) ? ticket : "", kind: (TODO_KINDS as readonly string[]).includes(td.kind ?? "") ? td.kind! : "other", owner: td.owner === "other" ? "other" : "me", due: td.due ?? null, repeat });
+    out.push({ text, refs, ticket: tickets.includes(ticket) ? ticket : "", kind: (TODO_KINDS as readonly string[]).includes(td.kind ?? "") ? td.kind! : "other", owner: td.owner === "other" ? "other" : "me", due: td.due ?? null, repeat, ...(typeof td.note === "string" && td.note.trim() ? { note: td.note.trim().slice(0, 4000) } : {}) });
   }
   return out;
 }

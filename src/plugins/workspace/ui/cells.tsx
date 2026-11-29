@@ -544,7 +544,7 @@ function AiEditor({ p, row, ctx, done }: { p: Property; row: Row; ctx: CellCtx; 
         <button
           type="button"
           className="btn btn-sm"
-          disabled={busy}
+          disabled={busy} aria-busy={!!busy || undefined}
           onClick={async () => {
             setBusy(true);
             setErr("");
@@ -625,7 +625,7 @@ function PressButton({ p, row, ctx }: { p: Property; row: Row; ctx: CellCtx }) {
     <button
       type="button"
       className="btn btn-sm"
-      disabled={busy || !ctx.press || !ctx.editable}
+      disabled={busy || !ctx.press || !ctx.editable} aria-busy={!!busy || undefined}
       onClick={async (e) => {
         e.stopPropagation();
         setBusy(true);

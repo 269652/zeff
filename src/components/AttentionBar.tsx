@@ -175,19 +175,19 @@ function AttentionRow({ a }: { a: Attention }) {
               {t("Open sign-in")}
             </Link>
           ) : (
-            <button type="button" className="btn btn-sm btn-primary" disabled={pending} onClick={() => act("open", t("Opening the sign-in on the computer (automation Chrome) …"), () => openServiceLoginAction(a.service!))} title={t("Bring the page to the front in the automation Chrome (or open it) — you sign in there yourself")}>
+            <button type="button" className="btn btn-sm btn-primary" disabled={pending} aria-busy={!!pending || undefined} onClick={() => act("open", t("Opening the sign-in on the computer (automation Chrome) …"), () => openServiceLoginAction(a.service!))} title={t("Bring the page to the front in the automation Chrome (or open it) — you sign in there yourself")}>
               {label("open", t("Open sign-in"))}
             </button>
           )}
           {a.credentials && (
-            <button type="button" className="btn btn-sm btn-primary" disabled={pending} onClick={() => act("creds", t("Signing in with the saved login — this can take a minute …"), () => signInWithCredentialsAction(a.service!))} title={t("Signs in by itself with the company, user name and password saved on Settings → Secrets")}>
+            <button type="button" className="btn btn-sm btn-primary" disabled={pending} aria-busy={!!pending || undefined} onClick={() => act("creds", t("Signing in with the saved login — this can take a minute …"), () => signInWithCredentialsAction(a.service!))} title={t("Signs in by itself with the company, user name and password saved on Settings → Secrets")}>
               {label("creds", t("Sign in with credentials"))}
             </button>
           )}
-          <button type="button" className="btn btn-sm" disabled={pending} onClick={() => act("retry", t("Checking again — this can take a minute …"), () => retryServiceAction(a.service!))} title={t("Signed in? Then try again now")}>
+          <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => act("retry", t("Checking again — this can take a minute …"), () => retryServiceAction(a.service!))} title={t("Signed in? Then try again now")}>
             {label("retry", t("Check again"))}
           </button>
-          <button type="button" className="btn btn-sm" disabled={pending} onClick={() => act("later", "", () => dismissAttentionAction(a.key).then((r) => (r?.ok ? { ok: true, message: t("Hidden until it asks again.") } : r)))} title={t("Hide until the service asks again")}>
+          <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => act("later", "", () => dismissAttentionAction(a.key).then((r) => (r?.ok ? { ok: true, message: t("Hidden until it asks again.") } : r)))} title={t("Hide until the service asks again")}>
             {label("later", t("Later"))}
           </button>
         </div>
@@ -199,10 +199,10 @@ function AttentionRow({ a }: { a: Attention }) {
               {t("View")}
             </Link>
           )}
-          <button type="button" className="btn btn-sm" disabled={pending} onClick={() => act("done", "", () => answerReminderAction(a.reminderId!, null))}>
+          <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => act("done", "", () => answerReminderAction(a.reminderId!, null))}>
             {label("done", t("Done"))}
           </button>
-          <button type="button" className="btn btn-sm" disabled={pending} onClick={() => act("snooze", "", () => answerReminderAction(a.reminderId!, 10).then((r) => (r?.ok ? { ok: true, message: t("Reminding you again in 10 minutes.") } : r)))}>
+          <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => act("snooze", "", () => answerReminderAction(a.reminderId!, 10).then((r) => (r?.ok ? { ok: true, message: t("Reminding you again in 10 minutes.") } : r)))}>
             {label("snooze", t("In 10 min"))}
           </button>
         </div>

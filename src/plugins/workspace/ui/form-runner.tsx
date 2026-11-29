@@ -544,7 +544,7 @@ export function FormRunner({ form, submit, onDone, onCancel, heading = true, hea
                 ← {t("Back")}
               </button>
             )}
-            <button className="btn btn-primary" disabled={busy} aria-disabled={busy || undefined}>
+            <button className="btn btn-primary" disabled={busy} aria-busy={!!busy || undefined} aria-disabled={busy || undefined}>
               {busy ? t("Sending …") : last ? def.submitLabel || t("Send") : `${t("Next")} →`}
             </button>
             {onCancel && (

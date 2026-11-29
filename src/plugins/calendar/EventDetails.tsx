@@ -123,7 +123,7 @@ export function EventDetails({ item, anchor, onClose, onEdit, onDone }: { item: 
                 </button>
               )}
               {item.editable && !item.proposed && (!google || proposal) && (
-                <button type="button" className="icon-btn" disabled={pending} onClick={() => (series ? setAsking(true) : remove())} aria-label={t("Delete")} title={t("Delete")}>
+                <button type="button" className="icon-btn" disabled={pending} aria-busy={!!pending || undefined} onClick={() => (series ? setAsking(true) : remove())} aria-label={t("Delete")} title={t("Delete")}>
                   🗑
                 </button>
               )}
@@ -163,20 +163,20 @@ export function EventDetails({ item, anchor, onClose, onEdit, onDone }: { item: 
           <div className="flex flex-wrap gap-2 pt-1">
             {proposal && (
               <>
-                <button type="button" className="btn btn-primary btn-sm" disabled={pending} onClick={keep} title={t("Keeps it in {calendar} as an appointment", { calendar: item.calendar?.name ?? "" })}>
+                <button type="button" className="btn btn-primary btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={keep} title={t("Keeps it in {calendar} as an appointment", { calendar: item.calendar?.name ?? "" })}>
                   {pending ? "…" : t("Accept")}
                 </button>
-                <button type="button" className="btn btn-sm" disabled={pending} onClick={drop} title={t("Takes the proposal out of the calendar")}>
+                <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={drop} title={t("Takes the proposal out of the calendar")}>
                   {t("Dismiss")}
                 </button>
               </>
             )}
             {p && (
               <>
-                <button type="button" className="btn btn-primary btn-sm" disabled={pending} onClick={accept} title={p.href && !viaApi ? t("Opens {target}'s form, filled in — save it there; it's noted on {ref}", { target: p.target, ref: p.todoRef }) : t("Enters it in {target} now", { target: p.target })}>
+                <button type="button" className="btn btn-primary btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={accept} title={p.href && !viaApi ? t("Opens {target}'s form, filled in — save it there; it's noted on {ref}", { target: p.target, ref: p.todoRef }) : t("Enters it in {target} now", { target: p.target })}>
                   {pending ? "…" : p.href && !viaApi ? t("Accept — open in {target} ↗", { target: p.target }) : t("Accept")}
                 </button>
-                <button type="button" className="btn btn-sm" disabled={pending} onClick={dismiss} title={t("Takes the proposal off {ref}", { ref: p.todoRef })}>
+                <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={dismiss} title={t("Takes the proposal off {ref}", { ref: p.todoRef })}>
                   {t("Dismiss")}
                 </button>
               </>
@@ -200,7 +200,7 @@ export function EventDetails({ item, anchor, onClose, onEdit, onDone }: { item: 
                     ["declined", t("Decline"), "declined"],
                   ] as const
                 ).map(([answer, label, shown]) => (
-                  <button key={answer} type="button" className={`btn btn-sm ${e?.response === shown ? "btn-primary" : ""}`} aria-pressed={e?.response === shown} disabled={pending} onClick={() => respond(answer)} title={t("Answers the invitation in Google Calendar — the organiser is told")}>
+                  <button key={answer} type="button" className={`btn btn-sm ${e?.response === shown ? "btn-primary" : ""}`} aria-pressed={e?.response === shown} disabled={pending} aria-busy={!!pending || undefined} onClick={() => respond(answer)} title={t("Answers the invitation in Google Calendar — the organiser is told")}>
                     {label}
                   </button>
                 ))}

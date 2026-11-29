@@ -36,7 +36,7 @@ export function AskForm({ ask, onDone }: { ask: Ask; onDone: () => void }) {
   // (Only the first thing asked, and nothing else needed: a click on it is the answer.)
   const direct = oneClick(ask.fields) && ask.fields.length === 1;
   const btn = (label: string, on: boolean, click: () => void, key: string) => (
-    <button key={key} type="button" disabled={busy} onClick={click} className={`min-w-8 rounded-md border px-2 py-1 text-sm font-medium transition ${on ? "border-indigo-600 bg-indigo-600 text-white" : "border-zinc-300 hover:border-indigo-400 hover:bg-indigo-50 dark:border-zinc-700 dark:hover:bg-indigo-950"}`}>
+    <button key={key} type="button" disabled={busy} aria-busy={!!busy || undefined} onClick={click} className={`min-w-8 rounded-md border px-2 py-1 text-sm font-medium transition ${on ? "border-indigo-600 bg-indigo-600 text-white" : "border-zinc-300 hover:border-indigo-400 hover:bg-indigo-50 dark:border-zinc-700 dark:hover:bg-indigo-950"}`}>
       {label}
     </button>
   );
@@ -63,7 +63,7 @@ export function AskForm({ ask, onDone }: { ask: Ask; onDone: () => void }) {
         );
       })}
       {!direct && (
-        <button type="submit" className="btn btn-primary btn-sm w-full" disabled={busy}>
+        <button type="submit" className="btn btn-primary btn-sm w-full" disabled={busy} aria-busy={!!busy || undefined}>
           {t("Answer")}
         </button>
       )}

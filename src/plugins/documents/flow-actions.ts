@@ -48,6 +48,51 @@ export const DOCUMENTS_FLOW_ACTIONS: FlowAction[] = [
     },
   },
   {
+    name: "documents.add",
+    group: "documents",
+    label: "Add a file to the document server",
+    summary:
+      "Keeps a file a sync brought (name, its content as base64, mime) among the documents — read, described and searched like one uploaded by hand (a voice message is transcribed when a transcriber is set). The same content twice is one document. source + key (the message it came from) are remembered, so documents.taken can say what was taken already. { id, ref, name, fresh } — fresh false: it was there already. Only a sync flow (permission sync).",
+    input: [f("name", "text", { required: true }), f("base64", "text", { required: true }), f("mime", "text"), f("source", "text"), f("key", "text")],
+    output: "{ id, ref, name, fresh }",
+    writes: true,
+    run: async (i, ctx) => {
+      if (!ctx.perms.sync?.length) throw new Error("This flow may not keep files — only a sync (permission sync).");
+      const data = Buffer.from(text(i.base64), "base64");
+      if (ctx.dryRun) return { id: 0, ref: "doc:0", name: text(i.name), fresh: false };
+      const { addDocument } = await import("./store");
+      const { doc, fresh } = addDocument(text(i.name) || "document", data, text(i.mime));
+      const source = text(i.source).slice(0, 40);
+      const key = text(i.key).slice(0, 300);
+      if (source && key) {
+        const { getSqlite } = await import("@/db");
+        const db = getSqlite();
+        db.exec("create table if not exists document_origins (source text not null, key text not null, doc_id integer not null, at text not null, primary key (source, key))");
+        db.prepare("insert or replace into document_origins (source, key, doc_id, at) values (?, ?, ?, ?)").run(source, key, doc.id, new Date().toISOString());
+      }
+      // (reading it — text, a recording's transcript — starts in the background, as for an upload)
+      if (fresh) (await import("./process")).startProcessing();
+      return { id: doc.id, ref: doc.ref, name: doc.name, fresh };
+    },
+  },
+  {
+    name: "documents.taken",
+    group: "documents",
+    label: "Which files of a source were taken already",
+    summary: "The keys (message ids) of the files documents.add took from a source, the last 2000: { keys }. Only a sync flow (permission sync).",
+    input: [f("source", "text", { required: true })],
+    output: "{ keys }",
+    run: async (i, ctx) => {
+      if (!ctx.perms.sync?.length) throw new Error("This flow may not ask that — only a sync (permission sync).");
+      try {
+        const { getSqlite } = await import("@/db");
+        return { keys: (getSqlite().prepare("select key from document_origins where source = ? order by at desc limit 2000").all(text(i.source)) as { key: string }[]).map((r) => r.key) };
+      } catch {
+        return { keys: [] }; // (nothing taken yet: no table)
+      }
+    },
+  },
+  {
     name: "files.scan",
     group: "files",
     label: "The files of a folder of this computer",
@@ -379,7 +424,7 @@ export const DOCUMENTS_FLOW_ACTIONS: FlowAction[] = [
     writes: true,
     run: async (i, ctx) => {
       if (!ctx.perms.todos) throw new Error("This flow may not add todos — grant it under the flow's permissions (todos).");
-      const items = (Array.isArray(i.items) ? i.items : []) as { text?: string; kind?: string; owner?: string; ticket?: string; due?: string | null; refs?: string[]; repeat?: { freq?: string; until?: string; start?: string } | null }[];
+      const items = (Array.isArray(i.items) ? i.items : []) as { text?: string; kind?: string; owner?: string; ticket?: string; due?: string | null; refs?: string[]; repeat?: { freq?: string; until?: string; start?: string } | null; note?: string }[];
       const prefix = text(i.prefix);
       const source = text(i.source).trim().slice(0, 60);
       if (!/^[a-z][a-z0-9-]{0,15}:$/.test(prefix) || !source) throw new Error("prefix: a ref's kind with its colon (\"doc:\"); source: a name.");
@@ -406,6 +451,8 @@ export const DOCUMENTS_FLOW_ACTIONS: FlowAction[] = [
         if (td.repeat?.freq && ["daily", "weekly", "monthly", "yearly"].includes(td.repeat.freq) && made.outcome !== "known") {
           (await import("@/lib/todos/recurring")).setRecurrence(made.id, { freq: td.repeat.freq as "monthly", interval: 1, ...(td.repeat.until ? { until: td.repeat.until } : {}), ...(td.repeat.start ? { start: td.repeat.start } : {}) });
         }
+        // The context for whoever works on it (a code session, say): kept as a note of the todo — also on one it was merged into.
+        if (text(td.note).trim() && made.outcome !== "known") (await import("@/lib/todos/store")).addTodoUserNote(made.id, text(td.note));
         if (made.outcome === "merged") merged++;
         else if (made.outcome === "known") known++;
         else {

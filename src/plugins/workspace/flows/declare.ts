@@ -98,6 +98,8 @@ export function ensureDeclared(): void {
   declaredIn.add(key);
   try {
     declareKernelActions();
+    // (the reads a port's flow uses in place of the built-in's — read.messages.count, read.people.names …: a row each, or the flow stops with "no action")
+    declareReadReplacements();
   } catch (e) {
     declaredIn.delete(key);
     console.error(`[flows] declaring the actions failed: ${e instanceof Error ? e.message : e}`);

@@ -67,7 +67,7 @@ export function ExtSettings({ id, settings }: { id: string; settings: ExtSetting
           </label>
         ))}
         <div className="flex items-center gap-2">
-          <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>
+          <button type="submit" className="btn btn-primary btn-sm" disabled={busy} aria-busy={!!busy || undefined}>
             {t("Save")}
           </button>
           {said && <span className="text-xs text-zinc-500">{said}</span>}

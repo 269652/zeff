@@ -86,7 +86,7 @@ export function AccountsManager({ accounts }: { accounts: Row[] }) {
                     <button type="button" className="btn btn-sm" onClick={() => setEditing(null)}>
                       {t("Cancel")}
                     </button>
-                    <button type="submit" className="btn btn-sm btn-primary" disabled={pending}>
+                    <button type="submit" className="btn btn-sm btn-primary" disabled={pending} aria-busy={!!pending || undefined}>
                       {t("Save")}
                     </button>
                   </span>
@@ -108,7 +108,7 @@ export function AccountsManager({ accounts }: { accounts: Row[] }) {
                       <button
                         type="button"
                         className="btn btn-sm btn-primary"
-                        disabled={pending}
+                        disabled={pending} aria-busy={!!pending || undefined}
                         title={t("Switch to “{name}”", { name: a.name })}
                         // Its route, in this tab (another tab keeps the account it shows).
                         onClick={() => window.location.assign(accountUrl(a, accounts.map((x) => x.host), "/"))}
@@ -119,7 +119,7 @@ export function AccountsManager({ accounts }: { accounts: Row[] }) {
                     <button
                       type="button"
                       className="btn btn-sm"
-                      disabled={pending}
+                      disabled={pending} aria-busy={!!pending || undefined}
                       onClick={() => {
                         setDraft({ name: a.name, color: a.color, slug: a.slug === a.id ? "" : a.slug, host: a.host, workerSetup: a.workerSetup });
                         setEditing(a.id);
@@ -131,7 +131,7 @@ export function AccountsManager({ accounts }: { accounts: Row[] }) {
                       <button
                         type="button"
                         className="btn btn-sm text-red-600 dark:text-red-400"
-                        disabled={pending}
+                        disabled={pending} aria-busy={!!pending || undefined}
                         onClick={() => {
                           if (!confirmAction(t("Remove the account “{name}”? Its data is set aside ({dir}), not deleted.", { name: a.name, dir: "data\\accounts\\.deleted" }))) return;
                           start(async () => void done(await deleteAccountAction(a.id)));
@@ -159,7 +159,7 @@ export function AccountsManager({ accounts }: { accounts: Row[] }) {
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              disabled={pending}
+              disabled={pending} aria-busy={!!pending || undefined}
               onClick={() =>
                 start(async () => {
                   const r = await startSetupAction(made.id);
@@ -225,7 +225,7 @@ export function AccountsManager({ accounts }: { accounts: Row[] }) {
             </span>
           </label>
         )}
-        <button type="submit" className="btn btn-primary" disabled={pending || !fresh.name.trim()}>
+        <button type="submit" className="btn btn-primary" disabled={pending || !fresh.name.trim()} aria-busy={!!pending || undefined}>
           {t("Create")}
         </button>
       </form>

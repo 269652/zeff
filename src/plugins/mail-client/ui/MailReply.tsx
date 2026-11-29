@@ -60,10 +60,10 @@ export function MailReply({ rowId, conv, account, to: to0, subject: subject0, fr
   };
   const manage = api && (
     <>
-      <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void change("archive")} title={t("Out of the inbox — still in All Mail; nothing is deleted")}>
+      <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={() => void change("archive")} title={t("Out of the inbox — still in All Mail; nothing is deleted")}>
         {t("Archive")}
       </button>
-      <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void change("unread")}>
+      <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={() => void change("unread")}>
         {t("Mark unread")}
       </button>
     </>
@@ -74,7 +74,7 @@ export function MailReply({ rowId, conv, account, to: to0, subject: subject0, fr
         <button type="button" className="btn btn-sm" onClick={() => setOpen(true)}>
           ↩ {t("Reply")}
         </button>
-        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void draft()}>
+        <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={() => void draft()}>
           {busy ? "…" : `✨ ${t("Draft a reply with AI")}`}
         </button>
         {manage}
@@ -94,15 +94,15 @@ export function MailReply({ rowId, conv, account, to: to0, subject: subject0, fr
       <textarea className="input min-h-32 w-full text-sm" value={body} placeholder={fresh ? t("Your mail …") : t("Your reply …")} aria-label={fresh ? t("Text") : t("Reply")} onChange={(e) => setBody(e.target.value)} />
       <div className="flex flex-wrap items-center gap-2">
         {imap ? (
-          <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !body.trim() || !to.trim()}>
+          <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !body.trim() || !to.trim()} aria-busy={!!busy || undefined}>
             {t("Send")}
           </button>
         ) : api ? (
           <>
-            <button type="button" className="btn btn-primary btn-sm" disabled={busy || !body.trim() || !to.trim()} onClick={() => void send("send")}>
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy || !body.trim() || !to.trim()} aria-busy={!!busy || undefined} onClick={() => void send("send")}>
               {t("Send")}
             </button>
-            <button type="button" className="btn btn-sm" disabled={busy || !body.trim() || !to.trim()} onClick={() => void send("draft")}>
+            <button type="button" className="btn btn-sm" disabled={busy || !body.trim() || !to.trim()} aria-busy={!!busy || undefined} onClick={() => void send("draft")}>
               {t("Save as draft in Gmail")}
             </button>
             <button type="submit" className="btn btn-sm" disabled={!body.trim()}>
@@ -115,7 +115,7 @@ export function MailReply({ rowId, conv, account, to: to0, subject: subject0, fr
           </button>
         )}
         {!fresh && (
-          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void draft()}>
+          <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={() => void draft()}>
             {busy ? "…" : `✨ ${t("Draft with AI")}`}
           </button>
         )}

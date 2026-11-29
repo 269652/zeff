@@ -67,11 +67,11 @@ export function ReminderBell({ todoId, at, onChanged, className = "" }: { todoId
             ))}
           </span>
           <span className="flex gap-1">
-            <button type="button" className="btn btn-sm btn-primary" disabled={pending || !value} onClick={() => save(value)}>
+            <button type="button" className="btn btn-sm btn-primary" disabled={pending || !value} aria-busy={!!pending || undefined} onClick={() => save(value)}>
               {t("Set")}
             </button>
             {current && (
-              <button type="button" className="btn btn-sm" disabled={pending} onClick={() => save(null)}>
+              <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => save(null)}>
                 {t("Remove")}
               </button>
             )}

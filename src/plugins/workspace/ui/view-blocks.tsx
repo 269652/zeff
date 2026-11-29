@@ -225,7 +225,7 @@ function QuickAdd({ a, env }: { a: Record<string, string>; env: BlockEnv }) {
   return (
     <form className="flex min-w-0 flex-1 items-center gap-2 print:hidden" onSubmit={add} onClick={(e) => e.stopPropagation()}>
       <input className="input min-w-0 flex-1 py-1 text-sm" aria-label={label} placeholder={label} value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />
-      <button className="btn btn-sm" disabled={busy || !text.trim()}>
+      <button className="btn btn-sm" disabled={busy || !text.trim()} aria-busy={!!busy || undefined}>
         {a.label ?? t("Add")}
       </button>
     </form>
@@ -279,7 +279,7 @@ function RowForm({ a, env }: { a: Record<string, string>; env: BlockEnv }) {
           </label>
         ))}
       </div>
-      <button className="btn btn-primary btn-sm" disabled={busy || (fields.some((f) => f.id === TITLE) && !values[TITLE]?.trim())}>
+      <button className="btn btn-primary btn-sm" disabled={busy || (fields.some((f) => f.id === TITLE) && !values[TITLE]?.trim())} aria-busy={!!busy || undefined}>
         {a.label ?? t("Add")}
       </button>
     </form>

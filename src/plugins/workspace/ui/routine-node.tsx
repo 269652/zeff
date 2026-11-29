@@ -111,11 +111,11 @@ export function RoutineControls({ pageId, editable }: { pageId: number; editable
         {editable && <HistoryButton of={{ kind: "routine", ref: pageId }} />}
         {view.nextRunAt && <span className="text-xs text-zinc-500">{t("Next: {when}", { when: new Date(view.nextRunAt).toLocaleString() })}</span>}
         {view.kind === "automation" && (
-          <button type="button" className="btn btn-sm" disabled={busy || !!view.problem} title={t("Try it: what it would change — nothing is changed, nothing sent")} onClick={() => void tryIt()}>
+          <button type="button" className="btn btn-sm" disabled={busy || !!view.problem} aria-busy={!!busy || undefined} title={t("Try it: what it would change — nothing is changed, nothing sent")} onClick={() => void tryIt()}>
             🧪 {t("Try it")}
           </button>
         )}
-        <button type="button" className="btn btn-primary btn-sm" disabled={busy || !!view.live || !!view.problem} title={view.problem ?? (view.live ? t("It is running — wait until this run has ended.") : undefined)} onClick={() => void run()}>
+        <button type="button" className="btn btn-primary btn-sm" disabled={busy || !!view.live || !!view.problem} aria-busy={!!busy || undefined} title={view.problem ?? (view.live ? t("It is running — wait until this run has ended.") : undefined)} onClick={() => void run()}>
           {busy ? "…" : view.live ? t("Running…") : `▶ ${t("Run now")}`}
         </button>
       </div>

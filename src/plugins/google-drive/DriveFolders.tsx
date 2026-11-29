@@ -51,7 +51,7 @@ export function DriveFolders({ folders, connected, fullAccess }: { folders: { id
       {!connected ? (
         <p className="text-sm text-zinc-400">{t("Connect Google Drive first (step 2) — then choose its folders here.")}</p>
       ) : trail === null ? (
-        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void open([{ id: "root", name: root }])}>
+        <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={() => void open([{ id: "root", name: root }])}>
           {busy ? "…" : t("Choose a folder …")}
         </button>
       ) : (
@@ -60,7 +60,7 @@ export function DriveFolders({ folders, connected, fullAccess }: { folders: { id
             {trail.map((x, i) => (
               <span key={x.id} className="flex items-center gap-1">
                 {i > 0 && <span className="text-zinc-400">/</span>}
-                <button type="button" className="hover:underline" disabled={busy} onClick={() => void open(trail.slice(0, i + 1))}>
+                <button type="button" className="hover:underline" disabled={busy} aria-busy={!!busy || undefined} onClick={() => void open(trail.slice(0, i + 1))}>
                   {x.name}
                 </button>
               </span>

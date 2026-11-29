@@ -104,7 +104,7 @@ export function SetupChoices({ installed }: { installed: string[] }) {
                   key={c.id}
                   type="button"
                   aria-pressed={yes}
-                  disabled={pending}
+                  disabled={pending} aria-busy={!!pending || undefined}
                   onClick={() => toggle(c)}
                   className={`card flex flex-col items-start gap-0.5 p-3 text-left transition ${yes ? "border-indigo-500 bg-indigo-50 ring-1 ring-indigo-500 dark:bg-indigo-950/40" : "hover:border-zinc-400"}`}
                 >

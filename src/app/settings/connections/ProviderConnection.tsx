@@ -106,7 +106,7 @@ export function ProviderConnection({ v, error, justConnected }: { v: ProviderVie
                   <button
                     key={d}
                     type="button"
-                    disabled={pending}
+                    disabled={pending} aria-busy={!!pending || undefined}
                     aria-pressed={s.driver === d}
                     className={`px-3 py-1.5 ${s.driver === d ? "bg-zinc-900 font-medium text-white dark:bg-zinc-100 dark:text-zinc-900" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"}`}
                     onClick={() => s.driver !== d && run(() => setDriverAction(s.service, d))}
@@ -127,7 +127,7 @@ export function ProviderConnection({ v, error, justConnected }: { v: ProviderVie
             <Field label={t("Calendars left out (words of their names, separated by “;”)")}>
               {(p) => <input {...p} className="input w-full" value={exclude} onChange={(e) => setExclude(e.target.value)} placeholder="Feiertage;Privat" autoComplete="off" />}
             </Field>
-            <button type="button" className="btn" disabled={pending} onClick={() => run(() => saveComExcludeAction(exclude))}>
+            <button type="button" className="btn" disabled={pending} aria-busy={!!pending || undefined} onClick={() => run(() => saveComExcludeAction(exclude))}>
               {t("Save")}
             </button>
           </div>
@@ -186,7 +186,7 @@ export function ProviderConnection({ v, error, justConnected }: { v: ProviderVie
                 </Field>
               )}
             </div>
-            <button className="btn btn-primary btn-sm" disabled={pending || !clientId.trim() || clientSaved} onClick={() => run(() => saveProviderAction({ provider: v.provider, clientId, clientSecret: secret, tenant }), () => setSecret(""))}>
+            <button className="btn btn-primary btn-sm" disabled={pending || !clientId.trim() || clientSaved} aria-busy={!!pending || undefined} onClick={() => run(() => saveProviderAction({ provider: v.provider, clientId, clientSecret: secret, tenant }), () => setSecret(""))}>
               {t("Save the client")}
             </button>
           </Step>
@@ -202,13 +202,13 @@ export function ProviderConnection({ v, error, justConnected }: { v: ProviderVie
                   </a>
                 ) : (
                   <>
-                    <button className="btn btn-sm" disabled={pending} onClick={() => run(() => testProviderAction(v.provider))}>
+                    <button className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => run(() => testProviderAction(v.provider))}>
                       {t("Test")}
                     </button>
                     <a className="btn btn-sm" href={`/api/connectors/${v.provider}/connect`}>
                       {t("Connect again")}
                     </a>
-                    <button className="btn btn-danger btn-sm" disabled={pending} onClick={() => run(() => disconnectProviderAction(v.provider))}>
+                    <button className="btn btn-danger btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => run(() => disconnectProviderAction(v.provider))}>
                       {t("Disconnect")}
                     </button>
                   </>

@@ -96,7 +96,7 @@ export function AskBox({ a, dbId, openRow }: { a: Record<string, string>; dbId: 
       {error && <p role="alert" className="alert-error mx-3">{error}</p>}
       <form className="flex shrink-0 gap-2 border-t border-zinc-100 p-3 dark:border-zinc-800" onSubmit={submit}>
         <input className="input min-w-0 flex-1 text-sm" aria-label={label} placeholder={label} value={q} onChange={(e) => setQ(e.target.value)} />
-        <button className="btn btn-primary btn-sm" disabled={busy || q.trim().length < 3}>
+        <button className="btn btn-primary btn-sm" disabled={busy || q.trim().length < 3} aria-busy={!!busy || undefined}>
           {t("Ask")}
         </button>
       </form>
@@ -147,7 +147,7 @@ export function DossierBox({ a, dbId, rowsKey }: { a: Record<string, string>; db
           {running ? t("Reading {done} of {of} …", { done: job?.done ?? 0, of: job?.of ?? 0 }) : dossier?.pending ? t("{n} sources not read yet", { n: dossier.pending }) : dossier?.stale ? t("Sources changed") : shown ? t("Up to date") : ""}
         </span>
         {(running || !shown || dossier?.stale) && (
-          <button type="button" className={`btn btn-sm ${shown ? "" : "btn-primary"}`} disabled={running || !dossier?.rows} onClick={() => void compile()}>
+          <button type="button" className={`btn btn-sm ${shown ? "" : "btn-primary"}`} disabled={running || !dossier?.rows} aria-busy={!!running || undefined} onClick={() => void compile()}>
             {running ? t("Compiling …") : shown ? t("Update") : t("Compile")}
           </button>
         )}

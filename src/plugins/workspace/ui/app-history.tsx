@@ -46,14 +46,14 @@ export function AppHistory({ app: first, pageId, onDone }: { app: App; pageId: n
   const Actions = ({ w, name, current }: { w: What; name: string; current?: boolean }) => (
     <span className="flex flex-wrap gap-1">
       {!current && (
-        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => back(w, name)}>
+        <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={() => back(w, name)}>
           ↶ {t("Back to this")}
         </button>
       )}
-      <button type="button" className="btn btn-sm" disabled={busy} onClick={() => asNew(w, false)}>
+      <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={() => asNew(w, false)}>
         ＋ {t("As a new app")}
       </button>
-      <button type="button" className="btn btn-sm" disabled={busy} onClick={() => asNew(w, true)}>
+      <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={() => asNew(w, true)}>
         📋 {t("As a template")}
       </button>
     </span>
@@ -69,7 +69,7 @@ export function AppHistory({ app: first, pageId, onDone }: { app: App; pageId: n
         }}
       >
         <input className="input min-w-0 flex-1 py-1 text-sm" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={t("What it is now, in a few words (optional)")} aria-label={t("Name of the save point")} />
-        <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>
+        <button type="submit" className="btn btn-primary btn-sm" disabled={busy} aria-busy={!!busy || undefined}>
           💾 {t("Keep the current state")}
         </button>
       </form>

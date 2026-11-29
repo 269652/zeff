@@ -652,3 +652,29 @@ html[data-focus] .page:has([data-app-screen]) .zeff-loading-view {
   opacity: 1 !important;
   pointer-events: auto !important;
 }
+
+/* A button that is working (aria-busy="true": a kit button waiting for the server, a form button while it saves): the same turning ring as the loading screens, before its label. */
+button[aria-busy="true"]::before {
+  content: "";
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.4em;
+  vertical-align: -0.12em;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 9999px;
+  animation: spin 900ms linear infinite, zeff-spinner-sweep 1.4s ease-in-out infinite;
+}
+button[aria-busy="true"].icon-btn::before,
+button[aria-busy="true"]:empty::before {
+  margin-right: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  button[aria-busy="true"]::before {
+    animation-duration: 2.5s, 2.8s !important;
+    animation-iteration-count: infinite !important;
+  }
+}

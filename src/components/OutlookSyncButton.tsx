@@ -24,7 +24,7 @@ export function OutlookSyncButton({ week, syncedAt }: { week: string; syncedAt: 
       <button
         type="button"
         className="btn btn-primary btn-sm"
-        disabled={pending}
+        disabled={pending} aria-busy={!!pending || undefined}
         onClick={() => startTransition(async () => setState(await syncOutlookAction(week)))}
         title={t(
           "Read your Outlook calendar — from the start of last month to next week — in the automation Chrome (nothing is changed in Outlook)",

@@ -18,7 +18,7 @@ export function PluginInstallButton({ id, installed, beta, experimental }: { id:
     <button
       type="button"
       className={`btn btn-sm ${installed ? "" : "btn-primary"}`}
-      disabled={pending}
+      disabled={pending} aria-busy={!!pending || undefined}
       aria-label={`${installed ? t("Uninstall") : t("Install")} ${catalogText(t, pluginById(id).name)}`}
       onClick={() =>
         (installed || !beta || confirmAction(`${t("Beta: {warning}", { warning: catalogText(t, beta) })}\n\n${t("Install anyway?")}`)) &&

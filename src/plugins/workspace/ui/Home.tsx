@@ -100,7 +100,7 @@ export function Home({ recent, templates, llm }: { recent: PageRef[]; templates:
             }}
           >
             <input name="q" className="input flex-1" placeholder={t("What did we decide about …?")} aria-label={t("Your question")} />
-            <button className="btn btn-primary" disabled={busy}>
+            <button className="btn btn-primary" disabled={busy} aria-busy={!!busy || undefined}>
               {busy ? t("Reading …") : t("Ask")}
             </button>
           </form>

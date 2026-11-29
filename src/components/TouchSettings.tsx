@@ -48,7 +48,7 @@ export function TouchSettings({ keys, exportGuarded }: { keys: TouchKeyView[]; e
               <span className="text-zinc-500">
                 {k.rpId} · {k.createdAt.slice(0, 10)}
               </span>
-              <button type="button" className="btn btn-sm" disabled={pending} onClick={() => change(() => removeTouchKeyAction(k.id))}>
+              <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => change(() => removeTouchKeyAction(k.id))}>
                 {t("Remove")}
               </button>
             </li>
@@ -84,7 +84,7 @@ export function TouchSettings({ keys, exportGuarded }: { keys: TouchKeyView[]; e
           <option value={OTHER}>{t("Other…")}</option>
         </select>
         {choice === OTHER && <input className="input w-auto" value={custom} onChange={(e) => setCustom(e.target.value)} placeholder={t("Name of the key")} aria-label={t("Name of the key")} />}
-        <button type="submit" className="btn btn-sm" disabled={pending}>
+        <button type="submit" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined}>
           {hasKeys ? t("Add another key") : t("Register a key")}
         </button>
         {pending && <span className="text-sm text-zinc-500">{t("Touch the key when it blinks…")}</span>}

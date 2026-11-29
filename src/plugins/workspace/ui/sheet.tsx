@@ -72,7 +72,7 @@ export function ShareDialog({ dbId, schema, title, onDone, onClose }: { dbId: nu
           <button type="button" className="btn btn-sm" onClick={onClose}>
             {t("Cancel")}
           </button>
-          <button type="button" className="btn btn-sm btn-primary" disabled={busy || (on && !name.trim())} onClick={() => void save()}>
+          <button type="button" className="btn btn-sm btn-primary" disabled={busy || (on && !name.trim())} aria-busy={!!busy || undefined} onClick={() => void save()}>
             {t("Save")}
           </button>
         </div>

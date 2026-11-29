@@ -74,7 +74,7 @@ export function VersionHistory({ title, source, empty, onClose, onRestored }: { 
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  disabled={busy}
+                  disabled={busy} aria-busy={!!busy || undefined}
                   onClick={async () => {
                     if (!confirmAction(t("Bring this version back? What it is now is kept as a version, so you can go back to it."))) return;
                     setBusy(true);

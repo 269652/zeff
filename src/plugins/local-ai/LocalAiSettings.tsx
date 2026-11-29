@@ -139,7 +139,7 @@ export function LocalAiSettings({ initial }: { initial: { url: string; model: st
         </p>
       </section>
 
-      <button type="button" className="btn btn-primary" disabled={pending} onClick={save}>
+      <button type="button" className="btn btn-primary" disabled={pending} aria-busy={!!pending || undefined} onClick={save}>
         {pending ? t("Saving…") : t("Save")}
       </button>
     </div>

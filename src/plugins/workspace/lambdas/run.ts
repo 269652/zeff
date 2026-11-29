@@ -1,4 +1,4 @@
-import { fork, spawn } from "node:child_process";
+import { fork, spawn, type ChildProcess } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -206,6 +206,55 @@ function driverRefused(l: Lambda, asDriver: boolean): string | null {
   return null;
 }
 
+/**
+ * A lambda's process takes long to start (Node and its permission model, a second or more on a PC with a virus scanner), and a flow
+ * runs several lambdas one after the other. So the next process for a lambda is started as soon as one is taken and waits, idle,
+ * for its job (lambdas/runner.mjs gets the job by message): the next run starts at once. Each process still runs one job and ends —
+ * nothing is shared between runs. Idle ones end after a minute; at most 8 wait.
+ */
+const warm = new Map<string, { child: ChildProcess; timer: NodeJS.Timeout }>();
+const forkSandboxed = (runner: string, dir: string, memoryMb: number): ChildProcess =>
+  fork(/*turbopackIgnore: true*/ runner, [], {
+    execPath: process.execPath,
+    execArgv: ["--permission", `--allow-fs-read=${dir}${path.sep}`, `--allow-fs-read=${runner}`, `--max-old-space-size=${memoryMb}`, "--disallow-code-generation-from-strings"],
+    cwd: dir,
+    env: { ...(process.env.SYSTEMROOT ? { SYSTEMROOT: process.env.SYSTEMROOT } : {}), NODE_ENV: "production" },
+    stdio: ["ignore", "pipe", "pipe", "ipc"],
+  });
+const setRef = (c: ChildProcess, on: boolean) => {
+  for (const h of [c, c.stdout, c.stderr, c.channel] as ({ ref?: () => void; unref?: () => void } | null | undefined)[]) (on ? h?.ref : h?.unref)?.call(h);
+};
+function warmUp(runner: string, dir: string, memoryMb: number): void {
+  const key = `${runner}|${dir}|${memoryMb}`;
+  if (warm.has(key) || warm.size >= 8) return;
+  const child = forkSandboxed(runner, dir, memoryMb);
+  const drop = () => {
+    const w = warm.get(key);
+    if (w?.child === child) (clearTimeout(w.timer), warm.delete(key));
+  };
+  child.on("error", drop);
+  child.on("exit", drop);
+  child.stderr?.resume();
+  setRef(child, false); // (an idle one doesn't keep the program alive)
+  const timer = setTimeout(() => (drop(), child.kill()), 60_000);
+  timer.unref();
+  warm.set(key, { child, timer });
+}
+function takeSandboxed(runner: string, dir: string, memoryMb: number): ChildProcess {
+  const key = `${runner}|${dir}|${memoryMb}`;
+  const w = warm.get(key);
+  let child: ChildProcess | null = null;
+  if (w) {
+    clearTimeout(w.timer);
+    warm.delete(key);
+    child = w.child.connected && w.child.exitCode === null ? w.child : null;
+    if (child) setRef(child, true);
+  }
+  // (the next one starts while this one runs)
+  setTimeout(() => warmUp(runner, dir, memoryMb), 0);
+  return child ?? forkSandboxed(runner, dir, memoryMb);
+}
+
 export async function runLambda(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean } = {}): Promise<LambdaRun> {
   const t0 = Date.now();
   const driver = l.manifest.kind === "driver";
@@ -226,13 +275,7 @@ export async function runLambda(l: Lambda, event: unknown, opts: { resolve?: (ho
       // (a driver: not sandboxed — the account's Chrome and the network, as a plugin's program; a lambda: its own folder only)
       const child = driver
         ? fork(/*turbopackIgnore: true*/ runner, [], { execPath: process.execPath, execArgv: [`--max-old-space-size=${Math.max(256, l.manifest.memoryMb ?? 256)}`], cwd: dir, env: { ...process.env, ...driverEnv, NODE_ENV: "production" }, stdio: ["ignore", "pipe", "pipe", "ipc"] })
-        : fork(/*turbopackIgnore: true*/ runner, [], {
-            execPath: process.execPath,
-            execArgv: ["--permission", `--allow-fs-read=${dir}${path.sep}`, `--allow-fs-read=${runner}`, `--max-old-space-size=${l.manifest.memoryMb ?? 128}`, "--disallow-code-generation-from-strings"],
-            cwd: dir,
-            env: { ...(process.env.SYSTEMROOT ? { SYSTEMROOT: process.env.SYSTEMROOT } : {}), NODE_ENV: "production" },
-            stdio: ["ignore", "pipe", "pipe", "ipc"],
-          });
+        : takeSandboxed(runner, dir, l.manifest.memoryMb ?? 128);
       let stderr = "";
       child.stderr?.on("data", (d) => (stderr = (stderr + String(d)).slice(-4000)));
       let done = false;

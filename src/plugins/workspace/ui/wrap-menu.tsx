@@ -72,7 +72,7 @@ export function WrapMenu({ editor, getHandle }: { editor: Editor; getHandle: () 
                   aria-label={t("Describe the container")}
                   className="input h-7 min-w-0 flex-1 py-0 text-xs"
                 />
-                <button type="button" className="btn btn-sm h-7" disabled={busy || !wish.trim() || !range} onClick={() => void ask()} title={t("The AI sets the container up from your sentence")}>
+                <button type="button" className="btn btn-sm h-7" disabled={busy || !wish.trim() || !range} aria-busy={!!busy || undefined} onClick={() => void ask()} title={t("The AI sets the container up from your sentence")}>
                   {busy ? "…" : "✨"}
                 </button>
               </div>

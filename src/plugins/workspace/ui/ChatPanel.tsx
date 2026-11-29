@@ -223,14 +223,14 @@ ${pointedText(m.pointed)}` : m.text })), pageId, setLive);
               </div>
             )}
             <div className="flex items-center justify-between gap-2">
-              <button type="button" className="text-xs text-zinc-500 hover:underline" disabled={busy || !msgs.length} onClick={() => setMsgs([])}>
+              <button type="button" className="text-xs text-zinc-500 hover:underline" disabled={busy || !msgs.length} aria-busy={!!busy || undefined} onClick={() => setMsgs([])}>
                 {t("New chat")}
               </button>
               <span className="flex-1" />
               <button
                 type="button"
                 className="btn btn-sm"
-                disabled={busy}
+                disabled={busy} aria-busy={!!busy || undefined}
                 title={t("Point at a piece of Zeff — then say what would work better for you there")}
                 onClick={async () => {
                   const p = await pickElement();
@@ -239,7 +239,7 @@ ${pointedText(m.pointed)}` : m.text })), pageId, setLive);
               >
                 👆 {t("Point at it")}
               </button>
-              <button className="btn btn-primary btn-sm" disabled={busy || !text.trim()}>
+              <button className="btn btn-primary btn-sm" disabled={busy || !text.trim()} aria-busy={!!busy || undefined}>
                 {t("Send")}
               </button>
             </div>

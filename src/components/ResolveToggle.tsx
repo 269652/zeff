@@ -31,7 +31,7 @@ export function ResolveToggle({
   return (
     <button
       type="button"
-      disabled={pending}
+      disabled={pending} aria-busy={!!pending || undefined}
       aria-pressed={value}
       onClick={() =>
         start(async () => {

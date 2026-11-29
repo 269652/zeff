@@ -128,10 +128,10 @@ function BackupRow({ b, hasPassword }: { b: BackupFile; hasPassword: boolean }) 
             />
           )}
           <div className="flex gap-2">
-            <button type="button" className="btn btn-sm btn-primary" disabled={pending} onClick={takeConfig}>
+            <button type="button" className="btn btn-sm btn-primary" disabled={pending} aria-busy={!!pending || undefined} onClick={takeConfig}>
               {pending ? t("Taking over …") : t("Yes, take over")}
             </button>
-            <button type="button" className="btn btn-sm" disabled={pending} onClick={() => setOpen(null)}>
+            <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => setOpen(null)}>
               {t("Cancel")}
             </button>
           </div>
@@ -160,10 +160,10 @@ function BackupRow({ b, hasPassword }: { b: BackupFile; hasPassword: boolean }) 
             />
           )}
           <div className="flex gap-2">
-            <button type="button" className="btn btn-sm bg-red-600 text-white hover:bg-red-700" disabled={pending || restarting} onClick={restore}>
+            <button type="button" className="btn btn-sm bg-red-600 text-white hover:bg-red-700" disabled={pending || restarting} aria-busy={!!pending || undefined} onClick={restore}>
               {restarting ? t("Zeff is restarting …") : pending ? t("Checking …") : t("Yes, restore")}
             </button>
-            <button type="button" className="btn btn-sm" disabled={pending || restarting} onClick={() => setOpen(null)}>
+            <button type="button" className="btn btn-sm" disabled={pending || restarting} aria-busy={!!pending || undefined} onClick={() => setOpen(null)}>
               {t("Cancel")}
             </button>
           </div>
@@ -370,10 +370,10 @@ export function BackupSettings({ s, backups, drive }: { s: BackupSettingsView; b
         </label>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="btn btn-primary btn-sm" disabled={pending} onClick={save}>
+        <button type="button" className="btn btn-primary btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={save}>
           {t("Save")}
         </button>
-        <button type="button" className="btn btn-sm" disabled={pending} onClick={backupNow} title={dirty ? t("Saves the changes, then backs up") : undefined}>
+        <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={backupNow} title={dirty ? t("Saves the changes, then backs up") : undefined}>
           {pending ? "…" : t("Back up now")}
         </button>
         {dirty && !pending && <span className="text-xs font-medium text-indigo-600 dark:text-indigo-400">{t("unsaved")}</span>}
@@ -402,7 +402,7 @@ export function BackupSettings({ s, backups, drive }: { s: BackupSettingsView; b
         )}
         <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
           <input ref={file} type="file" accept=".zip,application/zip" className="text-xs" aria-label={t("Upload a backup file")} />
-          <button type="button" className="btn btn-sm" disabled={pending} onClick={upload}>
+          <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={upload}>
             {t("Upload")}
           </button>
           <span className="text-xs text-zinc-400">{t("a backup from elsewhere (then restore it above)")}</span>
@@ -418,7 +418,7 @@ export function BackupSettings({ s, backups, drive }: { s: BackupSettingsView; b
             autoComplete="off"
             aria-label={t("The config ZIP's password")}
           />
-          <button type="button" className="btn btn-sm" disabled={pending} onClick={importConfig}>
+          <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={importConfig}>
             {t("Import configuration")}
           </button>
           <span className="text-xs text-zinc-400">{t("a config ZIP (zeff-…config-….zip) — from another account too")}</span>

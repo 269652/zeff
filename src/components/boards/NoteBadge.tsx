@@ -143,7 +143,7 @@ export function NoteRow({ n, todoId, jira }: { n: TodoUserNote; todoId?: number;
           <button
             type="button"
             className={`w-fit shrink-0 rounded px-1 text-xs font-medium hover:underline disabled:opacity-40 ${sync === "changed" ? "text-amber-600 dark:text-amber-400" : "text-indigo-600 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 dark:text-indigo-400"}`}
-            disabled={pending}
+            disabled={pending} aria-busy={!!pending || undefined}
             title={
               sync === "changed"
                 ? t("Changed since the last sync (the note, or who the people you tagged are) — sync again to update the comment on Jira")
@@ -171,7 +171,7 @@ export function NoteRow({ n, todoId, jira }: { n: TodoUserNote; todoId?: number;
             <button
               type="button"
               className="btn btn-sm btn-primary"
-              disabled={pending || !text.trim()}
+              disabled={pending || !text.trim()} aria-busy={!!pending || undefined}
               onClick={() =>
                 start(async () => {
                   const r = await updateTodoNoteAction(todoId!, n.at, text);
@@ -182,7 +182,7 @@ export function NoteRow({ n, todoId, jira }: { n: TodoUserNote; todoId?: number;
             >
               {pending ? "…" : t("Save")}
             </button>
-            <button type="button" className="btn btn-sm" disabled={pending} onClick={() => setEditing(false)}>
+            <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => setEditing(false)}>
               {t("Cancel")}
             </button>
           </span>

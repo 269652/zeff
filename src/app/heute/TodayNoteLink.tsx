@@ -14,7 +14,7 @@ export function TodayNoteLink() {
   return (
     <button
       type="button"
-      disabled={busy}
+      disabled={busy} aria-busy={!!busy || undefined}
       className="block text-xs text-indigo-600 hover:underline disabled:opacity-60 dark:text-indigo-400"
       title={t("Today's page — made at the first use, with your todos that are due")}
       onClick={() =>

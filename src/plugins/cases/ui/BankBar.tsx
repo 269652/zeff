@@ -38,7 +38,7 @@ export function BankBar({ onChanged }: { onChanged: () => void }) {
           🏦 {bank?.connected ? t("Bank connected") : t("Connect bank")}
         </button>
         {bank?.connected && (
-          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => (setBusy(true), void syncBankAction().then((r) => (setBusy(false), say(r))))}>
+          <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={() => (setBusy(true), void syncBankAction().then((r) => (setBusy(false), say(r))))}>
             {t("Fetch bookings")}
           </button>
         )}
@@ -71,13 +71,13 @@ export function BankBar({ onChanged }: { onChanged: () => void }) {
             <textarea className="input min-h-20 font-mono text-xs" value={f.privateKey} onChange={(e) => setF({ ...f, privateKey: e.target.value })} placeholder="-----BEGIN PRIVATE KEY-----" />
           </label>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void saveBankSettingsAction(f).then((r) => say(r.ok ? { ok: true, message: t("Saved.") } : r))}>
+            <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={() => void saveBankSettingsAction(f).then((r) => say(r.ok ? { ok: true, message: t("Saved.") } : r))}>
               {t("Save")}
             </button>
             <button
               type="button"
               className="btn btn-sm btn-primary"
-              disabled={busy || !bank?.configured}
+              disabled={busy || !bank?.configured} aria-busy={!!busy || undefined}
               onClick={() =>
                 void startBankAuthAction().then((r) => {
                   if (r.ok) window.location.href = r.url;

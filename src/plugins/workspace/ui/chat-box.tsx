@@ -72,7 +72,7 @@ export function ChatBox({ chat, keyName, title, first, placeholder, begin, onGre
       <button
         type="button"
         className="btn btn-primary"
-        disabled={busy}
+        disabled={busy} aria-busy={!!busy || undefined}
         onClick={async () => {
           setBusy(true);
           const r = await chatStartAction(chat, keyName, title, first);

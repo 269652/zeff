@@ -348,7 +348,7 @@ function ButtonView({ node, updateAttributes, editor, extension, getPos, deleteN
           )}
         </div>
       )}
-      <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void press()}>
+      <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={() => void press()}>
         {busy ? "…" : shown}
       </button>
     </NodeViewWrapper>

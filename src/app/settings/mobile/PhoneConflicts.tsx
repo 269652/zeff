@@ -35,7 +35,7 @@ export function PhoneConflicts({ conflicts }: { conflicts: ReplicaConflict[] }) 
               </li>
             ))}
           </ul>
-          <button type="button" className="btn btn-sm" disabled={pending} onClick={() => start(async () => (await clearPhoneConflictsAction(), router.refresh()))}>
+          <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => start(async () => (await clearPhoneConflictsAction(), router.refresh()))}>
             {t("Got it — clear the list")}
           </button>
         </>

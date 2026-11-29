@@ -70,7 +70,7 @@ export function GitlabResolveMark({ item, resolved }: { item: Pick<GitlabItemVie
   return (
     <button
       type="button"
-      disabled={pending || !!resolved}
+      disabled={pending || !!resolved} aria-busy={!!pending || undefined}
       aria-pressed={done}
       title={title}
       onClick={(e) => {

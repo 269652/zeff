@@ -34,7 +34,7 @@ export function SecretsForm({ rows, mode }: { rows: Row[]; mode: "account" | "se
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-zinc-500 uppercase">{p || t("Other")}</h2>
             {id === "jira" && (
-              <button className="btn btn-sm" disabled={pending} onClick={() => run(() => checkLoginAction("jira"))} title={t("Asks Jira who this token signs in as")}>
+              <button className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => run(() => checkLoginAction("jira"))} title={t("Asks Jira who this token signs in as")}>
                 {t("Test connection")}
               </button>
             )}
@@ -61,11 +61,11 @@ export function SecretsForm({ rows, mode }: { rows: Row[]; mode: "account" | "se
                     defaultValue={r.stored && !r.secret ? (r.value ?? "") : ""}
                     onChange={(e) => setDraft((d) => ({ ...d, [r.name]: e.target.value }))}
                   />
-                  <button className="btn" disabled={pending || !(r.name in draft)} onClick={() => run(() => saveSecretAction(r.name, draft[r.name] ?? ""))}>
+                  <button className="btn" disabled={pending || !(r.name in draft)} aria-busy={!!pending || undefined} onClick={() => run(() => saveSecretAction(r.name, draft[r.name] ?? ""))}>
                     {t("Save")}
                   </button>
                   {r.stored && (
-                    <button className="btn" disabled={pending} onClick={() => run(() => removeSecretAction(r.name))}>
+                    <button className="btn" disabled={pending} aria-busy={!!pending || undefined} onClick={() => run(() => removeSecretAction(r.name))}>
                       {t("Remove")}
                     </button>
                   )}
@@ -78,7 +78,7 @@ export function SecretsForm({ rows, mode }: { rows: Row[]; mode: "account" | "se
       <section className="card space-y-2 p-4 text-sm">
         <h2 className="text-sm font-semibold text-zinc-500 uppercase">{t("Move over")}</h2>
         <p className="text-xs text-zinc-500">{t("Copy what .env holds of these into the store. The file stays as it is — remove the lines yourself afterwards.")}</p>
-        <button className="btn" disabled={pending} onClick={() => run(importEnvAction)}>
+        <button className="btn" disabled={pending} aria-busy={!!pending || undefined} onClick={() => run(importEnvAction)}>
           {t("Copy from .env")}
         </button>
       </section>
@@ -86,10 +86,10 @@ export function SecretsForm({ rows, mode }: { rows: Row[]; mode: "account" | "se
         <h2 className="text-sm font-semibold text-zinc-500 uppercase">{t("Where they are kept")}</h2>
         <p className="text-xs text-zinc-500">{t("Encrypted either way. In a database of their own, a copy of this account's database carries none of them.")}</p>
         <div className="flex gap-2">
-          <button className="btn" aria-pressed={mode === "account"} disabled={pending || mode === "account"} onClick={() => run(() => moveSecretsAction("account"))}>
+          <button className="btn" aria-pressed={mode === "account"} disabled={pending || mode === "account"} aria-busy={!!pending || undefined} onClick={() => run(() => moveSecretsAction("account"))}>
             {t("In this account's database")}
           </button>
-          <button className="btn" aria-pressed={mode === "separate"} disabled={pending || mode === "separate"} onClick={() => run(() => moveSecretsAction("separate"))}>
+          <button className="btn" aria-pressed={mode === "separate"} disabled={pending || mode === "separate"} aria-busy={!!pending || undefined} onClick={() => run(() => moveSecretsAction("separate"))}>
             {t("In a database of their own")}
           </button>
         </div>

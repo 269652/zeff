@@ -39,7 +39,7 @@ export function ContextSyncButton({
       <button
         type="button"
         className={`btn ${small ? "btn-sm" : "btn-sm btn-primary"} ${tone}`}
-        disabled={pending || ids.length === 0}
+        disabled={pending || ids.length === 0} aria-busy={!!pending || undefined}
         onClick={() => {
           const question =
             ids.length === 1

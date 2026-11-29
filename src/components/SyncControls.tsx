@@ -92,7 +92,7 @@ export function SyncControls({
               }}
             />
           </div>
-          <button type="submit" className="btn btn-sm" disabled={saving}>
+          <button type="submit" className="btn btn-sm" disabled={saving} aria-busy={!!saving || undefined}>
             {saving ? t("Saving…") : t("Save")}
           </button>
           {saved && <span className="basis-full text-xs">{saved.error ? <span className="text-red-600 dark:text-red-400">{saved.error}</span> : <span className="text-zinc-500">{saved.message}</span>}</span>}

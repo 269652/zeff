@@ -16,7 +16,7 @@ export function KeepAccountForm({ account }: { account: string }) {
       </label>
       <div className="flex gap-2">
         <input id="keep-account" name="account" defaultValue={account} className="input" placeholder={t("0 or name@gmail.com")} />
-        <button type="submit" className="btn btn-sm" disabled={pending}>
+        <button type="submit" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined}>
           {t("Save")}
         </button>
       </div>

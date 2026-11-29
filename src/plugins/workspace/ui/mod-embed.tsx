@@ -35,7 +35,7 @@ export function ModEmbedCard({ embed, onOn }: { embed: ModEmbed; onOn?: () => vo
           <button
             type="button"
             className="btn btn-primary btn-sm"
-            disabled={busy || on}
+            disabled={busy || on} aria-busy={!!busy || undefined}
             onClick={async () => {
               if (!confirmAction(t("Switch on “{name}”? A mod changes Zeff itself and runs with Zeff's rights. The page loads again to show it; “Undo what this answer changed” takes it back.", { name: embed.name }))) return;
               setBusy(true);

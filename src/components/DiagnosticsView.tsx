@@ -16,7 +16,7 @@ export function DiagnosticsView() {
         <button
           type="button"
           className="btn btn-primary btn-sm"
-          disabled={pending}
+          disabled={pending} aria-busy={!!pending || undefined}
           onClick={() =>
             start(async () => {
               const r = await diagnosticsAction();

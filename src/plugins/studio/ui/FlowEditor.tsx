@@ -169,10 +169,10 @@ export function FlowEditor({ pageId, onChanged }: { pageId: number; onChanged: (
           <input type="checkbox" className="accent-indigo-600" checked={draft.enabled !== false} onChange={(e) => set({ enabled: e.target.checked })} />
           {t("On")}
         </label>
-        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void start(true)} title={t("Reads and fetches, writes nothing")}>
+        <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={() => void start(true)} title={t("Reads and fetches, writes nothing")}>
           {t("Dry run")}
         </button>
-        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void start(false)}>
+        <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={() => void start(false)}>
           ▶ {t("Run")}
         </button>
         <HistoryButton of={{ kind: "flow", ref: pageId }} />

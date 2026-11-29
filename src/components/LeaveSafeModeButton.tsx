@@ -10,7 +10,7 @@ export function LeaveSafeModeButton({ label }: { label: string }) {
     <button
       type="button"
       className="btn btn-primary btn-sm"
-      disabled={busy}
+      disabled={busy} aria-busy={!!busy || undefined}
       onClick={() =>
         start(async () => {
           const r = await setSafeModeAction(false);

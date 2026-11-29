@@ -776,7 +776,7 @@ function PipeView({ node, updateAttributes, editor, getPos, deleteNode }: NodeVi
                   aria-label={t("Describe what should happen")}
                   className="input ws-pipe-field min-w-48 flex-1"
                 />
-                <button type="button" className="btn btn-sm h-7" disabled={busy || !wish.trim() || !input.grid.cols.length} onClick={() => void ask()} title={!input.grid.cols.length ? t("Pick what this reads from first.") : undefined}>
+                <button type="button" className="btn btn-sm h-7" disabled={busy || !wish.trim() || !input.grid.cols.length} aria-busy={!!busy || undefined} onClick={() => void ask()} title={!input.grid.cols.length ? t("Pick what this reads from first.") : undefined}>
                   {busy ? "…" : t("✨ Make steps")}
                 </button>
               </div>

@@ -30,10 +30,10 @@ export function MailAttachmentsOffer() {
         {t("Zeff can take the attachments of your mails into the Documents store — searchable, compiled by the knowledge server, context for your todos. Off until you say so.")}
       </p>
       <span className="flex shrink-0 gap-2">
-        <button type="button" className="btn btn-sm" disabled={pending} onClick={() => answer("on")}>
+        <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => answer("on")}>
           {t("Turn on")}
         </button>
-        <button type="button" className="btn btn-sm" disabled={pending} onClick={() => answer("later")}>
+        <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => answer("later")}>
           {t("Not now")}
         </button>
       </span>
@@ -241,7 +241,7 @@ export function MailAttachmentsSettings({ settings, sources, folders, totals }: 
           </label>
         </fieldset>
         <div className="flex flex-wrap items-center gap-3">
-          <button type="button" className="btn btn-sm" disabled={pending} onClick={save}>
+          <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={save}>
             {t("Save")}
           </button>
           {totals.failed > 0 && <span className="text-xs text-amber-600 dark:text-amber-400">{t("{n} attachments failed after several tries", { n: totals.failed })}</span>}

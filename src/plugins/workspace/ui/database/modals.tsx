@@ -125,7 +125,7 @@ export function TryRules({ dbId }: { dbId: number }) {
       <button
         type="button"
         className="btn btn-sm shrink-0"
-        disabled={busy}
+        disabled={busy} aria-busy={!!busy || undefined}
         title={t("Try the rules on what the pipelines read now — nothing is changed, no job made")}
         onClick={async () => {
           setBusy(true);

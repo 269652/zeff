@@ -24,16 +24,16 @@ export function LockSettings({ enabled, hasKeys }: { enabled: boolean; hasKeys: 
       {enabled ? (
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <span className="font-medium text-emerald-700 dark:text-emerald-400">{t("The lock is on.")}</span>
-          <button type="button" className="btn btn-sm" disabled={pending} onClick={lockNow}>
+          <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={lockNow}>
             {t("Lock now")}
           </button>
-          <button type="button" className="btn btn-sm" disabled={pending} onClick={() => run(() => lockStep("disable"))}>
+          <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => run(() => lockStep("disable"))}>
             {t("Switch the lock off")}
           </button>
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-3 text-sm">
-          <button type="button" className="btn btn-sm" disabled={pending || !hasKeys} onClick={() => run(lockEnable)}>
+          <button type="button" className="btn btn-sm" disabled={pending || !hasKeys} aria-busy={!!pending || undefined} onClick={() => run(lockEnable)}>
             {t("Switch the lock on")}
           </button>
           {!hasKeys && <span className="text-zinc-500">{t("Register a security key first (above).")}</span>}

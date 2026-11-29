@@ -39,7 +39,7 @@ export function SourceHealthLine({ issues }: { issues: SourceIssue[] }) {
       </span>
       <span className="flex shrink-0 gap-1.5">
         {issues.some((i) => i.state !== "drift") && (
-          <button type="button" className="btn btn-sm" disabled={pending} onClick={syncAll} title={t("Run these syncs now")}>
+          <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={syncAll} title={t("Run these syncs now")}>
             {pending ? t("Syncing…") : t("Sync now")}
           </button>
         )}

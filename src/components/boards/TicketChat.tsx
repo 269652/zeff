@@ -41,7 +41,7 @@ export function TicketChat({ ticket, initial }: { ticket: string; initial: ChatI
             <li key={x.id} className="rounded-md border border-zinc-200 bg-zinc-50 p-2 text-xs dark:border-zinc-800 dark:bg-zinc-900/50">
               <div className="flex items-start gap-2">
                 <p className="min-w-0 flex-1 font-medium">{x.q}</p>
-                <button type="button" className="icon-btn shrink-0" disabled={pending} onClick={() => dismiss(x.id)} title={t("Dismiss — takes it out of the ticket's context")} aria-label={t("Dismiss the answer")}>
+                <button type="button" className="icon-btn shrink-0" disabled={pending} aria-busy={!!pending || undefined} onClick={() => dismiss(x.id)} title={t("Dismiss — takes it out of the ticket's context")} aria-label={t("Dismiss the answer")}>
                   ×
                 </button>
               </div>
@@ -73,7 +73,7 @@ export function TicketChat({ ticket, initial }: { ticket: string; initial: ChatI
           aria-label={t("Question about {ticket}", { ticket })}
           disabled={pending}
         />
-        <button type="submit" className="btn btn-sm btn-primary" disabled={pending || !question.trim()}>
+        <button type="submit" className="btn btn-sm btn-primary" disabled={pending || !question.trim()} aria-busy={!!pending || undefined}>
           {pending ? "…" : t("Ask")}
         </button>
       </form>

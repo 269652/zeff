@@ -68,7 +68,7 @@ export function GitlabAddContext({ item, prefixes }: { item: GitlabItemView; pre
       </span>
     ) : (
       <>
-        <button type="button" className="btn btn-sm" disabled={pending} onClick={addAsContext} title={t("Keep it as a context item (from GitLab, with its link), to link to entries")}>
+        <button type="button" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={addAsContext} title={t("Keep it as a context item (from GitLab, with its link), to link to entries")}>
           {pending ? t("Adding…") : t("Add as context")}
         </button>
         {added && <FormError className="text-xs">{added}</FormError>}

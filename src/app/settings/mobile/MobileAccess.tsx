@@ -60,7 +60,7 @@ export function MobileAccess({ state, hasPassword }: { state: TailscaleState; ha
           }}
         >
           <input type="password" className="input w-64" autoComplete="new-password" minLength={12} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={hasPassword ? t("New password") : t("Password (at least 12 characters)")} aria-label={t("Password")} />
-          <button type="submit" className="btn btn-sm" disabled={pending || password.length < 12}>
+          <button type="submit" className="btn btn-sm" disabled={pending || password.length < 12} aria-busy={!!pending || undefined}>
             {hasPassword ? t("Change") : t("Set")}
           </button>
         </form>

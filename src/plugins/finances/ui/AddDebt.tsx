@@ -60,7 +60,7 @@ export function AddDebt({ dir = "owe", contacts, suggestions, onDone, startOpen 
                 <button
                   type="button"
                   className="btn btn-sm shrink-0"
-                  disabled={busy}
+                  disabled={busy} aria-busy={!!busy || undefined}
                   onClick={async () => {
                     setBusy(true);
                     const r = await debtFromClaimAction(s.claimId);
@@ -119,7 +119,7 @@ export function AddDebt({ dir = "owe", contacts, suggestions, onDone, startOpen 
             </label>
           </div>
           <div className="flex gap-2">
-            <button className="btn btn-primary btn-sm" disabled={busy || !title.trim() || !creditor}>
+            <button className="btn btn-primary btn-sm" disabled={busy || !title.trim() || !creditor} aria-busy={!!busy || undefined}>
               {busy ? "…" : t("Write down")}
             </button>
             <button type="button" className="btn btn-sm" onClick={() => setOpen(false)}>

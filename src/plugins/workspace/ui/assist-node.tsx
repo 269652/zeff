@@ -359,7 +359,7 @@ function AssistCardView({ node, editor, getPos, extension, deleteNode, updateAtt
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {editable && (
-              <button type="button" className="btn btn-sm" disabled={busy} title={t("Thinks it through again with your answers (no new questions) and sets all of it up at once — its earlier proposals replaced, nothing doubled")} onClick={() => void regenerate()}>
+              <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} title={t("Thinks it through again with your answers (no new questions) and sets all of it up at once — its earlier proposals replaced, nothing doubled")} onClick={() => void regenerate()}>
                 {busy ? t("Regenerating …") : t("Regenerate")}
               </button>
             )}
@@ -427,7 +427,7 @@ function AssistCardView({ node, editor, getPos, extension, deleteNode, updateAtt
               <Question key={q.id} q={q} name={`${id}-${q.id}`} value={answers[q.id]} other={other[q.id] ?? ""} onPick={(v) => setAnswers((a) => ({ ...a, [q.id]: v }))} onOther={(v) => setOther((o) => ({ ...o, [q.id]: v }))} />
             ))}
             <div className="flex items-center gap-2">
-              <button type="submit" className="btn btn-sm btn-primary" disabled={busy}>
+              <button type="submit" className="btn btn-sm btn-primary" disabled={busy} aria-busy={!!busy || undefined}>
                 {t("Continue")}
               </button>
               <span className="text-xs text-zinc-500">{t("Unanswered is fine — it then assumes something sensible.")}</span>
@@ -449,13 +449,13 @@ function AssistCardView({ node, editor, getPos, extension, deleteNode, updateAtt
             </ul>
             {editable && (
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" className="btn btn-sm btn-primary" disabled={busy || off.size >= s.actions.length} title={t("Puts the chosen ones into the page (Ctrl+Z takes them back); calendars and todos are made at once")} onClick={() => void apply()}>
+                <button type="button" className="btn btn-sm btn-primary" disabled={busy || off.size >= s.actions.length} aria-busy={!!busy || undefined} title={t("Puts the chosen ones into the page (Ctrl+Z takes them back); calendars and todos are made at once")} onClick={() => void apply()}>
                   {t("Apply")}
                 </button>
-                <button type="button" className="btn btn-sm" disabled={busy} title={t("Thinks it through again with your answers (no new questions) and sets all of it up at once — its earlier proposals replaced, nothing doubled")} onClick={() => void regenerate()}>
+                <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} title={t("Thinks it through again with your answers (no new questions) and sets all of it up at once — its earlier proposals replaced, nothing doubled")} onClick={() => void regenerate()}>
                   {t("Regenerate")}
                 </button>
-                <button type="button" className="btn btn-sm" disabled={busy} onClick={dismiss}>
+                <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={dismiss}>
                   {t("Dismiss")}
                 </button>
               </div>

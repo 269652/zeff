@@ -111,7 +111,7 @@ export function AiComposer({ pageId, scope, chip: firstChip = null, onThink, onW
         />
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t("What Zeff does")}>
           {CHIPS.map(([c, label, title]) => (
-            <button key={c} type="button" className="ws-assist-chip" aria-pressed={chip === c} title={title} disabled={busy} onClick={() => pick(c)}>
+            <button key={c} type="button" className="ws-assist-chip" aria-pressed={chip === c} title={title} disabled={busy} aria-busy={!!busy || undefined} onClick={() => pick(c)}>
               {label}
             </button>
           ))}
@@ -129,7 +129,7 @@ export function AiComposer({ pageId, scope, chip: firstChip = null, onThink, onW
           <p id="ai-composer-hint" className="flex-1 text-xs text-zinc-500">
             {!route ? t("Type your question.") : route.kind === "think" ? t("Enter: think along — it asks what is missing, then proposes.") : route.kind === "write" ? t("Enter: write into the page (Ctrl+Z takes it back).") : t("Enter: ask about this page — the answer shows here.")}
           </p>
-          <button className="btn btn-primary btn-sm" disabled={busy || !route}>
+          <button className="btn btn-primary btn-sm" disabled={busy || !route} aria-busy={!!busy || undefined}>
             {busy ? t("The AI is working …") : `✨ ${verb}`}
           </button>
         </div>

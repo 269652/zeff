@@ -136,7 +136,7 @@ export function LlmSettingsForm({
           </table>
         </div>
       </div>
-      <button type="button" className="btn btn-primary btn-sm" disabled={pending} onClick={save}>
+      <button type="button" className="btn btn-primary btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={save}>
         {pending ? "…" : t("Save")}
       </button>
     </div>

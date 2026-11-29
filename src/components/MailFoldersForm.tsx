@@ -24,7 +24,7 @@ export function MailFoldersForm({ folders }: { folders: string[] }) {
         {t("Outlook folders")}
       </label>
       <input id="mail-folders" name="folders" className="input max-w-md flex-1" value={text} onChange={(e) => setText(e.target.value)} placeholder="Posteingang, Notifications" />
-      <button type="submit" className="btn btn-sm" disabled={pending}>
+      <button type="submit" className="btn btn-sm" disabled={pending} aria-busy={!!pending || undefined}>
         {t("Save")}
       </button>
       {state && <span className={`text-xs ${state.ok ? "text-emerald-600" : "text-red-600"}`}>{state.ok ? state.message : state.error}</span>}

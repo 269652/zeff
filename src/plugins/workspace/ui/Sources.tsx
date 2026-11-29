@@ -66,7 +66,7 @@ export function SourcesView({ sources }: { sources: SourceView[] }) {
             <button
               type="button"
               className="btn btn-sm"
-              disabled={pending}
+              disabled={pending} aria-busy={!!pending || undefined}
               onClick={() =>
                 start(async () => {
                   const r = await createSourceDatabaseAction(s.key);
@@ -78,7 +78,7 @@ export function SourcesView({ sources }: { sources: SourceView[] }) {
               ＋ {t("New database from it")}
             </button>
             {s.step && (
-              <button type="button" className="btn btn-primary btn-sm" disabled={pending} onClick={() => sync(s)}>
+              <button type="button" className="btn btn-primary btn-sm" disabled={pending} aria-busy={!!pending || undefined} onClick={() => sync(s)}>
                 {pending ? "…" : t("Sync now")}
               </button>
             )}
@@ -138,7 +138,7 @@ export function SourcesView({ sources }: { sources: SourceView[] }) {
                     <button
                       type="button"
                       className="btn btn-sm"
-                      disabled={pending}
+                      disabled={pending} aria-busy={!!pending || undefined}
                       onClick={() =>
                         start(async () => {
                           const r = await followTaskListAction(l.pageId, l.listId);
@@ -153,7 +153,7 @@ export function SourcesView({ sources }: { sources: SourceView[] }) {
                   <button
                     type="button"
                     className="btn btn-sm"
-                    disabled={pending}
+                    disabled={pending} aria-busy={!!pending || undefined}
                     title={t("The list becomes a database in its page; this is how the block turns into rows.")}
                     onClick={() =>
                       start(async () => {
