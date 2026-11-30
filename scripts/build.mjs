@@ -1,0 +1,31 @@
+import { spawnSync } from "node:child_process";
+import os from "node:os";
+import path from "node:path";
+
+const root = path.resolve(import.meta.dirname, "..");
+const heapMb = os.totalmem() >= 6 * 1024 ** 3 ? 3072 : 2048;
+const full = process.argv.includes("--full");
+const env = {
+  ...process.env,
+  NEXT_TELEMETRY_DISABLED: "1",
+  CIRCLE_NODE_TOTAL: "1",
+  ...(full
+    ? { ZEFF_MOD_HOOKS: "1", ZEFF_SKIP_TYPECHECK: "0" }
+    : { ZEFF_MOD_HOOKS: "0", ZEFF_SKIP_TYPECHECK: "1" }),
+  NODE_OPTIONS: process.env.NODE_OPTIONS
+    ? process.env.NODE_OPTIONS
+    : `--max-old-space-size=${heapMb}`,
+};
+
+const result = spawnSync(process.execPath, [path.join(root, "node_modules", "next", "dist", "bin", "next"), "build"], {
+  cwd: root,
+  env,
+  stdio: "inherit",
+  windowsHide: true,
+});
+
+if (result.error) {
+  console.error(result.error);
+  process.exit(1);
+}
+process.exit(result.status ?? 1);
