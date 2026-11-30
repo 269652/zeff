@@ -155,6 +155,12 @@ export function startSyncScheduler(): void {
         } catch (e) {
           console.error("[repeating rows]", e);
         }
+        // The local document folders: read when a file is added or changed (watched), and every hour all of them; then the readers of new documents.
+        try {
+          if ((await import("@/plugins/state")).isInstalled("documents")) await (await import("@/plugins/documents/watch")).keepFoldersRead();
+        } catch (e) {
+          console.error("[document folders]", e);
+        }
         // The agents of the jobs databases that take their Ready column by themselves (when switched on): ended jobs settled, the next taken.
         try {
           if ((await import("@/plugins/state")).isInstalled("workspace")) await (await import("@/plugins/workspace/jobs")).runAutoJobs();

@@ -38,13 +38,13 @@ export function replyHeaders(conv: string | null | undefined): { inReplyTo?: str
  * The mail sent over its account's SMTP server — into `conv` when it answers one (the account the conversation is in), else from
  * the account the op names (a new mail), else the only one.
  */
-export async function runImapSend(op: Send, o: { conv?: string | null; refs?: string[] } = {}, deps: MailDeps = {}): Promise<ActionResult> {
+export async function runImapSend(op: Send, o: { conv?: string | null; refs?: string[]; /** Files sent with it. */ attachments?: { filename: string; path: string; contentType?: string }[]; cc?: string } = {}, deps: MailDeps = {}): Promise<ActionResult> {
   const conv = o.conv && IMAP_CONV.test(o.conv) ? o.conv : null;
   const all = mailAccounts();
   const c = getMailAccount(accountIdOfConv(conv) ?? op.account ?? "") ?? (all.length === 1 ? all[0] : null);
   if (!c) throw new Error(all.length ? t("Pick the account to send from.") : t("Add a mail account first (Settings → E-Mail)."));
   if (!accountReady(c)) throw new Error(t("{account}: fill in the address, the password and both servers first (Settings → E-Mail).", { account: mailboxName(c) }));
-  const r = await sendImapMail(c, { to: op.to, subject: op.subject, body: op.body, ...replyHeaders(conv) }, deps);
+  const r = await sendImapMail(c, { to: op.to, subject: op.subject, body: op.body, ...(o.cc?.trim() ? { cc: o.cc } : {}), ...(o.attachments?.length ? { attachments: o.attachments } : {}), ...replyHeaders(conv) }, deps);
   // Kept as yours at once (the next sync reads the same message from the Sent folder: the same id, the same row).
   saveMails([
     {
@@ -58,7 +58,7 @@ export async function runImapSend(op: Send, o: { conv?: string | null; refs?: st
       preview: op.body.slice(0, 1000),
       receivedAt: new Date().toISOString(),
       unread: false,
-      hasAttachments: false,
+      hasAttachments: !!o.attachments?.length,
       attachRef: r.messageId,
     },
   ]);

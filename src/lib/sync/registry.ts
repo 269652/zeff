@@ -782,6 +782,18 @@ export async function syncAndWait(key: SyncKey): Promise<Last> {
  * port: FlowDef.sync.replaces), that flow's step. Without this, asking for the built-in ("gitlab", after a sign-in: try again) ran nothing
  * and answered with the old result at once — a failure, however the sign-in went.
  */
+/**
+ * The steps that sync a source of the briefing's first sync now ("whatsapp", "mail" …): Zeff's own while it is there, else the plugins' sync
+ * flows that stand for it (sync.replaces) — and for "mail" every mail plugin's sync flow (IMAP, Gmail, Outlook as plugins). None: nothing syncs it here.
+ */
+export function presyncSteps(key: string): SyncKey[] {
+  if (stepAvailable(key as never)) return [key as SyncKey];
+  return Object.keys(flowSteps()).filter((k) => {
+    const name = k.slice(5);
+    return flowByName(name)?.sync?.replaces === key || (key === "mail" && /^(imap-mail|outlook-mail|gmail|mail)[.-]/.test(name) && /sync/.test(name));
+  }) as SyncKey[];
+}
+
 function stepInUse(key: SyncKey): SyncKey {
   if (key.startsWith("flow:") || stepAvailable(key)) return key;
   const flow = Object.keys(flowSteps()).find((k) => flowByName(k.slice(5))?.sync?.replaces === key);

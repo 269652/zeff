@@ -17,9 +17,6 @@ export function switchAccount(id: string): Account {
   return a;
 }
 
-/** Preferences that are configuration (not state): the menu, what the AI reads, the plugins' settings. */
-const CONFIG_PREF = /^(menu|layout|auswerten|plugin:.+)$/;
-
 /**
  * A new account — empty, or with the settings and configuration of another (AI backends, LLM
  * instructions, installed plugins, repos, boards, report rules, the menu, sync intervals …), not
@@ -34,17 +31,18 @@ export async function createAccount(v: { name: string; color: string; copyFrom?:
   if (from) {
     const { exportConfig, importConfig } = await import("@/plugins/backup/config");
     const { getDb } = await import("@/db");
-    const { prefs: prefsTable, syncState } = await import("@/db/schema");
-    const { isNotNull } = await import("drizzle-orm");
+    const { prefs: prefsTable } = await import("@/db/schema");
+    const { configPrefRows } = await import("@/lib/prefs");
+    const { setSyncInterval, syncIntervals } = await import("@/lib/sync/intervals");
     const config = withAccount(from.id, exportConfig);
     // The other's preferences that are configuration, and how often each sync runs.
-    const prefs = withAccount(from.id, () => getDb().select().from(prefsTable).all()).filter((p) => CONFIG_PREF.test(p.key));
-    const every = withAccount(from.id, () => getDb().select({ key: syncState.key, everyMinutes: syncState.everyMinutes }).from(syncState).where(isNotNull(syncState.everyMinutes)).all());
+    const prefs = withAccount(from.id, configPrefRows);
+    const every = withAccount(from.id, syncIntervals);
     copied = withAccount(account.id, () => {
       const n = importConfig(config).rows;
       const db = getDb();
       for (const p of prefs) db.insert(prefsTable).values(p).onConflictDoUpdate({ target: prefsTable.key, set: { value: p.value } }).run();
-      for (const e of every) db.insert(syncState).values(e).onConflictDoUpdate({ target: syncState.key, set: { everyMinutes: e.everyMinutes } }).run();
+      for (const e of every) setSyncInterval(e.key, e.everyMinutes);
       return n + prefs.length + every.length;
     });
   }

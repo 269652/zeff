@@ -1,0 +1,388 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useT } from "@/components/I18nProvider";
+import { toast } from "@/components/Toaster";
+import { moveJobAction, sendRowAction, ticketWorkbenchAction } from "../actions";
+import type { JobPanel as JobPanelData } from "../jobs";
+import type { TimelineItem, TimelineKind, Workbench } from "../ticket-workbench";
+import { WS_CHANGED } from "./ChatPanel";
+import { JobPanel } from "./job-panel";
+
+/**
+ * A ticket's workbench (ticket-workbench.ts): the way from Ready to done as one line of stages, the one thing to do next (its job's panel —
+ * approve, answer, check again, deliver — or "hand it to the agents"), what it has to fulfil, and the timeline of everything that happened to it.
+ */
+export function TicketWorkbench({ rowId }: { rowId: number }) {
+  const t = useT();
+  const [wb, setWb] = useState<Workbench | null>(null);
+  const [panel, setPanel] = useState<JobPanelData | null>(null);
+  const [error, setError] = useState("");
+  const loading = useRef(false);
+  const again = useRef(false);
+  const load = useCallback(async () => {
+    // (one read at a time — asked again meanwhile: one more after it)
+    if (loading.current) return void (again.current = true);
+    loading.current = true;
+    try {
+      const r = await ticketWorkbenchAction(rowId);
+      if (r.ok) {
+        setWb(r.wb);
+        setPanel(r.panel);
+        setError("");
+      } else setError(r.error);
+    } finally {
+      loading.current = false;
+      if (again.current) {
+        again.current = false;
+        void load();
+      }
+    }
+  }, [rowId]);
+  useEffect(() => {
+    void load();
+    const on = () => void load();
+    window.addEventListener(WS_CHANGED, on);
+    return () => window.removeEventListener(WS_CHANGED, on);
+  }, [load]);
+
+  if (error) return <p className="text-sm text-red-600">{error}</p>;
+  if (!wb) return <div className="h-40 animate-pulse rounded-xl bg-zinc-100 dark:bg-zinc-900" />;
+  return (
+    <section className="space-y-4" data-workbench>
+      <Header wb={wb} />
+      {wb.stages.length > 0 && <StageRail stages={wb.stages} working={panel?.worker?.busy ?? false} />}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+        <div className="min-w-0 space-y-4">
+          <NextStep wb={wb} panel={panel} rowId={rowId} onChanged={() => window.dispatchEvent(new Event(WS_CHANGED))} />
+          {wb.criteria.length > 0 && (
+            <Box title={`✅ ${t("Acceptance criteria")}`} count={wb.criteria.length}>
+              <ol className="space-y-1 text-sm">
+                {wb.criteria.map((c, i) => (
+                  <li key={i} className="flex gap-2">
+                    <span className="mt-0.5 shrink-0 text-xs font-semibold text-zinc-400">AC{i + 1}</span>
+                    <span className="[overflow-wrap:anywhere]">{c}</span>
+                  </li>
+                ))}
+              </ol>
+            </Box>
+          )}
+          {wb.description && <Description text={wb.description} />}
+        </div>
+        <Timeline items={wb.timeline} />
+      </div>
+      {/* (a row without a ticket key: only its own history) */}
+      {!wb.key && !wb.job && <p className="text-xs text-zinc-500">{t("No ticket key — the timeline shows this row's own history only.")}</p>}
+    </section>
+  );
+}
+
+function Box({ title, count, children, tone = "plain", open: initial = true }: { title: string; count?: number; children: React.ReactNode; tone?: "plain" | "accent"; open?: boolean }) {
+  const [open, setOpen] = useState(initial);
+  return (
+    <div className={`rounded-xl p-3 ring-1 ${tone === "accent" ? "bg-violet-50/60 ring-violet-200 dark:bg-violet-950/20 dark:ring-violet-900" : "bg-white ring-zinc-200 dark:bg-zinc-950 dark:ring-zinc-800"}`}>
+      <button type="button" className="flex w-full items-center gap-1.5 text-left text-xs font-semibold tracking-wide text-zinc-600 uppercase dark:text-zinc-300" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <span aria-hidden>{open ? "▾" : "▸"}</span>
+        {title}
+        {count !== undefined && <span className="font-normal text-zinc-400">{count}</span>}
+      </button>
+      {open && <div className="mt-2">{children}</div>}
+    </div>
+  );
+}
+
+function Header({ wb }: { wb: Workbench }) {
+  const t = useT();
+  const j = wb.jira;
+  const chip = "rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300";
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {wb.key && <span className="rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-xs font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900">{wb.key}</span>}
+      {j?.type && <span className={chip}>{j.type}</span>}
+      {j?.status && <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-800 dark:bg-sky-950 dark:text-sky-300">Jira: {j.status}</span>}
+      {j?.priority && <span className={chip}>⚑ {j.priority}</span>}
+      {j?.assignee && <span className={chip}>👤 {j.assignee}</span>}
+      {j?.sprint && <span className={chip}>🏃 {j.sprint}</span>}
+      {wb.booked > 0 && <span className={chip}>⏱ {Math.floor(wb.booked / 60)}:{String(wb.booked % 60).padStart(2, "0")} h</span>}
+      {wb.job && <span className="rounded-full bg-violet-100 px-2 py-0.5 text-xs font-medium text-violet-800 dark:bg-violet-950 dark:text-violet-300">🤖 {wb.job.board}</span>}
+      <span className="flex-1" />
+      {j?.url && (
+        <a href={j.url} target="_blank" rel="noreferrer" className="text-xs text-indigo-600 hover:underline dark:text-indigo-400">
+          {t("Open in Jira")} ↗
+        </a>
+      )}
+    </div>
+  );
+}
+
+/** Its way from Ready to done: each column of its board — done, where it is now (working, asking), what comes. */
+function StageRail({ stages, working }: { stages: Workbench["stages"]; working: boolean }) {
+  const t = useT();
+  return (
+    <ol className="flex items-center gap-0 overflow-x-auto pb-1" aria-label={t("Stages")}>
+      {stages.map((s, i) => (
+        <li key={s.name} className="flex shrink-0 items-center">
+          {i > 0 && <span aria-hidden className={`h-0.5 w-4 sm:w-6 ${s.state === "next" ? "bg-zinc-200 dark:bg-zinc-800" : "bg-emerald-400 dark:bg-emerald-600"}`} />}
+          <span
+            aria-current={s.state === "now" ? "step" : undefined}
+            className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap ring-1 ${
+              s.state === "now"
+                ? s.asking
+                  ? "bg-amber-100 text-amber-900 ring-amber-400 dark:bg-amber-950 dark:text-amber-200"
+                  : "bg-violet-600 text-white ring-violet-600"
+                : s.state === "done"
+                  ? "bg-emerald-50 text-emerald-800 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-900"
+                  : "bg-white text-zinc-500 ring-zinc-200 dark:bg-zinc-950 dark:text-zinc-500 dark:ring-zinc-800"
+            }`}
+          >
+            {s.state === "done" && <span aria-hidden>✓</span>}
+            {s.state === "now" && working && !s.asking && <span className="zeff-spinner zeff-spinner-sweep inline-block size-2.5 rounded-full border-2 border-current border-t-transparent" aria-hidden />}
+            {s.state === "now" && s.asking && <span aria-hidden>❓</span>}
+            {s.name}
+            {s.verdict === "changes" && s.state !== "now" && <span className="text-rose-600" title={t("changes needed")}>✗</span>}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** The one thing to do now: not with the agents yet — hand it to them; with them — its job's panel (what it waits for from you), and the step to done. */
+function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel: JobPanelData | null; rowId: number; onChanged: () => void }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const [board, setBoard] = useState<number | null>(wb.boards[0]?.id ?? null);
+  const go = async (fn: () => Promise<{ ok: boolean; error?: string }>, ok: string) => {
+    setBusy(true);
+    const r = await fn();
+    setBusy(false);
+    if (!r.ok) return toast(r.error ?? t("That didn't work."), { tone: "error" });
+    toast(ok);
+    onChanged();
+  };
+  const state = wb.job?.state;
+  const headline = !wb.job
+    ? t("Not with the agents yet")
+    : state === "Eingang" || state === "Offen"
+      ? t("Waiting in the inbox")
+      : state === "Ready"
+        ? t("Ready — the agents take it next")
+        : state === "Planung"
+          ? t("The agent is planning")
+          : state === "Plan prüfen"
+            ? t("Check the plan")
+            : state === "Rückfrage"
+              ? t("An agent asks you something")
+              : state === "Zur Prüfung"
+                ? t("Your review: test it, deliver it")
+                : state === "Fertig"
+                  ? t("Done")
+                  : state === "Fehlgeschlagen"
+                    ? t("It failed — see why, then try again")
+                    : t("{stage}: at work", { stage: state ?? "" });
+  return (
+    <Box title={`➜ ${t("Next step")}`} tone="accent">
+      <div className="space-y-2">
+        <div className="text-sm font-semibold">{headline}</div>
+        {!wb.job &&
+          (wb.boards.length ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {wb.boards.length > 1 && (
+                <select className="input text-sm" value={board ?? ""} onChange={(e) => setBoard(Number(e.target.value))} aria-label={t("Agent board")}>
+                  {wb.boards.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.title}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button type="button" className="btn btn-primary btn-sm" disabled={busy || !board} aria-busy={busy || undefined} onClick={() => void go(() => sendRowAction(rowId, board!), t("Sent to the agents."))}>
+                🤖 {t("Send to the agents")}
+              </button>
+            </div>
+          ) : (
+            <p className="text-xs text-zinc-500">{t("There is no agent board yet.")}</p>
+          ))}
+        {wb.job && (state === "Eingang" || state === "Offen" || state === "Fehlgeschlagen") && (
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy} aria-busy={busy || undefined} onClick={() => void go(() => moveJobAction(wb.job!.rowId, "Ready"), t("Ready — the agents take it."))}>
+              ▶ {state === "Fehlgeschlagen" ? t("Try again") : t("Hand it to the agents")}
+            </button>
+            {wb.stages.some((s) => s.name === "Planung") && state !== "Fehlgeschlagen" && (
+              <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void go(() => moveJobAction(wb.job!.rowId, "Planung"), t("The agent plans first."))}>
+                📝 {t("Plan it first")}
+              </button>
+            )}
+          </div>
+        )}
+        {wb.job && panel && <JobPanel rowId={wb.job.rowId} panel={panel} todosShown />}
+        {wb.job && state === "Zur Prüfung" && (
+          <div className="flex flex-wrap gap-1.5 border-t border-violet-200 pt-2 dark:border-violet-900">
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy} aria-busy={busy || undefined} onClick={() => void go(() => moveJobAction(wb.job!.rowId, "Fertig"), t("Done."))}>
+              ✓ {t("Mark as done")}
+            </button>
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void go(() => moveJobAction(wb.job!.rowId, "Ready"), t("Back to the agents."))}>
+              ↺ {t("Another round")}
+            </button>
+          </div>
+        )}
+      </div>
+    </Box>
+  );
+}
+
+function Description({ text }: { text: string }) {
+  const t = useT();
+  const [all, setAll] = useState(false);
+  return (
+    <Box title={`📄 ${t("Description")}`} open={false}>
+      <div className={`text-sm whitespace-pre-wrap text-zinc-700 [overflow-wrap:anywhere] dark:text-zinc-300 ${all ? "" : "line-clamp-[12]"}`}>{text}</div>
+      {text.split("\n").length > 12 && (
+        <button type="button" className="mt-1 text-xs text-indigo-600 hover:underline dark:text-indigo-400" onClick={() => setAll((v) => !v)}>
+          {all ? t("Shorter") : t("All of it")}
+        </button>
+      )}
+    </Box>
+  );
+}
+
+const KIND: Record<TimelineKind, { icon: string; dot: string }> = {
+  comment: { icon: "💬", dot: "bg-sky-500" },
+  status: { icon: "🔀", dot: "bg-indigo-500" },
+  scope: { icon: "📐", dot: "bg-amber-500" },
+  agent: { icon: "🤖", dot: "bg-violet-500" },
+  review: { icon: "🔍", dot: "bg-pink-500" },
+  code: { icon: "⌨️", dot: "bg-emerald-500" },
+  mr: { icon: "🔀", dot: "bg-orange-500" },
+  todo: { icon: "☑", dot: "bg-zinc-400" },
+  time: { icon: "⏱", dot: "bg-zinc-400" },
+  field: { icon: "✎", dot: "bg-zinc-400" },
+};
+
+/** Everything that happened to it, newest first, by day — filtered by what you want to see. */
+function Timeline({ items }: { items: TimelineItem[] }) {
+  const t = useT();
+  const FILTERS: { id: string; label: string; kinds: TimelineKind[] }[] = useMemo(
+    () => [
+      { id: "all", label: t("All"), kinds: [] },
+      { id: "talk", label: `💬 ${t("Comments")}`, kinds: ["comment"] },
+      { id: "scope", label: `📐 ${t("Status & scope")}`, kinds: ["status", "scope", "field"] },
+      { id: "agents", label: `🤖 ${t("Agents")}`, kinds: ["agent"] },
+      { id: "review", label: `🔍 ${t("Reviews")}`, kinds: ["review"] },
+      { id: "code", label: `⌨️ ${t("Code")}`, kinds: ["code", "mr"] },
+      { id: "work", label: `☑ ${t("Todos & time")}`, kinds: ["todo", "time"] },
+    ],
+    [t],
+  );
+  const [filter, setFilter] = useState("all");
+  const f = FILTERS.find((x) => x.id === filter)!;
+  const shown = f.kinds.length ? items.filter((x) => f.kinds.includes(x.kind)) : items;
+  const days = new Map<string, TimelineItem[]>();
+  for (const x of shown) {
+    const d = new Date(x.at).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: new Date(x.at).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+    days.set(d, [...(days.get(d) ?? []), x]);
+  }
+  return (
+    <div className="min-w-0 rounded-xl bg-white p-3 ring-1 ring-zinc-200 dark:bg-zinc-950 dark:ring-zinc-800">
+      <div className="mb-2 flex items-center gap-2">
+        <span className="text-xs font-semibold tracking-wide text-zinc-600 uppercase dark:text-zinc-300">🕘 {t("Timeline")}</span>
+        <span className="text-xs text-zinc-400">{shown.length}</span>
+      </div>
+      <div className="mb-3 flex flex-wrap gap-1" role="group" aria-label={t("Show")}>
+        {FILTERS.map((x) => {
+          const n = x.kinds.length ? items.filter((i) => x.kinds.includes(i.kind)).length : items.length;
+          if (x.id !== "all" && !n) return null;
+          return (
+            <button
+              key={x.id}
+              type="button"
+              aria-pressed={filter === x.id}
+              onClick={() => setFilter(x.id)}
+              className={`rounded-full border px-2 py-0.5 text-xs ${filter === x.id ? "border-violet-400 bg-violet-50 text-violet-800 dark:border-violet-700 dark:bg-violet-950 dark:text-violet-300" : "border-zinc-200 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800"}`}
+            >
+              {x.label} <span className="text-zinc-400">{n}</span>
+            </button>
+          );
+        })}
+      </div>
+      {!shown.length ? (
+        <p className="text-sm text-zinc-400">{t("Nothing yet.")}</p>
+      ) : (
+        <div className="max-h-[70vh] space-y-4 overflow-y-auto pr-1">
+          {[...days.entries()].map(([day, list]) => (
+            <div key={day}>
+              <div className="sticky top-0 z-10 mb-1.5 bg-white/90 py-0.5 text-[11px] font-semibold tracking-wide text-zinc-500 uppercase backdrop-blur dark:bg-zinc-950/90">{day}</div>
+              <ol className="relative space-y-2.5 border-l border-zinc-200 pl-4 dark:border-zinc-800">
+                {list.map((x) => (
+                  <Item key={x.id} x={x} />
+                ))}
+              </ol>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Item({ x }: { x: TimelineItem }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const k = KIND[x.kind];
+  const long = (x.body?.length ?? 0) > 220 || (x.body?.split("\n").length ?? 0) > 3;
+  return (
+    <li className="relative min-w-0">
+      <span aria-hidden className={`absolute top-1.5 -left-[21px] size-2.5 rounded-full ring-2 ring-white dark:ring-zinc-950 ${k.dot}`} />
+      <div className="flex min-w-0 items-baseline gap-1.5 text-sm">
+        <span aria-hidden className="shrink-0">{k.icon}</span>
+        <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{x.title}</span>
+        {x.verdict && (
+          <span className={`shrink-0 rounded px-1 text-[11px] font-semibold ${x.verdict === "pass" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" : "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300"}`}>
+            {x.verdict === "pass" ? `✓ ${t("approved")}` : `✗ ${t("changes")}`}
+          </span>
+        )}
+      </div>
+      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-zinc-500">
+        <span>{new Date(x.at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</span>
+        {x.by && <span>{x.by}</span>}
+        {x.url && (
+          <a href={x.url} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline dark:text-indigo-400">
+            {t("open")} ↗
+          </a>
+        )}
+      </div>
+      {x.body && (
+        <div
+          className={`mt-1 rounded-md bg-zinc-50 px-2 py-1.5 text-xs whitespace-pre-wrap text-zinc-700 [overflow-wrap:anywhere] dark:bg-zinc-900 dark:text-zinc-300 ${long ? "cursor-pointer" : ""} ${open ? "" : "line-clamp-3"}`}
+          onClick={() => long && setOpen((v) => !v)}
+          title={long ? (open ? t("Shorter") : t("All of it")) : undefined}
+        >
+          {x.body}
+        </div>
+      )}
+      {x.files && x.files.length > 0 && (
+        <ul className="mt-1 space-y-0.5 rounded-md bg-zinc-50 px-2 py-1.5 font-mono text-[11px] dark:bg-zinc-900">
+          {(open ? x.files : x.files.slice(0, 6)).map((f) => (
+            <li key={f.path} className="flex min-w-0 gap-2">
+              <span className="min-w-0 flex-1 truncate" title={f.path}>
+                {f.path}
+              </span>
+              <span className="shrink-0">
+                <span className="text-zinc-500">{f.delta.replace(/[+-]+$/, "")}</span>
+                <span className="text-emerald-600 dark:text-emerald-400">{/\++/.exec(f.delta)?.[0].slice(0, 12)}</span>
+                <span className="text-rose-600 dark:text-rose-400">{/-+/.exec(f.delta)?.[0].slice(0, 12)}</span>
+              </span>
+            </li>
+          ))}
+          {!open && x.files.length > 6 && (
+            <li>
+              <button type="button" className="text-indigo-600 hover:underline dark:text-indigo-400" onClick={() => setOpen(true)}>
+                {t("{n} more files", { n: x.files.length - 6 })}
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
+    </li>
+  );
+}

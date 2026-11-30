@@ -1,0 +1,225 @@
+import { getSqlite } from "@/db";
+import { cellText } from "./model";
+import { getDatabase, getPage } from "./store";
+
+/**
+ * A ticket's workbench: everything that takes it from Ready to done in one place — where it stands (the stages of its agent board, or its
+ * Jira status), the one thing to do next (the job's own panel: approve the plan, answer, check again, deliver), its acceptance criteria,
+ * the test guide, and ONE timeline of all that happened to it: Jira comments and status changes, scope changes, the agents' runs and what
+ * they changed in the code, the checkers' reports and verdicts, merge requests, todos and the time booked. Read live from where each of these
+ * is kept (no index to wait for). For a Jira board's row and for its job on an agent board alike — each finds the other through their link.
+ */
+
+export type TimelineKind = "comment" | "status" | "scope" | "agent" | "review" | "code" | "mr" | "todo" | "time" | "field";
+export type TimelineItem = { id: string; at: string; kind: TimelineKind; title: string; body?: string; by?: string; url?: string; verdict?: "pass" | "changes"; /** Code changed: its files with + / −. */ files?: { path: string; delta: string }[] };
+export type WorkStage = { name: string; state: "done" | "now" | "next"; verdict?: "pass" | "changes"; asking?: boolean };
+export type Workbench = {
+  key: string | null;
+  title: string;
+  /** The Jira ticket: what the sync knows. */
+  jira: { status: string | null; url: string | null; type: string | null; priority: string | null; assignee: string | null; sprint: string | null } | null;
+  /** Its job on an agent board (none: not sent to the agents yet). */
+  job: { rowId: number; dbId: number; board: string; state: string } | null;
+  /** The agent boards it could be sent to (no job yet). */
+  boards: { id: number; title: string }[];
+  stages: WorkStage[];
+  description: string | null;
+  criteria: string[];
+  booked: number;
+  timeline: TimelineItem[];
+};
+
+const q = <T>(sql: string, ...args: unknown[]): T[] => {
+  try {
+    return getSqlite().prepare(sql).all(...args) as T[];
+  } catch {
+    return []; // (a plugin's table not there: nothing from it)
+  }
+};
+
+/** The rows of a ticket: its Jira board row (the source) and its job (the newest copy on an agent board). */
+function rowsOf(rowId: number): { src: number | null; job: number | null } {
+  const row = getPage(rowId);
+  const db = row?.dbId ? getDatabase(row.dbId) : null;
+  if (db?.schema.jobs) {
+    const src = q<{ source_row: number }>("select source_row from ws_row_links where target_row = ?", rowId)[0]?.source_row ?? null;
+    return { src, job: rowId };
+  }
+  const jobs = q<{ target_row: number; target_db: number }>("select target_row, target_db from ws_row_links where source_row = ? order by created_at desc", rowId);
+  const job = jobs.find((l) => getDatabase(l.target_db)?.schema.jobs && !getPage(l.target_row)?.archivedAt)?.target_row ?? null;
+  return { src: rowId, job };
+}
+
+/** A cell by its property's name (the Jira board's Status, Priority …) as text. */
+function cellByName(rowId: number | null, ...names: string[]): string | null {
+  const row = rowId ? getPage(rowId) : null;
+  const db = row?.dbId ? getDatabase(row.dbId) : null;
+  if (!row || !db) return null;
+  for (const n of names) {
+    const p = db.schema.properties.find((x) => x.name.toLowerCase() === n.toLowerCase() || x.id === n);
+    if (p) {
+      const v = cellText(p, row.props[p.id]).trim();
+      if (v) return v;
+    }
+  }
+  return null;
+}
+
+/** The acceptance criteria in a ticket's description: the list under a heading that names them, else its checkbox list. */
+export function acceptanceCriteria(md: string): string[] {
+  const lines = md.split(/\r?\n/);
+  const out: string[] = [];
+  let inSection = false;
+  for (const line of lines) {
+    const l = line.trim();
+    if (/^(#{1,6}\s*|\*\*|h\d\.\s*)?(akzeptanzkriterien|acceptance criteria|ac)\b/i.test(l.replace(/[*:]/g, (c) => (c === ":" ? "" : c)))) {
+      inSection = true;
+      continue;
+    }
+    if (inSection && (/^#{1,6}\s/.test(l) || /^h\d\.\s/.test(l) || (/^\*\*[^*]+\*\*:?$/.test(l) && out.length))) break;
+    const item = /^(?:[-*•#]|\d+[.)])\s+(?:\[[ xX]\]\s*)?(.+)$/.exec(l);
+    if (inSection && item) out.push(item[1].trim());
+  }
+  if (out.length) return out.slice(0, 30);
+  return lines.flatMap((x) => /^\s*[-*]\s+\[[ xX]\]\s+(.+)$/.exec(x)?.[1]?.trim() ?? []).slice(0, 30);
+}
+
+/** "path | 54 +++++---" lines of a git summary: its files with their change. */
+function filesOf(git: string | null): { path: string; delta: string }[] {
+  if (!git) return [];
+  return git
+    .split(/\r?\n/)
+    .flatMap((l) => {
+      const m = /^\s*(.+?)\s+\|\s+(\d+\s*[+-]*|Bin.*)$/.exec(l);
+      return m ? [{ path: m[1].trim(), delta: m[2].trim() }] : [];
+    })
+    .slice(0, 40);
+}
+
+const JOB_NOISE = /^(Worker|Stufe|Umsetzung \(Worker\)|Runden|Urteile|Plan-Schritte|Auslieferung|Ausgelöst von|Status)$/;
+const SRC_FIELDS = /^(Status|Priority|Type|Assignee|Sprint|title|text)$/i;
+
+export async function ticketWorkbench(rowId: number): Promise<Workbench> {
+  const { src, job } = rowsOf(rowId);
+  const srcRow = src ? getPage(src) : null;
+  const jobRow = job ? getPage(job) : null;
+  const jobDb = jobRow?.dbId ? getDatabase(jobRow.dbId) : null;
+  const key = (cellByName(src, "ticketkey", "Key") ?? cellByName(job, "ticketkey", "Key") ?? null)?.toUpperCase() ?? null;
+  const ticket = key ? q<{ summary: string; status: string | null; url: string | null; issue_type: string | null; priority: string | null; assignee: string | null; description: string | null }>("select summary, status, url, issue_type, priority, assignee, description from jira_tickets where key = ?", key)[0] : undefined;
+
+  // ---- where it stands: its agent board's columns (from Ready to Fertig), the one it is in now
+  const jobs = await import("./jobs");
+  let stages: WorkStage[] = [];
+  let jobInfo: Workbench["job"] = null;
+  if (jobRow && jobDb) {
+    const state = jobs.stateOf(jobRow.id) ?? "Eingang";
+    jobInfo = { rowId: jobRow.id, dbId: jobDb.page.id, board: jobDb.page.title, state };
+    const names = (jobDb.schema.properties.find((p) => p.id === jobs.JOB.status)?.options ?? []).map((o) => o.name).filter((n) => !["Eingang", "Offen", "Rückfrage", "Fehlgeschlagen"].includes(n));
+    // (asking you: it stands where it asked from)
+    const at = state === "Rückfrage" ? String(jobRow.props[jobs.JOB.stage] ?? "") || "In Arbeit" : state === "Fehlgeschlagen" || state === "Eingang" || state === "Offen" ? "" : state;
+    const now = names.indexOf(at);
+    let verdicts: Record<string, "pass" | "changes"> = {};
+    try {
+      verdicts = JSON.parse(String(jobRow.props[jobs.JOB.verdicts] ?? "{}")) as typeof verdicts;
+    } catch {
+      // none
+    }
+    const byName = Object.fromEntries((jobDb.schema.agents?.team ?? []).map((a) => [a.name, verdicts[a.id]]));
+    stages = names.map((name, i) => ({ name, state: now < 0 ? "next" : i < now ? "done" : i === now ? "now" : "next", ...(byName[name] ? { verdict: byName[name] } : {}), ...(i === now && state === "Rückfrage" ? { asking: true } : {}) }));
+  }
+  const boards = jobInfo ? [] : q<{ id: number }>("select id from ws_pages where kind = 'database' and archived_at is null").flatMap((x) => (getDatabase(x.id)?.schema.jobs ? [{ id: x.id, title: getDatabase(x.id)!.page.title }] : []));
+
+  // ---- the timeline
+  const items: TimelineItem[] = [];
+  const push = (x: TimelineItem) => x.at && items.push(x);
+  if (key) {
+    for (const c of q<{ id: string; author: string | null; at: string; body: string }>("select id, author, at, body from jira_comments where ticket = ?", key))
+      push({ id: `jc${c.id}`, at: c.at, kind: "comment", title: "Kommentar in Jira", by: c.author ?? undefined, body: c.body.slice(0, 1500), ...(ticket?.url ? { url: ticket.url } : {}) });
+    for (const g of q<{ key: string; kind: string; title: string; body: string | null; author: string | null; state: string | null; created_at: string | null; updated_at: string | null; url: string | null; ref: string | null; branch: string | null }>(
+      "select key, kind, title, body, author, state, created_at, updated_at, url, ref, branch from gitlab_items where kind in ('mr','comment') and (upper(title) like ? or upper(coalesce(branch,'')) like ? or upper(coalesce(body,'')) like ?) limit 80",
+      `%${key}%`,
+      `%${key}%`,
+      `%${key}%`,
+    ))
+      push(
+        g.kind === "mr"
+          ? { id: `mr${g.key}`, at: g.created_at ?? g.updated_at ?? "", kind: "mr", title: `Merge Request ${g.ref ?? ""} ${g.state ? `(${g.state})` : ""}`.trim(), body: [g.title, g.branch ? `${g.branch}` : ""].filter(Boolean).join(" — "), by: g.author ?? undefined, url: g.url ?? undefined }
+          : { id: `gc${g.key}`, at: g.created_at ?? "", kind: "comment", title: "Kommentar im Merge Request", body: (g.body ?? g.title).slice(0, 1500), by: g.author ?? undefined, url: g.url ?? undefined },
+      );
+    // the agents' runs: started, ended (what they said), what they changed in the code
+    for (const r of q<{ id: number; provider: string; model: string | null; status: string; summary: string | null; git_summary: string | null; branch: string | null; started_at: string | null; finished_at: string | null; queued_at: string | null; duration_ms: number | null; error: string | null; text: string | null }>(
+      "select r.id, r.provider, r.model, r.status, r.summary, r.git_summary, r.branch, r.started_at, r.finished_at, r.queued_at, r.duration_ms, r.error, t.text from work_runs r left join todos t on t.id = r.todo_id where r.ticket = ? and r.provider <> 'zeff'",
+      key,
+    )) {
+      const who = `${r.provider === "copilot" ? "Copilot" : r.provider === "claude" ? "Claude" : r.provider === "codex" ? "ChatGPT" : r.provider}${r.model ? ` · ${r.model}` : ""}`;
+      const what = (r.text ?? "").replace(/^\d+\.\s*/, "").slice(0, 120);
+      push({ id: `rs${r.id}`, at: r.started_at ?? r.queued_at ?? "", kind: "agent", title: `W-${r.id} gestartet: ${what || "Auftrag"}`, by: who });
+      if (r.finished_at) {
+        const mins = r.duration_ms ? Math.round(r.duration_ms / 60000) : null;
+        push({ id: `rf${r.id}`, at: r.finished_at, kind: "agent", title: `W-${r.id} ${r.status === "done" ? "fertig" : r.status === "cancelled" ? "gestoppt" : r.status === "failed" ? "fehlgeschlagen" : r.status}${mins ? ` nach ${mins} min` : ""}`, by: who, body: (r.summary ?? r.error ?? "").slice(0, 1500) || undefined });
+        const files = filesOf(r.git_summary);
+        if (files.length) push({ id: `rc${r.id}`, at: r.finished_at, kind: "code", title: `Code geändert: ${files.length} ${files.length === 1 ? "Datei" : "Dateien"}${r.branch ? ` auf ${r.branch}` : ""}`, by: who, files });
+      }
+    }
+    for (const e of q<{ id: number; event: string; text: string | null; note: string | null; actor: string | null; at: string; from_status: string | null }>(
+      "select e.id, e.event, coalesce(e.text, t.text) text, e.note, e.actor, e.at, e.from_status from todo_events e left join todos t on t.id = e.todo_id where e.ticket = ? and e.event in ('added','done','dismissed','reopened','created','completed') limit 200",
+      key,
+    ))
+      push({ id: `te${e.id}`, at: e.at, kind: "todo", title: `${e.event === "done" || e.event === "completed" ? "Todo erledigt" : e.event === "dismissed" ? "Todo verworfen" : e.event === "reopened" ? "Todo wieder offen" : "Todo angelegt"}: ${(e.text ?? "").slice(0, 160)}`, by: e.actor ?? undefined });
+    for (const tt of q<{ id: number; minutes: number; note: string | null; reported_by: string | null; at: string }>(
+      "select id, minutes, note, reported_by, at from todo_time where ticket = ? or todo_id in (select id from todos where ticket = ?)",
+      key,
+      key,
+    ))
+      push({ id: `tt${tt.id}`, at: tt.at, kind: "time", title: `${tt.minutes} min gebucht${tt.note ? `: ${tt.note}` : ""}`, by: tt.reported_by ?? undefined });
+  }
+  // the rows' own history: the Jira row (status, scope: title and description, priority, assignee …), the job (the agents' events, plan, reports, verdicts, result)
+  const actorName = (a: string) => (a === "ai" ? "Agent" : a === "source" ? "Jira" : "Du");
+  if (src)
+    for (const a of q<{ id: number; at: string; actor: string; field: string; old: string; new: string }>("select id, at, actor, field, old, new from ws_activity where page_id = ? order by id", src)) {
+      if (a.field === "event" || !SRC_FIELDS.test(a.field)) continue;
+      const scope = /^(title|text)$/i.test(a.field);
+      push({
+        id: `sa${a.id}`,
+        at: a.at,
+        kind: a.field.toLowerCase() === "status" ? "status" : scope ? "scope" : "field",
+        title: a.field.toLowerCase() === "status" ? `Jira-Status: ${a.old || "—"} → ${a.new || "—"}` : a.field === "text" ? "Beschreibung geändert" : a.field === "title" ? `Titel geändert: ${a.new}` : `${a.field}: ${a.old || "—"} → ${a.new || "—"}`,
+        by: actorName(a.actor),
+      });
+    }
+  if (job) {
+    const team = jobDb?.schema.agents?.team ?? [];
+    for (const a of q<{ id: number; at: string; actor: string; field: string; old: string; new: string }>("select id, at, actor, field, old, new from ws_activity where page_id = ? order by id", job)) {
+      if (a.field === "event") {
+        const text = a.new.replace(/^🤖\s*/, "");
+        const verdict = /asks for changes|ÄNDERUNGEN/i.test(text) ? "changes" : /approved/i.test(text) ? "pass" : undefined;
+        push({ id: `je${a.id}`, at: a.at, kind: verdict ? "review" : "agent", title: text, ...(verdict ? { verdict } : {}), by: "Agenten-Board" });
+        continue;
+      }
+      if (JOB_NOISE.test(a.field) || !a.new) continue;
+      const gate = team.find((g) => `Bericht: ${g.name}` === a.field);
+      if (gate) push({ id: `jr${a.id}`, at: a.at, kind: "review", title: `${gate.title ?? gate.name}: Bericht`, body: a.new, by: gate.title ?? gate.name });
+      else if (a.field === "Urteil") push({ id: `jv${a.id}`, at: a.at, kind: "review", title: `Urteil: ${a.new}`, verdict: /ÄNDERUNG|CHANGES/i.test(a.new) ? "changes" : "pass", by: "Prüfer" });
+      else if (a.field === "Plan") push({ id: `jp${a.id}`, at: a.at, kind: "scope", title: a.old ? "Plan geändert" : "Plan geschrieben", body: a.new, by: actorName(a.actor) });
+      else if (a.field === "Ergebnis") push({ id: `jx${a.id}`, at: a.at, kind: "agent", title: "Ergebnis der Umsetzung", body: a.new, by: actorName(a.actor) });
+      else if (a.field === "Testanleitung") push({ id: `jt${a.id}`, at: a.at, kind: "review", title: "Testanleitung geschrieben", body: a.new, by: "QA" });
+      else if (a.field === "Rückfrage") push({ id: `jq${a.id}`, at: a.at, kind: "agent", title: "Rückfrage an dich", body: a.new, by: "Agent" });
+      else if (a.field === "Anweisung") push({ id: `ji${a.id}`, at: a.at, kind: "scope", title: "Anweisung geändert", body: a.new, by: actorName(a.actor) });
+    }
+  }
+  items.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  const booked = items.filter((x) => x.kind === "time").reduce((s, x) => s + (Number(/^(\d+)/.exec(x.title)?.[1]) || 0), 0);
+  const description = ticket?.description?.trim() || null;
+  return {
+    key,
+    title: srcRow?.title ?? jobRow?.title ?? "",
+    jira: key || srcRow ? { status: ticket?.status ?? cellByName(src, "Status"), url: ticket?.url ?? cellByName(src, "Jira"), type: ticket?.issue_type ?? cellByName(src, "Type"), priority: ticket?.priority ?? cellByName(src, "Priority"), assignee: ticket?.assignee ?? cellByName(src, "Assignee"), sprint: cellByName(src, "Sprint") } : null,
+    job: jobInfo,
+    boards,
+    stages,
+    description,
+    criteria: description ? acceptanceCriteria(description) : [],
+    booked,
+    timeline: items.slice(0, 400),
+  };
+}

@@ -21,7 +21,8 @@ const view = (r: TodoTime): TimeRecord => ({
   id: r.id,
   ref: timeRef(r.id),
   todoId: r.todoId,
-  todo: todoRef(r.todoId),
+  todo: r.todoId ? todoRef(r.todoId) : "",
+  ticket: r.ticket ?? null,
   minutes: r.minutes,
   note: r.note,
   by: r.reportedBy,
@@ -141,4 +142,32 @@ export function markTimeBooked(ids: number[], entryId: number): void {
 export function markTimeSuggested(ids: number[], suggestionId: number | null): void {
   if (!ids.length) return;
   getDb().update(todoTime).set({ suggestionId }).where(inArray(todoTime.id, ids)).run();
+}
+
+/** Time booked on a ticket itself — not on one of its todos (todo_id 0): what was done, how long, by whom. It flows into the ticket's booking suggestion of that day. */
+export function addTicketTime(v: { ticket: string; minutes: number; note?: string; by?: string; source?: "agent" | "hand"; at?: string }): TimeRecord {
+  const ticket = v.ticket.trim().toUpperCase();
+  if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(ticket)) throw new ValidationError(t("“{ticket}” isn't a ticket key (PROJ-123).", { ticket: v.ticket }));
+  const minutes = checkMinutes(v.minutes);
+  const now = new Date().toISOString();
+  const row = getDb()
+    .insert(todoTime)
+    .values({ todoId: 0, ticket, minutes, note: oneLine(v.note ?? ""), reportedBy: v.by?.trim() || "Du", runId: null, source: v.source ?? "hand", at: v.at ?? now, createdAt: now })
+    .returning()
+    .get();
+  emitChange("work");
+  return view(row);
+}
+
+/** The time booked on these tickets themselves (open: not booked yet), oldest first. */
+export function listTicketTimes(tickets: string[], opts: { open?: boolean } = {}): TimeRecord[] {
+  const keys = [...new Set(tickets.map((k) => k.trim().toUpperCase()).filter(Boolean))];
+  if (!keys.length) return [];
+  return getDb()
+    .select()
+    .from(todoTime)
+    .where(and(eq(todoTime.todoId, 0), inArray(todoTime.ticket, keys), ...(opts.open ? [isNull(todoTime.entryId)] : [])))
+    .orderBy(asc(todoTime.at))
+    .all()
+    .map(view);
 }

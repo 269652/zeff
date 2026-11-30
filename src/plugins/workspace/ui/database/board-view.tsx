@@ -10,6 +10,7 @@ import { RowCard } from "../cards";
 import { Dropdown, MenuItem } from "../kit";
 import type { ViewProps } from "./shared";
 import { RowMenu } from "./row-menu";
+import { moveJiraCardAction } from "@/plugins/jira-lage/move-actions";
 import type { Api } from "./use-database";
 
 export function BoardView({ view, rows, visible, schema, ctx, api, labels, openRow, newRow, onForm }: ViewProps & { newRow: (cells?: Record<string, unknown>, templateId?: number, open?: boolean) => Promise<void>; onForm?: (cells: Record<string, unknown>) => void }) {
@@ -27,6 +28,8 @@ export function BoardView({ view, rows, visible, schema, ctx, api, labels, openR
   const valueFor = (key: string): unknown => (gp.type === "checkbox" ? key === "true" : key === "" ? null : gp.type === "multi_select" ? [key] : gp.type === "person" || gp.type === "relation" ? [Number(key)] : key);
   // A manual order only when the view isn't sorted (else the sort decides).
   const ordered = !view.sorts.length;
+  // A mirrored Jira board grouped by its status: a card dropped into another column is moved in Jira (the board is otherwise read-only).
+  const jiraMove = (ctx.data.extras?.source ?? "").startsWith("jira") && gp.id === "jirastatus";
   /** The card the cursor is above (by its vertical middle) in a column: the one to land before. */
   const beforeAt = (col: HTMLElement, y: number): number | null => {
     for (const el of col.querySelectorAll<HTMLElement>("[data-row]")) {
@@ -59,6 +62,17 @@ export function BoardView({ view, rows, visible, schema, ctx, api, labels, openR
             }
             const before = beforeAt(e.currentTarget, e.clientY);
             setOver(null);
+            if (jiraMove) {
+              const id = Number(e.dataTransfer.getData("text/ws-row"));
+              const from = e.dataTransfer.getData("text/ws-from");
+              if (!id || from === g.key) return;
+              toast(t("Moving it in Jira …"), { ms: 3000 });
+              void moveJiraCardAction(id, g.key).then((r) => {
+                toast(r.ok ? r.message : r.error, { tone: r.ok ? "ok" : "error" });
+                void api.reload();
+              });
+              return;
+            }
             if (ctx.data.locked) return;
             const id = Number(e.dataTransfer.getData("text/ws-row"));
             const from = e.dataTransfer.getData("text/ws-from");
@@ -79,7 +93,7 @@ export function BoardView({ view, rows, visible, schema, ctx, api, labels, openR
               data-row={r.id}
               data-attention={ctx.data.extras?.tickets[ctx.data.extras.keys[r.id] ?? ""]?.attention ?? undefined}
               className={`ws-card group/card relative cursor-pointer ${over?.key === g.key && over.before === r.id ? "ws-card-drop-before" : ""}`}
-              draggable={!ctx.data.locked}
+              draggable={!ctx.data.locked || jiraMove}
               onDragStart={(e) => {
                 e.dataTransfer.setData("text/ws-row", String(r.id));
                 e.dataTransfer.setData("text/ws-from", g.key);

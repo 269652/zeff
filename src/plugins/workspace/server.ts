@@ -96,3 +96,4 @@ workspacePackages.contribute("workspace", () => {
 });
 // A page or a row named in a text: its hover card.
 refCardProviders.contribute("workspace", [PAGE_REF_CARD]);
+import "./jobs-toggles"; // (the planning step of a jobs database, as a switch in its view bar)

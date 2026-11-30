@@ -1,6 +1,9 @@
 "use client";
 
+import { useState } from "react";
 import { useT } from "@/components/I18nProvider";
+import { toast } from "@/components/Toaster";
+import { bookTicketTimeAction } from "../actions";
 import { parsedTemplate, renderTemplate } from "../card-template";
 import { cellText, dueTone, type Property, type Row } from "../model";
 import { scopeFor } from "./card-editor";
@@ -70,6 +73,7 @@ export function RowCard({ row, visible, all, ctx, mode, template }: { row: Row; 
         <TemplateBody nodes={renderTemplate(tpl.nodes, scope).nodes} />
         {!gallery && x.key && ctx.data.extras?.todosOn && <CardTodos k={x.key} ticket={x.ticket} />}
         {!gallery && ctx.data.extras?.jobs?.[row.id] && <JobPanel rowId={row.id} panel={ctx.data.extras.jobs[row.id]} todosShown={!!x.key && !!ctx.data.extras.todosOn} />}
+        {!gallery && ctx.data.extras?.agentJobs?.[row.id] && <AgentJobChip job={ctx.data.extras.agentJobs[row.id]} />}
       </>
     );
   }
@@ -143,8 +147,74 @@ export function RowCard({ row, visible, all, ctx, mode, template }: { row: Row; 
       )}
       {/* A mirrored Jira board's card: "Assign to me" — in Jira and here at once. */}
       {!gallery && x.key && (ctx.data.extras?.source ?? "").startsWith("jira") && <AssignToMe rowId={row.id} assignee={String(row.cells.jiraassignee ?? "")} jiraMe={ctx.data.extras?.jiraMe} />}
+      {!gallery && x.key && <BookTicketTime ticket={x.key} />}
       {!gallery && x.key && ctx.data.extras?.todosOn && <CardTodos k={x.key} ticket={x.ticket} />}
       {!gallery && ctx.data.extras?.jobs?.[row.id] && <JobPanel rowId={row.id} panel={ctx.data.extras.jobs[row.id]} todosShown={!!x.key && !!ctx.data.extras.todosOn} />}
+      {!gallery && ctx.data.extras?.agentJobs?.[row.id] && <AgentJobChip job={ctx.data.extras.agentJobs[row.id]} />}
     </>
+  );
+}
+
+/** On a card that was sent to an agent board: where its job stands — the state, the worker at it, the todos ticked; a click opens the job. */
+function AgentJobChip({ job }: { job: import("../jobs").AgentJobChip }) {
+  const tone =
+    job.state === "Fertig"
+      ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+      : job.state === "Fehlgeschlagen"
+        ? "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
+        : job.state === "Rückfrage" || job.state === "Plan prüfen" || job.state === "Zur Prüfung"
+          ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+          : job.state === "In Arbeit" || job.state === "Planung"
+            ? "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300"
+            : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300";
+  const working = job.busy ?? job.runStatus === "running";
+  return (
+    <a
+      href={`/workspace/${job.rowId}`}
+      onClick={(e) => e.stopPropagation()}
+      title={`${job.board}: ${job.state}${job.run ? ` · ${job.run}${job.runStatus ? ` (${job.runStatus})` : ""}` : ""}`}
+      className={`mt-1.5 inline-flex max-w-full items-center gap-1.5 rounded px-1.5 py-0.5 text-xs font-medium ${tone}`}
+    >
+      <span aria-hidden>🤖</span>
+      {working && <span className="zeff-spinner zeff-spinner-sweep inline-block size-2.5 rounded-full border-2 border-current border-t-transparent" aria-hidden />}
+      <span className="truncate">{job.state}</span>
+      {job.waiting && <span className="truncate rounded bg-amber-200 px-1 text-amber-900 dark:bg-amber-800 dark:text-amber-100" title={job.waiting}>🔐 {job.waiting}</span>}
+      {job.provider && job.provider !== "zeff" && <span className="truncate opacity-80">· {({ copilot: "Copilot", claude: "Claude", codex: "Codex" } as Record<string, string>)[job.provider] ?? job.provider}{job.model ? ` ${job.model}` : ""}</span>}
+      {job.todos && (
+        <span className="tabular-nums opacity-80">
+          ☑ {job.todos.done}/{job.todos.total}
+        </span>
+      )}
+    </a>
+  );
+}
+
+/** Time on the ticket itself (not on a todo): how long, what — it goes into the ticket's booking suggestion of the day with the todos' time. */
+function BookTicketTime({ ticket }: { ticket: string }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button"
+      className="mt-1 mr-1 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 dark:hover:bg-zinc-800"
+      disabled={busy}
+      aria-busy={busy || undefined}
+      title={t("Book time on {ticket} — it goes into the day's booking suggestion with the time of its todos", { ticket })}
+      onClick={async (e) => {
+        e.stopPropagation();
+        const raw = window.prompt(t("Time on {ticket} (minutes, or 1:30)", { ticket }), "30");
+        if (!raw) return;
+        const m = /^(\d+):(\d{1,2})$/.exec(raw.trim());
+        const minutes = m ? Number(m[1]) * 60 + Number(m[2]) : Number(raw.trim().replace(",", "."));
+        if (!(minutes > 0)) return toast(t("Minutes, more than 0."), { tone: "error" });
+        const note = window.prompt(t("What did you do? (one line)"), "") ?? "";
+        setBusy(true);
+        const r = await bookTicketTimeAction(ticket, Math.round(minutes), note);
+        setBusy(false);
+        toast(r.ok ? t("{minutes} min on {ticket} — in {suggestion} ({hours} h)", { minutes: Math.round(minutes), ticket, suggestion: r.suggestion, hours: r.hours }) : r.error, { tone: r.ok ? "ok" : "error" });
+      }}
+    >
+      ⏱ {t("Book time")}
+    </button>
   );
 }

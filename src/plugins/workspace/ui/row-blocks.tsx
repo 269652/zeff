@@ -84,8 +84,8 @@ function ActivityView(p: NodeViewProps) {
                     {a.icon}
                   </span>
                   <span className="min-w-0 break-words">
-                    <span className="font-medium">{FIELD[l.field] ?? l.field}</span>
-                    {!(l.field in FIELD) || l.field === "title" ? (
+                    {l.field === "event" ? <span>{l.to}</span> : <span className="font-medium">{FIELD[l.field] ?? l.field}</span>}
+                    {l.field !== "event" && (!(l.field in FIELD) || l.field === "title") ? (
                       <>
                         {" "}
                         <span className="text-zinc-400 line-through">{l.from || "∅"}</span> → <span>{l.to || "∅"}</span>
@@ -95,7 +95,7 @@ function ActivityView(p: NodeViewProps) {
                     {l.cause && <span className="block text-xs text-zinc-400">{t("by {cause}", { cause: l.cause })}</span>}
                   </span>
                   <span className="flex shrink-0 items-baseline gap-1.5 text-xs text-zinc-400" title={new Date(l.at).toLocaleString()}>
-                    {(!(l.field in FIELD) || l.field === "title") && (
+                    {l.field !== "event" && (!(l.field in FIELD) || l.field === "title") && (
                       <button
                         type="button"
                         className="rounded px-1 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800"

@@ -51,6 +51,8 @@ export type TimeRecord = {
   todoId: number;
   /** The todo, "T-12". */
   todo: string;
+  /** Booked on a ticket itself (no todo): its key. */
+  ticket?: string | null;
   minutes: number;
   /** One line: what was done. */
   note: string;
@@ -273,6 +275,8 @@ export type SessionOptions = {
   effort?: Effort;
   /** As administrator (Windows; the "Admin sessions" plugin). */
   elevated?: boolean;
+  /** Only reads: no file written, nothing committed (an agent job's planning step). */
+  readOnly?: boolean;
 };
 
 /** The Code tab's settings for live Claude sessions (a pref, not columns). */

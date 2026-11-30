@@ -11,3 +11,4 @@ export * from "./actions/contexts";
 export * from "./actions/plugins";
 
 
+export * from "./actions/setup-templates";

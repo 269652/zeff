@@ -107,8 +107,8 @@ CONNECTOR_ACTIONS.push(
     name: "login.notice",
     group: "connectors",
     label: "Ask to sign in, or say it is fine again",
-    summary: "A service's sign-in notice (Zeff's attention, as the Connections page shows it): service (its id, e.g. keep), message — shown when the message says a sign-in is needed, gone when ok is true.",
-    input: [f("service", "text", { required: true }), f("message", "text"), f("ok", "boolean")],
+    summary: "A service's sign-in notice (Zeff's attention, as the Connections page shows it): service (its id, e.g. keep), message — shown when the message says a sign-in is needed, gone when ok is true. url / label: a plugin's own service — where its sign-in page is and its name (the notice's \"Sign in\" opens that page).",
+    input: [f("service", "text", { required: true }), f("message", "text"), f("ok", "boolean"), f("url", "text"), f("label", "text")],
     output: "{ shown }",
     writes: true,
     run: async (i, ctx) => {
@@ -116,6 +116,7 @@ CONNECTOR_ACTIONS.push(
       if (!/^[a-z][a-z0-9-]{0,39}$/.test(service)) throw new Error("Which service? (its id)");
       if (ctx.dryRun) return { shown: false };
       const a = await import("@/lib/attention");
+      if (typeof i.url === "string" && i.url.trim()) a.registerServiceLogin(service, i.url.trim(), typeof i.label === "string" && i.label.trim() ? i.label.trim() : undefined);
       if (i.ok === true || i.ok === "true") {
         a.clearAttention(`login:${service}`);
         return { shown: false };

@@ -7,6 +7,7 @@ import { cdpEndpoint } from "../../scripts/cdp-endpoint.mjs";
 import * as workUnit from "next/dist/server/app-render/work-unit-async-storage.external";
 import { ACCOUNT_HEADER } from "@/lib/lock/shared";
 import { ALWAYS_RESERVED, prefixOf, PREFIX_HEADER, slugOf, slugProblem } from "@/lib/account-routes";
+import { slugify } from "@/lib/slug";
 
 /**
  * Accounts (the Accounts plugin): Zeff more than once — business and private, say. Each account is
@@ -216,15 +217,8 @@ export function setActiveAccount(id: string): void {
   write({ ...r, active: id });
 }
 
-const slug = (name: string) =>
-  name
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .replace(/backup|config/g, (w) => w.slice(0, 3)) // backup files are named after it: zeff-konto-<id>-backup-…
-    .slice(0, 32) || "konto";
+// backup files are named after it (zeff-konto-<id>-backup-…): "backup" and "config" in it shortened
+const slug = (name: string) => slugify(name, { max: Infinity }).replace(/backup|config/g, (w) => w.slice(0, 3)).slice(0, 32).replace(/-+$/, "") || "konto";
 
 export function addAccount(name: string, color: string, chromeFrom?: string, opts: { demo?: boolean } = {}): Account {
   const r = fresh();

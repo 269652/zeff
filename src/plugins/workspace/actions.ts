@@ -29,3 +29,4 @@ export * from "./actions/chats";
 export * from "./actions/versions";
 
 
+export * from "./actions/slugs";

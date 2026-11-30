@@ -157,6 +157,8 @@ export function simplifyIssue(raw: unknown, fields: string[] | "*all", base: str
   if (want("reporter") && f.reporter) out.reporter = simplifyUser(f.reporter);
   if (want("labels") && Array.isArray(f.labels) && f.labels.length) out.labels = f.labels;
   if (want("components") && Array.isArray(f.components) && f.components.length) out.components = f.components.map((c) => str(obj(c).name) ?? "").filter(Boolean);
+  // (a scrum board's issue, read through the board: the sprint it is in — active or planned; none: the backlog)
+  if (want("sprint") && f.sprint && typeof f.sprint === "object") out.sprint = { id: Number(obj(f.sprint).id ?? 0), name: str(obj(f.sprint).name) ?? "", state: str(obj(f.sprint).state) ?? "" };
   if (want("fixVersions") && Array.isArray(f.fixVersions) && f.fixVersions.length) out.fix_versions = f.fixVersions.map((c) => str(obj(c).name) ?? "").filter(Boolean);
   if (want("created") && f.created) out.created = f.created;
   if (want("updated") && f.updated) out.updated = f.updated;
@@ -330,6 +332,19 @@ export function jiraRest(auth: JiraRestAuth, opts: JiraRestOptions = {}) {
       const limit = Number(a.limit) > 0 ? Number(a.limit) : 10;
       const startAt = Number(a.start_at) > 0 ? Number(a.start_at) : 0;
       const page = obj(await req("GET", `/rest/agile/1.0/board/${encodeURIComponent(String(a.board_id))}/issue${q({ jql: a.jql, fields: restFields(fields), startAt, maxResults: limit, expand: a.expand })}`));
+      const list = Array.isArray(page.issues) ? page.issues : [];
+      return { total: Number(page.total ?? list.length), start_at: startAt, max_results: limit, issues: list.map((i) => simplifyIssue(i, fields, base)) };
+    },
+    // A scrum board's sprints (state: active, future, closed — comma separated), and the issues of one sprint.
+    jira_get_sprints_from_board: async (a) => {
+      const page = obj(await req("GET", `/rest/agile/1.0/board/${encodeURIComponent(String(a.board_id))}/sprint${q({ state: a.state, startAt: Number(a.start_at) > 0 ? Number(a.start_at) : 0, maxResults: Number(a.limit) > 0 ? Number(a.limit) : 50 })}`));
+      return (Array.isArray(page.values) ? page.values : []).map((x) => ({ id: Number(obj(x).id ?? 0), name: str(obj(x).name) ?? "", state: str(obj(x).state) ?? "", ...(str(obj(x).startDate) ? { start_date: obj(x).startDate } : {}), ...(str(obj(x).endDate) ? { end_date: obj(x).endDate } : {}) }));
+    },
+    jira_get_sprint_issues: async (a) => {
+      const fields = fieldList(a.fields);
+      const limit = Number(a.limit) > 0 ? Number(a.limit) : 50;
+      const startAt = Number(a.start_at) > 0 ? Number(a.start_at) : 0;
+      const page = obj(await req("GET", `/rest/agile/1.0/sprint/${encodeURIComponent(String(a.sprint_id))}/issue${q({ fields: restFields(fields), startAt, maxResults: limit })}`));
       const list = Array.isArray(page.issues) ? page.issues : [];
       return { total: Number(page.total ?? list.length), start_at: startAt, max_results: limit, issues: list.map((i) => simplifyIssue(i, fields, base)) };
     },

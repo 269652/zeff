@@ -370,8 +370,14 @@ ${v.template}`) : h.fail(`No version ${id}.`);
       const c = await valuesToCells(d.schema, values ?? {});
       // A job whose worker is still at work: its status stays — Zeff moves it (to "Zur Prüfung") when the run ends.
       if (d.schema.jobs && "job_status" in c.cells) {
-        const held = await (await import("./jobs")).jobHeldBy(r.id);
-        if (held) {
+        const jobs = await import("./jobs");
+        const held = await jobs.jobHeldBy(r.id);
+        // (a plan being made or checked — Zeff moves it, and you approve it: an agent's status there, even after its run, is not taken)
+        const now = jobs.stateOf(r.id);
+        if (now === "Planung" || now === "Plan prüfen") {
+          delete c.cells.job_status;
+          c.notes.push(`Status — the job's plan is ${now === "Planung" ? "being made" : "being checked"}; the user approves it`);
+        } else if (held) {
           delete c.cells.job_status;
           c.notes.push(`Status — worker ${held} is still at work; Zeff sets the status when its run ends`);
         }

@@ -715,8 +715,8 @@ export function addMailTodo(v: { ticket: string; text: string; kind: string; own
 /** A todo from the Notiz-Durchsicht (Keep's extension): what a note asks of you, the notes as its source. */
 /** A todo from a document (the Dokument-Durchsicht): what the document asks of you, due when it says so; the document is its source. */
 /** A todo from something the AI went through (documents, notes …): its source's name and the kind of ref it keeps ("doc:") — through the gate. */
-export function addRefTodo(v: { ticket: string; text: string; kind: string; owner?: "me" | "other"; refs: string[]; runId: number | null; due?: string | null }, o: { source: string; prefix: string }): Gated {
-  const g = gateTodo({ ticket: v.ticket, text: v.text, kind: v.kind, owner: v.owner, refs: v.refs.filter((r) => r.startsWith(o.prefix)), due: v.due, runId: v.runId, byWorker: false, source: o.source }, { closed: true });
+export function addRefTodo(v: { ticket: string; text: string; kind: string; owner?: "me" | "other"; refs: string[]; runId: number | null; due?: string | null }, o: { source: string; prefix: string; /** false: not merged into a similar todo — its caller keeps its own apart (each its own action: a debt each). */ gate?: boolean }): Gated {
+  const g = o.gate === false ? null : gateTodo({ ticket: v.ticket, text: v.text, kind: v.kind, owner: v.owner, refs: v.refs.filter((r) => r.startsWith(o.prefix)), due: v.due, runId: v.runId, byWorker: false, source: o.source }, { closed: true });
   if (g) return g;
   const now = new Date().toISOString();
   const row = getDb()

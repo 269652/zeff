@@ -4,6 +4,7 @@
  * page). A reply goes into its conversation: Gmail's thread, and In-Reply-To / References from its last message. Nothing is
  * deleted or trashed (the writes go through write-guard.ts). Server only.
  */
+import fs from "node:fs";
 import { apiGet } from "@/lib/connectors/http";
 import { t } from "@/lib/i18n/server";
 import { GM, header, type Msg } from "./gmail-api";
@@ -19,6 +20,8 @@ export type OutMail = {
   body: string;
   /** The conversation it answers ("gmail:<thread id>", or the bare id) — sent into it. */
   thread?: string;
+  /** Files sent with it (a path on this computer, the name it carries). */
+  attachments?: { filename: string; path: string; contentType?: string }[];
 };
 
 /** A header value on one line (no line breaks: nothing smuggled in as a header of its own). */
@@ -84,10 +87,29 @@ export function buildMime(m: Omit<OutMail, "thread"> & { inReplyTo?: string; ref
     ...(m.inReplyTo ? [`In-Reply-To: ${oneLine(m.inReplyTo)}`] : []),
     ...(m.references ? [`References: ${oneLine(m.references)}`] : []),
     "MIME-Version: 1.0",
-    'Content-Type: text/plain; charset="UTF-8"',
-    "Content-Transfer-Encoding: base64",
   ];
-  return `${head.join("\r\n")}\r\n\r\n${base64Body(m.body)}`;
+  const text = ['Content-Type: text/plain; charset="UTF-8"', "Content-Transfer-Encoding: base64", "", base64Body(m.body)].join("\r\n");
+  if (!m.attachments?.length) return `${head.join("\r\n")}\r\n${text}`;
+  // With files: multipart/mixed — the text first, then each file (base64; a name that isn't plain ASCII RFC 2231-encoded).
+  const boundary = `zeff-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  const quoted = (s: string) => s.replace(/["\\]/g, "");
+  const parts = m.attachments.map((a) => {
+    const name = oneLine(a.filename) || "file";
+    const ascii = /^[\x20-\x7e]*$/.test(name);
+    const data = fs
+      .readFileSync(/*turbopackIgnore: true*/ a.path)
+      .toString("base64")
+      .replace(/.{76}/g, "$&\r\n")
+      .replace(/\r\n$/, "");
+    return [
+      `Content-Type: ${a.contentType || "application/octet-stream"}; ${ascii ? `name="${quoted(name)}"` : `name*=UTF-8''${encodeURIComponent(name)}`}`,
+      "Content-Transfer-Encoding: base64",
+      `Content-Disposition: attachment; ${ascii ? `filename="${quoted(name)}"` : `filename*=UTF-8''${encodeURIComponent(name)}`}`,
+      "",
+      data,
+    ].join("\r\n");
+  });
+  return [head.join("\r\n"), `Content-Type: multipart/mixed; boundary="${boundary}"`, "", `--${boundary}`, text, ...parts.flatMap((p) => [`--${boundary}`, p]), `--${boundary}--`, ""].join("\r\n");
 }
 
 /** Gmail's thread id of a conversation ("gmail:<id>" as Zeff keeps it, or the bare id) — else an error. */

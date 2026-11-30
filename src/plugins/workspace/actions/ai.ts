@@ -232,10 +232,79 @@ export async function runJobAction(rowId: number) {
   });
 }
 
+/** A job's worker asks (a permission) or waits for your reply: answered from its card — as on the Code tab (its live session). */
+export async function answerJobWorkerAction(runId: number, v: { option?: string; text?: string; mode?: string }) {
+  return run(async () => {
+    const { liveDo } = await import("@/lib/work/live-actions");
+    if (v.mode) await liveDo(Number(runId), { do: "mode", mode: String(v.mode) });
+    else if (v.option) await liveDo(Number(runId), { do: "answer", option: String(v.option) });
+    else if (v.text?.trim()) await liveDo(Number(runId), { do: "send", text: String(v.text).slice(0, 8000) });
+    else throw new Error(t("Choose an answer or write a reply."));
+    return { ok: true as const };
+  });
+}
+
+/** A job's plan approved — the agent works it off. */
+export async function approvePlanAction(rowId: number) {
+  return run(async () => {
+    if (!isInstalled("work")) throw new Error(t("Code is not installed (Menu → Plugins) — without it no worker takes a job."));
+    await (await import("../jobs")).approvePlan(Number(rowId));
+    return { ready: true as const };
+  });
+}
+
+/** A ticket's workbench: where it stands, its job's panel (what to do next), its acceptance criteria and the timeline of everything. */
+export async function ticketWorkbenchAction(rowId: number) {
+  return run(async () => {
+    const wb = await (await import("../ticket-workbench")).ticketWorkbench(Number(rowId));
+    const jobs = await import("../jobs");
+    const { getPage } = await import("../store");
+    const jobRow = wb.job ? getPage(wb.job.rowId) : null;
+    const panel = jobRow ? ((await jobs.jobPanels([{ id: jobRow.id, cells: jobRow.props }]))[jobRow.id] ?? null) : null;
+    return { wb, panel };
+  });
+}
+
+/** A job moved into a column of its board (the workbench's buttons). */
+export async function moveJobAction(rowId: number, column: string) {
+  return run(async () => {
+    (await import("../jobs")).moveJob(Number(rowId), String(column));
+    return {};
+  });
+}
+
+/** A team checker's check started anew (stopped if it is still at it). */
+export async function restartStageAction(rowId: number) {
+  return run(async () => {
+    if (!isInstalled("work")) throw new Error(t("Code is not installed (Menu → Plugins) — without it no worker takes a job."));
+    const r = await (await import("../jobs")).restartStage(Number(rowId));
+    return { run: r?.run ?? null };
+  });
+}
+
+/** A job's plan made again. */
+export async function replanJobAction(rowId: number, note?: string) {
+  return run(async () => {
+    if (!isInstalled("work")) throw new Error(t("Code is not installed (Menu → Plugins) — without it no worker takes a job."));
+    return { run: (await (await import("../jobs")).replanJob(Number(rowId), undefined, typeof note === "string" ? note.slice(0, 4000) : undefined)).run };
+  });
+}
+
 /** Every open job of a jobs database given to workers — one click for all of them. */
 export async function runOpenJobsAction(dbId: number) {
   return run(async () => {
     if (!isInstalled("work")) throw new Error(t("Code is not installed (Menu → Plugins) — without it no worker takes a job."));
     return (await import("../jobs")).dispatchOpenJobs(Number(dbId));
+  });
+}
+
+/** Time booked on a ticket itself (not on one of its todos): kept, and into the ticket's booking suggestion of the day — with the time of its todos. */
+export async function bookTicketTimeAction(ticket: string, minutes: number, note: string) {
+  return run(async () => {
+    const { addTicketTime } = await import("@/lib/work/todo-time");
+    const { suggestTicketTime } = await import("@/lib/work/suggestions");
+    const rec = addTicketTime({ ticket: String(ticket), minutes: Number(minutes), note: String(note ?? ""), by: t("You"), source: "hand" });
+    const s = suggestTicketTime(String(ticket), [rec.id]);
+    return { time: rec.ref, suggestion: s.ref, hours: s.hours };
   });
 }

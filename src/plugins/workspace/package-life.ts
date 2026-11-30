@@ -423,6 +423,8 @@ export async function updateTracked(id: string, rawPkg: WorkspacePackage, opts: 
   const sorted = [...pkg.items].sort((a, b) => depth(a) - depth(b));
   const fresh = new Set<string>();
   for (const i of sorted) {
+    // (a page of the package claims its slug — also one installed before slugs: once, when it has none)
+    if (typeof i.slug === "string" && i.slug.trim() && map[String(i.id)] && getPage(map[String(i.id)]) && !(await import("./slugs")).slugOfPage(map[String(i.id)])) (await import("./slugs")).claimSlug(map[String(i.id)], i.slug);
     if (map[String(i.id)] && getPage(map[String(i.id)])) continue;
     map[String(i.id)] = createPage({ parentId: i.parent === undefined ? inst.rootId : (map[String(i.parent)] ?? inst.rootId), title: pageTitleOf(i), icon: i.icon, kind: pageKind(i.kind) });
     fresh.add(String(i.id));

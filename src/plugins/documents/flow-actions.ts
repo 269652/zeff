@@ -409,13 +409,14 @@ export const DOCUMENTS_FLOW_ACTIONS: FlowAction[] = [
     name: "todos.refs",
     group: "todos",
     label: "What the todos cite",
-    summary: "The refs the todos (every status) keep as their source, those starting with prefix (\"doc:\"): { refs: [ref] }.",
+    summary: "The refs the todos (every status) keep as their source, those starting with prefix (\"doc:\"): { refs: [ref] }. The todos of the document readers (documents/reviewers.ts — the claim check …) don't count: a document they cite is still the review's.",
     input: [f("prefix", "text", { required: true })],
     output: "{ refs }",
     run: async (i) => {
       const { listTodos } = await import("@/lib/todos/store");
       const prefix = text(i.prefix);
-      return { refs: [...new Set(listTodos({ status: "all" }).flatMap((x) => x.refs.filter((r) => r.startsWith(prefix))))] };
+      const readers = new Set((await import("./reviewers")).readerSources());
+      return { refs: [...new Set(listTodos({ status: "all" }).filter((x) => !readers.has(x.source ?? "")).flatMap((x) => x.refs.filter((r) => r.startsWith(prefix))))] };
     },
   },
   {

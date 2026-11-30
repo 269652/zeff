@@ -1,5 +1,6 @@
 "use client";
 
+import { Composer } from "./form-composer";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { FocusExit } from "@/components/FocusToggle";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -8,7 +9,7 @@ import { createPortal } from "react-dom";
 import { toast } from "@/components/Toaster";
 import { useT } from "@/components/I18nProvider";
 import { AiProgressBar, AiWorkingLabel, useAiWorkingOn } from "@/components/AiWorking";
-import { chartViewAction, templateParamsAction, discardIfUntouchedAction, formFromTableAction, savePageAction, databasesAction, loadDatabaseAction, makeInboxAction, refreshPipelineAction, rowsMatchingAction, runPipelineAction, type DatabaseData } from "../actions";
+import { setDbToggleAction, sendDbFormAction, chartViewAction, templateParamsAction, discardIfUntouchedAction, formFromTableAction, savePageAction, databasesAction, loadDatabaseAction, makeInboxAction, refreshPipelineAction, rowsMatchingAction, runPipelineAction, type DatabaseData } from "../actions";
 import { hideRows, shownRows, cellText, filterByPeople, mineKeys, panelProperties, personChips, personPropOf, filterRows, isDayList, newView, sortRows, type Labels, type View, type ViewType } from "../model";
 import { PopCell, type CellCtx } from "./cells";
 import { RowPeek } from "./RowPeek";
@@ -24,6 +25,7 @@ import { TodoView } from "./todo-view";
 import { CardEditor } from "./card-editor";
 import { FilterEditor, PropertiesMenu, SchemaModal, SortEditor } from "./db-menus";
 import { Dropdown, MenuItem, Modal } from "./kit";
+import { WS_CHANGED } from "./ChatPanel";
 import { PREFIX_ATTR, withPrefix } from "@/lib/account-routes";
 import { PipelineEditor, PipelineSummaries } from "./pipeline";
 import { AppViewHost, appAvailable, type RowOps } from "./app-view";
@@ -54,6 +56,21 @@ export function DatabaseView({ initial, dbId, viewId, onView, embedded = false, 
   const t = useT();
   const router = useRouter();
   const api = useDatabase(initial, dbId);
+  // (a part of a card that changed something — a job's panel answering its agent, following its progress — asks the board to read itself again)
+  const apiNow = useRef(api);
+  apiNow.current = api;
+  useEffect(() => {
+    // (several cards at work ask at once: one reading every 3 s at most)
+    let last = 0;
+    const again = () => {
+      if (Date.now() - last < 3000) return;
+      last = Date.now();
+      void apiNow.current.reload();
+    };
+    window.addEventListener(WS_CHANGED, again);
+    return () => window.removeEventListener(WS_CHANGED, again);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dbId]);
   // The Workspace assistant working with this database open (its panel says so).
   const assistantHere = useAiWorkingOn(dbId);
   const dayLabels = useDayTabLabels();
@@ -77,6 +94,7 @@ export function DatabaseView({ initial, dbId, viewId, onView, embedded = false, 
   const onPage = q.trim() && pageHits?.q === q.trim() ? pageHits.ids : undefined;
   const [schemaOpen, setSchemaOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [formOpen2, setFormOpen2] = useState<string | null>(null);
   const [cardOpen, setCardOpen] = useState(false);
   // ?steps=1 (a derived database just made): its Sources & steps open, to say what it keeps.
   const [pipelineOpen, setPipelineOpen] = useState(() => search.get("steps") === "1");
@@ -344,40 +362,8 @@ export function DatabaseView({ initial, dbId, viewId, onView, embedded = false, 
     )}
     </>
   );
-  const propsDropdown = (
-    <>
-    <Dropdown label={t("Properties")} align="right" className="btn btn-sm">
-      {() => <PropertiesMenu view={view} schema={schema} onChange={setView} />}
-    </Dropdown>
-    </>
-  );
-  const controlsNode = (
-    <>
-    <Dropdown label={`${t("Filter")}${filters ? ` · ${filters}` : ""}`} className={`btn btn-sm ${filters ? "text-indigo-600 dark:text-indigo-400" : ""}`}>
-      {() => (
-        <div className="w-[34rem] max-w-[90vw] space-y-2 p-2">
-          <FilterEditor filter={view.filter} schema={schema} data={data} onChange={(filter) => setView({ ...view, filter })} />
-          {filters > 0 && (
-            <button type="button" className="text-sm text-zinc-500 hover:underline" onClick={() => setView({ ...view, filter: { op: "and", rules: [] } })}>
-              {t("Clear the filter")}
-            </button>
-          )}
-        </div>
-      )}
-    </Dropdown>
-    <Dropdown label={`${t("Sort")}${view.sorts.length ? ` · ${view.sorts.length}` : ""}`} className={`btn btn-sm ${view.sorts.length ? "text-indigo-600 dark:text-indigo-400" : ""}`}>
-      {() => (
-        <div className="w-80 p-2">
-          <SortEditor sorts={view.sorts} schema={schema} onChange={(sorts) => setView({ ...view, sorts })} />
-        </div>
-      )}
-    </Dropdown>
-      {groupNode}
-      {dateNode}
-    </>
-  );
   const viewMenu = (
-    <Dropdown label={`${t("View")}${filters + view.sorts.length ? ` · ${filters + view.sorts.length}` : ""}`} align="right" className={`btn btn-sm ${filters + view.sorts.length ? "text-indigo-600 dark:text-indigo-400" : ""}`}>
+    <Dropdown label={`⚙${filters + view.sorts.length ? ` ${filters + view.sorts.length}` : ""}`} title={t("Configure the view — filter, sort, grouping, properties, card")} ariaLabel={t("Configure the view")} align="right" className={`btn btn-sm ${filters + view.sorts.length ? "text-indigo-600 dark:text-indigo-400" : ""}`}>
       {() => (
         <div className="w-[min(32rem,92vw)] space-y-2 p-2 text-sm">
           <details>
@@ -402,6 +388,11 @@ export function DatabaseView({ initial, dbId, viewId, onView, embedded = false, 
               <PropertiesMenu view={view} schema={schema} onChange={setView} />
             </div>
           </details>
+          {(view.type === "board" || view.type === "gallery") && (
+            <button type="button" className={`btn btn-sm ${view.card ? "text-indigo-600 dark:text-indigo-400" : ""}`} title={t("How the cards look — a card template")} onClick={() => setCardOpen(true)}>
+              {t("Card")}
+            </button>
+          )}
         </div>
       )}
     </Dropdown>
@@ -415,6 +406,16 @@ export function DatabaseView({ initial, dbId, viewId, onView, embedded = false, 
   return (
     // (data-app-screen: an app with a screen of its own — full screen, the Workspace's bars around it go: globals.css)
     <div className="space-y-2" data-app-screen={appScreen || undefined}>
+      {formOpen2 && data.extras?.forms?.some((f) => f.id === formOpen2) && (
+        <SlotForm form={data.extras.forms.find((f) => f.id === formOpen2)!} onClose={() => setFormOpen2(null)} onSend={async (values) => {
+          const r = await sendDbFormAction(formOpen2, data.id, values);
+          if (!r.ok) return r.error;
+          if (r.said) toast(r.said, { tone: "ok" });
+          setFormOpen2(null);
+          api.reload();
+          return null;
+        }} />
+      )}
       {settingsOpen && data.extras?.settingsPage && (
         <Modal title={data.extras.settingsPage.title} onClose={() => setSettingsOpen(false)} wide>
           <iframe src={withPrefix(document.documentElement.getAttribute(PREFIX_ATTR) ?? "", `/workspace/${data.extras.settingsPage.id}?focus=1`)} title={data.extras.settingsPage.title} className="h-[70vh] w-full rounded-md border border-zinc-200 dark:border-zinc-800" />
@@ -489,6 +490,14 @@ export function DatabaseView({ initial, dbId, viewId, onView, embedded = false, 
               ))]
             }
           </Dropdown>
+          {(data.extras?.forms ?? []).map((f) => (
+            <button key={f.id} type="button" title={f.tip} className="ml-1 shrink-0 rounded-md border border-zinc-200 px-2 py-1 text-xs whitespace-nowrap hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800" onClick={() => setFormOpen2(f.id)}>
+              {f.label}
+            </button>
+          ))}
+          {(data.extras?.toggles ?? []).map((x) => (
+            <SlotToggle key={x.id} toggle={x} onSwitch={(on) => setDbToggleAction(x.id, data.id, on).then((r) => (r.ok ? (api.reload(), null) : r.error))} />
+          ))}
           {view.type === "app" && data.extras?.settingsPage && (
             <button type="button" className="icon-btn shrink-0" title={t("Settings")} aria-label={t("Settings")} onClick={() => setSettingsOpen(true)}>⚙</button>
           )}
@@ -501,8 +510,8 @@ export function DatabaseView({ initial, dbId, viewId, onView, embedded = false, 
             🔍
           </button>
         )}
-        {!narrow && !dayTab && !appScreen && controlsNode}
-        {narrow && !dayTab && viewMenu}
+        {/* Filter, sort, grouping, properties and the card behind one ⚙ — the bar keeps the views, the search and what you use all the time. */}
+        {!dayTab && (narrow || !appScreen) && viewMenu}
         {!narrow && schema.pipeline?.steps.some((s) => s.kind === "source") && !data.extras?.source && (
           <button
             type="button"
@@ -520,14 +529,8 @@ export function DatabaseView({ initial, dbId, viewId, onView, embedded = false, 
             {data.extras?.running ? <span className="inline-block animate-spin">↻</span> : "↻"}
           </button>
         )}
-        {!narrow && !dayTab && !appScreen && propsDropdown}
         {/* A rules database: its rules tried on what the pipelines read — per rule, what it would hit; nothing written (rules.ts). */}
         {data.schema.rules && <TryRules dbId={dbId} />}
-        {!narrow && !dayTab && (view.type === "board" || view.type === "gallery") && (
-          <button type="button" className={`btn btn-sm ${view.card ? "text-indigo-600 dark:text-indigo-400" : ""}`} title={t("How the cards look — a card template")} onClick={() => setCardOpen(true)}>
-            {t("Card")}
-          </button>
-        )}
         <DatabaseMenu
           dbId={dbId}
           data={data}
@@ -855,5 +858,92 @@ export function RowField({ initial, dbId, rowId, propId, showLabel = true }: { i
         )}
       </span>
     </div>
+  );
+}
+
+/** A form field's frame: a label (a click on its words focuses the input) — a composer's a plain block (it holds many buttons). */
+function FieldWrap({ as, children }: { as: "label" | "div"; children: React.ReactNode }) {
+  return as === "label" ? <label className="block space-y-1 text-sm">{children}</label> : <div className="block space-y-1 text-sm">{children}</div>;
+}
+
+/** A form another plugin put on a database (db-toggles.ts), in a lightbox: its fields as declared, sent with its button. */
+function SlotForm({ form, onClose, onSend }: { form: import("../db-toggles").DbFormView; onClose: () => void; onSend: (values: Record<string, string>) => Promise<string | null> }) {
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(form.fields.map((f) => [f.name, f.value ?? ""])));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <Modal title={form.title} onClose={onClose} wide>
+      <form
+        className="space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setBusy(true);
+          setError(null);
+          void onSend(values).then((err) => (setBusy(false), setError(err)));
+        }}
+      >
+        {form.intro && <p className="text-sm text-zinc-500">{form.intro}</p>}
+        {form.fields.map((f) => (
+          <FieldWrap key={f.name} as={f.type === "composer" ? "div" : "label"}>
+            <span className="block font-medium">{f.label}</span>
+            {f.type === "select" ? (
+              <select className="input" value={values[f.name] ?? ""} onChange={(e) => setValues({ ...values, [f.name]: e.target.value })}>
+                {(f.options ?? []).map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            ) : f.type === "composer" && f.composer ? (
+              <Composer spec={f.composer} value={values[f.name] ?? ""} onChange={(v) => setValues((cur) => ({ ...cur, [f.name]: v }))} />
+            ) : f.type === "textarea" ? (
+              <textarea className="input min-h-24 w-full text-sm" rows={5} value={values[f.name] ?? ""} placeholder={f.placeholder} onChange={(e) => setValues({ ...values, [f.name]: e.target.value })} />
+            ) : (
+              <input className="input" value={values[f.name] ?? ""} placeholder={f.placeholder} onChange={(e) => setValues({ ...values, [f.name]: e.target.value })} />
+            )}
+            {f.help && <span className="block text-xs text-zinc-500">{f.help}</span>}
+          </FieldWrap>
+        ))}
+        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" className="btn btn-sm" onClick={onClose}>
+            ✕
+          </button>
+          <button type="submit" className="btn btn-sm btn-primary" disabled={busy} aria-busy={busy || undefined}>
+            {form.submit}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/** A switch another plugin put on a database (db-toggles.ts): it turns at once and stays turned while what it does runs (Meine Lage takes the board's tickets in); an error turns it back. */
+function SlotToggle({ toggle, onSwitch }: { toggle: import("../db-toggles").DbToggleView; onSwitch: (on: boolean) => Promise<string | null> }) {
+  const [on, setOn] = useState(toggle.on);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setOn(toggle.on), [toggle.on]);
+  return (
+    <label title={toggle.tip} aria-busy={busy || undefined} className={`ml-1 inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-xs whitespace-nowrap ${on ? "border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300" : "border-zinc-200 dark:border-zinc-700"} ${busy ? "cursor-wait opacity-70" : ""}`}>
+      <input
+        type="checkbox"
+        className="size-3.5 accent-indigo-600"
+        checked={on}
+        disabled={busy}
+        onChange={(e) => {
+          const next = e.target.checked;
+          setOn(next);
+          setBusy(true);
+          void onSwitch(next).then((err) => {
+            setBusy(false);
+            if (err) {
+              setOn(!next);
+              toast(err, { tone: "error" });
+            }
+          });
+        }}
+      />
+      {toggle.label}
+    </label>
   );
 }

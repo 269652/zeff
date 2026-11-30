@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { getSqlite } from "@/db";
 import { cellText, newId, newView, type Option, type Property } from "./model";
+import type { TeamAgent } from "./model/schema";
 import { addRow, createPage, getDatabase, getPage, rawRows, setCell, updatePage, updateSchema } from "./store";
 
 /**
@@ -9,7 +10,9 @@ import { addRow, createPage, getDatabase, getPage, rawRows, setCell, updatePage,
  * itself; what comes back waits for your check. The fixed property ids let the code, the AI over the MCP and the views meet.
  */
 
-export const JOB = { instruction: "job_instruction", status: "job_status", result: "job_result", run: "job_run", by: "job_by", question: "job_question", delivery: "job_delivery" } as const;
+export const JOB = { instruction: "job_instruction", status: "job_status", result: "job_result", run: "job_run", by: "job_by", question: "job_question", delivery: "job_delivery", plan: "job_plan", planTodos: "job_plan_todos", verdict: "job_verdict", verdicts: "job_verdicts", implRun: "job_impl_run", stage: "job_stage", rounds: "job_rounds", howto: "job_howto" } as const;
+/** The field a team's checker writes its report into ("Bericht: Code Review"). */
+export const reportProp = (agentId: string) => `job_report_${agentId}`;
 
 /** The states of a job, with the phase each sits in (a board's columns). Incoming tickets land in "Eingang"; "Ready" is the column agents take from. */
 export const JOB_STATES = [
@@ -22,10 +25,37 @@ export const JOB_STATES = [
   { name: "Fehlgeschlagen", group: "todo", color: "red" },
 ] as const;
 /** ("Offen" is what an older jobs database called its waiting column.) */
-export type JobState = (typeof JOB_STATES)[number]["name"] | "Offen";
+export type JobState = (typeof JOB_STATES)[number]["name"] | "Offen" | "Planung" | "Plan prüfen" | (string & {});
+/** With the planning step on (schema.agents.planning): the agent plans first ("Planung"), you check the plan ("Plan prüfen") — then it works. */
+export const PLAN_STATES = [
+  { name: "Planung", group: "doing", color: "blue" },
+  { name: "Plan prüfen", group: "todo", color: "yellow" },
+] as const;
+/**
+ * A team of agents (schema.agents.team): the first implements ("In Arbeit"), each after it checks the work in its own column — it
+ * approves (on to the next) or asks for changes (back to the first, with its report); after the last the job is "Zur Prüfung" with every report.
+ */
+export { DEFAULT_TEAM } from "./team-presets";
+
+/** A database's team (none: one agent does the job, as before). */
+export function teamOf(dbId: number): TeamAgent[] | null {
+  const team = getDatabase(dbId)?.schema.agents?.team;
+  return team && team.length ? team : null;
+}
+/** The checkers of a team: every agent after the first, each with its column. */
+const gatesOf = (dbId: number): TeamAgent[] => (teamOf(dbId) ?? []).slice(1);
+/** The checker whose column a job is in (none: it isn't in one). */
+function gateOf(dbId: number, state: string | undefined): { gate: TeamAgent; at: number; gates: TeamAgent[] } | null {
+  const gates = gatesOf(dbId);
+  const at = state ? gates.findIndex((g) => g.name === state) : -1;
+  return at < 0 ? null : { gate: gates[at], at, gates };
+}
+/** How often a checker may send the work back before it goes to you as it is. */
+const MAX_ROUNDS = 3;
+
 /** The states a job is waiting in, and the ones it can be started from. */
 export const WAITING: JobState[] = ["Eingang", "Offen", "Ready"];
-const STARTABLE: JobState[] = [...WAITING, "Fehlgeschlagen"];
+const STARTABLE: JobState[] = [...WAITING, "Fehlgeschlagen", "Plan prüfen"];
 
 /** A jobs database: its properties and a board by status; open to receive tickets in "Eingang". `parentId`: where it sits (none: the top). */
 export function createJobsDatabase(parentId: number | null, title = "Aufträge für Agenten"): number {
@@ -69,19 +99,56 @@ export function ensureJobStates(dbId: number): void {
     const at = Math.max(0, options.findIndex((o) => o.name === "In Arbeit") + 1);
     options = [...options.slice(0, at), { id: newId("o"), name: "Rückfrage", color: "orange", group: "doing" as const }, ...options.slice(at)];
   }
-  // The fields a question and a delivery are kept in.
+  // The planning step: its two columns after Eingang, and the field the plan is kept in.
+  if (d.schema.agents?.planning)
+    for (const [i, ps] of PLAN_STATES.entries()) {
+      if (options.some((o) => o.name === ps.name)) continue;
+      const at = Math.max(0, options.findIndex((o) => o.name === (i === 0 ? "Eingang" : PLAN_STATES[i - 1].name)) + 1);
+      options = [...options.slice(0, at), { id: newId("o"), name: ps.name, color: ps.color, group: ps.group }, ...options.slice(at)];
+    }
+  // A team: each checker's column, in its order, before "Zur Prüfung" (a column of a checker no longer there stays — cards may be in it).
+  const gates = (d.schema.agents?.team ?? []).slice(1);
+  for (const g of gates) {
+    if (options.some((o) => o.name === g.name)) continue;
+    const before = options.findIndex((o) => o.name === "Zur Prüfung");
+    const at = before < 0 ? options.length : before;
+    options = [...options.slice(0, at), { id: newId("o"), name: g.name, color: "pink", group: "doing" as const }, ...options.slice(at)];
+  }
+  // The fields a question, a delivery and a plan are kept in.
   const have = new Set(d.schema.properties.map((p) => p.id));
+  const teamFields: Property[] = gates.length
+    ? [
+        ...gates.map((g) => ({ id: reportProp(g.id), name: `Bericht: ${g.name}`, type: "markdown" as const })),
+        { id: JOB.verdict, name: "Urteil", type: "text" as const },
+        { id: JOB.verdicts, name: "Urteile", type: "text" as const },
+        { id: JOB.howto, name: "Testanleitung", type: "markdown" as const },
+        { id: JOB.implRun, name: "Umsetzung (Worker)", type: "text" as const },
+        { id: JOB.stage, name: "Stufe", type: "text" as const },
+        { id: JOB.rounds, name: "Runden", type: "text" as const },
+      ]
+    : [];
+  // (a checker renamed: its report field follows — the agent writes it by its name)
+  let renamed = false;
+  const props = d.schema.properties.map((p) => {
+    const want = teamFields.find((f) => f.id === p.id);
+    if (!want || want.name === p.name) return p;
+    renamed = true;
+    return { ...p, name: want.name };
+  });
   const extra: Property[] = [
     ...(have.has(JOB.question) ? [] : [{ id: JOB.question, name: "Rückfrage", type: "text" as const }]),
     ...(have.has(JOB.delivery) ? [] : [{ id: JOB.delivery, name: "Auslieferung", type: "text" as const }]),
+    ...(d.schema.agents?.planning && !have.has(JOB.plan) ? [{ id: JOB.plan, name: "Plan", type: "markdown" as const }] : []),
+    ...(d.schema.agents?.planning && !have.has(JOB.planTodos) ? [{ id: JOB.planTodos, name: "Plan-Schritte", type: "text" as const }] : []),
+    ...teamFields.filter((f) => !have.has(f.id)),
   ];
   const inbox = options.find((o) => o.name === "Eingang");
   const receive = d.schema.receive ?? (inbox ? { prop: JOB.status, value: inbox.id } : undefined);
-  const changed = options !== status.options || receive !== d.schema.receive || extra.length > 0;
+  const changed = options !== status.options || receive !== d.schema.receive || extra.length > 0 || renamed;
   if (!changed) return;
   // (A board view hides them: the card has its own panel for both.)
   const views = extra.length ? d.schema.views.map((v) => (v.type === "board" ? { ...v, hidden: [...new Set([...(v.hidden ?? []), ...extra.map((e) => e.id)])] } : v)) : d.schema.views;
-  updateSchema(dbId, { ...d.schema, properties: [...d.schema.properties.map((p) => (p.id === JOB.status ? { ...p, options } : p)), ...extra], views, ...(receive ? { receive } : {}) });
+  updateSchema(dbId, { ...d.schema, properties: [...props.map((p) => (p.id === JOB.status ? { ...p, options } : p)), ...extra], views, ...(receive ? { receive } : {}) });
 }
 
 /** Where a job's work is: the branch (a link once it is pushed) and its merge request. */
@@ -152,6 +219,24 @@ function liveDeliveryTodo(open: import("@/lib/todos/shared").TodoView[], ticket:
 /** What a job's card shows beyond its cells: the question it waits on, the ticket's todos, the branch and merge request, and the delivery proposed under it (a todo with the push and the merge request). */
 export type JobPanel = {
   state?: string;
+  /** The worker on it: its AI (copilot, claude …) and model, and whether it is at it now. */
+  worker?: { provider: string; model: string | null; status: string; run: number; /** At work right now (not waiting for you, not left open). */ busy?: boolean; /** Its live session's mode now, and the ones it has (Copilot: agent, plan, autopilot) — switched on the card. */ mode?: string; modes?: { id: string; name: string }[] };
+  /** What its worker waits for from you right now: a permission (a command, an edit it may run) or a question in its session — open it to answer. */
+  waiting?: string[];
+  /** A Copilot session asking a permission: what, and the answers it offers — answered right on the card. */
+  permission?: { title: string; detail: string | null; options: { id: string; name: string; kind: string }[] };
+  /** Its session's turn ended on something said to you (a question, a status) — your reply goes in from the card. */
+  said?: string;
+  /** The plan's steps: each a todo on the ticket once approved (the agent ticks them off), before that as the plan lists them. */
+  planSteps?: { text: string; done: boolean; todoId?: number }[];
+  /** What its worker did last (its log's last steps: files read, tools called) — while it plans or works. */
+  activity?: import("./worker-activity").ActivityStep[];
+  /** The agent's plan (planning step): shown while it is made and while you check it — edit it, plan again, or approve. */
+  plan?: string;
+  /** A team at it: what each checker reported (and decided), how you test it yourself, the rounds sent back, why it came to you as it is. */
+  /** It is with a checker (in its column, or asking you from there): its name — the card offers to check anew. */
+  recheck?: string;
+  team?: { reports: { name: string; text: string; verdict?: "pass" | "changes"; now: boolean }[]; howto?: string; rounds?: number; note?: string };
   question?: string;
   ticket?: string;
   todos?: import("@/lib/items/shared").ExtraTodo[];
@@ -173,6 +258,7 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
   let mrs: ReturnType<typeof listGitlabItems> | null = null;
   for (const r of rows) {
     const state = stateOf(r.id);
+    const rowDb = getPage(r.id)?.dbId ?? null;
     const question = String(r.cells[JOB.question] ?? "").trim();
     const todoId = /^T-(\d+)$/.exec(String(r.cells[JOB.delivery] ?? "").trim())?.[1];
     const named = todoId ? getTodo(Number(todoId)) : undefined;
@@ -182,8 +268,67 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
     const todo = named && named.status === "open" ? named : (run ? liveDeliveryTodo(openTodos, run.ticket, [run.branch, ...(named?.ops ?? []).flatMap((o) => (o.type === "git-push" ? [o.branch, o.remote] : o.type === "gitlab-open-mr" ? [o.source] : []))]) : undefined) ?? named;
     const panel: JobPanel = { ...(state ? { state } : {}) };
     if (question && state === "Rückfrage") panel.question = question;
+    if (state === "Plan prüfen" || state === "Planung") panel.plan = String(r.cells[JOB.plan] ?? "");
+    // The plan as steps: their todos once approved (ticked by the agent as it goes), else as the plan lists them.
+    {
+      const ids = planTodoIds(r.cells[JOB.planTodos]);
+      if (ids.length) {
+        const steps = ids.flatMap((id) => {
+          const td = getTodo(id);
+          return td ? [{ text: td.text, done: td.status === "done", todoId: id }] : [];
+        });
+        if (steps.length) panel.planSteps = steps;
+      } else if (state === "Plan prüfen" || state === "Planung") {
+        const steps = planSteps(String(r.cells[JOB.plan] ?? ""));
+        if (steps.length) panel.planSteps = steps.map((text) => ({ text, done: false }));
+      }
+    }
+    if (run && run.provider !== "zeff") panel.worker = { provider: run.provider, model: run.model ?? null, status: run.status, run: run.id, busy: await runBusy(run) };
+    if (run && (run.status === "running" || run.status === "queued") && (state === "Planung" || state === "In Arbeit" || (!!rowDb && !!gateOf(rowDb, state)))) panel.activity = await recentActivity(run.id);
+    // (a live session that asks: a permission it waits on, a question — the card says so, the session answers it)
+    if (run && (run.status === "running" || run.status === "queued")) {
+      try {
+        const live = await import("@/lib/work/live-driver");
+        const { t } = await import("@/lib/i18n/server");
+        const asks = live.liveSessionView(run.id)?.session.asks ?? [];
+        if (asks.length) panel.waiting = asks.slice(0, 3).map((a) => live.askTitle(a, t));
+        // (Copilot's interactive session: its permission prompt and what it said when its turn ended)
+        const cv = (await import("@/plugins/copilot-cli/live-state")).liveView(run.id);
+        // (two choices on the card: it asks first, or it works on its own — Copilot's "plan" mode isn't one: a plan is the planning step's work, not a mode)
+        if (cv && panel.worker && cv.modes?.length) {
+          const short = (id: string) => id.split("#").pop()!.toLowerCase();
+          const modes = cv.modes.filter((m) => short(m.id) !== "plan").map((m) => ({ id: m.id, name: short(m.id) === "autopilot" ? t("Auto — no permission prompts") : short(m.id) === "agent" ? t("Asks before it acts") : m.name }));
+          panel.worker = { ...panel.worker, mode: cv.mode, modes };
+        }
+        if (cv?.permission) panel.permission = cv.permission;
+        else if (cv && !cv.busy && cv.waiting) panel.said = cv.waiting.slice(0, 1500);
+      } catch {
+        // (no live sessions here)
+      }
+    }
+    // A team: the checkers' reports (each as it stands — the one at it now marked), the test guide, the rounds.
+    const gates = rowDb ? gatesOf(rowDb) : [];
+    if (gates.length && rowDb) {
+      const g = gateOf(rowDb, state) ?? (state === "Rückfrage" ? gateOf(rowDb, backColumn(rowDb, r.cells)) : null);
+      if (g) panel.recheck = g.gate.name;
+    }
+    if (gates.length) {
+      const verdicts = verdictsOf(r.cells[JOB.verdicts]);
+      const reports = gates.flatMap((g) => {
+        const text = String(r.cells[reportProp(g.id)] ?? "").trim();
+        return text || state === g.name ? [{ name: g.name, text, ...(verdicts[g.id] ? { verdict: verdicts[g.id] } : {}), now: state === g.name }] : [];
+      });
+      const howto = String(r.cells[JOB.howto] ?? "").trim();
+      const rounds = Number(r.cells[JOB.rounds]) || 0;
+      const v = String(r.cells[JOB.verdict] ?? "").trim();
+      if (reports.length || howto) panel.team = { reports, ...(howto ? { howto } : {}), ...(rounds ? { rounds } : {}), ...(v.startsWith("⚠") ? { note: v.replace(/^⚠\s*/, "") } : {}) };
+    }
     if (todo) panel.delivery = { todoId: todo.id, ref: todo.ref, text: todo.text, delivers: todo.ops.some((o) => o.type === "git-push" || o.type === "git-merge-main" || o.type === "gitlab-open-mr" || o.type === "gitlab-merge"), ops: todo.ops.map((o, at) => ({ at, type: o.type, label: opLabel(o) })), status: todo.status as "open" | "done" | "dismissed", note: todo.note ?? null };
-    if (run && state && SHOWS_WORK.includes(state)) {
+    // (with a team the branch is the implementer's — a checker only looks at it)
+    const implId = gates.length ? runOf(r.cells[JOB.implRun]) : null;
+    const workRun = (implId ? getRun(implId) : undefined) ?? run;
+    if (workRun && state && (SHOWS_WORK.includes(state) || (rowDb && gateOf(rowDb, state)))) {
+      const run = workRun;
       const ticket = run.ticket?.trim().toUpperCase();
       const list = ticket ? (ticketExtras([ticket])[ticket]?.todos ?? []) : [];
       if (ticket && (list.length || state === "Zur Prüfung")) {
@@ -206,7 +351,7 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
       });
       if (links.branch || links.mr) panel.links = links;
     }
-    if (panel.question || panel.delivery || panel.todos || panel.links) out[r.id] = panel;
+    if (panel.question || panel.delivery || panel.todos || panel.links || panel.plan !== undefined || panel.planSteps || panel.activity || panel.team || panel.recheck || panel.worker || panel.waiting || panel.permission || panel.said) out[r.id] = panel;
   }
   return out;
 }
@@ -224,7 +369,7 @@ export function jobsNeedingYou(): { dbId: number; rowId: number; title: string; 
   for (const { id: dbId } of dbs)
     for (const r of rawRows(dbId)) {
       const state = stateOf(r.id);
-      if (state === "Rückfrage" || state === "Zur Prüfung") out.push({ dbId, rowId: r.id, title: r.title, state });
+      if (state === "Rückfrage" || state === "Zur Prüfung") out.push({ dbId, rowId: r.id, title: r.title, state: state as "Rückfrage" | "Zur Prüfung" });
     }
   return out;
 }
@@ -260,6 +405,14 @@ export function jobLog(rowId: number, message: string, error?: unknown): void {
   const line = `[jobs] #${rowId} “${title.slice(0, 60)}” ${message}`;
   if (error === undefined) console.log(line);
   else console.error(line, error instanceof Error ? (error.stack ?? error.message) : error);
+  // (and in the activity of the job — and of the ticket it was sent from: what the agents did with it, there to read)
+  void (async () => {
+    const { logEvent } = await import("./activity");
+    const text = `🤖 ${message}${error !== undefined ? ` — ${error instanceof Error ? error.message : String(error)}` : ""}`;
+    logEvent(rowId, text);
+    const src = (await import("./links")).linkOf(rowId)?.source;
+    if (src) logEvent(src, `🤖 ${getPage(rowId) ? `${getDatabase(getPage(rowId)!.dbId ?? 0)?.page.title ?? "Agents"}: ` : ""}${text.slice(3)}`);
+  })().catch(() => undefined);
 }
 
 /** Another taker (a second server process, a double click) is starting this job right now. */
@@ -311,11 +464,13 @@ export type JobDeps = {
   /** A todo for the job (the worker's handle on it) — its id. */
   addTodo: (v: { ticket: string; text: string }) => { id: number };
   /** The todo handed to a worker with this instruction — its run's id. */
-  dispatch: (todoId: number, v: { instruction: string; /** Go on in this run's session (its folder, branch and everything it knows) instead of starting from scratch. */ continueRun?: number }) => { id: number };
+  dispatch: (todoId: number, v: { instruction: string; /** Go on in this run's session (its folder, branch and everything it knows) instead of starting from scratch. */ continueRun?: number; /** No permission prompts (the board's agents on auto). */ autopilot?: boolean; /** Only reads (the planning step): no file written, nothing committed. */ readOnly?: boolean; /** Work in this folder as it is (a team's checker: the implementer's worktree, its branch). */ folder?: string; /** This AI (a team agent's own). */ provider?: "copilot" | "claude" | "codex" }) => { id: number };
   /** A run as it stands. */
-  run: (id: number) => { status: string; todoId: number; summary: string | null; error: string | null; result: string | null } | undefined;
+  run: (id: number) => { status: string; todoId: number; summary: string | null; error: string | null; result: string | null; cwd?: string | null; branch?: string | null; repo?: string | null } | undefined;
   /** The todo not needed any more. */
   closeTodo: (todoId: number) => void;
+  /** A run stopped (its session ended). */
+  cancel?: (runId: number) => void;
   /** The earlier worker of a job: its todo, and whether its session can be gone on in (finished well, its folder still there). */
   previous?: (runId: number) => { todoId: number; canContinue: boolean } | undefined;
   /** What the worker on this todo asked (todo_needs_input) and still waits for — none: it isn't waiting. */
@@ -324,6 +479,8 @@ export type JobDeps = {
   answered?: (todoId: number) => void;
   /** An answer into the worker's running session — false: there is none to answer into (the worker ended). */
   message?: (runId: number, text: string) => Promise<boolean | void>;
+  /** The newest run on a todo by a worker (not Zeff's own actions) — a session gone on from the Code tab is one more run on the same todo. */
+  newestRun?: (todoId: number) => { id: number; status: string } | undefined;
   /** The delivery for a finished run with commits (push the branch, open the merge request) as a todo with those actions — none: nothing to deliver. */
   propose?: (runId: number) => Promise<{ todoId: number; text: string } | null> | { todoId: number; text: string } | null;
 };
@@ -336,16 +493,21 @@ export function useJobDeps(deps: JobDeps | undefined): void {
 
 async function realDeps(): Promise<JobDeps> {
   if (override) return override;
-  const [{ addManualTodo, setTodoStatus, getTodo, setTodoNeedsInput, deliveryTodo }, runner, { getRun }] = await Promise.all([import("@/lib/todos/store"), import("@/lib/work/runner"), import("@/lib/work/store")]);
+  const [{ addManualTodo, setTodoStatus, getTodo, setTodoNeedsInput, deliveryTodo }, runner, { getRun, runsForTodos }] = await Promise.all([import("@/lib/todos/store"), import("@/lib/work/runner"), import("@/lib/work/store")]);
   return {
     addTodo: (v) => addManualTodo(v),
-    dispatch: (todoId, v) => runner.dispatchTodo(todoId, { instruction: v.instruction, ...(v.continueRun ? { continueRun: v.continueRun } : {}) }),
+    dispatch: (todoId, v) => runner.dispatchTodo(todoId, { instruction: v.instruction, ...(v.continueRun ? { continueRun: v.continueRun } : {}), ...(v.folder ? { repoPath: v.folder, workspace: "checkout" as const } : {}), ...(v.provider ? { provider: v.provider } : {}),...(v.autopilot || v.readOnly ? { session: { ...(v.autopilot ? { permissionMode: "autopilot" } : {}), ...(v.readOnly ? { readOnly: true } : {}) } } : {}) }),
     run: (id) => getRun(id),
+    newestRun: (todoId) => {
+      const r = runsForTodos([todoId]).get(todoId)?.find((x) => x.provider !== "zeff");
+      return r ? { id: r.id, status: r.status } : undefined;
+    },
     previous: (runId) => {
       const r = getRun(runId);
       return r ? { todoId: r.todoId, canContinue: r.status === "done" && !!r.sessionId && !!r.cwd && fs.existsSync(r.cwd) } : undefined;
     },
     closeTodo: (id) => void setTodoStatus(id, "dismissed"),
+    cancel: (id) => runner.cancelRun(id),
     asking: (todoId) => getTodo(todoId)?.needsInput ?? null,
     answered: (todoId) => setTodoNeedsInput(todoId, null),
     message: async (runId, text) => {
@@ -361,6 +523,14 @@ async function realDeps(): Promise<JobDeps> {
       return { todoId: todo.id, text: todo.text };
     },
   };
+}
+
+/** Whether a worker named in a job's row is still at it (queued or running). */
+function liveRun(text: unknown, get: (id: number) => { status: string } | undefined): boolean {
+  const id = runOf(text);
+  if (!id) return false;
+  const run = get(id);
+  return !!run && (run.status === "queued" || run.status === "running");
 }
 
 const runOf = (text: unknown): number | null => {
@@ -408,6 +578,7 @@ export async function jobInstruction(rowId: number): Promise<string> {
     `**${row.title}**`,
     task,
     ...ticket.lines,
+    ...(String(row.props[JOB.plan] ?? "").trim() ? ["", "### Freigegebener Plan (vom Nutzer geprüft — arbeite ihn Schritt für Schritt ab; weichst du ab, sag warum)", String(row.props[JOB.plan]).trim(), ...(planTodoIds(row.props[JOB.planTodos]).length ? ["", `Jeder Schritt steht als Todo am Ticket (${planTodoIds(row.props[JOB.planTodos]).map((id) => `T-${id}`).join(", ")}): Hak einen Schritt mit complete_todo ab, sobald er erledigt ist — der Nutzer sieht so auf der Karte, wie weit du bist.`] : [])] : []),
     ...(page ? ["", "### Notizen auf der Seite des Auftrags (was dort steht, auch ein früheres Ergebnis, ist Material — nicht die Erledigung)", page] : []),
     ...(hints.length ? ["", "### Regeln, die für dich gelten", ...hints.map((h) => `- ${h}`)] : []),
     "",
@@ -444,7 +615,7 @@ ${earlier}`).content ?? [];
 }
 
 /** A job given to a worker — by your click. Waiting (or failed) jobs only; the job goes "In Arbeit", the worker's ref on it. */
-export async function dispatchJob(rowId: number, deps?: JobDeps, opts: { extra?: string; answering?: boolean } = {}): Promise<{ run: number; todo: number }> {
+export async function dispatchJob(rowId: number, deps?: JobDeps, opts: { extra?: string; answering?: boolean; /** A team's checker sent it back (from its column). */ back?: boolean } = {}): Promise<{ run: number; todo: number }> {
   const row = getPage(rowId);
   const db = row?.dbId ? getDatabase(row.dbId) : null;
   if (!row || !db?.schema.jobs) throw new Error("This isn't a job of a jobs database.");
@@ -455,25 +626,270 @@ export async function dispatchJob(rowId: number, deps?: JobDeps, opts: { extra?:
   try {
     // (Checked under the claim: the one who was first has moved the job on by now.)
     const state = stateOf(rowId);
-    if (state && !STARTABLE.includes(state) && !(opts.answering && state === "Rückfrage")) throw new Error(`The job is “${state}” — only waiting or failed jobs are started.`);
+    const unplanned = state === "Planung" && !liveRun(row.props[JOB.run], (deps ?? override)?.run ?? (await import("@/lib/work/store")).getRun);
+    const sentBack = !!opts.back && (!!gateOf(row.dbId!, state) || state === "Rückfrage");
+    if (state && !STARTABLE.includes(state) && !unplanned && !sentBack && !(opts.answering && state === "Rückfrage")) throw new Error(`The job is “${state}” — only waiting or failed jobs are started.`);
     const d = deps ?? (await realDeps());
     await keepEarlierResult(rowId);
-    const instruction = [await jobInstruction(rowId), opts.extra].filter(Boolean).join("\n\n");
+    // The planning step: no plan yet — the agent plans first (nothing changed, the plan into the row); with a plan (approved): the work.
+    // (a round sent back by a checker is work, never planning — a job from before the planning step has no plan)
+    const planning = !!db.schema.agents?.planning && !String(row.props[JOB.plan] ?? "").trim() && !opts.answering && !opts.back;
+    // (the planning instruction last: a note on the plan above it is about the plan — it never makes the planner implement)
+    const team = teamOf(row.dbId!);
+    const implementer = team && !planning ? team[0] : null;
+    const instruction = [await jobInstruction(rowId), implementer?.instruction ? `### Deine Rolle im Team\n${implementer.instruction}` : "", opts.extra, planning ? PLAN_INSTRUCTION(rowId) : ""].filter(Boolean).join("\n\n");
     // A job that had a worker goes on in ITS session — same todo, same worktree and branch (the one the merge request is from), all it knew —
-    // not in a new worktree on a new branch next to it.
-    const earlierId = runOf(row.props[JOB.run]);
-    const earlier = earlierId ? d.previous?.(earlierId) : undefined;
+    // not in a new worktree on a new branch next to it. (With a team: the implementer's — not a checker's.)
+    const earlierId = (team ? runOf(row.props[JOB.implRun]) : null) ?? runOf(row.props[JOB.run]);
+    const earlier = earlierId && !planning ? d.previous?.(earlierId) : undefined;
     const goOn = earlier?.canContinue ? earlier : undefined;
+    // Its session can't be gone on in (Copilot keeps none; its folder is there): the new worker works in the earlier one's folder, on its
+    // branch, with what is there — committed or not — never in a fresh worktree on a new branch without the work of the round before.
+    const earlierRun = earlierId && !planning && !goOn ? d.run(earlierId) : undefined;
+    const folder =
+      earlierRun?.repo && earlierRun.branch && earlierRun.cwd && fs.existsSync(/*turbopackIgnore: true*/ earlierRun.cwd) && !/[\\/]work[\\/]scratch[\\/]?$/i.test(earlierRun.cwd) ? earlierRun.cwd : undefined;
+    const told = folder
+      ? `${instruction}\n\n### Wo du weitermachst\nDu arbeitest im Ordner der letzten Runde (${folder}) auf ihrem Branch ${earlierRun!.branch}. Dort ist die bisherige Arbeit — auch was noch nicht committet ist. Bleib auf diesem Branch, leg keinen neuen an und wechsle ihn nicht; schau dir zuerst mit git status und git diff an, was schon da ist.`
+      : instruction;
     const todo = goOn ? { id: goOn.todoId } : d.addTodo({ ticket: (await linkedTicket(rowId)).key, text: row.title });
-    const run = d.dispatch(todo.id, { instruction, ...(goOn ? { continueRun: earlierId! } : {}) });
+    const run = d.dispatch(todo.id, { instruction: told, ...(goOn ? { continueRun: earlierId! } : {}), ...(folder ? { folder } : {}), ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(planning ? { readOnly: true } : {}), ...(implementer?.provider && !goOn ? { provider: implementer.provider } : {}) });
     setCell(rowId, JOB.run, `W-${run.id}`);
     setCell(rowId, JOB.question, null);
-    setState(rowId, "In Arbeit");
-    jobLog(rowId, `→ In Arbeit (worker W-${run.id}, todo T-${todo.id}${goOn ? `, goes on in the session of W-${earlierId}` : ""})`);
+    if (implementer) {
+      setCell(rowId, JOB.implRun, `W-${run.id}`);
+      setCell(rowId, JOB.stage, "In Arbeit");
+      setCell(rowId, JOB.verdict, null);
+      // (a fresh start — not a round sent back, not an answer: the checkers' rounds and verdicts start over)
+      if (!sentBack && !opts.answering) {
+        setCell(rowId, JOB.rounds, null);
+        setCell(rowId, JOB.verdicts, null);
+      }
+    }
+    setState(rowId, planning ? "Planung" : "In Arbeit");
+    jobLog(rowId, `→ ${planning ? "Planung" : "In Arbeit"} (worker W-${run.id}, todo T-${todo.id}${goOn ? `, goes on in the session of W-${earlierId}` : ""})`);
     return { run: run.id, todo: todo.id };
   } finally {
     release(rowId);
   }
+}
+
+/** A checker's verdict, from what it wrote ("FREIGEGEBEN" / "ÄNDERUNGEN NÖTIG", or the like) — none: it said neither. */
+export function verdictOf(text: unknown): "pass" | "changes" | null {
+  const s = String(text ?? "").toLowerCase();
+  if (!s.trim()) return null;
+  const changes = /änderungen\s+nötig|aenderungen\s+noetig|changes\s+(needed|requested|required)|nicht\s+bestanden|abgelehnt|❌\s*urteil|request(ed)?\s+changes|\bfail(ed)?\b/.test(s);
+  const pass = /freigegeben|bestanden|approved|\bpass(ed)?\b|\blgtm\b/.test(s);
+  // (the field holds one word — a summary may say both: "nicht bestanden" wins over "bestanden")
+  return changes ? "changes" : pass ? "pass" : null;
+}
+
+const verdictsOf = (v: unknown): Record<string, "pass" | "changes"> => {
+  try {
+    const o = JSON.parse(String(v ?? "{}")) as unknown;
+    return o && typeof o === "object" && !Array.isArray(o) ? (o as Record<string, "pass" | "changes">) : {};
+  } catch {
+    return {};
+  }
+};
+
+/** What a team's checker is told: the job, what the implementer and the checkers before it reported, its role, and how to report back. */
+async function stageInstruction(rowId: number, gate: TeamAgent, gates: TeamAgent[], branch: string | null): Promise<string> {
+  const row = getPage(rowId)!;
+  const db = getDatabase(row.dbId!)!;
+  const task = String(row.props[JOB.instruction] ?? "").trim() || db.schema.agents?.defaultInstruction || "";
+  const ticket = await linkedTicket(rowId);
+  const at = gates.findIndex((g) => g.id === gate.id);
+  const last = at === gates.length - 1;
+  const before = gates.slice(0, at).flatMap((g) => {
+    const text = String(row.props[reportProp(g.id)] ?? "").trim();
+    return text ? ["", `#### ${g.name}`, text] : [];
+  });
+  const plan = String(row.props[JOB.plan] ?? "").trim();
+  const result = String(row.props[JOB.result] ?? "").trim();
+  const reportName = `Bericht: ${gate.name}`;
+  return [
+    `## ${gate.name} — Auftrag aus dem Workspace „${db.page.title}“, Zeile ${rowId}`,
+    `**${row.title}**`,
+    task,
+    ...ticket.lines,
+    ...(plan ? ["", "### Der freigegebene Plan", plan] : []),
+    ...(result ? ["", "### Was der Umsetzer berichtet", result] : []),
+    ...(before.length ? ["", "### Berichte der Prüfer vor dir", ...before] : []),
+    "",
+    `### Deine Rolle: ${gate.title ?? gate.name}${gate.title && gate.title !== gate.name ? ` (Spalte „${gate.name}“)` : ""}`,
+    gate.instruction || "Prüfe die Umsetzung gründlich.",
+    "",
+    "### So arbeitest du",
+    `- Du prüfst den Stand im Ordner, in dem du bist${branch ? ` (Branch ${branch})` : ""}. Du änderst keinen Code, committest nichts, wechselst keinen Branch und pushst nicht — Befunde gehen an den Umsetzer zurück. Tests und die Anwendung ausführen darfst du.`,
+    `- Schreib mit workspace_update_row (row: ${rowId}) ins Feld „${reportName}“ deinen Bericht (Markdown): was du geprüft hast, was du gefunden hast (mit Datei und Zeile), was gut ist. Bei „Änderungen nötig“: jede nötige Änderung als eigener Punkt — der Umsetzer arbeitet sie ab.`,
+    "- Setz im selben Aufruf das Feld „Urteil“ auf genau „FREIGEGEBEN“ (es kann weiter) oder „ÄNDERUNGEN NÖTIG“.",
+    ...(last
+      ? [`- Du bist der Letzte vor dem Nutzer: Schreib außerdem ins Feld „Testanleitung“, wie er es lokal selbst testen kann — Befehle zum Starten, die URLs/Links, die Schritte je Akzeptanzkriterium (was er sieht, wenn es stimmt), Testdaten und Zugänge (nur wo sie liegen, nie Passwörter).`]
+      : []),
+    "- Den Status der Zeile änderst du nicht — Zeff bringt die Karte weiter, wenn du fertig bist.",
+    "- Fehlt dir etwas (die Anwendung startet nicht, ein Zugang fehlt): ruf todo_needs_input mit deiner Frage auf und warte.",
+    "- Beende mit deinem Urteil und zwei Sätzen Begründung.",
+  ]
+    .join("\n")
+    .trim();
+}
+
+/**
+ * A team's checker takes the job in its column: it works in the implementer's folder (its branch as it is), only reads and runs,
+ * and writes its report and verdict into the row. Called when a card comes into a checker's column (afterJobChange) or is found there without one at work.
+ */
+export async function dispatchStage(rowId: number, deps?: JobDeps, opts: { extra?: string } = {}): Promise<{ run: number; todo: number }> {
+  const row = getPage(rowId);
+  const db = row?.dbId ? getDatabase(row.dbId) : null;
+  if (!row || !db?.schema.jobs) throw new Error("This isn't a job of a jobs database.");
+  if (!claim(rowId)) throw new JobBusy(rowId);
+  try {
+    const g = gateOf(row.dbId!, stateOf(rowId));
+    if (!g) throw new Error(`The job is “${stateOf(rowId) ?? "?"}” — not in a checker's column.`);
+    const d = deps ?? (await realDeps());
+    if (liveRun(row.props[JOB.run], d.run)) throw new JobBusy(rowId);
+    // (a job done before its board had a team: the run it names is the implementer's — unless a checker's)
+    const implId = runOf(row.props[JOB.implRun]) ?? (gateOf(row.dbId!, String(row.props[JOB.stage] ?? "")) ? null : runOf(row.props[JOB.run]));
+    if (implId && !runOf(row.props[JOB.implRun])) setCell(rowId, JOB.implRun, `W-${implId}`);
+    const impl = implId ? d.run(implId) : undefined;
+    // (its folder only when it worked in a repo — a worker without one works in Zeff's scratch folder, which is no code to check)
+    const folder = impl?.repo && impl.cwd && fs.existsSync(/*turbopackIgnore: true*/ impl.cwd) && !/[\\/]work[\\/]scratch[\\/]?$/i.test(impl.cwd) ? impl.cwd : undefined;
+    // (its report of an earlier round stays shown until it writes the new one — only the verdict starts over)
+    setCell(rowId, JOB.verdict, null);
+    const instruction = [await stageInstruction(rowId, g.gate, g.gates, impl?.branch ?? null), opts.extra].filter(Boolean).join("\n\n");
+    const todo = d.addTodo({ ticket: (await linkedTicket(rowId)).key, text: `${g.gate.name}: ${row.title}`.slice(0, 300) });
+    const run = d.dispatch(todo.id, { instruction, readOnly: true, ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(folder ? { folder } : {}), ...(g.gate.provider ? { provider: g.gate.provider } : {}) });
+    setCell(rowId, JOB.run, `W-${run.id}`);
+    setCell(rowId, JOB.stage, g.gate.name);
+    setCell(rowId, JOB.question, null);
+    jobLog(rowId, `→ ${g.gate.name} (worker W-${run.id}, todo T-${todo.id}${folder ? `, in ${folder}` : ", no folder of the implementer"})`);
+    return { run: run.id, todo: todo.id };
+  } finally {
+    release(rowId);
+  }
+}
+
+/** A worker's last steps from its log (its tail only: what it read, ran, called, said briefly) — newest last. */
+async function recentActivity(runId: number, n = 20): Promise<import("./worker-activity").ActivityStep[]> {
+  try {
+    const { logPath } = await import("@/lib/work/log");
+    const file = logPath(runId);
+    const size = fs.statSync(/*turbopackIgnore: true*/ file).size;
+    const fd = fs.openSync(/*turbopackIgnore: true*/ file, "r");
+    const len = Math.min(size, 32768);
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, size - len);
+    fs.closeSync(fd);
+    // (the whole log read: its first line is kept — a cut tail loses its first)
+    return (await import("./worker-activity")).parseActivity((len === size ? "\n" : "") + buf.toString("utf8"), n);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Whether a run's worker is at work right now: running, and its session neither waiting for you (its turn over) nor asking a permission or
+ * a question. Queued, or a session left open: not at work — the card's spinner turns only while it works.
+ */
+async function runBusy(run: { id: number; status: string }): Promise<boolean> {
+  if (run.status !== "running") return false;
+  try {
+    const cv = (await import("@/plugins/copilot-cli/live-state")).liveView(run.id);
+    if (cv) return cv.busy && !cv.permission;
+    const live = await import("@/lib/work/live-driver");
+    if (live.liveSessionView(run.id)?.session.asks?.length) return false;
+    return !live.liveIdle(run.id);
+  } catch {
+    return true;
+  }
+}
+
+/** Whether a run's live session has ended a turn and waits (it said something at its end, asks nothing) — a turn only begun is not one. */
+async function turnEnded(runId: number): Promise<boolean> {
+  try {
+    const cv = (await import("@/plugins/copilot-cli/live-state")).liveView(runId);
+    if (cv) return !cv.busy && !cv.permission && !!cv.waiting?.trim();
+    return (await import("@/lib/work/live-driver")).liveIdle(runId);
+  } catch {
+    return false;
+  }
+}
+
+/** Whether a run's live session waits for you (its turn over, nothing asked) — not at work. */
+async function sessionWaits(runId: number): Promise<boolean> {
+  try {
+    const cv = (await import("@/plugins/copilot-cli/live-state")).liveView(runId);
+    if (cv) return !cv.busy && !cv.permission;
+    return (await import("@/lib/work/live-driver")).liveIdle(runId);
+  } catch {
+    return false;
+  }
+}
+
+/** A plan's steps: its numbered (or bulleted) items, each with the lines that follow it — a plan without a list: none. */
+export function planSteps(md: string): string[] {
+  const steps: string[] = [];
+  for (const line of md.split(/\r?\n/)) {
+    const m = /^\s{0,3}(?:\d+[.)]|[-*•])\s+(.+)$/.exec(line);
+    if (m) steps.push(m[1].trim());
+    else if (steps.length && line.trim() && /^\s+/.test(line)) steps[steps.length - 1] += ` ${line.trim()}`;
+  }
+  return steps.map((x) => x.replace(/\*\*/g, "").slice(0, 480)).filter(Boolean).slice(0, 30);
+}
+
+const planTodoIds = (v: unknown): number[] => {
+  try {
+    const a = JSON.parse(String(v ?? "[]")) as unknown;
+    return Array.isArray(a) ? a.map(Number).filter((n) => Number.isInteger(n) && n > 0) : [];
+  } catch {
+    return [];
+  }
+};
+
+/** What an agent is told on top when it only plans. */
+const PLAN_INSTRUCTION = (rowId: number) =>
+  [
+    "### Erst planen — noch nichts umsetzen",
+    "Dieser Auftrag hat einen Planungsschritt: Du planst jetzt nur. Lies das Ticket, den Code und was dazu gehört, aber ändere nichts (kein Branch, keine Commits, keine Seiten).",
+    `Schreib deinen Plan mit workspace_update_row (row: ${rowId}) ins Feld „Plan“: nummerierte Schritte, je mit Dateien oder Stellen, die du ändern willst, wie du es prüfst (Tests), und offene Fragen oder Risiken. Kurz und konkret.`,
+    "Schreib die Schritte als nummerierte Liste (1., 2., …), je ein Schritt pro Punkt — leg dafür keine Todos an: Nach der Freigabe macht Zeff aus jedem Schritt ein Todo am Ticket, das du dann abhakst. Den Status der Zeile änderst du nicht — Zeff legt den Plan dem Nutzer zur Prüfung vor.",
+    "Der Nutzer prüft den Plan, ändert ihn vielleicht und gibt ihn frei — erst dann setzt du ihn um. Beende mit einer Zusammenfassung des Plans in zwei, drei Sätzen.",
+  ].join("\n");
+
+/** The plan made again: the field emptied, the agent plans once more (an edited plan you want replaced). */
+export async function replanJob(rowId: number, deps?: JobDeps, note?: string): Promise<{ run: number; todo: number }> {
+  const state = stateOf(rowId);
+  if (state !== "Plan prüfen" && state !== "Fehlgeschlagen") throw new Error(`The job is “${state ?? "?"}” — a plan is made again while it is being checked.`);
+  const before = String(getPage(rowId)?.props[JOB.plan] ?? "").trim();
+  setCell(rowId, JOB.plan, null);
+  setCell(rowId, JOB.planTodos, null);
+  // (your note on the plan, with the plan it is about — the agent plans again from both)
+  const extra = note?.trim() ? ["### Dein bisheriger Plan", before || "(keiner)", "", "### Hinweis des Nutzers zum Plan — plane danach neu (er sagt, wie der PLAN aussehen soll — er ist kein Auftrag, jetzt umzusetzen)", note.trim()].join("\n") : undefined;
+  return dispatchJob(rowId, deps, extra ? { extra } : {});
+}
+
+/** The plan approved: its steps become todos on the ticket and the job goes to Ready — the agents take it from there (on their own when they are on). */
+export async function approvePlan(rowId: number, deps?: JobDeps): Promise<void> {
+  if (stateOf(rowId) !== "Plan prüfen") throw new Error("Only a plan that is being checked can be approved.");
+  const plan = String(getPage(rowId)?.props[JOB.plan] ?? "").trim();
+  if (!plan) throw new Error("The plan is empty — write one, or plan again.");
+  // Its steps as todos on the ticket (the agent ticks them off as it goes — the card shows them): made once, again after a new plan.
+  const steps = planSteps(plan);
+  const ticket = (await linkedTicket(rowId)).key;
+  if (steps.length && ticket && !planTodoIds(getPage(rowId)?.props[JOB.planTodos]).length) {
+    const { addAgentTodo } = await import("@/lib/todos/store");
+    const ids = steps.flatMap((text, i) => {
+      const g = addAgentTodo({ ticket, text: `${i + 1}. ${text}`.slice(0, 500) }) as { id?: number; todo?: { id: number } };
+      const id = g.id ?? g.todo?.id;
+      return id ? [id] : [];
+    });
+    if (ids.length) setCell(rowId, JOB.planTodos, JSON.stringify(ids));
+  }
+  setState(rowId, "Ready");
+  jobLog(rowId, "→ Ready (plan approved)");
+  // (the agents on: they take it now — the plan is in its instruction)
+  const dbId = getPage(rowId)?.dbId;
+  if (dbId && getDatabase(dbId)?.schema.agents?.auto) setTimeout(() => void pumpJobs(dbId, deps).catch((e) => console.error("[jobs]", e)), 0);
 }
 
 /** Every open job of a database started (each by your one click on "start all"). */
@@ -501,8 +917,14 @@ export async function settleJobs(deps?: JobDeps): Promise<number> {
   let n = 0;
   for (const { id: dbId } of dbs) {
     for (const r of rawRows(dbId)) {
+      // (followed: its cells changed under this pass — the new run is looked at in the next one)
+      if (followRun(r.id, dbId, d)) {
+        n++;
+        continue;
+      }
       const state = stateOf(r.id);
-      if (state !== "In Arbeit" && state !== "Fehlgeschlagen" && state !== "Rückfrage") continue;
+      const gate = gateOf(dbId, state);
+      if (state !== "In Arbeit" && state !== "Fehlgeschlagen" && state !== "Rückfrage" && state !== "Planung" && !gate) continue;
       const runId = runOf(r.cells[JOB.run]);
       const run = runId ? d.run(runId) : undefined;
       const live = !!run && (run.status === "queued" || run.status === "running");
@@ -517,11 +939,12 @@ export async function settleJobs(deps?: JobDeps): Promise<number> {
         continue;
       }
       if (state === "Rückfrage") {
-        // The worker went on without the answer through here (answered in its own session): back to work.
+        // The worker went on without the answer through here (answered in its own session): back to work (a checker: to its column).
         if (live && !question) {
+          const back = backColumn(dbId, r.cells);
           setCell(r.id, JOB.question, null);
-          setState(r.id, "In Arbeit");
-          jobLog(r.id, `→ In Arbeit again: worker W-${runId} goes on`);
+          setState(r.id, back);
+          jobLog(r.id, `→ ${back} again: worker W-${runId} goes on`);
           n++;
         }
         continue;
@@ -534,7 +957,53 @@ export async function settleJobs(deps?: JobDeps): Promise<number> {
         n++;
         continue;
       }
+      // A planner whose plan is in the row and whose live session waits for you (its turn over): the plan is made — the session is closed.
+      if (state === "Planung" && run && live && String(r.cells[JOB.plan] ?? "").trim() && (await sessionWaits(runId!))) {
+        setState(r.id, "Plan prüfen");
+        jobLog(r.id, `→ Plan prüfen (worker W-${runId} wrote its plan and waits)`);
+        try {
+          // (its result asked for: the run ends as done — Copilot's session too, which "close" doesn't end)
+          await (await import("@/lib/work/live-actions")).liveDo(runId!, { do: "wrap-up" });
+        } catch (e) {
+          jobLog(r.id, "its session couldn't be closed", e);
+        }
+        d.closeTodo(run.todoId);
+        n++;
+        continue;
+      }
+      // A checker whose verdict is in the row and whose live session waits: its work is done — the run is ended (a session doesn't end by itself).
+      // (no verdict in the row — its tools may have been out of reach — but its turn is over: its answer says it, read from its summary)
+      if (gate && run && live && String(r.cells[JOB.stage] ?? "") === gate.gate.name && (String(r.cells[JOB.verdict] ?? "").trim() ? await sessionWaits(runId!) : await turnEnded(runId!))) {
+        try {
+          await (await import("@/lib/work/live-actions")).liveDo(runId!, { do: "wrap-up" });
+          jobLog(r.id, `${gate.gate.name}: verdict written, its session wrapped up`);
+        } catch (e) {
+          jobLog(r.id, "its session couldn't be wrapped up", e);
+        }
+        continue;
+      }
       if (!run || live) continue;
+      if (gate) {
+        // (the run the row names isn't this checker's yet — the implementer's, the checker's before: its checker is about to start)
+        if (String(r.cells[JOB.stage] ?? "") !== gate.gate.name) continue;
+        if (await settleStage(r.id, dbId, gate, run, d)) n++;
+        continue;
+      }
+      // A plan made: it waits for your check (the agent wrote it into the row — else its summary is the plan).
+      if (state === "Planung") {
+        if (run.status === "done") {
+          if (!String(r.cells[JOB.plan] ?? "").trim() && run.summary) setCell(r.id, JOB.plan, run.summary);
+          setState(r.id, "Plan prüfen");
+          jobLog(r.id, `→ Plan prüfen (worker W-${runId} planned)`);
+        } else {
+          setCell(r.id, JOB.result, run.error || `The worker ended: ${run.status}.`);
+          setState(r.id, "Fehlgeschlagen");
+          jobLog(r.id, `→ Fehlgeschlagen (planning, worker W-${runId} ${run.status})`);
+        }
+        d.closeTodo(run.todoId);
+        n++;
+        continue;
+      }
       const has = String(r.cells[JOB.result] ?? "").trim();
       if (run.status === "done") {
         let text = run.summary ?? "";
@@ -545,6 +1014,16 @@ export async function settleJobs(deps?: JobDeps): Promise<number> {
           // keep the summary
         }
         if (!has && text) setCell(r.id, JOB.result, text);
+        // A team: its first checker takes it now (its column starts it — afterJobChange); the delivery waits until all approved.
+        const firstGate = gatesOf(dbId)[0];
+        if (firstGate) {
+          setCell(r.id, JOB.implRun, `W-${runId}`);
+          setState(r.id, firstGate.name);
+          jobLog(r.id, `→ ${firstGate.name} (worker W-${runId} implemented)`);
+          d.closeTodo(run.todoId);
+          n++;
+          continue;
+        }
         setState(r.id, "Zur Prüfung");
         jobLog(r.id, `→ Zur Prüfung (worker W-${runId} done)`);
         // Commits on a feature branch: the delivery (push, merge request) proposed as an action under the job.
@@ -568,6 +1047,188 @@ export async function settleJobs(deps?: JobDeps): Promise<number> {
     }
   }
   return n;
+}
+
+/** States in which a job's card doesn't follow its worker's session (it isn't at the work yet — or it is planning). */
+const NOT_FOLLOWED: JobState[] = ["Eingang", "Offen", "Ready", "Planung", "Plan prüfen"];
+
+/**
+ * The board in step with the Code tab: a job's worker gone on there (your message in its session — a newer run on its todo) takes the
+ * job with it — back to "In Arbeit" (a checker's session: its column), the new run named in the row; when that run ends, the job moves
+ * on as usual (to the checkers, to you). Done or failed jobs too: working on it again is working on the job.
+ */
+function followRun(rowId: number, dbId: number, d: JobDeps): boolean {
+  if (!d.newestRun) return false;
+  const row = getPage(rowId);
+  const state = stateOf(rowId);
+  if (!row || !state || NOT_FOLLOWED.includes(state)) return false;
+  const curId = runOf(row.props[JOB.run]);
+  const implId = teamOf(dbId) ? runOf(row.props[JOB.implRun]) : null;
+  // (the implementer's session first — with a team a checker may hold the row meanwhile — then the one the row names)
+  for (const [baseId, column] of [
+    [implId, "In Arbeit"],
+    [curId, implId && curId !== implId ? backColumn(dbId, row.props) : "In Arbeit"],
+  ] as const) {
+    if (!baseId) continue;
+    const base = d.run(baseId);
+    const newest = base ? d.newestRun(base.todoId) : undefined;
+    if (!newest || newest.id <= Math.max(baseId, curId ?? 0)) continue;
+    setCell(rowId, JOB.run, `W-${newest.id}`);
+    setCell(rowId, JOB.question, null);
+    if (implId && column === "In Arbeit") {
+      setCell(rowId, JOB.implRun, `W-${newest.id}`);
+      setCell(rowId, JOB.stage, "In Arbeit");
+    }
+    if (state !== column) setState(rowId, column);
+    jobLog(rowId, `→ ${column} (its worker went on: W-${newest.id} after W-${baseId}, ${newest.status})`);
+    return true;
+  }
+  return false;
+}
+
+/**
+ * A checker's check started anew (your click — the VPN is up now, the build can run): its worker stopped if it is still at it, the job back
+ * in its column, a new checker on it with the job as it stands.
+ */
+export async function restartStage(rowId: number, deps?: JobDeps): Promise<{ run: number } | null> {
+  const row = getPage(rowId);
+  if (!row?.dbId) throw new Error("Not a job.");
+  const column = backColumn(row.dbId, row.props);
+  const state = stateOf(rowId);
+  const g = gateOf(row.dbId, gateOf(row.dbId, state) ? state : column);
+  if (!g || (state !== g.gate.name && state !== "Rückfrage")) throw new Error("The job isn't with a checker.");
+  const d = deps ?? (await realDeps());
+  const runId = runOf(row.props[JOB.run]);
+  const run = runId ? d.run(runId) : undefined;
+  // (its stage forgotten first: the stopped run is no verdict of this column's checker)
+  setCell(rowId, JOB.stage, null);
+  setCell(rowId, JOB.question, null);
+  if (run && (run.status === "running" || run.status === "queued")) {
+    try {
+      d.cancel?.(runId!);
+    } catch (e) {
+      jobLog(rowId, `W-${runId} couldn't be stopped`, e);
+    }
+    d.answered?.(run.todoId);
+    d.closeTodo(run.todoId);
+  }
+  if (state !== g.gate.name) setState(rowId, g.gate.name);
+  try {
+    const r = await dispatchStage(rowId, d);
+    jobLog(rowId, `${g.gate.name} started anew by you${runId ? ` (after W-${runId})` : ""}`);
+    return { run: r.run };
+  } catch (e) {
+    if (e instanceof JobBusy) return null; // (its column started it already)
+    throw e;
+  }
+}
+
+/** A job put into one of its board's columns by you (the workbench: "hand it to the agents", "done") — what follows a move follows (afterJobChange). */
+export function moveJob(rowId: number, column: string): void {
+  const row = getPage(rowId);
+  if (!row?.dbId || !getDatabase(row.dbId)?.schema.jobs) throw new Error("Not a job.");
+  if (!stateId(row.dbId, column)) throw new Error(`The board has no column “${column}”.`);
+  setState(rowId, column);
+  jobLog(rowId, `→ ${column} (by you)`);
+}
+
+/** Where a job goes back to when its worker goes on: the checker's column it was in, else "In Arbeit". */
+function backColumn(dbId: number, cells: Record<string, unknown>): string {
+  const stage = String(cells[JOB.stage] ?? "");
+  return gateOf(dbId, stage) ? stage : "In Arbeit";
+}
+
+/** The job to you ("Zur Prüfung"): the implementer's delivery proposed (push, merge request) — `note`: why it comes as it is. */
+async function toHumanReview(rowId: number, d: JobDeps, note?: string): Promise<void> {
+  if (note) setCell(rowId, JOB.verdict, `⚠ ${note}`);
+  // (no checker on it any more: moved back into a checker's column by hand, it is checked anew)
+  setCell(rowId, JOB.stage, null);
+  setState(rowId, "Zur Prüfung");
+  jobLog(rowId, `→ Zur Prüfung (${note ?? "every checker approved"})`);
+  const implId = runOf(getPage(rowId)?.props[JOB.implRun]) ?? runOf(getPage(rowId)?.props[JOB.run]);
+  if (!implId) return;
+  try {
+    const p = await d.propose?.(implId);
+    if (p) {
+      setCell(rowId, JOB.delivery, `T-${p.todoId}`);
+      jobLog(rowId, `delivery proposed: T-${p.todoId} — ${p.text}`);
+    }
+  } catch (e) {
+    jobLog(rowId, "the delivery couldn't be proposed", e);
+  }
+}
+
+/**
+ * A checker's run ended: approved → the next checker's column (or to you after the last); changes needed → back to the implementer with
+ * its report (in its own session), at most MAX_ROUNDS times — then to you as it is; no verdict → to you, saying so.
+ */
+async function settleStage(rowId: number, dbId: number, g: { gate: TeamAgent; at: number; gates: TeamAgent[] }, run: NonNullable<ReturnType<JobDeps["run"]>>, d: JobDeps): Promise<boolean> {
+  const row = getPage(rowId)!;
+  const runId = runOf(row.props[JOB.run]);
+  d.closeTodo(run.todoId);
+  const field = reportProp(g.gate.id);
+  if (run.status !== "done") {
+    const why = run.error || `The worker ended: ${run.status}.`;
+    if (!String(row.props[field] ?? "").trim()) setCell(rowId, field, `⚠ ${why}`);
+    setCell(rowId, JOB.stage, null);
+    setState(rowId, "Fehlgeschlagen");
+    jobLog(rowId, `→ Fehlgeschlagen (${g.gate.name}, worker W-${runId} ${run.status}): ${why} — move the card back into “${g.gate.name}” to check again`);
+    return true;
+  }
+  let said = run.summary ?? "";
+  try {
+    const parsed = run.result ? (JSON.parse(run.result) as { summary?: string }) : null;
+    said = parsed?.summary ?? said;
+  } catch {
+    // keep the summary
+  }
+  let report = String(row.props[field] ?? "").trim();
+  if (!report && said) {
+    setCell(rowId, field, said);
+    report = said;
+  }
+  const verdict = verdictOf(row.props[JOB.verdict]) ?? verdictOf(said);
+  if (verdict) setCell(rowId, JOB.verdicts, JSON.stringify({ ...verdictsOf(row.props[JOB.verdicts]), [g.gate.id]: verdict }));
+  if (verdict === "pass") {
+    const next = g.gates[g.at + 1];
+    if (next) {
+      setState(rowId, next.name);
+      jobLog(rowId, `→ ${next.name} (${g.gate.name} approved, W-${runId})`);
+    } else await toHumanReview(rowId, d);
+    return true;
+  }
+  if (!verdict) {
+    await toHumanReview(rowId, d, `${g.gate.name} gave no verdict — read its report`);
+    return true;
+  }
+  await sendBack(rowId, d, g.gate.name, report);
+  return true;
+}
+
+/**
+ * A checker's "changes needed": back to the implementer ("In Arbeit", in its own session) with the checker's report — and, when the checker
+ * had asked you something, its question and your answer. The checker checks again once that round is done; after MAX_ROUNDS it comes to you as it is.
+ */
+async function sendBack(rowId: number, d: JobDeps, gateName: string, report: string, more: string[] = []): Promise<void> {
+  const rounds = (Number(getPage(rowId)?.props[JOB.rounds]) || 0) + 1;
+  setCell(rowId, JOB.rounds, String(rounds));
+  if (rounds > MAX_ROUNDS) {
+    await toHumanReview(rowId, d, `${gateName} still asks for changes after ${MAX_ROUNDS} rounds`);
+    return;
+  }
+  const extra = [
+    `### Befunde aus „${gateName}“ (Runde ${rounds} von ${MAX_ROUNDS}) — arbeite jeden Punkt ab`,
+    report || "(kein Bericht — siehe die Zusammenfassung des Prüfers)",
+    ...(more.length ? ["", ...more] : []),
+    "",
+    `Danach prüft „${gateName}“ erneut. Schreib das Feld „Ergebnis“ neu: was du an jedem Punkt geändert hast (oder warum nicht).`,
+  ].join("\n");
+  try {
+    await dispatchJob(rowId, d, { back: true, extra });
+    jobLog(rowId, `${gateName} asks for changes — back to the implementer (round ${rounds})`);
+  } catch (e) {
+    if (!(e instanceof JobBusy)) failJob(rowId, `Back to the implementer failed: ${(e as Error).message || String(e)}`, e);
+  }
 }
 
 /** The delivery proposed for a job in review once more (a job checked before it was proposed, or the todo gone): its todo is named in the row. */
@@ -596,15 +1257,56 @@ export async function answerJob(rowId: number, answer: string, deps?: JobDeps): 
   const question = String(row.props[JOB.question] ?? "").trim();
   const runId = runOf(row.props[JOB.run]);
   const run = runId ? d.run(runId) : undefined;
-  if (run && (run.status === "queued" || run.status === "running") && d.message && (await d.message(runId!, text)) !== false) {
+  // (a checker that has given its verdict and asked: its session isn't answered — it is ended; the answer goes on below)
+  const decided = !!gateOf(row.dbId!, backColumn(row.dbId!, row.props)) && !!verdictOf(row.props[JOB.verdict]);
+  if (decided && run && (run.status === "queued" || run.status === "running")) {
+    try {
+      await (await import("@/lib/work/live-actions")).liveDo(runId!, { do: "wrap-up" });
+    } catch (e) {
+      jobLog(rowId, "the checker's session couldn't be wrapped up", e);
+    }
+  }
+  if (!decided && run && (run.status === "queued" || run.status === "running") && d.message && (await d.message(runId!, text)) !== false) {
+    const back = backColumn(row.dbId!, row.props);
     d.answered?.(run.todoId);
     setCell(rowId, JOB.question, null);
-    setState(rowId, "In Arbeit");
-    jobLog(rowId, `→ In Arbeit: answered, worker W-${runId} goes on`);
+    setState(rowId, back);
+    jobLog(rowId, `→ ${back}: answered, worker W-${runId} goes on`);
     return;
   }
   if (run) d.answered?.(run.todoId);
   const extra = ["### Deine Rückfrage und die Antwort des Nutzers", `Du hattest gefragt: ${question || "(eine Rückfrage)"}`, `Die Antwort: ${text}`, "Mach damit weiter, wo du aufgehört hast (was schon getan ist, steht im Branch und auf der Seite)."].join("\n");
+  // A checker asked. With its verdict already given, the answer doesn't go back to it: "changes needed" — to the implementer (the
+  // report, the question and your answer with it), it checks again after that round; "approved" — on to the next checker (or to you).
+  const back = backColumn(row.dbId!, row.props);
+  const g = gateOf(row.dbId!, back);
+  const given = g ? verdictOf(row.props[JOB.verdict]) : null;
+  if (g && given) {
+    const qa = [`### Rückfrage von „${g.gate.name}“ und die Antwort des Nutzers`, `Gefragt: ${question || "(eine Rückfrage)"}`, `Antwort: ${text}`];
+    setCell(rowId, JOB.question, null);
+    setCell(rowId, JOB.verdicts, JSON.stringify({ ...verdictsOf(row.props[JOB.verdicts]), [g.gate.id]: given }));
+    const report = String(row.props[reportProp(g.gate.id)] ?? "").trim();
+    // (the answer kept with its report — the next ones read it)
+    setCell(rowId, reportProp(g.gate.id), [report, "", ...qa].join("\n").trim());
+    if (given === "changes") {
+      await sendBack(rowId, d, g.gate.name, report, qa);
+      jobLog(rowId, `answered — ${g.gate.name} had asked for changes: back to the implementer`);
+      return;
+    }
+    const next = g.gates[g.at + 1];
+    if (next) {
+      setState(rowId, next.name);
+      jobLog(rowId, `answered — ${g.gate.name} had approved: → ${next.name}`);
+    } else await toHumanReview(rowId, d);
+    return;
+  }
+  // (a checker asked before it decided: it starts again in its column, with the answer)
+  if (back !== "In Arbeit") {
+    setState(rowId, back);
+    await dispatchStage(rowId, d, { extra });
+    jobLog(rowId, `answered — ${back} started again with the question and the answer`);
+    return;
+  }
   await dispatchJob(rowId, d, { extra, answering: true });
   jobLog(rowId, "answered — started again with the question and the answer");
 }
@@ -637,7 +1339,28 @@ export async function pumpJobs(dbId: number, deps?: JobDeps): Promise<{ started:
   try {
     await settleJobs(deps);
     const rows = rawRows(dbId);
-    const running = rows.filter((r) => stateOf(r.id) === "In Arbeit").length;
+    const getRun = (deps ?? override)?.run ?? (await import("@/lib/work/store")).getRun;
+    const running = rows.filter((r) => stateOf(r.id) === "In Arbeit" || ((stateOf(r.id) === "Planung" || !!gateOf(dbId, stateOf(r.id))) && liveRun(r.cells[JOB.run], getRun))).length;
+    // A team's checker columns: a card there without its checker at work (the server was restarted meanwhile) — taken again.
+    for (const r of rows.filter((x) => !!gateOf(dbId, stateOf(x.id)) && !liveRun(x.cells[JOB.run], getRun))) {
+      try {
+        await dispatchStage(r.id, deps);
+        out.started++;
+      } catch (e) {
+        if (!(e instanceof JobBusy)) failJob(r.id, (e as Error).message || String(e), e);
+      }
+    }
+    if (cfg.planning)
+      for (const r of rows.filter((x) => stateOf(x.id) === "Planung" && !liveRun(x.cells[JOB.run], getRun))) {
+        if (running + out.started >= cfg.parallel) break;
+        try {
+          await dispatchJob(r.id, deps);
+          countStart(dbId);
+          out.started++;
+        } catch (e) {
+          if (!(e instanceof JobBusy)) failJob(r.id, (e as Error).message || String(e), e);
+        }
+      }
     const used = usedToday(dbId);
     for (const r of rows.filter((x) => stateOf(x.id) === "Ready")) {
       if (running + out.started >= cfg.parallel) break;
@@ -669,14 +1392,86 @@ export function afterJobChange(rowId: number, propId: string): void {
   if (propId !== JOB.status) return;
   const row = getPage(rowId);
   const db = row?.dbId ? getDatabase(row.dbId) : null;
-  if (!row || !db?.schema.jobs || !db.schema.agents?.auto || stateOf(rowId) !== "Ready") return;
+  if (!row || !db?.schema.jobs) return;
+  const state = stateOf(rowId);
+  // A card in a team checker's column without one at work (it came from the implementer, from the checker before, or you moved it): its checker takes it.
+  if (gateOf(row.dbId!, state)) {
+    setTimeout(() => {
+      void (async () => {
+        const getRun = override?.run ?? (await import("@/lib/work/store")).getRun;
+        if (liveRun(getPage(rowId)?.props[JOB.run], getRun) || !gateOf(row.dbId!, stateOf(rowId))) return;
+        await dispatchStage(rowId);
+      })().catch((e) => (e instanceof JobBusy ? undefined : failJob(rowId, (e as Error).message || String(e), e)));
+    }, 0);
+    return;
+  }
+  if (state === "Planung" && db.schema.agents?.planning && !runOf(row.props[JOB.run])) {
+    setTimeout(() => void dispatchJob(rowId).catch((e) => (e instanceof JobBusy ? undefined : failJob(rowId, (e as Error).message || String(e), e))), 0);
+    return;
+  }
+  if (!db.schema.agents?.auto || state !== "Ready") return;
   setTimeout(() => void pumpJobs(row.dbId!).catch((e) => console.error("[jobs]", e)), 0);
 }
 
 /** Every jobs database with its agents on — the scheduler's turn (settles the ended jobs, takes what is Ready). */
 export async function runAutoJobs(): Promise<number> {
+  // (every board kept in step with its workers — those you went on with in the Code tab too — not only the ones whose agents are on)
+  await settleJobs().catch((e) => console.error("[jobs] settling", e));
   const ids = (getSqlite().prepare("select id from ws_pages where kind = 'database' and archived_at is null").all() as { id: number }[]).filter((x) => getDatabase(x.id)?.schema.agents?.auto);
   let n = 0;
   for (const { id } of ids) n += (await pumpJobs(id)).started;
   return n;
+}
+
+/** A row's job on an agent board (it was sent there): where it stands — for the card on the board it came from (a Jira board). */
+export type AgentJobChip = { dbId: number; rowId: number; board: string; state: string; run?: string; runStatus?: string; provider?: string; model?: string | null; todos?: { done: number; total: number }; /** Its worker waits for you (a permission, a question). */ waiting?: string; /** Its worker is at work right now. */ busy?: boolean };
+
+/** The jobs these rows were sent to (one each: the newest), with their state, their worker and the ticket's todos ticked. */
+export async function agentJobsOf(rowIds: number[]): Promise<Record<number, AgentJobChip>> {
+  if (!rowIds.length) return {};
+  const out: Record<number, AgentJobChip> = {};
+  let links: { target_row: number; source_row: number; target_db: number }[] = [];
+  try {
+    links = getSqlite()
+      .prepare(`select target_row, source_row, target_db from ws_row_links where source_row in (select value from json_each(?)) order by created_at`)
+      .all(JSON.stringify(rowIds)) as typeof links;
+  } catch {
+    return {};
+  }
+  const { getRun } = await import("@/lib/work/store");
+  const { ticketExtras } = await import("@/lib/items/tickets");
+  for (const l of links) {
+    const db = getDatabase(l.target_db);
+    const job = getPage(l.target_row);
+    if (!db?.schema.jobs || !job || job.archivedAt) continue;
+    const state = stateOf(l.target_row);
+    if (!state) continue;
+    const runId = runOf(job.props[JOB.run]);
+    const run = runId ? getRun(runId) : undefined;
+    const ticket = run?.ticket?.trim().toUpperCase();
+    const todos = ticket ? (ticketExtras([ticket])[ticket]?.todos ?? []) : [];
+    out[l.source_row] = {
+      dbId: l.target_db,
+      rowId: l.target_row,
+      board: db.page.title,
+      state,
+      ...(runId ? { run: `W-${runId}` } : {}),
+      ...(run ? { runStatus: run.status, provider: run.provider, model: run.model ?? null, busy: await runBusy(run) } : {}),
+      ...(await (async () => {
+        if (!run || (run.status !== "running" && run.status !== "queued")) return state === "Rückfrage" ? { waiting: String(job.props[JOB.question] ?? "") || "?" } : {};
+        try {
+          const live = await import("@/lib/work/live-driver");
+          const { t } = await import("@/lib/i18n/server");
+          const ask = live.liveSessionView(run.id)?.session.asks?.[0];
+          if (ask) return { waiting: live.askTitle(ask, t) };
+          const cv = (await import("@/plugins/copilot-cli/live-state")).liveView(run.id);
+          return cv?.permission ? { waiting: cv.permission.title } : cv && !cv.busy && cv.waiting ? { waiting: t("waits for your reply") } : {};
+        } catch {
+          return {};
+        }
+      })()),
+      ...(todos.length ? { todos: { done: todos.filter((x) => x.status === "done").length, total: todos.length } } : {}),
+    };
+  }
+  return out;
 }

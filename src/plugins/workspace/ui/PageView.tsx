@@ -13,7 +13,7 @@ import { exportNotebookAction, importNotebookAction } from "@/plugins/notebook/s
 import { AppHistory } from "./app-history";
 import { PackageUpdateNote } from "./package-update-note";
 import { appHistoryAction } from "../actions";
-import { applyRowLayoutAction, archivePageAction, closeRowAction, reopenRowAction, restorePageAction, createPageAction, duplicatePageAction, exportHtmlAction, exportMarkdownAction, exportPackageAction, savePageAsPluginAction, historyAction, makeRoutineAction, restoreVersionAction, saveAsTemplateAction, savePageAction, setTemplateAction, versionAction } from "../actions";
+import { setPageSlugAction, applyRowLayoutAction, archivePageAction, closeRowAction, reopenRowAction, restorePageAction, createPageAction, duplicatePageAction, exportHtmlAction, exportMarkdownAction, exportPackageAction, savePageAsPluginAction, historyAction, makeRoutineAction, restoreVersionAction, saveAsTemplateAction, savePageAction, setTemplateAction, versionAction } from "../actions";
 import type { DatabaseData } from "../actions";
 import { CRUMB_SLOT, DatabaseView, RowProperties } from "./DatabaseView";
 import { DayEntry } from "./day-entry";
@@ -524,6 +524,20 @@ export function PageView({ page, row, database, form, app }: { page: PageViewDat
                 }}
               >
                 ⧉ {t("Duplicate")}
+              </MenuItem>
+              <MenuItem
+                onClick={async () => {
+                  close();
+                  const now = window.location.pathname.split("/workspace/")[1]?.split(/[?#]/)[0] ?? "";
+                  const want = window.prompt(t("The page's address — /workspace/<address> (empty: its number again)"), /^\d+$/.test(now) ? "" : decodeURIComponent(now));
+                  if (want === null) return;
+                  const r = await setPageSlugAction(page.id, want);
+                  if (!r.ok) return toast(r.error, { tone: "error" });
+                  router.replace(r.href);
+                  toast(r.slug ? t("Its address: /workspace/{slug}", { slug: r.slug }) : t("Its address is its number again."), { tone: "ok" });
+                }}
+              >
+                🏷 {t("Address …")}
               </MenuItem>
               <MenuItem
                 danger

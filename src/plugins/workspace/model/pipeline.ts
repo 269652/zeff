@@ -18,7 +18,7 @@ export type PipelineSource = (typeof PIPELINE_SOURCES)[number];
  * Which Jira tickets: on you, or followed, or in the Ticket-Lage (either; none set: any); moved / commented within days;
  * open (and done within doneDays still); of these projects.
  */
-export type JiraCriteria = { mine?: boolean; involved?: boolean; briefed?: boolean; recentDays?: number; commented?: boolean; openOnly?: boolean; doneDays?: number; projects?: string[] };
+export type JiraCriteria = { mine?: boolean; involved?: boolean; briefed?: boolean; recentDays?: number; commented?: boolean; openOnly?: boolean; doneDays?: number; projects?: string[]; /** The tickets on these Jira boards too (their numbers) — besides yours and the ones you follow. */ boards?: number[] };
 
 /**
  * A step of a pipeline. source: rows from `from` (jira by `jira`, keep by `label`, todos by `todoStatus`, a database by
@@ -92,7 +92,7 @@ export function normalizePipeline(raw: unknown): Pipeline {
       if (!(PIPELINE_SOURCES as readonly unknown[]).includes(s.from)) continue;
       const from = s.from as PipelineSource;
       const j = (s.jira && typeof s.jira === "object" ? s.jira : {}) as Record<string, unknown>;
-      const jira = from === "jira" ? defined<JiraCriteria>({ mine: j.mine === true, involved: j.involved === true, briefed: j.briefed === true, recentDays: posInt(j.recentDays), commented: j.commented === true, openOnly: j.openOnly === true, doneDays: posInt(j.doneDays), projects: strs(j.projects) }) : undefined;
+      const jira = from === "jira" ? defined<JiraCriteria>({ mine: j.mine === true, involved: j.involved === true, briefed: j.briefed === true, recentDays: posInt(j.recentDays), commented: j.commented === true, openOnly: j.openOnly === true, doneDays: posInt(j.doneDays), projects: strs(j.projects), boards: Array.isArray(j.boards) ? [...new Set(j.boards.map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 50) : undefined }) : undefined;
       const ml = (s.mail && typeof s.mail === "object" ? s.mail : {}) as Record<string, unknown>;
       const mg = (s.messages && typeof s.messages === "object" ? s.messages : {}) as Record<string, unknown>;
       const mail = from === "mail" ? defined<MailCriteria>({ accounts: strs(ml.accounts)?.filter((a): a is MailCriteria["accounts"] & string => (MAIL_ACCOUNTS as readonly string[]).includes(a)) as MailCriteria["accounts"], folders: strs(ml.folders), unreadOnly: ml.unreadOnly === true, recentDays: posInt(ml.recentDays) }) : undefined;

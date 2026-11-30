@@ -72,6 +72,9 @@ export async function jiraRecords(c: NonNullable<PipelineStep["jira"]>): Promise
     ? new Set((getSqlite().prepare("select distinct upper(ticket) as t from jira_comments where at >= ?").all(new Date(from || 0).toISOString()) as { t: string }[]).map((r) => r.t))
     : null;
   const projects = c.projects?.map((p) => p.toUpperCase());
+  // (the boards chosen besides: every ticket on them — the sprint board as Jira shows it)
+  const jstore = c.boards?.length ? await import("@/lib/jira/store") : null;
+  const onBoards = jstore ? new Set((c.boards ?? []).flatMap((b) => [...(jstore.boardMembers(b)?.keys() ?? [])])) : null;
   // "Mine" is mine on the selected boards (the sync reads everything assigned to you, in projects whose boards you deselected too).
   const boards = new Set((await import("@/lib/jira/store")).enabledBoardIds());
   const mineHere = (t: { boardId: number | null }) => !boards.size || (t.boardId !== null && boards.has(t.boardId));
@@ -82,7 +85,7 @@ export async function jiraRecords(c: NonNullable<PipelineStep["jira"]>): Promise
     .filter((t) => {
       const key = t.key.toUpperCase();
       // Whose: on you, or followed, or in the Ticket-Lage — either.
-      if ((c.mine || followed || briefed) && !((c.mine && t.mine && mineHere(t)) || followed?.has(key) || briefed?.has(key))) return false;
+      if ((c.mine || followed || briefed || onBoards) && !((c.mine && t.mine && mineHere(t)) || followed?.has(key) || briefed?.has(key) || onBoards?.has(key))) return false;
       const done = t.statusCategory === "done" || !!t.resolvedAt;
       if (c.openOnly && done && !(doneFrom && at(t.resolvedAt ?? t.updatedAt) >= doneFrom)) return false;
       if (from && at(t.updatedAt) < from && !commented?.has(key)) return false;

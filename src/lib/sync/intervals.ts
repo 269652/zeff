@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, isNotNull } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 
 const { syncState } = schema;
@@ -13,8 +13,20 @@ export function stepMinutes(key: OwnIntervalKey): number {
   return r?.m ?? DEFAULT_MINUTES[key];
 }
 
-export function setStepMinutes(key: OwnIntervalKey, minutes: number): void {
+export const setStepMinutes = (key: OwnIntervalKey, minutes: number): void => setSyncInterval(key, minutes);
+
+/** How often a sync runs by itself, by its key (minutes, 0: only by hand; at most a week). */
+export function setSyncInterval(key: string, minutes: number): void {
   const everyMinutes = Math.max(0, Math.min(10080, Math.round(minutes)));
   getDb().insert(syncState).values({ key, everyMinutes }).onConflictDoUpdate({ target: syncState.key, set: { everyMinutes } }).run();
 }
+
+/** Every sync whose interval is set, with it — what an account copy or a setup template takes over. */
+export const syncIntervals = (): { key: string; everyMinutes: number }[] =>
+  getDb()
+    .select({ key: syncState.key, everyMinutes: syncState.everyMinutes })
+    .from(syncState)
+    .where(isNotNull(syncState.everyMinutes))
+    .all()
+    .map((r) => ({ key: r.key, everyMinutes: r.everyMinutes ?? 0 }));
 

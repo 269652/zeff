@@ -401,6 +401,8 @@ export const todoTime = sqliteTable(
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     todoId: integer("todo_id").notNull(),
+    /** Time booked on a ticket itself (todoId 0): its key. */
+    ticket: text("ticket"),
     minutes: integer("minutes").notNull(),
     /** One line: what was done in that time. */
     note: text("note").notNull().default(""),

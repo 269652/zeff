@@ -38,9 +38,9 @@ export function gmailThreadOf(todo: Pick<TodoView, "refs">, op: Pick<Compose, "t
 }
 
 /** The mail sent (or saved as a draft) through Gmail's API — into `thread` when it answers one. */
-export async function runGmailCompose(op: Compose, o: { mode: ComposeMode; thread?: string | null; refs?: string[] }): Promise<ActionResult> {
+export async function runGmailCompose(op: Compose, o: { mode: ComposeMode; thread?: string | null; refs?: string[]; /** Files sent with it. */ attachments?: { filename: string; path: string; contentType?: string }[]; cc?: string }): Promise<ActionResult> {
   if (!gmailCanWrite()) throw noRight();
-  const mail = { to: op.to, subject: op.subject, body: op.body, ...(o.thread ? { thread: o.thread } : {}) };
+  const mail = { to: op.to, subject: op.subject, body: op.body, ...(o.cc?.trim() ? { cc: o.cc } : {}), ...(o.thread ? { thread: o.thread } : {}), ...(o.attachments?.length ? { attachments: o.attachments } : {}) };
   const to = op.to.replace(/;/g, ", ");
   if (o.mode === "draft") {
     const d = await createGmailDraft(mail);

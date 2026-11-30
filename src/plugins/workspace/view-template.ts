@@ -128,7 +128,7 @@ export const VIEW_TAGS: Record<string, TagDef> = {
   text: T({ tone: { oneOf: ["plain", "muted", "faint", "good", "warn", "bad"] }, tip: "text", pre: { oneOf: ["true", "false"] } }),
   tile: T({ label: "text", value: "text", sub: "text", tint: { oneOf: ["true", "false"] }, tone: { oneOf: ["plain", "good", "warn", "bad"] }, tip: "text", icon: "text", trend: "text", spark: "text", /** with tint=true: a status sign in a circle at the top right */ mark: { oneOf: ["cross", "info", "check"] }, /** after the value, in normal weight ("/ 38 h") */ suffix: "text" }),
   bar: T({ value: "num", max: "num", color: "color", fill: "paint" }, true),
-  dot: T({ color: "paint" }, true),
+  dot: T({ color: "paint", /** corner=tl|tr|bl|br: in that corner of its box (a card's unread dot). */ corner: "text", tip: "text" }, true),
   // A value edited where it stands (a table's cell): shown as text (text=, else value=), a click makes it a field (type=text|number|date|time, min max step),
   // Enter or leaving it saves — through the action attributes, where $value stands for what was typed —, Escape keeps it as it was.
   edit: T({ value: "text", text: "text", type: { oneOf: ["text", "number", "date", "time"] }, label: "text", tip: "text", placeholder: "text", min: "num", max: "num", step: "num", width: "int", run: "text", with: "text", emit: "text", done: "text", into: "text", then: "text", action: "text", state: "text" }, true),
@@ -173,6 +173,8 @@ export const VIEW_TAGS: Record<string, TagDef> = {
   sources: T({ refs: "text", open: { oneOf: ["true", "false"] }, todo: "text", summary: "text", /** knowledge: the todo's knowledge ("Knowledge (n)") instead of its context. */ show: { oneOf: ["context", "knowledge"] } }, true),
   // What happened with a row, by day (the Timeline plugin — nothing while it is off).
   rowtimeline: T({ row: "text", limit: "int", title: "text" }, true),
+  /** A todo tackled in guided steps ("Plan": gather what it needs, the mail with it attached, send) — `summary`: its progress as todos.rows gives it. */
+  workflow: T({ todo: "text", summary: "text" }, true),
   // A transfer as a GiroCode (EPC QR code) to scan with a banking app, its fields beside it.
   girocode: T({ name: "text", iban: "text", bic: "text", amount: "text", purpose: "text" }, true),
   panes: T({ /** lg: side by side only from 1024 px wide (below, one under the other). */ wide: { oneOf: ["md", "lg"] }, /** true: no frames — the columns stand on the page as they are (a full-window app: a sidebar and its content). */ plain: { oneOf: ["true", "false"] } }),
@@ -202,7 +204,7 @@ export const VIEW_TAGS: Record<string, TagDef> = {
   chart: T({ source: "list", kind: { oneOf: ["bar", "column", "line", "pie"] }, group: "text", value: "text", calc: { oneOf: ["count", "sum", "avg"] }, by: { oneOf: ["day", "week", "month", "year"] }, series: "text", /** kind=bar: track — a report's bar list (the label, a bar on a grey track, the value at the end); text: the field shown as the value ("3.5 h") */ look: { oneOf: ["plain", "track"] }, text: "text", /** look=track: the field holding where a label leads (a ticket's page) */ link: "text", /** look=track: what it says when there is nothing */ empty: "text", /** kind=pie: a ring with this in its middle (big) and centersub under it (small capitals); legend=false: without its own legend */ center: "text", centersub: "text", legend: { oneOf: ["true", "false"] } }, true),
   // A tick box of a list's item for doing something with many at once: the ids ticked are a list in state.<bind> (JSON); all="rows | …"
   // ticks or unticks all of them at once (a box in the list's head).
-  check: T({ bind: "text", value: "text", all: "list", label: "text" }, true),
+  check: T({ bind: "text", value: "text", all: "list", label: "text", /** corner=tl|tr|bl|br: in that corner of its box (a card's checkbox — a click on it doesn't open the card). */ corner: "text" }, true),
   // The view drawn again every so many seconds (1 – 3600): now and what is worked out of it go on (a stopwatch, a countdown).
   tick: T({ every: "num" }, true),
   selected: T({ empty: "text" }),
@@ -1474,7 +1476,7 @@ function drawTag(n: Extract<TNode, { k: "tag" }>, ctx: Ctx): VNode[] {
       }
       const value = a.value ?? (ctx.row ? String(ctx.row.id) : ctx.item ? idOf(ctx.item) : null);
       if (!value) return (err('<check> stands in a list item (or says value="{{ id }}").'), []);
-      return [{ t: "check", a: { bind: a.bind, label: a.label ?? "", value, checked: ticked.includes(value) ? "true" : "", current: JSON.stringify(ticked) }, c: [] }];
+      return [{ t: "check", a: { bind: a.bind, label: a.label ?? "", value, checked: ticked.includes(value) ? "true" : "", current: JSON.stringify(ticked), ...(a.corner ? { corner: a.corner } : {}) }, c: [] }];
     }
     case "qr":
       if (!a.value?.trim()) return [];

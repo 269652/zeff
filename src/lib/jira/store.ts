@@ -1,7 +1,7 @@
 import { isOwnKey } from "@/lib/ticket-keys";
 import { itemTicketCards } from "@/lib/items/tickets";
 import { and, asc, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
-import { getDb, schema } from "@/db";
+import { getDb, schema, getSqlite } from "@/db";
 import type { JiraBoard, JiraStatusCategory, JiraTicket } from "@/db/schema";
 import type { NormalizedTicket } from "./normalize";
 import type { TicketCard } from "./ticket-card-shared";
@@ -420,14 +420,38 @@ function enabledBoardTicketCond() {
  * ticket, then set it for the members. `considered` are all ticket keys that were
  * checked (so tickets that left a board are cleared).
  */
-export function assignTicketBoards(considered: string[], assignments: { key: string; boardId: number }[]): void {
+export function assignTicketBoards(considered: string[], assignments: { key: string; boardId: number; sprint?: string; sprintState?: string }[]): void {
   const db = getDb();
   for (let i = 0; i < considered.length; i += 400) {
     const chunk = considered.slice(i, i + 400);
     if (chunk.length) db.update(jiraTickets).set({ boardId: null }).where(inArray(jiraTickets.key, chunk)).run();
   }
+  // (board_id: the first enabled board a ticket is on — the job default and the dropdown go by it)
+  const first = new Set<string>();
   for (const m of assignments) {
+    const k = m.key.toUpperCase();
+    if (first.has(k)) continue;
+    first.add(k);
     db.update(jiraTickets).set({ boardId: m.boardId }).where(sql`lower(${jiraTickets.key}) = lower(${m.key})`).run();
+  }
+  // Every board a ticket is on, with its sprint there — the boards read now replace what was known of them.
+  const raw = getSqlite();
+  raw.exec("create table if not exists jira_board_tickets (board_id integer not null, key text not null, sprint text not null default '', sprint_state text not null default '', primary key (board_id, key))");
+  const boards = [...new Set(assignments.map((m) => m.boardId))];
+  raw.transaction(() => {
+    for (const b of boards) raw.prepare("delete from jira_board_tickets where board_id = ?").run(b);
+    const put = raw.prepare("insert or replace into jira_board_tickets (board_id, key, sprint, sprint_state) values (?, ?, ?, ?)");
+    for (const m of assignments) put.run(m.boardId, m.key.toUpperCase(), m.sprint ?? "", m.sprintState ?? "");
+  })();
+}
+
+/** The tickets on a board (all of them — also those whose board_id is another board they are on too), with their sprint there. Null: never read. */
+export function boardMembers(boardId: number): Map<string, { sprint: string; sprintState: string }> | null {
+  try {
+    const rows = getSqlite().prepare("select key, sprint, sprint_state from jira_board_tickets where board_id = ?").all(boardId) as { key: string; sprint: string; sprint_state: string }[];
+    return rows.length ? new Map(rows.map((r) => [r.key, { sprint: r.sprint, sprintState: r.sprint_state }])) : null;
+  } catch {
+    return null; // (no table yet: no sync since)
   }
 }
 

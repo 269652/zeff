@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { asc, eq, isNotNull, like, or, sql } from "drizzle-orm";
-import { getDb, schema } from "@/db";
+import { getDb, getSqlite, schema } from "@/db";
 import type { Repo } from "@/db/schema";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/server";
@@ -142,8 +142,16 @@ function lookupRepo(key: string, all: RepoView[]): RepoMatch | null {
     .all()
     .map((r) => r.project);
   const hasMrs = (r: RepoView) => !!r.gitlabProject && projects.includes(r.gitlabProject);
-  const board = getDb().select({ boardId: jiraTickets.boardId }).from(jiraTickets).where(sql`upper(${jiraTickets.key}) = ${key}`).get()?.boardId;
-  const onBoard = board != null ? usable.filter((r) => r.boards.includes(board)) : [];
+  // Every board the ticket is on (the sprint board and the project board alike — jira_board_tickets), its first board when they aren't known.
+  const first = getDb().select({ boardId: jiraTickets.boardId }).from(jiraTickets).where(sql`upper(${jiraTickets.key}) = ${key}`).get()?.boardId;
+  let boards: number[] = first != null ? [first] : [];
+  try {
+    const rows = getSqlite().prepare("select board_id from jira_board_tickets where key = ?").all(key) as { board_id: number }[];
+    if (rows.length) boards = [...new Set([...rows.map((r) => r.board_id), ...boards])];
+  } catch {
+    // (no memberships read yet)
+  }
+  const onBoard = usable.filter((r) => r.boards.some((b) => boards.includes(b)));
   if (onBoard.length) {
     const onItsBranch = (r: RepoView) => KEY.test(key) && !!r.branch && new RegExp(`(^|[^A-Za-z0-9])${key}(?![0-9])`, "i").test(r.branch);
     return { repo: onBoard.find(hasMrs) ?? onBoard.find(onItsBranch) ?? onBoard[0], via: "board" };

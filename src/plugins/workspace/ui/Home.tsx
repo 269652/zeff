@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { toast } from "@/components/Toaster";
 import { formatAgo } from "@/lib/format";
 import { useT } from "@/components/I18nProvider";
@@ -14,6 +14,8 @@ import { kindIcon } from "../model";
 
 /** The Workspace's start page: recent pages, a question to your pages, templates, imports. */
 export function Home({ recent, templates, llm }: { recent: PageRef[]; templates: TemplateMeta[]; llm: boolean }) {
+  // (The Workspace's start page is never full screen — a page left in full screen must not take the sidebar with it here.)
+  useLayoutEffect(() => document.documentElement.removeAttribute("data-focus"), []);
   const t = useT();
   const router = useRouter();
   const [answer, setAnswer] = useState<{ answer: string; pages: { id: number; title: string }[] } | null>(null);

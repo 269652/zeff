@@ -9,6 +9,7 @@ import "./explorer/server";
 import "./finances/server";
 import "./gitlab/server";
 import "./jira/server";
+import "./jira-lage/server";
 import "./keep/server";
 import "./know/server";
 import "./knowledge/server";

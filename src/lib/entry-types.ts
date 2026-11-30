@@ -3,6 +3,7 @@ import { getDb, schema } from "@/db";
 import { BUILTIN_TYPE_KEYS, typeMapOf, type EntryTypeDef } from "./entry-types-shared";
 import { ConflictError, NotFoundError, ValidationError } from "./errors";
 import { t } from "@/lib/i18n/server";
+import { slugify } from "./slug";
 import { getTypeRules } from "./type-rules";
 
 const { entryTypes, timeEntries } = schema;
@@ -43,18 +44,6 @@ export function entryTypeUsage(): Record<string, number> {
   return Object.fromEntries(rows.map((r) => [r.type, Number(r.n)]));
 }
 
-/** "Weiterbildung & Kurse" → "weiterbildung-kurse" — the stored key of a new type. */
-function slugify(label: string): string {
-  return label
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/ß/g, "ss")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 30);
-}
-
 function checkFields(label: string, color: string) {
   if (!label.trim()) throw new ValidationError(t("Give the type a name."));
   if (label.trim().length > 40) throw new ValidationError(t("Keep the name under 40 characters."));
@@ -63,7 +52,7 @@ function checkFields(label: string, color: string) {
 
 export function createEntryType(input: { label: string; color: string }): EntryTypeDef {
   checkFields(input.label, input.color);
-  const key = slugify(input.label);
+  const key = slugify(input.label, { max: 30 }); // "Weiterbildung & Kurse" → "weiterbildung-kurse": the stored key of a new type
   if (!key) throw new ValidationError(t("Use letters or digits in the name."));
   if (isEntryType(key)) throw new ConflictError(t("There already is a type \"{key}\".", { key }));
   const db = getDb();

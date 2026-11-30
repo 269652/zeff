@@ -21,14 +21,18 @@ import { ThisPc } from "@/components/ThisPc";
 import { PLUGIN_CATEGORY_LABELS, PLUGINS, type PluginCategory } from "@/plugins/catalog";
 import { catalogText } from "@/plugins/catalog-text";
 import { chosenPlugins, installedPlugins } from "@/plugins/state";
+import { SetupKind } from "@/components/SetupKind";
+import { ImportSetupTemplate, SaveSetupTemplate } from "@/components/SetupTemplateTools";
+import { setupKind, setupTemplateChosen, templatesFor, type SetupKind as Kind } from "@/lib/setup/templates";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: t("Setup") };
 }
 
-const STEPS = [{ id: "start" }, { id: "plugins" }, { id: "configure" }, { id: "sync" }, { id: "logins" }, { id: "data" }, { id: "done" }] as const;
-type StepId = (typeof STEPS)[number]["id"];
+const ALL_STEPS = [{ id: "kind" }, { id: "start" }, { id: "plugins" }, { id: "configure" }, { id: "sync" }, { id: "logins" }, { id: "data" }, { id: "done" }] as const;
+type StepId = (typeof ALL_STEPS)[number]["id"];
 const stepLabels = (): Record<StepId, string> => ({
+  kind: t("Work or private"),
   start: t("What you use"),
   plugins: t("All plugins"),
   configure: t("Configure"),
@@ -46,19 +50,28 @@ const stepLabels = (): Record<StepId, string> => ({
 export default async function SetupPage({ searchParams }: { searchParams: Promise<{ step?: string }> }) {
   await connection();
   const sp = await searchParams;
-  const step: StepId = STEPS.some((s) => s.id === sp.step) ? (sp.step as StepId) : "start";
+  const from = getPref<{ id: string; name: string; sharedChrome: boolean } | null>("setup:from", null);
+  const kind = setupKind();
+  const chosenTemplate = setupTemplateChosen();
+  // A copy of an account has been decided already (no question); a template leaves out the steps it has answered itself.
+  const skipped = new Set<StepId>([...(chosenTemplate?.skipSteps ?? []), ...(from ? (["kind"] as const) : [])]);
+  const STEPS = ALL_STEPS.filter((s) => !skipped.has(s.id));
+  // Not answered yet: the first question waits for its answer (no "Next" past it).
+  const unanswered = !from && !kind;
+  const step: StepId = STEPS.find((s) => s.id === sp.step)?.id ?? (unanswered ? "kind" : (STEPS.find((s) => s.id !== "kind")?.id ?? "done"));
   const n = STEPS.findIndex((s) => s.id === step);
   const next = STEPS[n + 1];
   const on = installedPlugins();
   const set = chosenPlugins();
-  const from = getPref<{ id: string; name: string; sharedChrome: boolean } | null>("setup:from", null);
   const labels = stepLabels();
   const prev = n > 0 ? STEPS[n - 1] : null;
+  const offer = (k: Kind) => templatesFor(k).map(({ id, name, description }) => ({ id, name, description }));
   // Before the first AI run: is there an AI to run it (its CLI found, the local AI's address set)?
   const ai = step === "data" && on.has("llm") ? aiChoice().provider : null;
   const aiFound = ai ? aiProviders().some((p) => p.id === ai && p.found) : true;
   // What a step is for, in a line (under its name).
   const intro: Record<StepId, string> = {
+    kind: t("Is this account for work or for your private life? Zeff then installs the plugins that fit — you can change every one of them in the next steps."),
     start: t("Tick what you use — Zeff installs what reads it. Every other feature is in the next step; all of it can be changed later."),
     plugins: t("Everything Zeff can do. Install what you need — later under Menu → Plugins too."),
     configure: t("The programs Zeff uses on this PC, and the settings of the installed plugins (each opens in a new tab)."),
@@ -117,6 +130,20 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
           <Link href={`/setup?step=${from.sharedChrome ? "data" : "logins"}`} className="btn btn-primary btn-sm mt-2">
             {from.sharedChrome ? t("Straight to: fetch & evaluate data") : t("Straight to: the sign-ins")}
           </Link>
+        </section>
+      )}
+
+      {step === "kind" && (
+        <>
+          <SetupKind templates={{ work: offer("work"), private: offer("private") }} chosen={kind} />
+          <ImportSetupTemplate />
+        </>
+      )}
+
+      {chosenTemplate?.welcome && step !== "kind" && step !== "done" && (
+        <section className="card border-indigo-200 bg-indigo-50 p-4 text-sm dark:border-indigo-900 dark:bg-indigo-950/40">
+          <p className="font-medium">{chosenTemplate.name}</p>
+          <p className="text-zinc-600 dark:text-zinc-300">{chosenTemplate.welcome}</p>
         </section>
       )}
 
@@ -238,6 +265,7 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
             <Link href="/privacy" className="text-indigo-600 hover:underline dark:text-indigo-400">{t("What leaves this PC")}</Link> ·{" "}
             <Link href="/diagnostics" className="text-indigo-600 hover:underline dark:text-indigo-400">{t("Diagnostics")}</Link>
           </p>
+          <SaveSetupTemplate kind={kind} />
           <form action={finishSetupAction}>
             <button type="submit" className="btn btn-primary btn-sm">
               {t("To the todos")}
@@ -254,7 +282,7 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
         ) : (
           <span />
         )}
-        {next && step !== "data" && step !== "done" && (
+        {next && step !== "data" && step !== "done" && !(step === "kind" && unanswered) && (
           <Link href={`/setup?step=${next.id}`} className="btn btn-primary">
             {t("Next: {step}", { step: labels[next.id] })} →
           </Link>

@@ -2,6 +2,7 @@ import { t } from "@/lib/i18n/server";
 import { COLORS, newId, newProperty, newView, type DbSchema, type Option, type Property, type View } from "@/plugins/workspace/model";
 import { addRow, createPage, getDatabase, setCell, updatePage, updateSchema } from "@/plugins/workspace/store";
 import { createFlow, flowByName } from "@/plugins/workspace/flows/store";
+import { slugify } from "@/lib/slug";
 
 /**
  * What the Studio makes in one go: an app — a database (its data) with a screen drawn from a template as its first view, the flows
@@ -17,7 +18,7 @@ const select = (name: string, choices: string[]): Property & { options: Option[]
 const appView = (name: string, template: string): View => ({ ...newView(name, "app"), app: "template", template });
 /** A free flow name from the app's title ("Meine Suche" → "meine-suche.search"). */
 const slug = (title: string): string => {
-  const base = title.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30) || "app";
+  const base = slugify(title, { max: 30 }) || "app";
   return /^[a-z]/.test(base) ? base : `app-${base}`;
 };
 

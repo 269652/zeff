@@ -104,7 +104,9 @@ export function rowTools(t, lang) {
       opsCards: (r.ops ?? []).map((o) => ({ ...o, todoId: r.id, button: o.button ? t(o.button) : "", runTip: t("Zeff does it itself, no AI: {ops}", { ops: o.heading }), openLabel: o.href ? t("Open in {app}", { app: /outlook|office/i.test(o.href) ? "Outlook" : /mail\.google|gmail/i.test(o.href) ? "Gmail" : /calendar\.google/i.test(o.href) ? "Google Calendar" : t("the browser") }) : "", only: (r.ops ?? []).length > 1 ? String(o.index) : "" })),
       alternatives: (r.alternatives ?? []).map((a) => ({ ...a, todoId: r.id })),
       knowledge: !closed && r.knowledgeN > 0,
-      hasToggles: !closed && ((r.context && r.context.n > 0) || r.knowledgeN > 0 || r.opsMode === "proposed" || r.opsMode === "folded"),
+      // (its guided steps — "Plan": gather, draft, send; the progress of one planned already)
+      wf: !closed && r.plan ? r.plan : "",
+      hasToggles: !closed && ((r.context && r.context.n > 0) || r.knowledgeN > 0 || r.opsMode === "proposed" || r.opsMode === "folded" || !!r.plan),
       planned: (r.planned ?? []).map((p) => ({ label: (r.planned ?? []).length > 1 ? (p.path ? t("Then ({path}):", { path: p.path }) : t("Then (path {n}):", { n: p.n })) : t("Then:"), steps: p.steps })),
       planTip: t("Planned: each step becomes a todo once the one before is done — with several paths, the others drop away once one is taken"),
       suggestedWhy: r.opsMode === "proposed" && r.opsWhy ? t("Suggested: {why}", { why: r.opsWhy }) : "",

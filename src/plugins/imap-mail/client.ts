@@ -260,7 +260,7 @@ export async function archiveSeenImap(c: ImapConfig, inbox = "INBOX", deps: Mail
   });
 }
 
-export type OutMail = { to: string; cc?: string; subject: string; body: string; inReplyTo?: string; references?: string[] };
+export type OutMail = { to: string; cc?: string; subject: string; body: string; inReplyTo?: string; references?: string[]; /** Files sent with it (a path on this computer, the name it carries). */ attachments?: { filename: string; path: string; contentType?: string }[] };
 
 /** The mail as it goes out (MIME, built by nodemailer): its bytes, its Message-ID and its recipients. */
 export async function buildMail(c: ImapConfig, m: OutMail): Promise<{ raw: Buffer; messageId: string; to: string[] }> {
@@ -274,6 +274,7 @@ export async function buildMail(c: ImapConfig, m: OutMail): Promise<{ raw: Buffe
     ...(m.cc?.trim() ? { cc: one(m.cc).replace(/;/g, ",") } : {}),
     subject: one(m.subject),
     text: m.body,
+    ...(m.attachments?.length ? { attachments: m.attachments.map((a) => ({ filename: one(a.filename), path: a.path, ...(a.contentType ? { contentType: a.contentType } : {}) })) } : {}),
     ...(m.inReplyTo ? { inReplyTo: ids([m.inReplyTo])[0] } : {}),
     ...(m.references?.length ? { references: ids(m.references) } : {}),
   })) as unknown as { message: Buffer; messageId: string; envelope: { to: string[] } };

@@ -467,3 +467,255 @@ test("a delivery whose merge request is open already becomes a merge: 'open merg
   assert.deepEqual(ops[1], { type: "gitlab-merge", project: "grp/upg", iid: 185, source: "feature/UPG-1-x" });
   assert.deepEqual((await jobPanels(w.rawRows(jobs)))[id].delivery?.ops.map((o) => o.type), ["git-push", "gitlab-merge"]);
 });
+
+test("a team: implement → Code Review (sends it back with its findings) → again → approved → QA (tests, writes how to test) → to you with every report", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const { JOB, reportProp } = j;
+  const dbId = j.createJobsDatabase(null, "Team");
+  const d0 = w.getDatabase(dbId)!;
+  w.updateSchema(dbId, { ...d0.schema, agents: { parallel: 1, perDay: 20, team: j.DEFAULT_TEAM } });
+  j.ensureJobStates(dbId);
+  const names = w.getDatabase(dbId)!.schema.properties.find((p) => p.id === JOB.status)!.options!.map((o) => o.name);
+  assert.deepEqual(names.slice(names.indexOf("In Arbeit")), ["In Arbeit", "Rückfrage", "Code Review", "QA", "Zur Prüfung", "Fertig", "Fehlgeschlagen"]);
+  assert.ok(w.getDatabase(dbId)!.schema.properties.some((p) => p.name === "Bericht: Code Review"), "each checker's report field, by the name it writes it to");
+
+  const { deps, runs, calls } = fakeDeps();
+  j.useJobDeps(deps);
+  const tick = async (until: () => boolean) => {
+    for (let i = 0; i < 50 && !until(); i++) await new Promise((r) => setTimeout(r, 10));
+  };
+  try {
+    const id = j.addJob(dbId, { title: "Tabs bauen", instruction: "Baue die Tabs." });
+    const first = await j.dispatchJob(id, deps);
+    assert.match(calls.instructions[0], /Deine Rolle im Team/);
+    assert.equal(w.getPage(id)!.props[JOB.implRun], `W-${first.run}`);
+
+    // implemented → Code Review, whose checker starts by itself (reads only, in the implementer's folder)
+    runs.get(first.run)!.status = "done";
+    await j.settleJobs(deps);
+    assert.equal(j.stateOf(id), "Code Review");
+    await tick(() => calls.instructions.length === 2);
+    assert.match(calls.instructions[1], /Deine Rolle: Code Review/);
+    assert.match(calls.instructions[1], /„Bericht: Code Review“/);
+    assert.doesNotMatch(calls.instructions[1], /Testanleitung/, "only the last checker writes how to test it");
+    const review1 = Number(/^W-(\d+)$/.exec(String(w.getPage(id)!.props[JOB.run]))![1]);
+
+    // changes needed → back to the implementer with the findings
+    w.setCell(id, reportProp("review"), "- Fehlerfall X ungetestet");
+    w.setCell(id, JOB.verdict, "ÄNDERUNGEN NÖTIG");
+    runs.get(review1)!.status = "done";
+    await j.settleJobs(deps);
+    assert.equal(j.stateOf(id), "In Arbeit");
+    assert.match(calls.instructions[2], /Befunde aus „Code Review“ \(Runde 1/);
+    assert.match(calls.instructions[2], /Fehlerfall X ungetestet/);
+    assert.equal(w.getPage(id)!.props[JOB.rounds], "1");
+
+    // fixed → Code Review again → approved → QA (the last: writes how to test it)
+    const impl2 = Number(/^W-(\d+)$/.exec(String(w.getPage(id)!.props[JOB.run]))![1]);
+    runs.get(impl2)!.status = "done";
+    await j.settleJobs(deps);
+    await tick(() => calls.instructions.length === 4);
+    assert.equal(j.stateOf(id), "Code Review");
+    assert.equal(w.getPage(id)!.props[JOB.verdict] ?? null, null, "a new round: the verdict starts over");
+    const review2 = Number(/^W-(\d+)$/.exec(String(w.getPage(id)!.props[JOB.run]))![1]);
+    w.setCell(id, reportProp("review"), "Sauber.");
+    w.setCell(id, JOB.verdict, "FREIGEGEBEN");
+    runs.get(review2)!.status = "done";
+    await j.settleJobs(deps);
+    assert.equal(j.stateOf(id), "QA");
+    await tick(() => calls.instructions.length === 5);
+    assert.match(calls.instructions[4], /Deine Rolle: QA/);
+    assert.match(calls.instructions[4], /Testanleitung/);
+    assert.match(calls.instructions[4], /Sauber\./, "the reports before it are its context");
+    const qa = Number(/^W-(\d+)$/.exec(String(w.getPage(id)!.props[JOB.run]))![1]);
+    w.setCell(id, reportProp("qa"), "AC1 ✅ AC2 ✅");
+    w.setCell(id, JOB.howto, "npm run dev, http://localhost:3000/tabs");
+    w.setCell(id, JOB.verdict, "FREIGEGEBEN");
+    runs.get(qa)!.status = "done";
+    await j.settleJobs(deps);
+    assert.equal(j.stateOf(id), "Zur Prüfung");
+
+    const panel = (await j.jobPanels([{ id, cells: w.getPage(id)!.props }]))[id];
+    assert.deepEqual(panel.team?.reports.map((r) => [r.name, r.verdict]), [["Code Review", "pass"], ["QA", "pass"]]);
+    assert.match(panel.team?.howto ?? "", /localhost:3000/);
+    assert.equal(panel.team?.rounds, 1);
+  } finally {
+    j.useJobDeps(undefined);
+  }
+});
+
+test("a worker's log as steps: a command with its lines, files read and edited, thoughts, what it said — the clock's pings left out", async () => {
+  const { parseActivity } = await import("@/plugins/workspace/worker-activity");
+  const log = [
+    "(cut line)",
+    "[Zeff] Mode: Autopilot",
+    "",
+    "💭 I should look at the tests first.",
+    "▸ Viewing ...\Build\Tests\Tabs.test.ts",
+    "",
+    "▸ zeff-todo_clock_ping",
+    "",
+    "▸ Set-Location 'Build'; node -e \"",
+    "const a = 1;",
+    "console.log(a)\"",
+    "  ✗ failed",
+    "",
+    "▸ apply_patch — Tabs.ts",
+    "",
+    "Die Tabs sind umgesetzt und getestet.",
+  ].join("\n");
+  const steps = parseActivity(log);
+  assert.deepEqual(
+    steps.map((s) => s.kind),
+    ["note", "thought", "file", "shell", "file", "said"],
+  );
+  const shell = steps[3] as { kind: "shell"; code: string; failed?: boolean };
+  assert.match(shell.code, /const a = 1;\nconsole\.log/);
+  assert.equal(shell.failed, true);
+  assert.deepEqual(steps[4], { kind: "file", verb: "Edit", target: "Tabs.ts" });
+});
+
+test("the team form: the board's team as preset agents; an agent dragged in gets its column, one taken out leaves the team", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  await import("@/plugins/workspace/jobs-toggles");
+  const { formsFor, sendForm } = await import("@/plugins/workspace/db-toggles");
+  const dbId = j.createJobsDatabase(null, "Team-Form");
+  const d0 = w.getDatabase(dbId)!;
+  // (a team from before agents knew their preset: no title, no preset)
+  w.updateSchema(dbId, { ...d0.schema, agents: { parallel: 1, perDay: 20, team: j.DEFAULT_TEAM.map(({ id, name, instruction }) => ({ id, name, instruction })) } });
+  const form = formsFor(dbId).find((f) => f.id === "workspace:team")!;
+  const field = form.fields[0];
+  assert.equal(field.type, "composer");
+  const items = JSON.parse(field.value!) as { key: string; slot: string; preset: string; values: Record<string, string> }[];
+  assert.deepEqual(items.map((x) => [x.slot, x.preset, x.values.title]), [["implement", "fullstack", "Full-Stack Developer"], ["check", "reviewer", "Code Reviewer"], ["check", "qa", "QA Specialist"]]);
+
+  // saved as it is: the same team (now with its presets)
+  await sendForm("workspace:team", dbId, { team: JSON.stringify(items) });
+  assert.deepEqual(j.teamOf(dbId)!.map((a) => [a.id, a.name, a.preset]), [["implement", "In Arbeit", "fullstack"], ["review", "Code Review", "reviewer"], ["qa", "QA", "qa"]]);
+
+  // a security reviewer dragged in between, QA taken out, the implementer now a frontend developer
+  const sec = field.composer!.presets.find((p) => p.id === "security")!;
+  const fe = field.composer!.presets.find((p) => p.id === "frontend")!;
+  await sendForm("workspace:team", dbId, { team: JSON.stringify([{ slot: "implement", preset: "frontend", values: fe.values }, items[1], { slot: "check", preset: "security", values: sec.values }]) });
+  const team = j.teamOf(dbId)!;
+  assert.deepEqual(team.map((a) => a.name), ["In Arbeit", "Code Review", "Security Review"]);
+  assert.equal(team[0].title, "Frontend Developer");
+  const cols = w.getDatabase(dbId)!.schema.properties.find((p) => p.id === j.JOB.status)!.options!.map((o) => o.name);
+  assert.ok(cols.includes("Security Review"), "its column");
+  await assert.rejects(() => sendForm("workspace:team", dbId, { team: JSON.stringify([items[1]]) }), /implements/);
+});
+
+test("a team: the code review asks for changes and asks you something — your answer sends the job back to 'In Arbeit' (not to the review), the review checks again after that round", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const { JOB, reportProp } = j;
+  const dbId = j.createJobsDatabase(null, "Team-Frage");
+  w.updateSchema(dbId, { ...w.getDatabase(dbId)!.schema, agents: { parallel: 1, perDay: 20, team: j.DEFAULT_TEAM } });
+  j.ensureJobStates(dbId);
+  const f = fakeDeps();
+  const asks = new Map<number, string>();
+  const deps = { ...f.deps, asking: (todoId: number) => asks.get(todoId) ?? null, answered: (todoId: number) => void asks.delete(todoId) };
+  j.useJobDeps(deps);
+  const runOfRow = (id: number) => Number(/^W-(\d+)$/.exec(String(w.getPage(id)!.props[JOB.run]))![1]);
+  const tick = async (until: () => boolean) => {
+    for (let i = 0; i < 50 && !until(); i++) await new Promise((r) => setTimeout(r, 10));
+  };
+  try {
+    const id = j.addJob(dbId, { title: "Akkordeon", instruction: "Baue es." });
+    const impl = await j.dispatchJob(id, deps);
+    f.runs.get(impl.run)!.status = "done";
+    await j.settleJobs(deps);
+    await tick(() => f.calls.instructions.length === 2);
+    const review = runOfRow(id);
+    w.setCell(id, reportProp("review"), "- Mobile-Verhalten fehlt");
+    w.setCell(id, JOB.verdict, "ÄNDERUNGEN NÖTIG");
+    asks.set(f.runs.get(review)!.todoId, "Läuft DDEV wieder?");
+    f.runs.get(review)!.status = "done";
+    await j.settleJobs(deps);
+    assert.equal(j.stateOf(id), "Rückfrage");
+
+    await j.answerJob(id, "DDEV läuft wieder", deps);
+    assert.equal(j.stateOf(id), "In Arbeit", "back to the implementer — not to the review");
+    const told = f.calls.instructions.at(-1)!;
+    assert.match(told, /Befunde aus „Code Review“/);
+    assert.match(told, /Mobile-Verhalten fehlt/);
+    assert.match(told, /Läuft DDEV wieder\?/);
+    assert.match(told, /DDEV läuft wieder/);
+    assert.equal(w.getPage(id)!.props[JOB.rounds], "1");
+
+    // that round done: the review checks again
+    f.runs.get(runOfRow(id))!.status = "done";
+    await j.settleJobs(deps);
+    assert.equal(j.stateOf(id), "Code Review");
+  } finally {
+    j.useJobDeps(undefined);
+  }
+});
+
+test("a team: 'check again' stops the checker still at it and starts a new one in its column", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const { JOB } = j;
+  const dbId = j.createJobsDatabase(null, "Team-Neu");
+  w.updateSchema(dbId, { ...w.getDatabase(dbId)!.schema, agents: { parallel: 1, perDay: 20, team: j.DEFAULT_TEAM } });
+  j.ensureJobStates(dbId);
+  const f = fakeDeps();
+  const cancelled: number[] = [];
+  const deps = { ...f.deps, cancel: (id: number) => (cancelled.push(id), void (f.runs.get(id)!.status = "cancelled")) };
+  j.useJobDeps(deps);
+  const runOfRow = (id: number) => Number(/^W-(\d+)$/.exec(String(w.getPage(id)!.props[JOB.run]))![1]);
+  try {
+    const id = j.addJob(dbId, { title: "Neu prüfen", instruction: "x" });
+    const impl = await j.dispatchJob(id, deps);
+    f.runs.get(impl.run)!.status = "done";
+    await j.settleJobs(deps);
+    for (let i = 0; i < 50 && f.calls.instructions.length < 2; i++) await new Promise((r) => setTimeout(r, 10));
+    const first = runOfRow(id);
+    const panel = (await j.jobPanels([{ id, cells: w.getPage(id)!.props }]))[id];
+    assert.equal(panel.recheck, "Code Review", "the card offers it");
+    const r = await j.restartStage(id, deps);
+    assert.deepEqual(cancelled, [first]);
+    assert.equal(j.stateOf(id), "Code Review");
+    assert.ok(r && r.run !== first && runOfRow(id) === r.run);
+    assert.equal(w.getPage(id)!.props[JOB.implRun], `W-${impl.run}`, "the implementer's run stays the one checked");
+    await j.settleJobs(deps);
+    assert.equal(j.stateOf(id), "Code Review", "the stopped run is no verdict");
+  } finally {
+    j.useJobDeps(undefined);
+  }
+});
+
+test("the ticket workbench: acceptance criteria from the description; the job's stages with where it is; one timeline of the agents' events, reports and verdicts", async () => {
+  const { acceptanceCriteria, ticketWorkbench } = await import("@/plugins/workspace/ticket-workbench");
+  assert.deepEqual(acceptanceCriteria("Intro\n\nh3. Akzeptanzkriterien\n* Tabs umbrechen mobil\n* Tastatur bedienbar\n\nh3. Notizen\n* nicht das"), ["Tabs umbrechen mobil", "Tastatur bedienbar"]);
+  assert.deepEqual(acceptanceCriteria("**Acceptance Criteria:**\n1. One\n2. Two"), ["One", "Two"]);
+  assert.deepEqual(acceptanceCriteria("- [ ] a\n- [x] b"), ["a", "b"]);
+
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const dbId = j.createJobsDatabase(null, "Werkbank");
+  w.updateSchema(dbId, { ...w.getDatabase(dbId)!.schema, agents: { parallel: 1, perDay: 20, team: j.DEFAULT_TEAM } });
+  j.ensureJobStates(dbId);
+  const f = fakeDeps();
+  j.useJobDeps(f.deps);
+  try {
+    const id = j.addJob(dbId, { title: "Werkbank-Job", instruction: "x" });
+    const impl = await j.dispatchJob(id, f.deps);
+    f.runs.get(impl.run)!.status = "done";
+    await j.settleJobs(f.deps);
+    for (let i = 0; i < 50 && f.calls.instructions.length < 2; i++) await new Promise((r) => setTimeout(r, 10));
+    w.setCell(id, j.reportProp("review"), "Fokus fehlt");
+    // (the activity lines are written after the job's events — a moment)
+    await new Promise((r) => setTimeout(r, 50));
+    const wb = await ticketWorkbench(id);
+    assert.equal(wb.job?.state, "Code Review");
+    const rail = wb.stages.map((s) => `${s.name}:${s.state}`);
+    assert.ok(rail.includes("In Arbeit:done") && rail.includes("Code Review:now") && rail.includes("QA:next"), rail.join(" "));
+    assert.ok(wb.timeline.some((x) => x.kind === "review" && /Bericht/.test(x.title) && x.body === "Fokus fehlt"), "the report is in the timeline");
+    assert.ok(wb.timeline.some((x) => x.kind === "agent" && /→ Code Review/.test(x.title)), "the agents' events are in it");
+  } finally {
+    j.useJobDeps(undefined);
+  }
+});

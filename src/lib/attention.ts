@@ -5,6 +5,7 @@ import { emitChange } from "@/lib/events";
 import { integrationServer } from "@/lib/integrations/server";
 import { t } from "@/lib/i18n/server";
 import { currentAccountId } from "@/db/accounts";
+import { getPref, setPref } from "@/lib/prefs";
 
 /** The systems Zeff reaches through the automation Chrome (or a login), each with where you sign in. */
 export type CoreServiceId = "teams" | "outlook" | "gmail" | "whatsapp" | "signal" | "keep" | "gcalendar" | "gitlab" | "jira";
@@ -13,8 +14,27 @@ export type ServiceId = CoreServiceId | (string & {});
 
 export const SERVICE_LABELS: Record<CoreServiceId, string> = { teams: "Teams", outlook: "Outlook", gmail: "Gmail", whatsapp: "WhatsApp", signal: "Signal", keep: "Google Keep", gcalendar: "Google Calendar", gitlab: "GitLab", jira: "Jira" };
 
-/** A service's name — Zeff's own, else the mounted integration's; undefined when there is no such service. */
-export const serviceLabel = (id: string): string | undefined => (SERVICE_LABELS as Record<string, string>)[id] ?? integrationServer(id)?.service?.label;
+/** Where an external plugin's service is signed in to, as its sync said (login.notice with a url) — kept per account. */
+const LOGINS = "attention:service-logins";
+function pluginLogins(): Record<string, { url: string; label: string }> {
+  try {
+    return getPref<Record<string, { url: string; label: string }>>(LOGINS, {});
+  } catch {
+    return {};
+  }
+}
+
+/** An external plugin's service: its sign-in page and name (its "Sign in" opens that page, its notice says that name). */
+export function registerServiceLogin(id: string, url: string, label?: string): void {
+  if (!/^https:\/\//i.test(url)) return;
+  const all = pluginLogins();
+  const had = all[id];
+  if (had && had.url === url && (!label || had.label === label)) return;
+  setPref(LOGINS, { ...all, [id]: { url: url.slice(0, 500), label: (label ?? had?.label ?? id).slice(0, 60) } });
+}
+
+/** A service's name — Zeff's own, else the mounted integration's, else an external plugin's; undefined when there is no such service. */
+export const serviceLabel = (id: string): string | undefined => (SERVICE_LABELS as Record<string, string>)[id] ?? integrationServer(id)?.service?.label ?? pluginLogins()[id]?.label;
 
 /** A sign-in page some service sends you to (Microsoft's, GitLab's, …): tabs on it count as that service's. */
 const SIGN_IN_PAGES = "accounts\\.google\\.com|login\\.microsoftonline\\.com|login\\.live\\.com|login\\.windows\\.net|/users/sign_in|/login";
@@ -24,6 +44,9 @@ async function serviceUrl(id: ServiceId): Promise<string | null> {
   const login = integrationServer(id)?.service?.loginUrl;
   const own = typeof login === "function" ? await login() : login;
   if (own) return own;
+  // (an external plugin's, as its sync said)
+  const ext = pluginLogins()[id]?.url;
+  if (ext) return ext;
   if (id === "teams") return "https://teams.microsoft.com/v2/";
   if (id === "outlook") return "https://outlook.office.com/mail/inbox";
   if (id === "gmail") return "https://mail.google.com/mail/u/0/#inbox";

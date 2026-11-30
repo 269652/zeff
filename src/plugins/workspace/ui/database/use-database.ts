@@ -22,17 +22,35 @@ export function useDatabase(initial: DatabaseData | null, dbId: number) {
 
   // (Which reads may replace what is shown while edits are on their way: reload-gate.ts.)
   const gate = useRef(createReloadGate()).current;
+  // One read at a time: asked again while one is on its way (cards at work, the server's change events), one more follows it — never a
+  // pile of reads (a slow board takes seconds; the page's server calls go one after another, and your click would wait behind them all).
+  const loading = useRef(false);
+  const wanted = useRef(false);
+  const reloadRef = useRef<() => Promise<void>>(async () => {});
   const reload = useCallback(async () => {
+    if (loading.current) return void (wanted.current = true);
     // (Saves are open: the read waits for the last answer — then one read follows.)
     if (!gate.request()) return;
-    const ticket = gate.begin();
-    const r = await loadDatabaseAction(dbId);
-    if (r.ok && !gate.accept(ticket)) return;
-    if (r.ok) {
-      setData(r.data);
-      setError("");
-    } else setError(r.error);
+    loading.current = true;
+    try {
+      const ticket = gate.begin();
+      const r = await loadDatabaseAction(dbId);
+      if (r.ok && !gate.accept(ticket)) return;
+      if (r.ok) {
+        setData(r.data);
+        setError("");
+      } else setError(r.error);
+    } finally {
+      loading.current = false;
+      if (wanted.current) {
+        wanted.current = false;
+        void reloadRef.current();
+      }
+    }
   }, [dbId, gate]);
+  useEffect(() => {
+    reloadRef.current = reload;
+  }, [reload]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the rows are fetched when the block appears
     if (!initial) void reload();

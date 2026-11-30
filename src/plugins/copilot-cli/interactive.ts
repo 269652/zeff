@@ -57,16 +57,22 @@ function onUpdate(live: Live, u: Record<string, unknown>) {
     return;
   }
   // What it does besides talking: thinking and tool results show as a line, so a long silence is not a mystery.
+  // (its thoughts as they come — one line in the log, "💭 …": what it weighs shows on the job's card and in the Code tab)
   if (kind === "agent_thought_chunk") {
-    if (!live.thinking) log(live.runId, `
-[Zeff] thinking …
-`);
+    const c = u.content as { type?: string; text?: string } | undefined;
+    const text = c?.type === "text" && c.text ? c.text.replace(/\s*\r?\n\s*/g, " ") : "";
+    if (!live.thinking) log(live.runId, `\n💭 ${text.trimStart()}`);
+    else if (text) log(live.runId, text);
     live.thinking = true;
     return;
   }
+  if (live.thinking) log(live.runId, "\n");
   live.thinking = false;
   if (kind === "tool_call") {
-    log(live.runId, `\n▸ ${String(u.title ?? u.kind ?? "Tool")}\n`);
+    // (an edit says which files: "apply_patch" alone tells nothing)
+    const files = ((u.locations as { path?: string }[] | undefined) ?? []).map((l) => String(l.path ?? "").split(/[\\/]/).pop()).filter(Boolean);
+    const title = String(u.title ?? u.kind ?? "Tool");
+    log(live.runId, `\n▸ ${title}${files.length && !files.some((f) => title.includes(f!)) ? ` — ${[...new Set(files)].slice(0, 4).join(", ")}` : ""}\n`);
     return;
   }
   if (kind === "tool_call_update" && (u.status === "failed" || u.status === "completed")) {

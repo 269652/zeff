@@ -1,0 +1,153 @@
+import { t } from "@/lib/i18n/server";
+import { dbFormsPoint, dbTogglesPoint, type ComposerItem } from "./db-toggles";
+import { presetIdOf, presetOf, TEAM_PRESETS } from "./team-presets";
+import type { TeamAgent } from "./model/schema";
+import { getDatabase, updateSchema } from "./store";
+
+/**
+ * What the Workspace itself puts into a database's slot (db-toggles.ts): on a jobs database ("Aufträge für Agenten") the planning
+ * step — the agent plans first, you check the plan (edit it, have it planned again, approve), then it works. Server only.
+ */
+dbTogglesPoint.contribute("workspace", [
+  {
+    id: "autopilot",
+    label: () => t("Agents on auto"),
+    tip: () => t("The agents work without asking for permissions (Copilot's autopilot, Claude's auto mode) — for the jobs started from now on; a running one is switched on its card"),
+    applies: (dbId) => !!getDatabase(dbId)?.schema.jobs,
+    get: (dbId) => !!getDatabase(dbId)?.schema.agents?.autopilot,
+    set: (dbId, on) => {
+      const d = getDatabase(dbId);
+      if (!d) return;
+      const { autopilot: _was, ...rest } = { parallel: 1, perDay: 20, ...(d.schema.agents ?? {}) };
+      updateSchema(dbId, { ...d.schema, agents: on ? { ...rest, autopilot: true } : rest });
+    },
+  },
+  {
+    id: "planning",
+    label: () => t("Plan first"),
+    tip: () => t("Each job is planned first (column Planung); you check the plan — edit, plan again or approve — before the agent works"),
+    applies: (dbId) => !!getDatabase(dbId)?.schema.jobs,
+    get: (dbId) => !!getDatabase(dbId)?.schema.agents?.planning,
+    set: async (dbId, on) => {
+      const d = getDatabase(dbId);
+      if (!d) return;
+      const agents = { parallel: 1, perDay: 20, ...(d.schema.agents ?? {}) };
+      const { planning: _was, ...rest } = agents;
+      updateSchema(dbId, { ...d.schema, agents: on ? { ...rest, planning: true } : rest });
+      // (its columns Planung and Plan prüfen, and the plan's field)
+      if (on) (await import("./jobs")).ensureJobStates(dbId);
+    },
+  },
+  {
+    id: "team",
+    label: () => t("Agent team"),
+    tip: () => t("A team works on each job: one agent implements, then a code review agent and a QA agent check it in their own columns — sent back with their findings, or on to you with every report and how to test it"),
+    applies: (dbId) => !!getDatabase(dbId)?.schema.jobs,
+    get: (dbId) => !!getDatabase(dbId)?.schema.agents?.team?.length,
+    set: async (dbId, on) => {
+      const d = getDatabase(dbId);
+      if (!d) return;
+      const jobs = await import("./jobs");
+      const { team: _was, ...rest } = { parallel: 1, perDay: 20, ...(d.schema.agents ?? {}) };
+      updateSchema(dbId, { ...d.schema, agents: on ? { ...rest, team: (await import("./team-presets")).DEFAULT_TEAM } : rest });
+      // (the checkers' columns and their report fields)
+      if (on) jobs.ensureJobStates(dbId);
+    },
+  },
+]);
+
+const AI = () => [
+  { value: "", label: t("— the project's / default —") },
+  { value: "copilot", label: "Copilot" },
+  { value: "claude", label: "Claude" },
+  { value: "codex", label: "ChatGPT (Codex)" },
+];
+const RESERVED = ["Eingang", "Ready", "In Arbeit", "Rückfrage", "Zur Prüfung", "Fertig", "Fehlgeschlagen", "Planung", "Plan prüfen", "Offen"];
+
+/** The team of a jobs board, put together in a lightbox: preset agents dragged in (one implements, the others check in order), each one's words changed as you like. */
+dbFormsPoint.contribute("workspace", [
+  {
+    id: "team",
+    label: (dbId) => t("Team ({n})", { n: getDatabase(dbId)?.schema.agents?.team?.length ?? 0 }),
+    tip: () => t("Who is in the team and what each is told"),
+    applies: (dbId) => !!getDatabase(dbId)?.schema.agents?.team?.length,
+    form: (dbId) => {
+      const team = getDatabase(dbId)?.schema.agents?.team ?? [];
+      const items: ComposerItem[] = team.map((a, i) => {
+        const pid = presetIdOf(a, i === 0);
+        const p = presetOf(pid);
+        return {
+          key: a.id,
+          slot: i === 0 ? "implement" : "check",
+          preset: pid,
+          values: { title: a.title ?? p?.title ?? a.name, ...(i === 0 ? {} : { column: a.name }), provider: a.provider ?? "", instruction: a.instruction },
+        };
+      });
+      return {
+        title: t("The agent team"),
+        intro: t("Drag agents into the team. The one in “Implements” does the work (column In Arbeit); each one in “Checks” gets its own column, in this order: it approves — on to the next — or asks for changes — back to the implementer with its report (at most 3 rounds). After the last one the job comes to you with every report and how to test it. Open an agent to change what it is told."),
+        submit: t("Save"),
+        fields: [
+          {
+            name: "team",
+            label: t("Team"),
+            type: "composer",
+            value: JSON.stringify(items),
+            composer: {
+              presets: TEAM_PRESETS.map((p) => ({ id: p.id, label: p.title, icon: p.icon, slot: p.role, values: { title: p.title, ...(p.column ? { column: p.column } : {}), instruction: p.instruction } })),
+              slots: [
+                { id: "implement", label: t("Implements"), hint: t("one — column In Arbeit"), min: 1, max: 1 },
+                { id: "check", label: t("Checks, in this order"), hint: t("each in its own column") },
+              ],
+              fields: [
+                { name: "title", label: t("Name"), type: "text" },
+                { name: "column", label: t("Column on the board"), type: "text", slots: ["check"] },
+                { name: "provider", label: t("AI"), type: "select", options: AI() },
+                { name: "instruction", label: t("What it is told"), type: "textarea" },
+              ],
+            },
+          },
+        ],
+      };
+    },
+    send: async (dbId, values) => {
+      const d = getDatabase(dbId);
+      if (!d) return;
+      let items: ComposerItem[] = [];
+      try {
+        items = JSON.parse(values.team ?? "[]") as ComposerItem[];
+      } catch {
+        throw new Error(t("The team couldn't be read — open the form again."));
+      }
+      const impl = items.filter((x) => x.slot === "implement");
+      const checks = items.filter((x) => x.slot === "check");
+      if (impl.length !== 1) throw new Error(t("One agent implements — drag one into “Implements”."));
+      if (!checks.length) throw new Error(t("A team needs at least one checker — or switch the team off."));
+      const used = new Set<string>();
+      const idFor = (it: ComposerItem, fallback: string) => {
+        let id = (it.key || fallback.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 20) || "agent").slice(0, 24);
+        for (let n = 2; used.has(id); n++) id = `${id.replace(/_\d+$/, "")}_${n}`;
+        used.add(id);
+        return id;
+      };
+      const agent = (it: ComposerItem, name: string, fallbackId: string): TeamAgent => {
+        const provider = it.values.provider;
+        const title = (it.values.title ?? "").trim() || presetOf(it.preset)?.title || name;
+        return { id: idFor(it, fallbackId), name, title, preset: it.preset, instruction: (it.values.instruction ?? "").trim(), ...(provider === "copilot" || provider === "claude" || provider === "codex" ? { provider } : {}) };
+      };
+      const next: TeamAgent[] = [agent(impl[0], "In Arbeit", "implement")];
+      const columns = new Set<string>();
+      for (const it of checks) {
+        const name = ((it.values.column ?? "").trim() || (it.values.title ?? "").trim() || presetOf(it.preset)?.column || "").slice(0, 40);
+        if (!name) throw new Error(t("Every checker needs a column name."));
+        if (RESERVED.includes(name)) throw new Error(t("“{name}” is a column of the board already — name the checker's column differently.", { name }));
+        if (columns.has(name.toLowerCase())) throw new Error(t("Two checkers can't share the column “{name}”.", { name }));
+        columns.add(name.toLowerCase());
+        next.push(agent(it, name, name));
+      }
+      updateSchema(dbId, { ...d.schema, agents: { parallel: 1, perDay: 20, ...(d.schema.agents ?? {}), team: next } });
+      (await import("./jobs")).ensureJobStates(dbId);
+      return t("The team is set.");
+    },
+  },
+]);

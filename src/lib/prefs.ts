@@ -18,3 +18,14 @@ export function setPref(key: string, value: unknown): void {
   const json = JSON.stringify(value);
   getDb().insert(prefs).values({ key, value: json }).onConflictDoUpdate({ target: prefs.key, set: { value: json } }).run();
 }
+
+/** Preferences that are configuration (not state): the menu, the layout, what the AI reads, the plugins' settings. */
+export const isConfigPref = (key: string): boolean => /^(menu|layout|auswerten|plugin:.+)$/.test(key);
+
+/** The preferences that are configuration, as stored (their values JSON) — what an account copy or a setup template takes over. */
+export const configPrefRows = () =>
+  getDb()
+    .select()
+    .from(prefs)
+    .all()
+    .filter((p) => isConfigPref(p.key));

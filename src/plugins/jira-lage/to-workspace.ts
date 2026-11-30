@@ -7,6 +7,7 @@ import { addRow, archivePage, createPage, getDatabase, placeRow, rawRows, setCel
 import { t } from "@/lib/i18n/server";
 import { getPref, setPref } from "@/lib/prefs";
 import { lageBoard, lageBoards } from "./board";
+import { boardMembers } from "@/lib/jira/store";
 
 /**
  * Jira as a data source of the Workspace: each Jira board a board database the
@@ -29,6 +30,41 @@ export function jiraBoardDatabase(boardId: string): number | null {
   return r && getDatabase(r.db_id) ? r.db_id : null;
 }
 
+/** The Jira board a database is kept for (its number), null: none. */
+export function boardOfDatabase(dbId: number): number | null {
+  const r = db().prepare("select board_id from jira_board_dbs where db_id = ?").get(dbId) as { board_id: string } | undefined;
+  const m = r ? /^jira-(\d+)$/.exec(r.board_id) : null;
+  return m ? Number(m[1]) : null;
+}
+
+/** The Jira source step of Meine Lage's pipeline (null: no Meine Lage, or no Jira source in it). */
+function lageJiraStep(): { dbId: number; schema: DbSchema; index: number } | null {
+  const id = briefingDatabase();
+  if (!id) return null;
+  const schema = getDatabase(id)!.schema;
+  const index = (schema.pipeline?.steps ?? []).findIndex((s) => s.kind === "source" && s.from === "jira");
+  return index < 0 ? null : { dbId: id, schema, index };
+}
+
+/** The boards whose tickets Meine Lage takes besides yours. */
+export function lageBoardIds(): number[] {
+  const at = lageJiraStep();
+  return at ? (at.schema.pipeline!.steps[at.index].jira?.boards ?? []) : [];
+}
+
+/** A board's tickets into Meine Lage, or out again — its rows follow at once (without the AI; its steps run with the next briefing). */
+export async function setLageBoard(boardId: number, on: boolean): Promise<void> {
+  const at = lageJiraStep();
+  if (!at) throw new Error(t("Meine Lage has no Jira source."));
+  const steps = [...at.schema.pipeline!.steps];
+  const step = steps[at.index];
+  const had = step.jira?.boards ?? [];
+  const boards = on ? [...new Set([...had, boardId])] : had.filter((b) => b !== boardId);
+  steps[at.index] = { ...step, jira: { ...(step.jira ?? {}), boards } };
+  updateSchema(at.dbId, { ...at.schema, pipeline: { ...at.schema.pipeline!, steps } });
+  await (await import("@/plugins/workspace/pipeline")).runPipeline(at.dbId, { ai: false });
+}
+
 const UNASSIGNED = /^(unassigned|nicht zugewiesen|nicht zugeordnet)$/i;
 const STATUS = "jirastatus";
 const TYPE = "jiratype";
@@ -36,6 +72,9 @@ const PRIORITY = "jirapriority";
 const ASSIGNEE = "jiraassignee";
 const UPDATED = "jiraupdated";
 const URL = "jiraurl";
+const SPRINT = "jirasprint";
+/** A scrum board's tickets in no sprint. */
+const BACKLOG = "Backlog";
 
 const option = (name: string, i: number, group?: Option["group"]): Option => ({ id: newId("o"), name, color: COLORS[(i + 1) % COLORS.length], ...(group ? { group } : {}) });
 
@@ -71,6 +110,11 @@ export async function syncJiraBoardDatabases(): Promise<Counts> {
     if (!board) continue;
     out.boards++;
     const keys = board.columns.flatMap((c) => c.cards.map((x) => x.ref.toUpperCase()));
+    // A scrum board: its sprints (the active ones first, then the planned ones) and the backlog — a property and a view of their own.
+    const members = boardMembers(Number(summary.id.replace(/^jira-/, "")));
+    const sprintRank = (state: string) => (state === "active" ? 0 : state === "future" ? 1 : 2);
+    const sprints = members ? [...new Map([...members.values()].filter((x) => x.sprint).sort((x, y) => sprintRank(x.sprintState) - sprintRank(y.sprintState)).map((x) => [x.sprint, x])).keys()] : [];
+    const scrum = sprints.length > 0;
     const tickets = new Map(keys.length ? getDb().select().from(schema.jiraTickets).where(inArray(schema.jiraTickets.key, keys)).all().map((t) => [t.key.toUpperCase(), t]) : []);
 
     let dbId = jiraBoardDatabase(summary.id);
@@ -91,7 +135,14 @@ export async function syncJiraBoardDatabases(): Promise<Counts> {
       ...cur,
       properties: cur.properties.map((p) => (p.id === STATUS ? withNames(p, names, groupOf) : p.id === TYPE ? withNames(p, seen((t) => t.issueType)) : p.id === PRIORITY ? withNames(p, seen((t) => t.priority)) : p)),
     };
-    if (JSON.stringify(next.properties) !== JSON.stringify(cur.properties)) updateSchema(dbId, next);
+    if (scrum) {
+      const had = next.properties.find((p) => p.id === SPRINT);
+      const prop: Property = withNames(had ?? { id: SPRINT, name: "Sprint", type: "select", options: [] }, [...sprints, BACKLOG], (_, i) => (i === 0 ? "doing" : "todo"));
+      next.properties = had ? next.properties.map((p) => (p.id === SPRINT ? prop : p)) : [...next.properties, prop];
+      // (the sprint view, as Jira's backlog: the active sprint, the planned ones, the backlog — once; yours to change after)
+      if (!next.views.some((v) => v.groupBy === SPRINT)) next.views = [{ ...newView("Sprints", "board"), groupBy: SPRINT, hidden: [KEY_PROP, URL, UPDATED] }, ...next.views];
+    }
+    if (JSON.stringify(next.properties) !== JSON.stringify(cur.properties) || next.views.length !== cur.views.length) updateSchema(dbId, next);
     const opt = (propId: string, name: string | null | undefined) => (name ? next.properties.find((p) => p.id === propId)?.options?.find((o) => o.name.toLowerCase() === name.toLowerCase())?.id : undefined);
 
     // The rows: made, changed (only what differs), archived when off the board.
@@ -109,6 +160,7 @@ export async function syncJiraBoardDatabases(): Promise<Counts> {
           [ASSIGNEE]: assignee,
           [UPDATED]: (card.updatedAt ?? t?.updatedAt ?? undefined)?.slice(0, 16),
           [URL]: card.url ?? t?.url ?? undefined,
+          ...(scrum ? { [SPRINT]: opt(SPRINT, members?.get(key)?.sprint || BACKLOG) } : {}),
           [KEY_PROP]: key,
         };
         const row = rows.get(key);

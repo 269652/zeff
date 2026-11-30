@@ -125,6 +125,8 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
       const seenAt = (await import("@/lib/prefs")).getPref<string | null>("todos:seen-at", null);
       // What the row shows under it, as the built-in page did: its context (counted here, the cards fetched when it opens), its actions as cards
       // (inline, or folded behind a toggle — proposed by the AI, or several), the other ways to do it, what is planned after it.
+      // (their guided steps: how far each planned one is — the card's "Plan")
+      const plans = (await import("@/lib/todos/workflow")).workflowSummaries(shown.map((x) => x.id));
       const { todoSources } = await import("@/lib/todos/sources");
       const { summarizeContext } = await import("@/lib/context-summary");
       const { opLook } = await import("@/lib/todos/op-look");
@@ -195,6 +197,8 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
           blockedBy: t.blockedBy ?? "",
           path: t.path ?? "",
           knowledgeN: t.knowledge && areaOn(off, "knowledge") ? t.knowledge.pages.length + t.knowledge.entities.length + (t.knowledge.links?.length ?? 0) + (t.knowledge.repo ? 1 : 0) : 0,
+          // (yours and open: it can be tackled in guided steps — its plan's progress when it has one)
+          plan: t.status === "open" && t.owner === "me" && !t.byWorker ? JSON.stringify(plans.get(t.id) ?? {}) : "",
           isNew: t.status === "open" && !t.byWorker && !!seenAt && Math.max(Date.parse(t.createdAt), t.mergedAt ? Date.parse(t.mergedAt) : 0) > Date.parse(seenAt),
         };
       });
@@ -529,7 +533,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
       const { ATTENTIONS } = await import("@/lib/runs/shared");
       const { getContextPrefs } = await import("@/lib/runs/context-prefs");
       const { PRESYNC_ORDER } = await import("@/lib/runs/context-prefs-shared");
-      const { stepAvailable } = await import("@/plugins/state");
+      const { presyncSteps } = await import("@/lib/sync/registry");
       const latest = latestRun();
       const live = boardRunState();
       const running = !!live && (latest?.status === "running" || (["mailtodos", "mails", "notetodos", "notes", "calendarmatch", "calendartodos", "documents", "docrelations", "knowledge", "briefingdb", "autoactions"].includes(live.phase) && live.id === latest?.id));
@@ -598,7 +602,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
         tickets,
         left: (shown?.tickets ?? []).filter((x) => x.left).map((x) => ({ key: x.key, summary: x.summary, status: x.status, note: leftNote.get(x.key) ?? x.summary })),
         listed: (shown?.tickets ?? []).filter((x) => !x.analyzed && !x.left).map((x) => ({ key: x.key, summary: x.summary, status: x.status, updatedAt: x.updatedAt ?? "" })),
-        presync: PRESYNC_ORDER.filter((k) => pre[k] && stepAvailable(k)),
+        presync: PRESYNC_ORDER.filter((k) => pre[k] && presyncSteps(k).length > 0),
       };
     },
   },

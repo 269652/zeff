@@ -19,7 +19,7 @@ import { getProject } from "@/lib/projects";
 import { isoDate } from "@/lib/week";
 import { attachTodoContext } from "./booking";
 import { workRef, type TimeRecord } from "./shared";
-import { listTodoTimes, markTimeBooked, markTimeSuggested, timesByIds } from "./todo-time";
+import { listTicketTimes, listTodoTimes, markTimeBooked, markTimeSuggested, timesByIds } from "./todo-time";
 
 const { entrySuggestions, workRuns, todos } = schema;
 
@@ -147,9 +147,48 @@ export function unsuggestedRuns(todoIds: number[]): number[] {
 }
 
 /** The time records on these todos that no booking or suggestion has yet. */
-export function unsuggestedTimes(todoIds: number[]): number[] {
+export function unsuggestedTimes(todoIds: number[], tickets: string[] = []): number[] {
   const taken = suggestedEvidence().timeIds;
-  return listTodoTimes(todoIds, { open: true }).map((r) => r.id).filter((id) => !taken.has(id));
+  return [...listTodoTimes(todoIds, { open: true }), ...listTicketTimes(tickets, { open: true })].map((r) => r.id).filter((id) => !taken.has(id));
+}
+
+/** The open suggestion of a ticket on a day (one per ticket and day: what comes later joins it). */
+function openSuggestionOf(ticket: string, date: string): EntrySuggestion | undefined {
+  return getDb()
+    .select()
+    .from(entrySuggestions)
+    .where(and(eq(entrySuggestions.ticket, ticket.toUpperCase()), eq(entrySuggestions.date, date), eq(entrySuggestions.status, "open")))
+    .get();
+}
+
+/** More work into a ticket's open suggestion of that day: its todos, runs and time records added, its hours the recorded time (never less than before). */
+function joinSuggestion(row: EntrySuggestion, add: { todoIds?: number[]; runIds?: number[]; timeIds?: number[] }): SuggestionView {
+  const todoIds = [...new Set([...ids(row.todoIds), ...(add.todoIds ?? [])])];
+  const runIds = [...new Set([...ids(row.runIds), ...(add.runIds ?? []), ...unsuggestedRuns(add.todoIds ?? [])])];
+  const timeIds = [...new Set([...ids(row.timeIds), ...(add.timeIds ?? [])])];
+  const minutes = timesByIds(timeIds).reduce((sum, r) => sum + r.minutes, 0);
+  const hours = Math.max(row.hours, minutes > 0 ? quarterHours(minutes * 60000) : row.hours);
+  getDb()
+    .update(entrySuggestions)
+    .set({ todoIds: JSON.stringify(todoIds), runIds: JSON.stringify(runIds), timeIds: JSON.stringify(timeIds), hours, updatedAt: new Date().toISOString() })
+    .where(eq(entrySuggestions.id, row.id))
+    .run();
+  markTimeSuggested(add.timeIds ?? [], row.id);
+  emitChange("work");
+  return getSuggestion(row.id)!;
+}
+
+/**
+ * Time booked on a ticket: into its booking suggestion of that day — the open one (with the time of its todos) gets it, else a new one.
+ * Every time record stays one line of the suggestion's evidence.
+ */
+export function suggestTicketTime(ticket: string, timeIds: number[], date = isoDate(new Date())): SuggestionView {
+  const key = ticket.trim().toUpperCase();
+  const open = openSuggestionOf(key, date);
+  if (open) return joinSuggestion(open, { timeIds });
+  const minutes = timesByIds(timeIds).reduce((sum, r) => sum + r.minutes, 0);
+  const title = getDb().select({ summary: schema.jiraTickets.summary }).from(schema.jiraTickets).where(eq(schema.jiraTickets.key, key)).get()?.summary;
+  return suggestEntry({ date, hours: minutes > 0 ? quarterHours(minutes * 60000) : 0.25, description: title?.trim() || key, ticket: key, reportedBy: "Zeff", timeIds });
 }
 
 /**
@@ -233,7 +272,9 @@ export function suggestWorkedOn(todoIds: number[], opts: { date?: string; report
   }
   return [...byTicket.entries()].map(([ticket, group]) => {
     const todoIds = group.map((g) => g.id);
-    const times = unsuggestedTimes(todoIds);
+    const times = unsuggestedTimes(todoIds, [ticket]);
+    const open = openSuggestionOf(ticket, date);
+    if (open) return joinSuggestion(open, { todoIds, timeIds: times });
     const minutes = timesByIds(times).reduce((sum, r) => sum + r.minutes, 0);
     const first = oneLine(group[0].text);
     return suggestEntry({
@@ -243,6 +284,7 @@ export function suggestWorkedOn(todoIds: number[], opts: { date?: string; report
       ticket,
       reportedBy: opts.reportedBy ?? "Zeff",
       todoIds,
+      timeIds: times,
     });
   });
 }

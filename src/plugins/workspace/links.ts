@@ -96,6 +96,14 @@ function copyFields(sourceRow: number, targetRow: number): void {
     if (!td.schema.properties.some((p) => p.id === KEY_PROP)) updateSchema(t.dbId!, { ...td.schema, properties: [...td.schema.properties, { id: KEY_PROP, name: "Key", type: "text" }] });
     if (t.props[KEY_PROP] !== key) setCell(targetRow, KEY_PROP, key);
   }
+  // A job on an agent board: the ticket's own status travels too, as text beside the job's (its board column is the job's state).
+  const srcStatus = sd.schema.properties.find((p) => p.type === "status");
+  if (td.schema.jobs && srcStatus) {
+    const text = cellText(srcStatus, s.props[srcStatus.id]);
+    const cur = getDatabase(t.dbId!)!;
+    if (!cur.schema.properties.some((p) => p.id === "ticket_status")) updateSchema(t.dbId!, { ...cur.schema, properties: [...cur.schema.properties, { id: "ticket_status", name: "Ticket-Status", type: "text" }] });
+    if ((t.props.ticket_status ?? "") !== text) setCell(targetRow, "ticket_status", text || null);
+  }
   for (const tp of getDatabase(t.dbId!)!.schema.properties) {
     if (tp.id === KEY_PROP) continue;
     if (isComputed(tp) || tp.id === td.schema.receive?.prop || tp.type === "status") continue;

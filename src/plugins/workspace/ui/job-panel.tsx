@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import { TodoBlock } from "@/components/todos/TodoBlock";
-import { answerJobAction, proposeJobDeliveryAction, runJobDeliveryAction } from "../actions";
+import { answerJobAction, answerJobWorkerAction, approvePlanAction, proposeJobDeliveryAction, restartStageAction, replanJobAction, runJobDeliveryAction, setCellAction } from "../actions";
 import type { JobPanel as JobPanelData } from "../jobs";
+import { latestLine } from "../worker-activity";
+import { ActivityList } from "./activity-list";
 import { WS_CHANGED } from "./ChatPanel";
 
 /**
@@ -21,6 +23,28 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
   const [todosOpen, setTodosOpen] = useState(false);
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState(false);
+  const [plan, setPlan] = useState(panel.plan ?? "");
+  const [editPlan, setEditPlan] = useState(false);
+  const [allSteps, setAllSteps] = useState(false);
+  const [showActivity, setShowActivity] = useState(false);
+  // (while its agent works — plans or implements — the board reads itself again every few seconds: its progress, its questions, its next column)
+  const working = panel.worker?.status === "running" || panel.worker?.status === "queued";
+  useEffect(() => {
+    if (!working) return;
+    // (not while the tab is hidden; the board reads one at a time — a slow read is never asked for twice)
+    const id = setInterval(() => document.visibilityState === "visible" && window.dispatchEvent(new Event(WS_CHANGED)), 5000);
+    return () => clearInterval(id);
+  }, [working]);
+  const [note, setNote] = useState("");
+  const [noteOpen, setNoteOpen] = useState(false);
+  // A permission answered here: hidden at once (the session takes a moment to let go of it — the next look would show it again), the board read again shortly after.
+  const askKey = panel.permission ? `${panel.permission.title}|${panel.permission.detail ?? ""}` : "";
+  const [answeredAsk, setAnsweredAsk] = useState<string | null>(null);
+  // (once the session has let go of it, the same question asked again later shows again)
+  useEffect(() => {
+    if (!askKey) setAnsweredAsk(null);
+  }, [askKey]);
+  const planChanged = plan !== (panel.plan ?? "");
   const changed = () => window.dispatchEvent(new Event(WS_CHANGED));
   const stop = { onClick: (e: React.MouseEvent) => e.stopPropagation(), onKeyDown: (e: React.KeyboardEvent) => e.stopPropagation() };
 
@@ -80,6 +104,254 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
           />
           <button type="button" className="btn btn-primary btn-sm mt-1" disabled={busy || !answer.trim()} aria-busy={!!busy || undefined} onClick={() => void send()}>
             {t("Answer")}
+          </button>
+        </div>
+      )}
+
+      {panel.worker && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <WorkerBadge worker={panel.worker} />
+          {panel.worker.modes && panel.worker.modes.length > 1 && (
+            <select
+              className="input w-auto py-0.5 text-xs"
+              value={panel.worker.mode ?? ""}
+              disabled={busy}
+              aria-label={t("The agent's mode")}
+              title={t("How the agent works: asks before it acts, only plans, or acts without asking (autopilot)")}
+              onChange={(e) => {
+                const mode = e.target.value;
+                void act(async () => {
+                  const r = await answerJobWorkerAction(panel.worker!.run, { mode });
+                  if (r.ok) setTimeout(changed, 1500);
+                  return r.ok ? { ok: true as const } : r;
+                }, t("Mode switched."));
+              }}
+            >
+              {panel.worker.modes.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
+      {panel.plan === undefined && panel.planSteps && panel.planSteps.length > 0 && (
+        <div className="min-w-0 overflow-hidden rounded-md bg-sky-50 p-2 text-sm ring-1 ring-sky-200 dark:bg-sky-950/40 dark:ring-sky-900">
+          <div className="font-medium text-sky-800 dark:text-sky-300">
+            📝 {t("The plan")} · {panel.planSteps.filter((x) => x.done).length}/{panel.planSteps.length}
+          </div>
+          <ol className="mt-1 space-y-1">
+            {panel.planSteps.map((st, i) => (
+              <li key={st.todoId ?? i} className="flex min-w-0 items-start gap-1.5 text-xs" title={st.text}>
+                <span aria-hidden className={`mt-px shrink-0 ${st.done ? "text-emerald-600 dark:text-emerald-400" : "text-zinc-400"}`}>
+                  {st.done ? "☑" : "☐"}
+                </span>
+                <span className={`min-w-0 line-clamp-1 [overflow-wrap:anywhere] ${st.done ? "text-zinc-500 line-through" : ""}`}>{st.text}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+      {panel.plan === undefined && working && panel.activity && (
+        <div className="min-w-0 overflow-hidden rounded-md bg-indigo-50 p-2 text-sm ring-1 ring-indigo-200 dark:bg-indigo-950/40 dark:ring-indigo-900">
+          <button type="button" className="flex w-full min-w-0 items-center gap-1 text-left text-xs font-semibold text-indigo-800 dark:text-indigo-300" aria-expanded={showActivity} onClick={() => setShowActivity((v) => !v)}>
+            <span aria-hidden>{showActivity ? "▾" : "▸"}</span>
+            <span className="shrink-0">{panel.worker?.busy === false ? `⏸ ${t("Waiting")}` : `⚙ ${panel.state && panel.state !== "In Arbeit" ? `${panel.state} …` : t("Working …")}`}</span>
+            {panel.activity.length > 0 && <span className="ml-1 min-w-0 truncate font-normal text-indigo-700/80 dark:text-indigo-400/80">{latestLine(panel.activity)}</span>}
+          </button>
+          {showActivity && (
+            <div className="mt-1.5 rounded bg-white/70 p-1.5 dark:bg-zinc-900/60">
+              <ActivityList steps={panel.activity} />
+            </div>
+          )}
+        </div>
+      )}
+      {panel.permission && panel.worker && answeredAsk !== askKey && (
+        <div className="rounded-md bg-amber-50 p-2 text-sm ring-1 ring-amber-300 dark:bg-amber-950/40 dark:ring-amber-800">
+          <div className="font-medium text-amber-800 dark:text-amber-300">🔐 {panel.permission.title}</div>
+          {panel.permission.detail && <pre className="mt-1 max-h-32 overflow-auto font-mono text-xs whitespace-pre-wrap text-amber-900 dark:text-amber-200">{panel.permission.detail}</pre>}
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {panel.permission.options.map((o) => (
+              <button
+                key={o.id}
+                type="button"
+                className={`btn btn-sm ${/allow|approve|yes/i.test(o.kind) ? "btn-primary" : ""}`}
+                disabled={busy}
+                aria-busy={busy || undefined}
+                onClick={() =>
+                  void act(async () => {
+                    const r = await answerJobWorkerAction(panel.worker!.run, { option: o.id });
+                    if (r.ok) {
+                      setAnsweredAsk(askKey);
+                      setTimeout(changed, 2000);
+                    }
+                    return r.ok ? { ok: true as const } : r;
+                  }, t("Answered — the agent goes on."))
+                }
+              >
+                {o.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {panel.said && panel.worker && (
+        <div className="rounded-md bg-amber-50 p-2 text-sm ring-1 ring-amber-300 dark:bg-amber-950/40 dark:ring-amber-800">
+          <div className="font-medium text-amber-800 dark:text-amber-300">💬 {t("The agent waits for your reply")}</div>
+          <div className="mt-1 max-h-32 overflow-auto text-xs whitespace-pre-wrap text-amber-900 dark:text-amber-200">{panel.said}</div>
+          <textarea className="input mt-1.5 w-full text-sm" rows={2} value={answer} readOnly={busy} placeholder={t("Your answer …")} aria-label={t("Your answer")} onChange={(e) => setAnswer(e.target.value)} />
+          <button
+            type="button"
+            className="btn btn-primary btn-sm mt-1"
+            disabled={busy || !answer.trim()}
+            aria-busy={busy || undefined}
+            onClick={() => void act(async () => { const r = await answerJobWorkerAction(panel.worker!.run, { text: answer }); if (r.ok) setAnswer(""); return r.ok ? { ok: true as const } : r; }, t("Sent — the agent goes on."))}
+          >
+            {t("Answer")}
+          </button>
+        </div>
+      )}
+      {panel.waiting && panel.waiting.length > 0 && !panel.permission && (
+        <a
+          href={`/work?run=${panel.worker?.run ?? ""}`}
+          className="block rounded-md bg-amber-50 p-2 text-sm ring-1 ring-amber-300 hover:bg-amber-100 dark:bg-amber-950/40 dark:ring-amber-800"
+          title={t("Open its session to answer")}
+        >
+          <div className="font-medium text-amber-800 dark:text-amber-300">🔐 {t("Waits for you")}</div>
+          {panel.waiting.map((w, i) => (
+            <div key={i} className="truncate text-xs text-amber-900 dark:text-amber-200">
+              {w}
+            </div>
+          ))}
+          <div className="mt-0.5 text-xs text-amber-700 underline dark:text-amber-400">{t("Open the session to allow or answer")} →</div>
+        </a>
+      )}
+      {panel.plan !== undefined && (
+        <div className="min-w-0 overflow-hidden rounded-md bg-sky-50 p-2 text-sm ring-1 ring-sky-200 dark:bg-sky-950/40 dark:ring-sky-900">
+          {panel.state === "Planung" ? (
+            <button type="button" className="flex w-full items-center gap-1 text-left text-xs font-semibold text-sky-800 dark:text-sky-300" aria-expanded={showActivity} onClick={() => setShowActivity((v) => !v)}>
+              <span aria-hidden>{showActivity ? "▾" : "▸"}</span> {t("📝 Planning …")}
+              {panel.activity && panel.activity.length > 0 && <span className="ml-auto min-w-0 truncate font-normal text-sky-700/80 dark:text-sky-400/80">{latestLine(panel.activity)}</span>}
+            </button>
+          ) : (
+            <div className="text-xs font-semibold text-sky-800 dark:text-sky-300">{t("📝 Plan to check")}</div>
+          )}
+          {panel.state === "Planung" && showActivity && (
+            <div className="mt-1.5 rounded bg-white/70 p-1.5 dark:bg-zinc-900/60">
+              <ActivityList steps={panel.activity ?? []} />
+            </div>
+          )}
+          {panel.planSteps && panel.planSteps.length > 0 && !editPlan && (
+            <ol className="mt-1.5 space-y-1">
+              {panel.planSteps.map((st, i) => (
+                <li key={st.todoId ?? i} className="flex min-w-0 items-start gap-1.5 text-xs" title={st.text}>
+                  <span aria-hidden className={`mt-px shrink-0 ${st.done ? "text-emerald-600 dark:text-emerald-400" : "text-zinc-400"}`}>
+                    {st.done ? "☑" : "☐"}
+                  </span>
+                  <span className={`min-w-0 [overflow-wrap:anywhere] ${allSteps ? "" : "line-clamp-2"} ${st.done ? "text-zinc-500 line-through" : ""}`}>
+                    <span className="mr-1 font-medium text-zinc-500">{i + 1}.</span>
+                    {st.text}
+                  </span>
+                </li>
+              ))}
+              <li>
+                <button type="button" className="text-xs text-sky-700 hover:underline dark:text-sky-400" onClick={() => setAllSteps((v) => !v)}>
+                  {allSteps ? t("Shorter") : t("Each step in full")}
+                </button>
+              </li>
+            </ol>
+          )}
+          {panel.state === "Plan prüfen" ? (
+            <>
+              {(editPlan || !panel.planSteps?.length) && <textarea className="input mt-1.5 w-full font-mono text-xs" rows={Math.min(16, Math.max(4, plan.split(String.fromCharCode(10)).length + 1))} value={plan} readOnly={busy} aria-label={t("The plan")} onChange={(e) => setPlan(e.target.value)} />}
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {panel.planSteps && panel.planSteps.length > 0 && (
+                  <button type="button" className="btn btn-sm" onClick={() => setEditPlan((v) => !v)}>
+                    {editPlan ? t("Show the steps") : t("Edit the plan")}
+                  </button>
+                )}
+                {planChanged && (
+                  <button type="button" className="btn btn-sm" disabled={busy} aria-busy={busy || undefined} onClick={() => void act(async () => { const r = await setCellAction(rowId, "job_plan", plan); return r.ok ? { ok: true as const } : r; }, t("Plan saved."))}>
+                    {t("Save the plan")}
+                  </button>
+                )}
+                <button type="button" className="btn btn-sm" disabled={busy} aria-expanded={noteOpen} onClick={() => setNoteOpen((v) => !v)}>
+                  {t("Plan again …")}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={busy || !plan.trim()}
+                  aria-busy={busy || undefined}
+                  onClick={() =>
+                    void act(async () => {
+                      if (planChanged) {
+                        const s = await setCellAction(rowId, "job_plan", plan);
+                        if (!s.ok) return s;
+                      }
+                      const r = await approvePlanAction(rowId);
+                      return r.ok ? { ok: true as const } : r;
+                    }, t("Approved — to Ready."))
+                  }
+                >
+                  {t("Approve the plan")}
+                </button>
+              </div>
+              {noteOpen && (
+                <div className="mt-1.5 space-y-1.5 rounded-md bg-white/70 p-1.5 dark:bg-zinc-900/60">
+                  {[
+                    t("First do what can be done now — put the open questions last"),
+                    t("Smaller steps — each one testable on its own"),
+                    t("Leave out what isn't asked for in the ticket"),
+                  ].map((q) => (
+                    <label key={q} className="flex items-start gap-1.5 text-xs">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 size-3.5 shrink-0 accent-sky-600"
+                        checked={note.split("\n").includes(q)}
+                        onChange={(e) => setNote((cur) => (e.target.checked ? [...cur.split("\n").filter(Boolean), q] : cur.split("\n").filter((x) => x !== q)).join("\n"))}
+                      />
+                      <span>{q}</span>
+                    </label>
+                  ))}
+                  <textarea className="input w-full text-xs" rows={2} value={note} placeholder={t("What should be different in the plan …")} aria-label={t("Your note on the plan")} onChange={(e) => setNote(e.target.value)} />
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={busy}
+                    aria-busy={busy || undefined}
+                    onClick={() =>
+                      void act(async () => {
+                        const r = await replanJobAction(rowId, note);
+                        if (r.ok) (setNote(""), setNoteOpen(false));
+                        return r.ok ? { ok: true as const } : r;
+                      }, t("The agent plans again."))
+                    }
+                  >
+                    {note.trim() ? t("Plan again with this") : t("Plan again")}
+                  </button>
+                </div>
+              )}
+            </>
+          ) : (
+            panel.plan && !panel.planSteps?.length && <pre className="mt-1 max-h-48 overflow-auto font-mono text-xs whitespace-pre-wrap">{panel.plan}</pre>
+          )}
+        </div>
+      )}
+
+      {panel.team && <TeamReports team={panel.team} toReview={panel.state === "Zur Prüfung"} />}
+      {panel.recheck && (
+        <div className="flex flex-wrap items-center gap-1.5" {...stop}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={busy}
+            aria-busy={busy || undefined}
+            title={t("Stops the check if it is still running and starts it again — e.g. once the VPN or the build environment is up")}
+            onClick={() => void act(async () => { const r = await restartStageAction(rowId); return r.ok ? { ok: true as const } : r; }, t("{name} checks again.", { name: panel.recheck! }))}
+          >
+            ↻ {t("Check again")} · {panel.recheck}
           </button>
         </div>
       )}
@@ -165,6 +437,65 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+const PROVIDER_NAMES: Record<string, string> = { copilot: "Copilot", claude: "Claude", codex: "Codex", agent: "Agent" };
+
+/** Which AI works on it: its backend and model — turning while it is at it. */
+export function WorkerBadge({ worker }: { worker: { provider: string; model?: string | null; status?: string; run?: number; busy?: boolean } }) {
+  // (turning only while it works — a session waiting for you, or left open, is still "running")
+  const working = worker.busy ?? worker.status === "running";
+  const name = PROVIDER_NAMES[worker.provider] ?? worker.provider;
+  return (
+    <span className="inline-flex max-w-full items-center gap-1 rounded bg-violet-100 px-1.5 py-0.5 text-[11px] font-medium text-violet-800 dark:bg-violet-950 dark:text-violet-300" title={`${name}${worker.model ? ` · ${worker.model}` : ""}${worker.status ? ` — ${worker.status}` : ""}`}>
+      {working && <span className="zeff-spinner zeff-spinner-sweep inline-block size-2.5 rounded-full border-2 border-current border-t-transparent" aria-hidden />}
+      <span className="truncate">
+        {name}
+        {worker.model ? ` · ${worker.model}` : ""}
+      </span>
+    </span>
+  );
+}
+
+/** A team's reports on the card: each checker's (its verdict; the one at work now), why it came to you as it is, and how you test it yourself. */
+function TeamReports({ team, toReview }: { team: NonNullable<JobPanelData["team"]>; toReview: boolean }) {
+  const t = useT();
+  const [open, setOpen] = useState<string | null>(null);
+  const item = (key: string, head: React.ReactNode, text: string, tone: string) => (
+    <li key={key} className={`min-w-0 overflow-hidden rounded-md p-1.5 ring-1 ${tone}`}>
+      <button type="button" className="flex w-full min-w-0 items-center gap-1 text-left text-xs font-semibold" aria-expanded={open === key} onClick={() => setOpen((v) => (v === key ? null : key))}>
+        <span aria-hidden>{open === key ? "▾" : "▸"}</span>
+        {head}
+      </button>
+      {open === key && <div className="mt-1 max-h-72 overflow-auto font-mono text-[11px] whitespace-pre-wrap [overflow-wrap:anywhere]">{text || t("Nothing yet …")}</div>}
+    </li>
+  );
+  return (
+    <div className="space-y-1" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+      {team.note && <div className="rounded-md bg-amber-50 p-1.5 text-xs text-amber-900 ring-1 ring-amber-300 dark:bg-amber-950/40 dark:text-amber-200 dark:ring-amber-800">⚠ {team.note}</div>}
+      <ul className="space-y-1">
+        {team.reports.map((r) =>
+          item(
+            r.name,
+            <>
+              <span className="truncate">{r.name}</span>
+              {r.now ? (
+                <span className="ml-auto shrink-0 font-normal text-zinc-500">{t("checking …")}</span>
+              ) : r.verdict === "pass" ? (
+                <span className="ml-auto shrink-0 text-emerald-700 dark:text-emerald-400">✓ {t("approved")}</span>
+              ) : r.verdict === "changes" ? (
+                <span className="ml-auto shrink-0 text-rose-700 dark:text-rose-400">✗ {t("changes needed")}</span>
+              ) : null}
+            </>,
+            r.text,
+            r.verdict === "changes" && !r.now ? "bg-rose-50 ring-rose-200 dark:bg-rose-950/30 dark:ring-rose-900" : "bg-zinc-50 ring-zinc-200 dark:bg-zinc-900/60 dark:ring-zinc-800",
+          ),
+        )}
+        {team.howto && item("howto", <span>🧪 {t("How to test it yourself")}</span>, team.howto, toReview ? "bg-emerald-50 ring-emerald-200 dark:bg-emerald-950/30 dark:ring-emerald-900" : "bg-zinc-50 ring-zinc-200 dark:bg-zinc-900/60 dark:ring-zinc-800")}
+      </ul>
+      {!!team.rounds && <div className="text-[11px] text-zinc-500">{t("{n} round(s) sent back", { n: team.rounds })}</div>}
     </div>
   );
 }

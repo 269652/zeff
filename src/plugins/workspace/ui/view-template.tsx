@@ -1,5 +1,6 @@
 "use client";
 
+import { TodoWorkflow } from "@/components/todos/TodoWorkflow";
 import { forgetShared, shareCall } from "./share-call";
 import { confirmAction } from "@/components/confirm";
 import { ComputeData } from "./compute-data";
@@ -147,6 +148,14 @@ const json = <T,>(s: string | undefined, fallback: T): T => {
     return fallback;
   }
 };
+
+/** A corner of the box it is in (corner=tl|tr|bl|br, or top-left …): placed there, over what the box shows. */
+function cornerClass(c: string): string {
+  const v = c.toLowerCase().replace(/[^a-z]/g, "");
+  const top = /^(t|top)/.test(v);
+  const left = /(l|left)$/.test(v);
+  return `absolute z-10 ${top ? "top-2" : "bottom-2"} ${left ? "left-2" : "right-2"}`;
+}
 
 export function TemplateView({ src, onErrors, module, meta, current, draftBlocks, loader = "view", ...props }: Props) {
   const t = useT();
@@ -570,7 +579,7 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
     const min = Number(a.min) || 180;
     // (Fixed columns: only the characters of a track list — numbers, units, repeat(), minmax(), fr, auto, max-content.)
     if (a.tracks && /^[a-z0-9 .,()%-]{1,120}$/i.test(a.tracks)) return { gap, gridTemplateColumns: a.tracks, ...(Number(a.minw) > 0 ? { minWidth: Math.min(2000, Number(a.minw)) } : {}) };
-    return { gap, gridTemplateColumns: `repeat(${a.keep === "true" ? "auto-fill" : "auto-fit"}, minmax(max(min(100%, ${min}px), calc((100% - ${(n - 1) * gap}px) / ${n})), 1fr))` };
+    return { gap, gridTemplateColumns: `repeat(${a.keep === "true" ? "auto-fill" : "auto-fit"}, minmax(max(min(100%, ${min}px), calc((100% - ${(n - 1) * gap}px) / ${n} - 1px)), 1fr))` };
   };
 
   const ext: DrawExt = (n, key, kids) => {
@@ -815,7 +824,8 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
         return (
           <div
             key={key}
-            className={`${a.line === "true" ? "rounded-md px-1.5 py-0.5" : a.field === "true" ? "rounded-2xl border border-zinc-200 bg-white shadow-sm transition focus-within:border-indigo-400 focus-within:shadow-md dark:border-zinc-700 dark:bg-zinc-900 dark:focus-within:border-indigo-500 pb-2 [&>.flex]:px-2.5" : a.dashed === "true" ? "space-y-3 rounded-lg border border-dashed border-zinc-300 p-3 dark:border-zinc-700" : a.dense === "true" ? "flex min-h-14 flex-col justify-between rounded-md border border-zinc-200 bg-white px-2 py-1 dark:border-zinc-800 dark:bg-zinc-900" : `space-y-2 rounded-xl border shadow-xs ${BOX_TONE[a.tone ?? ""] ? "" : "border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900"} ${a.compact === "true" ? "p-2.5 text-sm shadow-none" : "p-4"}`} ${BOX_TONE[a.tone ?? ""] ?? ""} ${a.ring === "true" ? "ring-2 ring-indigo-400 dark:ring-indigo-500" : ""} ${go ? "cursor-pointer transition hover:border-indigo-300 dark:hover:border-indigo-700" : ""}`}
+            // (relative: what sits in one of its corners — <check corner=tl/>, <dot corner=br/> — sits in the box's)
+            className={`relative ${a.line === "true" ? "rounded-md px-1.5 py-0.5" : a.field === "true" ? "rounded-2xl border border-zinc-200 bg-white shadow-sm transition focus-within:border-indigo-400 focus-within:shadow-md dark:border-zinc-700 dark:bg-zinc-900 dark:focus-within:border-indigo-500 pb-2 [&>.flex]:px-2.5" : a.dashed === "true" ? "space-y-3 rounded-lg border border-dashed border-zinc-300 p-3 dark:border-zinc-700" : a.dense === "true" ? "flex min-h-14 flex-col justify-between rounded-md border border-zinc-200 bg-white px-2 py-1 dark:border-zinc-800 dark:bg-zinc-900" : `space-y-2 rounded-xl border shadow-xs ${BOX_TONE[a.tone ?? ""] ? "" : "border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900"} ${a.compact === "true" ? "p-2.5 text-sm shadow-none" : "p-4"}`} ${BOX_TONE[a.tone ?? ""] ?? ""} ${a.ring === "true" ? "ring-2 ring-indigo-400 dark:ring-indigo-500" : ""} ${go ? "cursor-pointer transition hover:border-indigo-300 dark:hover:border-indigo-700" : ""}`}
             style={scrolls(a)}
             {...(go ? { role: "button", tabIndex: 0, title: a.tip || undefined, onClick: () => void run(a), onKeyDown: (e: React.KeyboardEvent) => (e.key === "Enter" || e.key === " ") && e.target === e.currentTarget && (e.preventDefault(), void run(a)) } : {})}
           >
@@ -852,7 +862,14 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
       case "watch":
         return null;
       case "check":
-        return <CheckBox key={key} a={a} onChange={(v) => setState(a.bind, v)} />;
+        // (in a corner of its box — a card's: on top of it, and a click on it doesn't open the card)
+        return a.corner ? (
+          <span key={key} className={`${cornerClass(a.corner)} rounded bg-white/90 p-0.5 shadow-sm dark:bg-zinc-900/90`} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+            <CheckBox a={a} onChange={(v) => setState(a.bind, v)} />
+          </span>
+        ) : (
+          <CheckBox key={key} a={a} onChange={(v) => setState(a.bind, v)} />
+        );
       case "media": {
         const h = Math.min(1200, Number(a.h) || 560);
         if (a.kind === "audio") return <audio key={key} src={a.src} controls className="w-full" aria-label={a.label || undefined} />;
@@ -946,6 +963,9 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
       }
       case "sources":
         return a.todo ? <TodoContextBlock key={key} todo={Number(a.todo)} summary={a.summary} show={a.show === "knowledge" ? "knowledge" : "context"} /> : <SourcesBlock key={key} refs={a.refs} open={a.open === "true"} />;
+      case "workflow":
+        // A todo tackled in guided steps (gather what it needs, the mail with it attached, send) — components/todos/TodoWorkflow.
+        return a.todo ? <TodoWorkflow key={key} todo={Number(a.todo)} summary={a.summary} /> : null;
       case "rowtimeline":
         return <TimelineList key={key} row={Number(a.row)} limit={Number(a.limit) || 20} compact filters={false} title={a.title || undefined} hideWhenOff />;
       case "girocode": {
@@ -1017,7 +1037,7 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
           </span>
         );
       case "dot":
-        return <span key={key} className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: paint(a.color) }} aria-hidden />;
+        return <span key={key} className={`inline-block size-2.5 shrink-0 rounded-full ${a.corner ? cornerClass(a.corner) : ""}`} style={{ background: paint(a.color) }} title={a.tip || undefined} aria-hidden={!a.tip || undefined} />;
       case "bar": {
         if (!a.fill) return undefined;
         const value = Number(a.value) || 0;

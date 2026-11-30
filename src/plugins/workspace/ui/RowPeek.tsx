@@ -20,6 +20,9 @@ export function RowPeek({ data, rowId, onClose }: { data: DatabaseData; rowId: n
   const [title, setTitle] = useState(row?.title ?? "");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const x = extrasOf(data, rowId);
+  const modules = detailModules(data.schema, data.extras?.source);
+  // (the ticket workbench: two columns — the work on the left, the timeline on the right)
+  const wide = modules.includes("workbench");
 
   const saveTitle = (v: string) => {
     setTitle(v);
@@ -28,7 +31,7 @@ export function RowPeek({ data, rowId, onClose }: { data: DatabaseData; rowId: n
   };
 
   return (
-    <Overlay open onClose={onClose} label={title || t("Untitled")} className="max-w-2xl">
+    <Overlay open onClose={onClose} label={title || t("Untitled")} className={wide ? "max-w-6xl" : "max-w-2xl"}>
       <div className="flex items-center gap-2 border-b border-zinc-200 px-4 py-2 text-sm dark:border-zinc-800">
         <CardKey k={x.key} />
         <span className="flex-1" />
@@ -41,7 +44,7 @@ export function RowPeek({ data, rowId, onClose }: { data: DatabaseData; rowId: n
       </div>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
         <input value={title} readOnly={data.locked} onChange={(e) => saveTitle(e.target.value)} placeholder={t("Untitled")} aria-label={t("Title")} className="w-full bg-transparent text-2xl font-bold outline-none" />
-        {row && (<DetailModules modules={detailModules(data.schema, data.extras?.source)} data={data} rowId={rowId} />)}
+        {row && (<DetailModules modules={modules} data={data} rowId={rowId} />)}
       </div>
     </Overlay>
   );

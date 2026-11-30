@@ -21,7 +21,7 @@ const TIMEOUT = 60_000;
 const STEP_TIMEOUT = 8_000;
 export const MAX_STEPS = 10;
 
-async function launchChrome(): Promise<Browser> {
+export async function launchChrome(): Promise<Browser> {
   const { chromium } = await import("playwright-core");
   let last: unknown;
   for (const channel of ["chrome", "msedge", undefined]) {

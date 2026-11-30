@@ -14,7 +14,10 @@ export function detailModules(schema: DbSchema, source: string | null | undefine
   if (schema.dataType === "people" || schema.dataType === "cases") return ["page"];
   // An appointment of the calendar database: what you should know before it, first.
   if (schema.dataType === "calendar") return ["properties", "know", "page"];
-  if (source === "jira") return ["properties", "know", "briefing", "todos", "questions", "actions", "flags", "context", "chat", "timeline"];
+  // A Jira ticket: its workbench first (where it stands, what to do next, the timeline of everything) — what Zeff knows of it after.
+  if (source === "jira") return ["workbench", "know", "briefing", "questions", "actions", "flags", "context", "chat"];
+  // A job of an agent board: the same workbench (it finds its ticket through its link), then its own page.
+  if (schema.jobs) return ["workbench", "page"];
   // A database that receives rows from others: the linked ticket first, then what Zeff knows of it (by the key the copy carries).
   if (schema.receive) return ["properties", "source", "briefing", "todos", "context", "page"];
   const status = schema.properties.find((p) => p.type === "status");

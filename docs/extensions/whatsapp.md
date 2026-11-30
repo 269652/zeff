@@ -74,6 +74,15 @@ minutes (at most 45). Old messages are not gone through for todos; the mail revi
 
 **Mark done.** A message marked done (by hand, or by the todo it led to) makes no new todos.
 
+**Voice messages and files become todos.** What someone sends you in a chat — a voice message, a PDF, an HTML file,
+a picture — is downloaded by the sync into your [documents](documents.md), named after the chat ("WhatsApp Michel -
+Sprachnachricht 29.11. 16_59.ogg") and kept with it. A voice message is transcribed (a transcriber such as Whisper,
+set in the Documents settings), a file read. The [document review](documents.md) then reads them with the chat they
+came from: when someone asks you to build, make or check something ("can you turn this prototype into an app?"), it
+makes one todo for the result — "Build the calculator app for Michel" — with the request, the requirements, the open
+questions and the files as its context, so an agent can start on it straight away. Several files of the same person
+from the same time belong to one todo.
+
 ### Settings
 
 WhatsApp has no settings page of its own. What you can set:

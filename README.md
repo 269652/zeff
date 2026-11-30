@@ -53,6 +53,9 @@ agents that take todos over in your own repos, and a **Studio** to build whateve
 
 - 📥 **Every channel in, one list out.** Todos are a derivation of everything that arrives — not another inbox to
   feed by hand.
+- 🎙️ **Voice messages become tasks.** Someone sends you a WhatsApp voice message or a file ("can you turn this into an
+  app?"): Zeff transcribes it (Whisper), keeps it in your documents with the chat it came from, and the document review
+  makes the todo — "Build the calculator app for Michel" — with the whole context, ready to hand to an agent.
 - 🏠 **Local first, for real.** A server on `127.0.0.1`, a desktop launcher, one SQLite file per account. No cloud
   account, no OAuth app to approve: connectors read the web apps you are already signed in to.
 - ✋ **It never acts behind your back.** Automatic steps only read and propose; every write — a message, a comment,
@@ -140,7 +143,7 @@ with what it does, how to set it up, its settings and **screenshots** — follow
 | Extension | Highlights |
 | --- | --- |
 | [Outlook](docs/extensions/outlook.md) · [Gmail](docs/extensions/gmail.md) · [IMAP / POP3](docs/extensions/imap-mail.md) | Mail from your accounts, replies on your click |
-| [Microsoft Teams](docs/extensions/teams.md) · [WhatsApp](docs/extensions/whatsapp.md) · [Signal](docs/extensions/signal.md) | Chats read without opening them — no read marks, no blue ticks |
+| [Microsoft Teams](docs/extensions/teams.md) · [WhatsApp](docs/extensions/whatsapp.md) · [Signal](docs/extensions/signal.md) | Chats read without opening them — no read marks, no blue ticks · voice messages and files sent to you transcribed into your documents and turned into todos with their chat as context |
 | [Google Calendar](docs/extensions/google-calendar.md) · [Google Drive](docs/extensions/google-drive.md) · [Google Keep](docs/extensions/keep.md) | Calendars, a copy of documents and backups in your own Drive, your Keep notes |
 | [Jira](docs/extensions/jira.md) · [GitLab](docs/extensions/gitlab.md) | Tickets, boards, merge requests and review comments as context for todos and workers |
 | [Revolut](docs/extensions/revolut.md) | Bank statements settle payments by themselves |

@@ -113,8 +113,7 @@ export function startBoardRun(opts: { syncJira?: boolean } = {}): { ok: boolean;
         // By hand: what the Auswerten settings say is synced first (Jira, Teams, the mails …) — only
         // when its last sync is older than set; a failed sync doesn't stop the run.
         if (opts.syncJira) {
-          const { syncAndWait, syncOverview } = await import("@/lib/sync/registry");
-          const { stepAvailable } = await import("@/plugins/state");
+          const { syncAndWait, syncOverview, presyncSteps } = await import("@/lib/sync/registry");
           const { getContextPrefs } = await import("./context-prefs");
           const { PRESYNC_ORDER } = await import("./context-prefs-shared");
           const pre = getContextPrefs().presync;
@@ -123,14 +122,25 @@ export function startBoardRun(opts: { syncJira?: boolean } = {}): { ok: boolean;
           // …and whichever of them isn't well (failing, stale, silent): synced again, however recent its last run — a repair
           // before the AI reads it (what is still wrong after it goes into the prompt, below).
           const unwell = new Set((await (await import("./lage-gaps")).sourceGaps(PRESYNC_ORDER)).map((h) => h.key));
-          for (const key of PRESYNC_ORDER) if (pre.sources[key] && stepAvailable(key) && (stale(key) || unwell.has(key))) await syncAndWait(key).catch(() => null);
+          // (each source by the step that syncs it now — Zeff's own, or the plugin's flow that stands for it: WhatsApp, the mails as plugins)
+          for (const key of PRESYNC_ORDER) {
+            if (!pre.sources[key]) continue;
+            for (const step of presyncSteps(key)) if (stale(step) || unwell.has(key)) await syncAndWait(step).catch(() => null);
+          }
           setAccountFlag("__zeffBoardRun", { id, phase: "jira", since: t0, provider });
         }
+        // No tickets to brief on in this account (neither Jira nor Kanban there — a private one): no Ticket-Lage at all — straight to the
+        // reviews of the mails, messages, notes, appointments and documents below.
+        const { isInstalled } = await import("@/plugins/state");
+        const ticketSources = isInstalled("jira") || isInstalled("jira-lage") || isInstalled("kanban") || isInstalled("boards");
         // The sources it reads that still aren't well: said in the prompt and under the lede.
         const { PRESYNC_ORDER: lageSources } = await import("./context-prefs-shared");
-        const gaps = await (await import("./lage-gaps")).sourceGaps(lageSources);
-        const { tickets, prompt, doneLeft, fromCache } = await collectBoard(s.jql, lastGoodRun(id), { maxChars: ai.maxPrompt, gaps });
-        if (!tickets.some((t) => t.analyzed)) {
+        const gaps = ticketSources ? await (await import("./lage-gaps")).sourceGaps(lageSources) : [];
+        const { tickets, prompt, doneLeft, fromCache } = ticketSources ? await collectBoard(s.jql, lastGoodRun(id), { maxChars: ai.maxPrompt, gaps }) : { tickets: [], prompt: "", doneLeft: [], fromCache: null };
+        if (!ticketSources) {
+          finishRun(id, { status: "ok", tickets: [], result: { lede: "No tickets here (Jira and Kanban are off) — the todos come from your mails, messages, notes, appointments and documents.", tickets: [], left: [] }, durationMs: Date.now() - t0 });
+          kept = true;
+        } else if (!tickets.some((t) => t.analyzed)) {
           // No tickets: no Lage — the mails and WhatsApp messages are still gone through for todos (below).
           finishRun(id, { status: "ok", tickets, result: { lede: "No open tickets to brief on.", tickets: [], left: [] }, durationMs: Date.now() - t0 });
           kept = true;
@@ -167,8 +177,10 @@ export function startBoardRun(opts: { syncJira?: boolean } = {}): { ok: boolean;
         }
         // Meine Lage (the Workspace database): its rows read again and its AI steps run — the Attention and Lage of the
         // tickets new or changed, the summary. The Jira sync runs its pipeline without the AI, so the fields stayed empty.
-        setAccountFlag("__zeffBoardRun", { id, phase: "briefingdb", since: t0, provider });
-        await briefingDatabaseRun().catch((e) => console.error("[boards] Meine Lage:", errorMessage(e)));
+        if (ticketSources) {
+          setAccountFlag("__zeffBoardRun", { id, phase: "briefingdb", since: t0, provider });
+          await briefingDatabaseRun().catch((e) => console.error("[boards] Meine Lage:", errorMessage(e)));
+        }
         // Then steps of their own (the Lage is there already; the run ends when they're done too):
         // the new mails and WhatsApp messages gone through for todos (a training, a deadline) — then
         // which mails each todo is about (picked by content, with more room for mails).
@@ -214,6 +226,12 @@ export function startBoardRun(opts: { syncJira?: boolean } = {}): { ok: boolean;
         } else if (docs.documentsPortStep("docrelations")) {
           setAccountFlag("__zeffBoardRun", { id, phase: "docrelations", since: t0, provider });
           await docs.documentsPortFlows([{ name: "documents.relate" }]);
+        }
+        // Other plugins' readers of the new documents (documents/reviewers.ts — Finances: a letter's claim against its debts) — todos with an action, no change by themselves.
+        try {
+          if ((await import("@/plugins/state")).isInstalled("documents")) await (await import("@/plugins/documents/reviewers")).runDocumentReviewers();
+        } catch (e) {
+          console.error("[run] document reviewers", e);
         }
         // The Knowledge plugin's extension: which knowledge pages each todo needs (only those that fit).
         if (stepAvailable("knowledgerel")) {

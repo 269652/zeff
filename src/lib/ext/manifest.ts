@@ -232,6 +232,16 @@ const knowledgeDocsDecl = z.object({
   everyMinutes: z.number().int().min(1).max(1440).default(30),
   replaces: z.string().max(60).optional().describe("The id of the built-in plugin whose pages these are: only given while that one is not installed."),
 });
+const docGeneratorDecl = z.object({
+  id: shortId,
+  label: z.string().min(1).max(80).describe("Its name, as a todo's plan shows it (\"Payslips from ADP World\")."),
+  describe: z.string().min(1).max(600).describe("What it is — for the AI planning a todo to match it to what is needed (\"payslips / salary statements of the last months\")."),
+  documents: z.object({
+    source: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/).describe("The documents it is: those this plugin's sync stored with documents.add under this source."),
+    newest: z.number().int().min(1).max(24).default(3).describe("How many of them, the newest first."),
+  }),
+  flow: z.string().regex(/^[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)*$/).max(80).optional().describe("Its sync flow, run first (it fetches what is new — the payslips not taken yet); offered even before it has run once."),
+});
 const metricDecl = z.object({
   id: shortId,
   label: z.string().min(1).max(60).describe("Its name as a Kennzahl (formulas read it with kennzahl(\"…\"))."),
@@ -373,6 +383,7 @@ const contributes = z.object({
   functions: z.array(fnDecl).max(50).default([]).describe("Server functions of its own: code (Python or Node.js) that runs in the Notebook's sessions and is called over HTTP (POST /api/ext/fn/<plugin>/<name>), from Notebook cells (zeff.call) and by other functions."),
   formulaFunctions: z.array(formulaFnDecl).max(30).default([]).describe("Functions for formulas (views, formula fields, tables): each a formula of its own, called by its name like Zeff's own (a name Zeff or another plugin has already is left out)."),
   aiTasks: z.array(aiTaskDecl).max(20).default([]).describe("AI tasks it has Zeff run: each a row in Settings → AI (its own backend and model), asked for as the id `<plugin id>.<id>` (flow action ai.json, task=…)."),
+  docGenerators: z.array(docGeneratorDecl).max(10).default([]).describe("Documents this plugin can provide to a todo's plan (its guided steps): the newest it synced into the documents — the AI offers them where a task needs them."),
   knowledgeDocs: z.array(knowledgeDocsDecl).max(10).default([]).describe("Pages this plugin gives the knowledge server (its Zeff export): a lambda returns them; the last answer is kept and asked for again after everyMinutes."),
   personFormulas: z.array(personFormulaDecl).max(10).default([]).describe("Formulas of a contact or a circle — Schulden(@Chris), SUMME(Schulden(@Freunde)): a contact gives one number, a circle one per contact who has any, no argument the total; read from a snapshot the lambda keeps and asks again after everyMinutes."),
   metrics: z.array(metricDecl).max(20).default([]).describe("Kennzahlen: numbers a plugin function gives, kept and asked again when they are older than everyMinutes."),
@@ -439,7 +450,7 @@ export const manifestSchema = z
       .describe("Where newer versions of it are: a GitHub repository (one repository may hold many plugins, each in a folder with its own zeff-plugin.json and version). Plugins → Sources checks it and updates on a click."),
     apiVersion: z.number().int().min(1).max(API_VERSION).describe(`The extension API version it was written for (this Zeff speaks up to ${API_VERSION}).`),
     permissions: z.array(permissionId).max(30).default([]).describe("What it may do (granted by you): exec, network, prompt, and the permissions plugins bring (work.read, todos.write, workspace.write …)."),
-    contributes: contributes.default({ workerRules: [], workCommands: [], workerMcpServers: {}, workPanels: [], apps: [], hooks: {}, workspacePackages: [], functions: [], flowActions: [], lookups: [], sources: [], fieldTypes: [], chats: [], schedules: [], locales: {}, formulaFunctions: [], metrics: [], personFormulas: [], knowledgeDocs: [], aiTasks: [], stores: [], appViews: [], rowBadges: [], seriesProviders: [], tabMenus: [], widgets: [], pageNav: [], reviewSources: [], reviewLinks: [], tools: [], settings: [], services: [], oauth: [] }),
+    contributes: contributes.default({ workerRules: [], workCommands: [], workerMcpServers: {}, workPanels: [], apps: [], hooks: {}, workspacePackages: [], functions: [], flowActions: [], lookups: [], sources: [], fieldTypes: [], chats: [], schedules: [], locales: {}, formulaFunctions: [], metrics: [], personFormulas: [], docGenerators: [], knowledgeDocs: [], aiTasks: [], stores: [], appViews: [], rowBadges: [], seriesProviders: [], tabMenus: [], widgets: [], pageNav: [], reviewSources: [], reviewLinks: [], tools: [], settings: [], services: [], oauth: [] }),
   })
   .superRefine((m, ctx) => {
     const has = (p: Permission) => m.permissions.includes(p);

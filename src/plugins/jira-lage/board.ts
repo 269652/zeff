@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { currentAccountId } from "@/db/accounts";
 import { formatDate } from "@/lib/format";
@@ -11,6 +11,7 @@ import type { BoardSummary, RichBoard, RichCard, RichColumn } from "./shared";
 import { accountFlag } from "@/lib/sync/account-flags";
 import { jiraBoardHref } from "./to-workspace";
 import { getSecret } from "@/lib/secrets/store";
+import { boardMembers } from "@/lib/jira/store";
 
 /**
  * Jira Lage (built on Kanban): your Jira boards as Kanban boards — their columns as Jira has them
@@ -52,7 +53,7 @@ async function statusNames(): Promise<Map<string, string>> {
 }
 
 /** A board's columns as Jira has them — each with the status names it holds (an hour; null: not to be had). */
-async function boardColumns(boardId: number): Promise<{ columns: JiraColumn[] | null; error?: string }> {
+export async function boardColumns(boardId: number): Promise<{ columns: JiraColumn[] | null; error?: string }> {
   const key = `${currentAccountId()}:${boardId}`;
   const hit = columnsCache.get(key);
   if (hit && Date.now() - hit.at < HOUR) return hit;
@@ -236,11 +237,11 @@ export async function lageBoard(id: string): Promise<RichBoard | null> {
   if (!b) return null;
   const since = Date.now() - RECENT_DONE;
   const people = new Map(lageTickets.map((t) => [t.key.toUpperCase(), t.people ?? []]));
-  const list: Ticket[] = getDb()
-    .select()
-    .from(jiraTickets)
-    .where(eq(jiraTickets.boardId, boardId))
-    .all()
+  // (the board's tickets: every one on it — a ticket on the project board and the sprint board is on both; before the first sync of members: by board_id)
+  const members = boardMembers(boardId);
+  const list: Ticket[] = (members
+    ? getDb().select().from(jiraTickets).where(inArray(sql`upper(${jiraTickets.key})`, [...members.keys()])).all()
+    : getDb().select().from(jiraTickets).where(eq(jiraTickets.boardId, boardId)).all())
     .filter((t) => !t.resolvedAt || Date.parse(t.resolvedAt) > since)
     .map((t) => ({ key: t.key, summary: t.summary, status: t.status, statusCategory: t.statusCategory, issueType: t.issueType, priority: t.priority, assignee: t.assignee, url: t.url, updatedAt: t.updatedAt, people: people.get(t.key.toUpperCase()) }));
   const { columns, error } = await boardColumns(boardId);

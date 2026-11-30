@@ -1,3 +1,4 @@
+import { claimSlug } from "./slugs";
 import "@/plugins/contributions";
 import { t as inLanguage } from "@/lib/i18n/server";
 import { sanitizeDoc, type DocNode } from "./doc";
@@ -25,6 +26,8 @@ export type PackageItem = {
   kind: PageKind;
   title: string;
   icon?: string;
+  /** The speaking address it claims (/workspace/<slug>, slugs.ts): "agents-board". Taken already: the next free one. */
+  slug?: string;
   content?: DocNode;
   schema?: DbSchema;
   /** A form: what it asks (form-spec.ts) — its database by local number. */
@@ -364,6 +367,7 @@ export function installPackage(rawPkg: WorkspacePackage, parentId: number | null
   const f: Mapper = (id) => made.get(String(id));
   for (const i of sorted) {
     made.set(String(i.id), createPage({ parentId: i.parent === undefined ? parentId : made.get(String(i.parent)), title: pageTitleOf(i), icon: i.icon, kind: pageKind(i.kind) }));
+    if (typeof i.slug === "string" && i.slug.trim()) claimSlug(made.get(String(i.id))!, i.slug);
   }
   // The blocks its views use: made when there is none of that name (yours stays as it is), with their flows (permissions asked again).
   for (const b of Array.isArray(pkg.blocks) ? pkg.blocks.slice(0, 50) : []) {

@@ -10,6 +10,7 @@ import { currentAccountId, sharesWorkerSetup, withAccount } from "@/db/accounts"
 import { sendToHost, spawnOnHost, workHostUp } from "./host";
 import { announceRun, extWorkerRules } from "@/lib/ext/work";
 import { workerMcpServers } from "./mcp";
+import { slugify } from "@/lib/slug";
 import { aiChoice, defaultModelOf, getAppSettings } from "@/lib/ai";
 import { findClaudeCli } from "@/plugins/claude-cli/cli";
 import { COPILOT_MAX_PROMPT, findCopilotCli, runCopilot } from "@/plugins/copilot-cli/cli";
@@ -32,6 +33,7 @@ import { endSideWork } from "./actions";
 import { attachmentsDir, attachmentsNote, attachmentsPrompt } from "./attachments";
 import { briefFor, sessionTodoNote, taskFor, workerRules } from "./brief";
 import { listRepos, repoForTicket } from "@/lib/repos";
+import { projectBackendForTicket } from "@/lib/code-projects";
 import { addBranchWorktree, addWorktreeAsync, baseForAsync, git, gitSummary, repoRoot, switchBranch } from "./git";
 import { startInteractive } from "@/plugins/copilot-cli/interactive";
 import { readSessionOpts, saveSessionOpts } from "@/plugins/claude-cli/live";
@@ -49,7 +51,7 @@ import { chatProfileFor, isChatTodo } from "@/lib/chat";
 /** Zeff's own booking tools — a worker never books: Zeff books its runs (Weekly report). (complete_todo is allowed: it only marks a todo "done by the worker".) */
 const ZEFF_TOOLS = ["report_time", "update_time_entry", "delete_time_entry", "create_job"].map((tool) => `mcp__zeff__${tool}`);
 /** The todo tools a worker uses for its own steps on the ticket (add_todo, complete_todo with tick) — and its time on them: measured by the clock (todo_clock_*), laps and corrections (todo_time*), as its rules demand. */
-const TODO_TOOLS = ["list_todos", "add_todo", "complete_todo", "todo_needs_input", "todo_note", "todo_progress", "todo_time", "todo_time_update", "todo_time_delete", "todo_clock_start", "todo_clock_ping", "todo_clock_stop", "create_reminder", "list_reminders", "cancel_reminder"].map((tool) => `mcp__zeff__${tool}`);
+const TODO_TOOLS = ["list_todos", "add_todo", "complete_todo", "todo_needs_input", "todo_note", "todo_progress", "todo_time", "todo_time_update", "todo_time_delete", "todo_clock_start", "todo_clock_ping", "todo_clock_stop", "create_reminder", "list_reminders", "cancel_reminder", /* reading what it works on, and writing its job's row (an agent job's plan and result) — asked for nothing: nobody may be there to answer */ "todo_context", "todo_attachment", "ticket_brief", "search_context", "search_knowledge", "workspace_search", "workspace_tree", "workspace_read_page", "workspace_query_database", "workspace_database_schema", "workspace_update_row"].map((tool) => `mcp__zeff__${tool}`);
 /** The Jira tools a send run may use, from Zeff's own Jira connection (server "zeff-jira"). */
 const JIRA_SEND_TOOLS = ["jira_add_comment", "jira_get_transitions", "jira_transition_issue", "jira_update_issue", "jira_get_issue"].map((tool) => `mcp__zeff-jira__${tool}`);
 
@@ -62,6 +64,12 @@ const jiraConfigPath = (id: number) => path.join(workDir(), `jira-mcp-${id}.json
  * the token stays off the command line; Copilot wants `tools` on each server), the todo tools
  * allowed without asking and the booking tools denied, as Claude's.
  */
+/** A run that only reads (an agent job's planning): Copilot may not write files, patch, or commit — also on autopilot. */
+function readOnlyDenials(id: number): string[] {
+  if (!readSessionOpts(id)?.readOnly) return [];
+  return ["write", "edit", "apply_patch", "str_replace_editor", "shell(git add)", "shell(git commit)", "shell(git checkout)", "shell(git switch)", "shell(rm)", "shell(del)", "shell(mv)", "shell(npm install)"].flatMap((tool) => ["--deny-tool", tool]);
+}
+
 function copilotMcpArgs(id: number): string[] {
   const { mcpServers } = workerMcpServers(currentAccountId(), {}, id);
   const servers = Object.fromEntries(Object.entries(mcpServers).map(([name, s]) => [name, { tools: ["*"], ...(s as object) }]));
@@ -227,7 +235,12 @@ export function dispatchTodo(
   // A worker is the LLM plugin's "worker" task: its backend (or the default).
   // (Going on with a session: its provider, unless you pick another.)
   const prevProvider = prev && isAiProvider(prev.provider) ? prev.provider : undefined;
-  const provider: AiProvider | "zeff" = byZeff ? "zeff" : (opts.provider ?? prevProvider ?? llmChoice("worker").provider);
+  // (the ticket's project names its AI — Copilot or Claude — when none is picked here)
+  const projectProvider = (() => {
+    const b = projectBackendForTicket(todo.ticket);
+    return b && isAiProvider(b) && providerAvailable(b) ? b : undefined;
+  })();
+  const provider: AiProvider | "zeff" = byZeff ? "zeff" : (opts.provider ?? prevProvider ?? projectProvider ?? llmChoice("worker").provider);
   if (provider !== "zeff" && !isInstalled("llm")) throw new ValidationError(t("The LLM plugin is not installed (Menu → Plugins) — no workers."));
   if (provider !== "zeff" && !providerAvailable(provider)) {
     throw new ValidationError(t("{cli}: not installed (Menu → Plugins).", { cli: provider === "claude" ? "Claude CLI" : provider === "codex" ? "Codex CLI" : "Copilot CLI" }));
@@ -266,7 +279,9 @@ export function dispatchTodo(
   const resume = from && !waitFor && resumes(provider, from) && hadConversation(from.id) && fs.existsSync(/*turbopackIgnore: true*/ from.cwd!) ? from : undefined;
   const modes = driver?.modes({ allowBypass: cs.allowBypass }) ?? [];
   // (Claude's from the Code settings — yours or Zeff's own runs; another provider's: its first.)
-  const liveMode = so.permissionMode ?? (provider === "claude" ? (opts.conversation || prev ? cs.mode : cs.autoMode) : (modes[0]?.id ?? ""));
+  // ("autopilot": no permission prompts — Copilot's own mode of that name, Claude's "auto")
+  const wantsAuto = so.permissionMode === "autopilot";
+  const liveMode = wantsAuto ? (modes.find((x) => /autopilot|^auto$/i.test(x.id))?.id ?? modes[0]?.id ?? "") : (so.permissionMode ?? (provider === "claude" ? (opts.conversation || prev ? cs.mode : cs.autoMode) : (modes[0]?.id ?? "")));
   if (live && !modes.some((x) => x.id === liveMode)) {
     throw new ValidationError(liveMode === "bypassPermissions" ? t("Bypass isn't allowed — Code settings → Claude sessions.") : t("Unknown mode."));
   }
@@ -298,6 +313,8 @@ ${instruction}`
   });
   if (opts.approvedTools?.length) grantTools(run.id, opts.approvedTools);
   if (live) saveSessionOpts(run.id, { ...so, permissionMode: liveMode, conversation: !!opts.conversation });
+  // (a Copilot session isn't a driver's: what was asked for it — autopilot, only reading — kept for its start)
+  else if (so.permissionMode || so.readOnly) saveSessionOpts(run.id, { ...so, conversation: !!opts.conversation });
   // Your instruction on the todo, as your words (context for the Lage, workers and agents too).
   if (instruction) addTodoInstruction(todoId, shown, run.id);
   pump();
@@ -487,7 +504,7 @@ async function start(id: number): Promise<void> {
     }
     fs.mkdirSync(/*turbopackIgnore: true*/ cwd, { recursive: true });
     // House rules: everyone's, then the repo's own.
-    const repoRules = r.repo ? (listRepos().find((x) => x.path === r.repo)?.instructions ?? "") : "";
+    const repoRules = [r.repo ? (listRepos().find((x) => x.path === r.repo)?.instructions ?? "") : "", (await import("@/lib/code-projects")).projectRulesFor(r.repo)].filter((x) => x.trim()).join("\n\n");
     // (Your instructions and context from the LLM plugin first — for every worker.)
     const rules = workerRules([llmPreamble(), s.instructions, repoRules, extWorkerRules()].filter((x) => x.trim()).join("\n\n"), { conversation: !!so?.conversation, live: !!so && !!liveDriverFor(r.provider) });
     // A conversation going on: just your words. A task: the brief, what to do, and its result as JSON at the end (a live Claude task — without --json-schema).
@@ -559,15 +576,16 @@ async function start(id: number): Promise<void> {
       // A live session (it asks you for permissions on the Code tab, you can write to it, switch it to autopilot).
       if (s.copilotMode !== "headless") {
         // The session writes its log itself (as it goes), not a process' output.
-        updateRun(id, { permissionMode: s.copilotMode === "autopilot" ? "acp-autopilot" : "acp" });
+        const auto = s.copilotMode === "autopilot" || readSessionOpts(id)?.permissionMode === "autopilot";
+        updateRun(id, { permissionMode: auto ? "acp-autopilot" : "acp" });
         void startInteractive({
           runId: id,
           command: cli.command,
-          args: [...cli.args, "--deny-tool", "shell(git push)", ...copilotMcpArgs(id), ...(r.model ? ["--model", r.model] : [])],
+          args: [...cli.args, "--deny-tool", "shell(git push)", ...readOnlyDenials(id), ...copilotMcpArgs(id), ...(r.model ? ["--model", r.model] : [])],
           cwd,
           env: workerEnv(id) as NodeJS.ProcessEnv,
           prompt: `${rules}\n\n${prompt}${tail}\n\nWenn dir etwas unklar ist, frag mich direkt — ich antworte hier.`,
-          autopilot: s.copilotMode === "autopilot",
+          autopilot: auto,
         })
           .then((pid) => updateRun(id, { pid }))
           .catch((e) => {
@@ -578,7 +596,7 @@ async function start(id: number): Promise<void> {
       }
       command = cli.command;
       // The prompt on stdin (no command-line length limit).
-      args = [...cli.args, "--allow-all-tools", "--deny-tool", "shell(git push)", ...copilotMcpArgs(id), "--no-ask-user", ...(r.model ? ["--model", r.model] : [])];
+      args = [...cli.args, "--allow-all-tools", "--deny-tool", "shell(git push)", ...readOnlyDenials(id), ...copilotMcpArgs(id), "--no-ask-user", ...(r.model ? ["--model", r.model] : [])];
       stdin = `${rules}\n\n${prompt}${tail}`;
     } else {
       const cli = findClaudeCli();
@@ -784,17 +802,7 @@ async function openMr(r: WorkRun, todo: TodoView): Promise<void> {
 
 /** A branch name's part from a line of text: "PLZ-Validierung im Formular" → "plz-validierung-im-formular". */
 /** Words as a branch name's part: "Quote-MD erweitern" → "quote-md-erweitern" (at most 40 characters). */
-export const slug = (s: string) =>
-  s
-    .toLowerCase()
-    .replace(/ä/g, "ae")
-    .replace(/ö/g, "oe")
-    .replace(/ü/g, "ue")
-    .replace(/ß/g, "ss")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40)
-    .replace(/-+$/, "");
+export const slug = (s: string) => slugify(s, { umlauts: true });
 
 const gitAsync = (cwd: string, args: string[]) =>
   new Promise<string>((resolve, reject) =>

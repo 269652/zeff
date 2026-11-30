@@ -284,7 +284,8 @@ export function normalizeNodes(raw: unknown, depth = 0, ids = new Set<string>())
 export const STORE_NAME = /^[a-z][a-z0-9-]{0,39}.[a-z][a-z0-9_]{0,39}$/;
 export const DRIVER_NAME = /^[a-z0-9_-]+(\.[a-z0-9_-]+)*$/;
 
-export const SYNC_SOURCES = ["gcalendar", "teams", "whatsapp", "signal", "outlook-mail", "gmail", "imap-mail", "gitlab", "jira"];
+/** What a sync flow may keep in Zeff (each source its own; "documents": files into the documents — documents.add — a plugin of its own, ADP World say). */
+export const SYNC_SOURCES = ["gcalendar", "teams", "whatsapp", "signal", "outlook-mail", "gmail", "imap-mail", "gitlab", "jira", "documents"];
 
 function normalizePermissions(raw: unknown): FlowPermissions {
   const o = obj(raw);

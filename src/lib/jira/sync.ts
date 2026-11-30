@@ -160,7 +160,7 @@ export function getJiraSyncConfig(): JiraSyncConfig {
  * boards and "mine" flags, the titles of booked tickets. The sync's own tail (a reader's — the built-in's MCP session, or its port's driver —
  * hands over what it read; a port's flow does this through the kernel's jira.keep).
  */
-export function keepJiraRead(read: { myTickets: NormalizedTicket[]; boardTickets: NormalizedTicket[]; members: { key: string; boardId: number }[]; titleOnly: NormalizedTicket[]; unreadBoards: number }): SyncResult {
+export function keepJiraRead(read: { myTickets: NormalizedTicket[]; boardTickets: NormalizedTicket[]; members: { key: string; boardId: number; sprint?: string; sprintState?: string }[]; titleOnly: NormalizedTicket[]; unreadBoards: number }): SyncResult {
   const byKey = new Map<string, NormalizedTicket>();
   for (const x of read.boardTickets) byKey.set(x.key, x);
   for (const x of read.myTickets) byKey.set(x.key, x);
@@ -233,12 +233,12 @@ async function readFromJira(): Promise<SyncResult> {
       const myTickets = normalize(myRaw);
       const myKeys = myTickets.map((x) => x.key);
 
-      // 2. All issues on each enabled board (any assignee). First enabled board wins per ticket.
+      // 2. All issues on each enabled board (any assignee) — a ticket on several boards is a member of each (its board_id: the first).
       //    jira_get_board_issues caps `limit` at 50 and requires `jql`; page with `start_at`.
       const BOARD_PAGE = 50;
       const BOARD_MAX = 500; // most-recently-updated per board, to bound huge boards
       const boardIds = enabledBoardIds();
-      const members: { key: string; boardId: number }[] = [];
+      const members: { key: string; boardId: number; sprint?: string; sprintState?: string }[] = [];
       const seen = new Set<string>();
       const boardTickets: NormalizedTicket[] = [];
       // Boards not read to the end (a timeout, an error): their tickets aren't known — nothing is
@@ -249,7 +249,7 @@ async function readFromJira(): Promise<SyncResult> {
           let payload: unknown;
           try {
             payload = resultToPayload(
-              await call("jira_get_board_issues", { board_id: String(boardId), jql: "ORDER BY updated DESC", fields: cfg.fields, limit: BOARD_PAGE, start_at: startAt }),
+              await call("jira_get_board_issues", { board_id: String(boardId), jql: "ORDER BY updated DESC", fields: `${cfg.fields},sprint`, limit: BOARD_PAGE, start_at: startAt }),
             );
           } catch {
             unread.push(boardId);
@@ -257,12 +257,43 @@ async function readFromJira(): Promise<SyncResult> {
           }
           const raw = extractIssues(payload);
           if (raw.length === 0) break;
+          // (a ticket on several boards belongs to each of them — the sprint board and the project board alike — with its sprint there)
+          const sprintOf = new Map(raw.map((r) => [String((r as { key?: unknown }).key ?? "").toUpperCase(), (r as { sprint?: { name?: string; state?: string } }).sprint]));
           for (const x of normalize(raw)) {
             boardTickets.push(x);
-            if (!seen.has(x.key)) { seen.add(x.key); members.push({ key: x.key, boardId }); }
+            const pair = `${boardId}|${x.key}`;
+            if (seen.has(pair)) continue;
+            seen.add(pair);
+            const sp = sprintOf.get(x.key.toUpperCase());
+            members.push({ key: x.key, boardId, ...(sp?.name ? { sprint: sp.name, sprintState: sp.state ?? "" } : {}) });
           }
           const total = Number((payload as { total?: unknown })?.total ?? 0);
           if (raw.length < BOARD_PAGE || (total > 0 && startAt + BOARD_PAGE >= total)) break;
+        }
+        // A scrum board: which of its tickets are in which open sprint (the active one, the planned ones) — the rest is its backlog.
+        if (!unread.includes(boardId)) {
+          let sprints: { id: number; name?: string; state?: string }[] = [];
+          try {
+            const sp = resultToPayload(await call("jira_get_sprints_from_board", { board_id: String(boardId), state: "active,future" }));
+            sprints = (Array.isArray(sp) ? sp : ((sp as { values?: unknown[]; sprints?: unknown[] })?.values ?? (sp as { sprints?: unknown[] })?.sprints ?? [])).filter((x: { id?: number }) => x && x.id);
+          } catch {
+            // (a kanban board: no sprints)
+          }
+          const inSprint = new Map<string, { sprint: string; sprintState: string }>();
+          for (const sprint of sprints.slice(0, 12)) {
+            for (let at = 0; at < BOARD_MAX; at += BOARD_PAGE) {
+              let page: unknown;
+              try {
+                page = resultToPayload(await call("jira_get_sprint_issues", { sprint_id: String(sprint.id), fields: "status", limit: BOARD_PAGE, start_at: at }));
+              } catch {
+                break;
+              }
+              const got = extractIssues(page);
+              for (const r of got as { key?: unknown }[]) if (r?.key) inSprint.set(String(r.key).toUpperCase(), { sprint: String(sprint.name ?? ""), sprintState: String(sprint.state ?? "").toLowerCase() });
+              if (got.length < BOARD_PAGE) break;
+            }
+          }
+          if (inSprint.size) for (const m of members) if (m.boardId === boardId) Object.assign(m, inSprint.get(m.key.toUpperCase()) ?? { sprint: undefined, sprintState: undefined });
         }
       }
 

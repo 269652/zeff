@@ -15,6 +15,7 @@
  *
  * Functions run as every plugin function does (plugin-fn.ts): through the Notebook plugin, with what the user granted them. Server only.
  */
+import { docGeneratorsPoint, docsFromSource } from "@/plugins/documents/generators";
 import fs from "node:fs";
 import path from "node:path";
 import { currentAccountId } from "@/db/accounts";
@@ -243,6 +244,37 @@ export function menuFrom(v: unknown): TabMenuItem[] {
     return [{ href, label, ...(str(o.hint) ? { hint: str(o.hint) } : {}) }];
   });
 }
+
+// Documents a plugin provides to a todo's plan (contributes.docGenerators): the newest its sync stored under its source — the payslips, say.
+docGeneratorsPoint.provide("ext:docGenerators", () =>
+  enabledPlugins().flatMap((p) => {
+    const list = p.manifest.contributes.docGenerators ?? [];
+    return list.length
+      ? [
+          {
+            plugin: who(p),
+            impl: list.map((g) => ({
+              id: g.id,
+              label: () => g.label,
+              describe: () => g.describe,
+              // (with its sync flow: offered before it ever ran — it fetches them when asked)
+              available: () => !!g.flow || docsFromSource(g.documents.source, 1).length > 0,
+              generate: async () => {
+                if (g.flow) {
+                  const { runFlow } = await import("./flows/engine");
+                  const r = await runFlow(g.flow, {});
+                  const out = (r.output ?? {}) as { ok?: boolean; message?: string };
+                  // (it couldn't fetch — not signed in: what was taken before still serves; none: say why)
+                  if ((r.error || out.ok === false) && !docsFromSource(g.documents.source, 1).length) throw new Error(out.message || r.error || `${g.label}: the sync didn't work.`);
+                }
+                return { existing: docsFromSource(g.documents.source, g.documents.newest) };
+              },
+            })),
+          },
+        ]
+      : [];
+  }),
+);
 
 // Lambdas (contributes.lambdas): the folder of an external plugin's lambdas, while it is on — lookups and functions without the Notebook.
 builtinLambdasPoint.provide("ext:lambdas", () =>

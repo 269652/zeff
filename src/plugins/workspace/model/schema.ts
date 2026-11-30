@@ -154,7 +154,9 @@ export function withWidths(view: View, widths: Record<string, number> | null): V
 /** The width that fits a column: its widest content or its head (both measured with their padding), within a sensible range. */
 export const fitWidth = (content: number, head: number): number => Math.min(FIT_MAX, Math.max(FIT_MIN, Math.ceil(Math.max(content, head)) + 2));
 
-export type AgentsConfig = { auto?: true; parallel: number; perDay: number; defaultInstruction?: string };
+export type AgentsConfig = { auto?: true; parallel: number; perDay: number; defaultInstruction?: string; /** First a plan (the column "Planung"), checked by you ("Plan prüfen": edit, plan again or approve) — then the work. */ planning?: true; /** Its agents work without asking for permissions (Copilot's autopilot, Claude's auto mode). */ autopilot?: true; /** A team of agents: the first implements (column "In Arbeit"), each after it checks the work in its own column (Code Review, QA …) — approved: on to the next, else back to the first with its findings; after the last: "Zur Prüfung" with every report. */ team?: TeamAgent[] };
+/** One agent of a team: its column's name, what it is told on top of the job, and (optionally) its own AI. */
+export type TeamAgent = { id: string; name: string; instruction: string; provider?: "copilot" | "claude" | "codex"; /** The preset it was made from ("fullstack", "reviewer" …). */ preset?: string; /** What it is called ("Full-Stack Developer") — its column is `name`. */ title?: string };
 export type DbSchema = {
   titleName: string;
   properties: Property[];
@@ -298,7 +300,7 @@ function protectOf(raw: unknown, props: Property[]): Protect | undefined {
 }
 
 /** The modules a row's detail view can show: its properties and page, and — by its ticket key — what Zeff knows about it. */
-export const DETAIL_MODULES = ["properties", "source", "subtasks", "suggested", "briefing", "todos", "questions", "actions", "flags", "context", "chat", "page", "timeline", "know"] as const;
+export const DETAIL_MODULES = ["properties", "source", "subtasks", "suggested", "briefing", "todos", "questions", "actions", "flags", "context", "chat", "page", "timeline", "know", "workbench"] as const;
 export type DetailModule = (typeof DETAIL_MODULES)[number];
 const isDetailModule = (v: unknown): v is DetailModule => (DETAIL_MODULES as readonly unknown[]).includes(v);
 
@@ -408,7 +410,30 @@ function agentsOf(raw: unknown): AgentsConfig | undefined {
   const r = raw as Record<string, unknown>;
   const n = (v: unknown, lo: number, hi: number, d: number) => (Number.isFinite(Number(v)) && Number(v) >= 1 ? Math.min(hi, Math.max(lo, Math.floor(Number(v)))) : d);
   const text = typeof r.defaultInstruction === "string" ? r.defaultInstruction.trim().slice(0, 2000) : "";
-  return { ...(r.auto === true ? { auto: true as const } : {}), parallel: n(r.parallel, 1, 8, 1), perDay: n(r.perDay, 1, 200, 20), ...(text ? { defaultInstruction: text } : {}) };
+  const team = teamOf(r.team);
+  return { ...(r.auto === true ? { auto: true as const } : {}), parallel: n(r.parallel, 1, 8, 1), perDay: n(r.perDay, 1, 200, 20), ...(text ? { defaultInstruction: text } : {}), ...(r.planning === true ? { planning: true as const } : {}), ...(r.autopilot === true ? { autopilot: true as const } : {}), ...(team ? { team } : {}) };
+}
+
+/** A team as it is kept: its first agent implements, each after it checks (its own column); ids and names unique, at most six. */
+function teamOf(raw: unknown): TeamAgent[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const out: TeamAgent[] = [];
+  for (const x of raw) {
+    if (!x || typeof x !== "object") continue;
+    const a = x as Record<string, unknown>;
+    const id = String(a.id ?? "").toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 24);
+    const name = String(a.name ?? "").trim().slice(0, 40);
+    if (!id || !name || seen.has(id) || seen.has(`n:${name.toLowerCase()}`)) continue;
+    seen.add(id);
+    seen.add(`n:${name.toLowerCase()}`);
+    const provider = a.provider === "copilot" || a.provider === "claude" || a.provider === "codex" ? a.provider : undefined;
+    const preset = typeof a.preset === "string" ? a.preset.toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 24) : "";
+    const title = typeof a.title === "string" ? a.title.trim().slice(0, 60) : "";
+    out.push({ id, name, instruction: typeof a.instruction === "string" ? a.instruction.trim().slice(0, 6000) : "", ...(provider ? { provider } : {}), ...(preset ? { preset } : {}), ...(title ? { title } : {}) });
+    if (out.length >= 6) break;
+  }
+  return out.length ? out : undefined;
 }
 
 /** The receiving setting as it is kept: only for a select / status property that has the landing column. */

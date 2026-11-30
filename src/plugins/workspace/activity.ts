@@ -59,6 +59,17 @@ export function logChange(pageId: number, field: string, from: unknown = "", to:
   }
 }
 
+/** Something that happened to an entry (not a field changed): an agent took it, a check approved it … — one line in its activity, field "event". */
+export function logEvent(pageId: number, text: string, actor: Actor = "ai"): void {
+  try {
+    const sqlite = table();
+    sqlite.prepare("insert into ws_activity (page_id, at, actor, field, old, new, cause) values (?, ?, ?, 'event', '', ?, ?)").run(pageId, new Date().toISOString(), actor, flatSlice(text, 400), causeNow());
+    sqlite.prepare("delete from ws_activity where page_id = ? and id not in (select id from ws_activity where page_id = ? order by id desc limit ?)").run(pageId, pageId, KEEP);
+  } catch {
+    // (the history never stops anything)
+  }
+}
+
 /** The field types whose old value the log holds completely enough to put back (it keeps their text). */
 const RESTORABLE = ["text", "markdown", "number", "select", "status", "date", "checkbox", "url", "email", "phone"];
 
