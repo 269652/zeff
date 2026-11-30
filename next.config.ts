@@ -96,12 +96,22 @@ const configFor = (modHooks: boolean): NextConfig => {
     // Libraries the server loads from node_modules as they are, not bundled: big, server-side, plain Node packages. Bundled, each of
     // them was compiled again for every server layer (the instrumentation, the pages, the API routes) — a quarter of the server's
     // ~2 250 modules (zod, drizzle, the mail libraries …), for nothing. The browser's bundles are untouched.
-    serverExternalPackages: ["drizzle-orm", "zod", "imapflow", "mailparser", "nodemailer", "htmlparser2", "domutils", "css-select", "quickjs-emscripten-core", "@jitl/quickjs-wasmfile-release-sync"],
+    serverExternalPackages: ["drizzle-orm", "zod", "imapflow", "mailparser", "nodemailer", "htmlparser2", "domutils", "css-select", "quickjs-emscripten-core", "@jitl/quickjs-wasmfile-release-sync", "esbuild"],
     // Pages that moved: plain HTTP redirects (src/lib/moved-pages.ts — the proxy does the same under an account's prefix).
     redirects() {
       return Promise.resolve(MOVED_PAGES);
     },
     experimental: {
+      // Low-memory machines should compile pages and server layers one at a time.
+      // This avoids several Next.js workers competing for the same limited RAM.
+      cpus: 1,
+      memoryBasedWorkersCount: true,
+      workerThreads: false,
+      parallelServerCompiles: false,
+      parallelServerBuildTraces: false,
+      // Reuse a build cache when the same checkout is built again. A production
+      // build is then much lighter for releases and local rebuilds.
+      turbopackFileSystemCacheForBuild: true,
       // Context items upload files (screenshots, documents) with their form — up to 20 MB each.
       serverActions: { bodySizeLimit: "50mb" },
       // A request under an account's prefix is passed on by the proxy (src/proxy.ts rewrites it): Next gives such a pass 30 s, then
