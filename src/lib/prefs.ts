@@ -26,6 +26,6 @@ export const isConfigPref = (key: string): boolean => /^(menu|layout|auswerten|p
 export const configPrefRows = () =>
   getDb()
     .select()
-    .from(prefs)
+    .from(schema.prefs)
     .all()
     .filter((p) => isConfigPref(p.key));
