@@ -69,7 +69,7 @@ if (!noBuild) {
   await new Promise((resolve, reject) => {
     const p = spawn(process.execPath, [path.join(WT, "node_modules", "next", "dist", "bin", "next"), "build", "--webpack"], {
       cwd: WT,
-      env: { ...process.env, ZEFF_DIST_DIR: ".next-build", NEXT_TELEMETRY_DISABLED: "1", CIRCLE_NODE_TOTAL: "1", UV_THREADPOOL_SIZE: "1", NODE_OPTIONS: "--max-old-space-size=2048" },
+      env: { ...process.env, ZEFF_DIST_DIR: ".next-build", NEXT_TELEMETRY_DISABLED: "1", ZEFF_MOD_HOOKS: "1", ZEFF_SKIP_TYPECHECK: "1", CIRCLE_NODE_TOTAL: "1", UV_THREADPOOL_SIZE: "1", NODE_OPTIONS: "--max-old-space-size=4096" },
       stdio: "inherit",
     });
     try {

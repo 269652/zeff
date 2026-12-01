@@ -18,6 +18,11 @@ module.exports = function zeffHookLoader(source) {
   const at = file.lastIndexOf("/src/");
   if (at < 0) return source;
   const text = String(source);
+  // Webpack invokes a pre-loader for every source file. Avoid starting the
+  // TypeScript parser (and allocating its AST) for the large majority of files
+  // that cannot contain a hook point.
+  if (!/\bexport\s+(?:default\s+)?(?:async\s+)?function\b|\bexport\s+const\b/.test(text)) return source;
+  if (/^\s*(?:(?:\/\/[^\n]*\n\s*)|(?:\/\*[\s\S]*?\*\/\s*))*["']use (?:server|cache)["']/.test(text)) return source;
   const key = `${file}|${crypto.createHash("sha1").update(text).digest("base64")}`;
   const kept = done.get(key);
   if (kept !== undefined) return kept;

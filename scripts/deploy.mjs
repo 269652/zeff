@@ -27,6 +27,7 @@
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { LIVE, OLD, STAGE, SYNC, clearStage, copyForSyncHost, swapDists } from "./swap-dist.mjs";
@@ -190,13 +191,46 @@ function run(label, cmd, cmdArgs) {
 }
 
 let pausedMarkers = [];
+const pauseSockets = new Map();
 function resumeOldBuilds() {
   for (const [held, marker] of pausedMarkers) {
     if (fs.existsSync(held) && !fs.existsSync(marker)) fs.renameSync(held, marker);
   }
   pausedMarkers = [];
+  for (const server of pauseSockets.values()) server.close();
+  pauseSockets.clear();
 }
 process.on("exit", resumeOldBuilds);
+
+async function blockPort(port) {
+  if (pauseSockets.has(port)) return;
+  for (let i = 0; ; i++) {
+    const server = net.createServer((socket) => socket.destroy());
+    try {
+      await new Promise((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(port, "127.0.0.1", () => {
+          server.off("error", reject);
+          resolve();
+        });
+      });
+      pauseSockets.set(port, server);
+      return;
+    } catch (e) {
+      if (e?.code !== "EADDRINUSE" || i >= 25) throw e;
+      await sleep(200);
+    } finally {
+      if (!server.listening) server.close();
+    }
+  }
+}
+
+async function releasePort(port) {
+  const server = pauseSockets.get(port);
+  if (!server) return;
+  await new Promise((resolve) => server.close(resolve));
+  pauseSockets.delete(port);
+}
 
 /**
  * Stop the old servers before a production build. Building beside the live development
@@ -204,7 +238,7 @@ process.on("exit", resumeOldBuilds);
  * into paging. The missing BUILD_ID keeps the launcher from bringing them back until the
  * new build is swapped in; if anything fails, the exit hook restores the old markers.
  */
-function pauseForBuild(apps, { sync = false } = {}) {
+async function pauseForBuild(apps, { sync = false } = {}) {
   const liveBuilds = apps.map((app) => path.join(app, LIVE, "BUILD_ID"));
   if (sync) liveBuilds.push(path.join(ROOT, SYNC.LIVE, "BUILD_ID"));
   for (const marker of liveBuilds) {
@@ -215,13 +249,17 @@ function pauseForBuild(apps, { sync = false } = {}) {
     pausedMarkers.push([held, marker]);
   }
   const old = [
-    ...servers(new RegExp(`next.*start.*-p ${PORT}`)),
+    ...servers(new RegExp(`next.*(?:start|dev).*-p ${PORT}`)),
+    ...portServers([PORT]),
     ...apps.filter((app) => app !== ROOT).flatMap(() => servers(/next.*start knowledge/)),
-    ...(sync ? servers(new RegExp(`next.*start.*-p ${SYNC_PORT}`)) : []),
+    ...(sync ? [...servers(new RegExp(`next.*(?:start|dev).*-p ${SYNC_PORT}`)), ...portServers([SYNC_PORT])] : []),
   ];
   const unique = [...new Map(old.map((p) => [p.ProcessId, p])).values()];
   if (unique.length) log(`Für den Build gestoppt: ${unique.map((p) => p.ProcessId).join(", ")}`);
   for (const p of unique) spawnSync("taskkill", ["/PID", String(p.ProcessId), "/T", "/F"], { stdio: "ignore" });
+  await sleep(500);
+  await blockPort(PORT);
+  if (sync) await blockPort(SYNC_PORT);
 }
 
 /**
@@ -249,17 +287,18 @@ function buildDatabase() {
   return path.join(dir, "zeff.db");
 }
 
-function build(label, app, { typecheck = true } = {}) {
+function build(label, app) {
   const envFile = path.join(app, "next-env.d.ts");
   const before = fs.existsSync(envFile) ? fs.readFileSync(envFile, "utf8") : null;
   const db = app === ROOT ? buildDatabase() : null;
   // (Without the checks: without the build's own type check too — next.config.ts, ZEFF_SKIP_TYPECHECK.)
   const status = exec(label, "npx", ["next", "build", "--webpack", ...(app === ROOT ? [] : [path.relative(ROOT, app)])], {
     ZEFF_DIST_DIR: STAGE,
+    ZEFF_MOD_HOOKS: "1",
+    ZEFF_SKIP_TYPECHECK: "1",
     CIRCLE_NODE_TOTAL: "1",
     UV_THREADPOOL_SIZE: "1",
-    NODE_OPTIONS: "--max-old-space-size=2048",
-    ...(typecheck ? {} : { ZEFF_SKIP_TYPECHECK: "1" }),
+    NODE_OPTIONS: "--max-old-space-size=4096",
     ...(db ? { DATABASE_PATH: db } : {}),
   });
   if (db) fs.rmSync(path.dirname(db), { recursive: true, force: true });
@@ -275,6 +314,18 @@ function processes() {
   return (Array.isArray(list) ? list : [list]).filter(Boolean);
 }
 const servers = (pattern) => processes().filter((p) => p.Name === "node.exe" && pattern.test(p.CommandLine ?? ""));
+
+/** Server process IDs that own Zeff's ports. Next  dev names its child process "next-server", so matching only the command line misses it. */
+function portServers(ports) {
+  try {
+    const list = ports.join(",");
+    const out = execFileSync("powershell", ["-NoProfile", "-Command", `[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-NetTCPConnection -LocalPort ${list} -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess | Sort-Object -Unique`], { encoding: "utf8" });
+    const ids = new Set(out.split(/\s+/).filter(Boolean).map(Number).filter(Number.isFinite));
+    return processes().filter((p) => ids.has(p.ProcessId));
+  } catch {
+    return [];
+  }
+}
 
 /**
  * Whether the RUNNING launcher knows the Sync service (the sync host): its bundle's main.js has it, and the
@@ -372,15 +423,16 @@ async function main() {
   if (args.has("--sync-host")) {
     if (!fs.existsSync(path.join(ROOT, SYNC.LIVE, "BUILD_ID"))) fail(`Es gibt noch keinen Sync-Host (${SYNC.LIVE} fehlt) — einmal: npm run deploy -- --sync`);
     if (!processes().some((p) => p.Name === "Zeff.exe")) fail("Der Launcher (Zeff.exe) läuft nicht — ohne ihn käme der Sync-Host nach dem Build nicht wieder.");
-    pauseForBuild([], { sync: true });
+    await pauseForBuild([], { sync: true });
     clearStage(ROOT);
     run("Integrationen", "node", ["scripts/integrations.mjs"]);
     log("⚠ Ohne Typecheck (auch nicht im Build), Lint und Tests (--sync-host).");
-    build("Build (Sync-Host)", ROOT, { typecheck: false });
+    build("Build (Sync-Host)", ROOT);
     copyForSyncHost(ROOT);
     // (The pages' stage emptied again — its cache stays for the next build.)
     clearStage(ROOT);
     log(`Build für den Sync-Host: ${SYNC.STAGE}`);
+    await releasePort(SYNC_PORT);
     await swapSyncHost(true);
     log("✓ Sync-Host ausgerollt (die Seiten laufen weiter auf ihrem Build).");
     return;
@@ -389,7 +441,7 @@ async function main() {
   const apps = [ROOT, ...(args.has("--knowledge") ? [path.join(ROOT, "knowledge")] : [])];
   if (!processes().some((p) => p.Name === "Zeff.exe")) fail("Der Launcher (Zeff.exe) läuft nicht — ohne ihn käme der Server nach dem Build nicht wieder.");
   const syncWasLive = fs.existsSync(path.join(ROOT, SYNC.LIVE, "BUILD_ID"));
-  pauseForBuild(apps, { sync: syncWasLive && !args.has("--no-sync") });
+  await pauseForBuild(apps, { sync: syncWasLive && !args.has("--no-sync") });
   for (const app of apps) clearStage(app);
   // The mounted integrations (Chrono, Punch: git submodules under integrations/) into the generated mount files — before anything compiles.
   run("Integrationen", "node", ["scripts/integrations.mjs"]);
@@ -399,8 +451,8 @@ async function main() {
     run("Tests", "npm", ["test", "--silent"]);
   } else log("⚠ Ohne Typecheck, Lint und Tests (--skip-checks).");
   // (The types were checked just above — the build doesn't check them a second time.)
-  build("Build", ROOT, { typecheck: false });
-  if (args.has("--knowledge")) build("Build (Wissens-Server)", apps[1], { typecheck: !args.has("--skip-checks") });
+  build("Build", ROOT);
+  if (args.has("--knowledge")) build("Build (Wissens-Server)", apps[1]);
   // The sync host (once there is one, or with --sync the first time): its copy of the build, before the pages' swap moves it away.
   const hostWanted = !args.has("--no-sync") && (args.has("--sync") || syncWasLive);
   if (hostWanted) {
@@ -409,7 +461,10 @@ async function main() {
   } else if (!args.has("--no-sync")) log("Kein Sync-Host eingerichtet (erst mit --sync; der Launcher muss dafür neu gestartet sein).");
 
   // The sync host first: the pages' server, restarted next, then finds it (and hands its work over).
-  if (hostWanted) await swapSyncHost(args.has("--sync"));
+  if (hostWanted) {
+    await releasePort(SYNC_PORT);
+    await swapSyncHost(args.has("--sync"));
+  }
   const old = servers(new RegExp(`next.*start.*-p ${PORT}`));
   const knowledge = args.has("--knowledge") ? servers(/next.*start knowledge/) : [];
   log(`Neustart: ${[...old, ...knowledge].map((p) => p.ProcessId).join(", ") || "(kein Server lief)"}`);
@@ -421,6 +476,7 @@ async function main() {
     fail(`${STAGE} → ${LIVE} ging nicht, alles ist zurück (der Launcher startet den alten Build wieder): ${e?.message ?? e}`);
   }
   log(`${STAGE} → ${LIVE} getauscht (der vorige Build liegt in ${OLD}).`);
+  await releasePort(PORT);
 
   // 7. Back, from this checkout, the pages load.
   let up = false;

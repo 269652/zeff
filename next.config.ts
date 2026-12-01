@@ -2,6 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import type { NextConfig } from "next";
+import type { NextJsWebpackConfig } from "next/dist/server/config-shared";
 import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD } from "next/constants";
 import { MOVED_PAGES } from "./src/lib/moved-pages";
 
@@ -43,6 +44,17 @@ const hookRule = {
     ],
   },
   loaders: [{ loader: path.resolve("scripts/mods/hook-loader.cjs"), options: {} }],
+};
+const webpackForMods: NextJsWebpackConfig = (webpackConfig) => {
+  webpackConfig.module ??= {};
+  webpackConfig.module.rules ??= [];
+  webpackConfig.module.rules.push({
+    test: /\.[cm]?[jt]sx?$/,
+    include: /[\\/]src[\\/]/,
+    enforce: "pre",
+    use: path.resolve("scripts/mods/hook-loader.cjs"),
+  });
+  return webpackConfig;
 };
 const configFor = (modHooks: boolean): NextConfig => {
   const turbopackRules = modHooks ? { rules: { "*.ts": hookRule, "*.tsx": hookRule } } : {};
@@ -97,18 +109,15 @@ const configFor = (modHooks: boolean): NextConfig => {
     // them was compiled again for every server layer (the instrumentation, the pages, the API routes) — a quarter of the server's
     // ~2 250 modules (zod, drizzle, the mail libraries …), for nothing. The browser's bundles are untouched.
     serverExternalPackages: ["drizzle-orm", "zod", "imapflow", "mailparser", "nodemailer", "htmlparser2", "domutils", "css-select", "quickjs-emscripten-core", "@jitl/quickjs-wasmfile-release-sync", "esbuild"],
-    // Webpack is the low-memory production fallback. Keep the same Mods loader
-    // behavior as the Turbopack development/release path.
-    webpack(webpackConfig) {
-      if (!modHooks) return webpackConfig;
-      webpackConfig.module.rules.push({
-        test: /\.[cm]?[jt]sx?$/,
-        include: /[\\/]src[\\/]/,
-        enforce: "pre",
-        use: path.resolve("scripts/mods/hook-loader.cjs"),
-      });
-      return webpackConfig;
-    },
+    // Keep Webpack's own build worker enabled for normal builds. A custom
+    // webpack callback disables that worker in Next.js and makes every compiler
+    // layer accumulate in the main process. Mods use the callback only for an
+    // explicitly requested full build.
+    ...(modHooks
+      ? {
+          webpack: webpackForMods,
+        }
+      : {}),
     // Pages that moved: plain HTTP redirects (src/lib/moved-pages.ts — the proxy does the same under an account's prefix).
     redirects() {
       return Promise.resolve(MOVED_PAGES);
@@ -118,6 +127,7 @@ const configFor = (modHooks: boolean): NextConfig => {
       // This avoids several Next.js workers competing for the same limited RAM.
       cpus: 1,
       workerThreads: false,
+      webpackBuildWorker: true,
       parallelServerCompiles: false,
       parallelServerBuildTraces: false,
       // Reuse a build cache when the same checkout is built again. A production

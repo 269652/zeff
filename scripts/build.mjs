@@ -3,7 +3,8 @@ import os from "node:os";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
-const heapMb = os.totalmem() >= 8 * 1024 ** 3 ? 2048 : Math.max(1024, Math.floor(os.totalmem() / 1024 ** 2 * 0.4));
+const memoryGb = os.totalmem() / 1024 ** 3;
+const heapMb = memoryGb >= 10 ? 4096 : memoryGb >= 6 ? 3072 : Math.max(1536, Math.floor(memoryGb * 512));
 const full = process.argv.includes("--full");
 const env = {
   ...process.env,
