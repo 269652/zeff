@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
-const heapMb = os.totalmem() >= 6 * 1024 ** 3 ? 3072 : 2048;
+const heapMb = os.totalmem() >= 6 * 1024 ** 3 ? 3072 : Math.max(1024, Math.floor(os.totalmem() / 1024 ** 2 * 0.55));
 const full = process.argv.includes("--full");
 const env = {
   ...process.env,
@@ -17,7 +17,7 @@ const env = {
     : `--max-old-space-size=${heapMb}`,
 };
 
-const next = [path.join(root, "node_modules", "next", "dist", "bin", "next"), "build", ...(full ? [] : ["--webpack"])];
+const next = [path.join(root, "node_modules", "next", "dist", "bin", "next"), "build", "--webpack"];
 const result = spawnSync(process.execPath, next, {
   cwd: root,
   env,

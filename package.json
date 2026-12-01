@@ -40,7 +40,7 @@
     "autostart:uninstall": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/autostart.ps1 -Uninstall",
     "autostart:status": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/autostart.ps1 -Status",
     "knowledge:dev": "next dev knowledge -H 127.0.0.1 -p 9555",
-    "knowledge:build": "next build knowledge",
+    "knowledge:build": "next build --webpack knowledge",
     "knowledge:start": "next start knowledge -H 127.0.0.1 -p 9555",
     "launcher:build": "node scripts/dist.mjs --launcher-only",
     "dist": "node scripts/dist.mjs",

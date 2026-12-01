@@ -97,6 +97,18 @@ const configFor = (modHooks: boolean): NextConfig => {
     // them was compiled again for every server layer (the instrumentation, the pages, the API routes) — a quarter of the server's
     // ~2 250 modules (zod, drizzle, the mail libraries …), for nothing. The browser's bundles are untouched.
     serverExternalPackages: ["drizzle-orm", "zod", "imapflow", "mailparser", "nodemailer", "htmlparser2", "domutils", "css-select", "quickjs-emscripten-core", "@jitl/quickjs-wasmfile-release-sync", "esbuild"],
+    // Webpack is the low-memory production fallback. Keep the same Mods loader
+    // behavior as the Turbopack development/release path.
+    webpack(webpackConfig) {
+      if (!modHooks) return webpackConfig;
+      webpackConfig.module.rules.push({
+        test: /\.[cm]?[jt]sx?$/,
+        include: /[\\/]src[\\/]/,
+        enforce: "pre",
+        use: path.resolve("scripts/mods/hook-loader.cjs"),
+      });
+      return webpackConfig;
+    },
     // Pages that moved: plain HTTP redirects (src/lib/moved-pages.ts — the proxy does the same under an account's prefix).
     redirects() {
       return Promise.resolve(MOVED_PAGES);

@@ -204,9 +204,9 @@ async function buildApp() {
       run(process.execPath, ["--import", "tsx", "--input-type=module", "-e", 'const { getDb } = await import("@/db"); getDb();'], { cwd: app, env });
     }
     step("Building Zeff (next build)");
-    run(process.execPath, [next, "build"], { cwd: app, env });
+    run(process.execPath, [next, "build", "--webpack"], { cwd: app, env: { ...env, CIRCLE_NODE_TOTAL: "1" } });
     step("Building the knowledge server (next build knowledge)");
-    run(process.execPath, [next, "build", "knowledge"], { cwd: app, env });
+    run(process.execPath, [next, "build", "--webpack", "knowledge"], { cwd: app, env: { ...env, CIRCLE_NODE_TOTAL: "1" } });
     for (const d of [".next", path.join("knowledge", ".next")]) fs.rmSync(path.join(app, d, "cache"), { recursive: true, force: true });
     if (release) fs.rmSync(path.dirname(buildDb), { recursive: true, force: true });
   }

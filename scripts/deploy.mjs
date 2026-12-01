@@ -220,7 +220,12 @@ function build(label, app, { typecheck = true } = {}) {
   const before = fs.existsSync(envFile) ? fs.readFileSync(envFile, "utf8") : null;
   const db = app === ROOT ? buildDatabase() : null;
   // (Without the checks: without the build's own type check too — next.config.ts, ZEFF_SKIP_TYPECHECK.)
-  const status = exec(label, "npx", ["next", "build", ...(app === ROOT ? [] : [path.relative(ROOT, app)])], { ZEFF_DIST_DIR: STAGE, ...(typecheck ? {} : { ZEFF_SKIP_TYPECHECK: "1" }), ...(db ? { DATABASE_PATH: db } : {}) });
+  const status = exec(label, "npx", ["next", "build", "--webpack", ...(app === ROOT ? [] : [path.relative(ROOT, app)])], {
+    ZEFF_DIST_DIR: STAGE,
+    CIRCLE_NODE_TOTAL: "1",
+    ...(typecheck ? {} : { ZEFF_SKIP_TYPECHECK: "1" }),
+    ...(db ? { DATABASE_PATH: db } : {}),
+  });
   if (db) fs.rmSync(path.dirname(db), { recursive: true, force: true });
   if (before !== null && fs.readFileSync(envFile, "utf8") !== before) fs.writeFileSync(envFile, before);
   if (status !== 0) fail(`${label} fehlgeschlagen (exit ${status}).`);

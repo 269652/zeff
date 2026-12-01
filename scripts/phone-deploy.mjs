@@ -67,9 +67,9 @@ if (!noBuild) {
   step("next build → .next-build (low priority — takes a while)");
   const t0 = Date.now();
   await new Promise((resolve, reject) => {
-    const p = spawn(process.execPath, [path.join(WT, "node_modules", "next", "dist", "bin", "next"), "build"], {
+    const p = spawn(process.execPath, [path.join(WT, "node_modules", "next", "dist", "bin", "next"), "build", "--webpack"], {
       cwd: WT,
-      env: { ...process.env, ZEFF_DIST_DIR: ".next-build", NEXT_TELEMETRY_DISABLED: "1", NODE_OPTIONS: "--max-old-space-size=6144" },
+      env: { ...process.env, ZEFF_DIST_DIR: ".next-build", NEXT_TELEMETRY_DISABLED: "1", CIRCLE_NODE_TOTAL: "1", NODE_OPTIONS: "--max-old-space-size=6144" },
       stdio: "inherit",
     });
     try {
