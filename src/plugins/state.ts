@@ -95,7 +95,8 @@ function chosen(): Map<PluginId, boolean> {
 export function stepTakenByPort(key: string): boolean {
   const port = STEPS_TAKEN_BY_PORT[key];
   if (!port || safeMode()) return false;
-  return getDb().select().from(schema.plugins).all().some((r) => r.id === `x:${port}` && r.installed);
+  const row = getDb().select({ installed: schema.plugins.installed }).from(schema.plugins).where(eq(schema.plugins.id, `x:${port}`)).get();
+  return row?.installed ?? false;
 }
 
 /** A built-in there only through its port (PROVIDED_BY): its own sync steps don't run — the port's flow does. */

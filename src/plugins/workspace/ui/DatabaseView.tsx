@@ -2,6 +2,7 @@
 
 import { Composer } from "./form-composer";
 import { LoadingScreen } from "@/components/LoadingScreen";
+import dynamic from "next/dynamic";
 import { FocusExit } from "@/components/FocusToggle";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -20,7 +21,6 @@ import { offersEntryForm } from "../form-spec";
 import { RecurringDialog } from "./recurring";
 import { ProtectDialog } from "./protect";
 import { TimelineView } from "./timeline";
-import { ChartView } from "./view-chart";
 import { TodoView } from "./todo-view";
 import { CardEditor } from "./card-editor";
 import { FilterEditor, PropertiesMenu, SchemaModal, SortEditor } from "./db-menus";
@@ -47,6 +47,8 @@ import { ListView } from "./database/list-view";
 import { CalendarView } from "./database/calendar-view";
 import { TicketPickBar, useForMe, useTicketPick } from "@/plugins/jira-lage/TicketPick";
 import { decodePick, pickedIds, type PickCriteria } from "@/plugins/jira-lage/pick";
+
+const ChartView = dynamic(() => import("./view-chart").then((m) => m.ChartView));
 
 const noSubscribe = () => () => {};
 

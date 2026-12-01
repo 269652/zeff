@@ -1,20 +1,25 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import { archiveFlowAction, createFlowAction, flowSecretsAction, listFlowsAction, pendingAsksAction, setFlowSecretAction } from "@/plugins/workspace/actions";
 import { AskForm } from "@/plugins/workspace/ui/flow-asks";
 import { STARTERS } from "../starters";
-import { FlowEditor } from "./FlowEditor";
-import { LifecycleEditor } from "./LifecycleEditor";
-import { Lambdas } from "./Lambdas";
-import { Capabilities } from "./Capabilities";
 import { BlockNav, BlockPane, useBlockList, type BlockOpen } from "./Blocks";
 import { NewAutomation } from "./Automations";
-import { DetailEditor, NewApp, ScreenEditor, type ScreenDb } from "./Screens";
+import type { ScreenDb } from "./Screens";
 import { studioScreensAction } from "../server-actions";
+
+const FlowEditor = dynamic(() => import("./FlowEditor").then((m) => m.FlowEditor));
+const LifecycleEditor = dynamic(() => import("./LifecycleEditor").then((m) => m.LifecycleEditor));
+const Lambdas = dynamic(() => import("./Lambdas").then((m) => m.Lambdas));
+const Capabilities = dynamic(() => import("./Capabilities").then((m) => m.Capabilities));
+const ScreenEditor = dynamic(() => import("./Screens").then((m) => m.ScreenEditor));
+const DetailEditor = dynamic(() => import("./Screens").then((m) => m.DetailEditor));
+const NewApp = dynamic(() => import("./Screens").then((m) => m.NewApp));
 
 /**
  * The Studio: the flows on the left (by the page they belong to — an app's under its app), what waits for your approval, the

@@ -19,36 +19,34 @@ import localFont from "next/font/local";
 import { SiteHeader, type MenuGroup, type MenuLink } from "@/components/SiteHeader";
 import { BadgeLookProvider } from "@/components/BadgeLookProvider";
 import { getBadgeLook } from "@/lib/badges/look-store";
-import { PLUGINS } from "@/plugins/catalog";
+import { PLUGINS, type PluginId } from "@/plugins/catalog";
 import { settingsAreas, settingsSections } from "@/lib/settings-areas";
 import { catalogText } from "@/plugins/catalog-text";
 import { installedPlugins } from "@/plugins/state";
-import { allApps, appTabs, getMenuPrefs } from "@/plugins/tabs";
+import { allApps, getMenuPrefs } from "@/plugins/tabs";
 import { inOrder } from "@/lib/layout-shared";
 import { tabsWithMenu } from "@/plugins/tab-menus";
 import { currentAccount, isDemoAccount, listAccounts } from "@/db/accounts";
 
 /** Settings in the menu: its overview, then the areas the Settings hub lists — named alike (lib/settings-areas.ts). */
-const settingsGroup = (): MenuGroup => {
+const settingsGroup = (on: Set<PluginId>): MenuGroup => {
   const items: MenuLink[] = [
     { href: "/settings", label: t("Overview"), hint: t("Every settings area in one place") },
-    ...settingsAreas()
+    ...settingsAreas(on)
       .filter((g) => g.menu)
       .flatMap((g) => g.areas.map((a) => ({ href: a.href, label: a.label, hint: a.what }))),
   ];
   return { id: "settings", name: t("Settings"), items };
 };
 /** The settings pages' sections, for the search (each with its page's name). */
-const searchSections = () => settingsSections().map((a) => ({ href: a.href, label: a.label, hint: a.what }));
+const searchSections = (on: Set<PluginId>) => settingsSections(on).map((a) => ({ href: a.href, label: a.label, hint: a.what }));
 /** The installed plugins' menu entries: each plugin's pages and its settings page, under its name (its apps are under "Apps"). */
-const pluginGroups = (): MenuGroup[] => {
-  const on = installedPlugins();
-  const settingsHrefs = new Set(settingsGroup().items.map((i) => i.href));
-  const appHrefs = new Set(allApps().map((a) => a.href));
+const pluginGroups = (on: Set<PluginId>, settings: MenuGroup, apps: ReturnType<typeof allApps>, order: string[]): MenuGroup[] => {
+  const settingsHrefs = new Set(settings.items.map((i) => i.href));
+  const appHrefs = new Set(apps.map((a) => a.href));
   // Zeiterfassung's pages (Jobs, Projects …) first, then connectors and time-sheet systems, the applications' pages (Repos) after.
   const rank = { connector: 1, timesheet: 2, ai: 3, app: 4, system: 5, language: 6 } as const;
   const seen = new Set<string>();
-  const { order } = getMenuPrefs();
   // Language bundles aren't menu entries: the language is chosen in Settings.
   const groups = PLUGINS.filter((p) => on.has(p.id) && p.category !== "language")
     .sort((a, b) => (a.id === "zeiterfassung" ? 0 : rank[a.category]) - (b.id === "zeiterfassung" ? 0 : rank[b.category]))
@@ -64,11 +62,11 @@ const pluginGroups = (): MenuGroup[] => {
   return inOrder(groups, (g) => `group:${g.id}`, order);
 };
 /** The header's tabs — those whose plugin gives a dropdown (Kanban's boards) as split buttons. */
-const headerTabs = () => {
+const headerTabs = (apps: ReturnType<typeof allApps>) => {
   const withMenu = tabsWithMenu();
   // (A tab whose screens are now a Workspace page — Todos, Code — stays lit on that page, as it was on its old address.)
   const appPage: Record<string, number | null> = { "/todos": todosApp(), "/work": workCodePage(), "/": reportPageKnown(), "/month": reportPageKnown() };
-  return appTabs().map((tab) => {
+  return apps.filter((a) => a.place === "header").map((tab) => {
     const page = appPage[tab.href];
     const also = page ? [...(tab.also ?? []), `/workspace/${page}`] : tab.also;
     return { href: tab.href, label: tab.label, short: tab.short, also, menu: withMenu.has(tab.href) };
@@ -77,8 +75,8 @@ const headerTabs = () => {
 /** The pages the setup assistant leads to: its steps, the plugins' settings, sign-ins, syncs, accounts. */
 const setupPages = () => ["/setup", "/settings/connections", "/plugins", "/accounts", "/preferences", ...PLUGINS.flatMap((p) => (p.settings ? [p.settings.href.split(/[?#]/)[0]] : []))];
 /** The account you're in and the others — only with the Accounts plugin. */
-const headerAccount = () => {
-  if (!installedPlugins().has("accounts")) return undefined;
+const headerAccount = (on: Set<PluginId>) => {
+  if (!on.has("accounts")) return undefined;
   const chip = (a: { id: string; name: string; color: string; host?: string; slug?: string }) => ({ id: a.id, name: a.name, color: a.color, prefix: prefixOf(a), ...(a.host ? { host: a.host } : {}) });
   return { current: chip(currentAccount()), list: listAccounts().map(chip) };
 };
@@ -122,15 +120,25 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const setupPending = !getAppSettings().setupDoneAt;
   // The account's language (Settings): the page's, and the browser's for its own components.
   const lang = applyLanguage();
-  // What needs you: sign-ins as a bar, a waiting Work session as a dot on its tab.
-  const attention = setupPending ? [] : await listAttention();
+  const on = installedPlugins();
+  // These independent reads otherwise form a small request-time waterfall.
+  const [attention, requestHeaders, pluginStrings, peopleIndex, personHrefs] = await Promise.all([
+    setupPending ? Promise.resolve([]) : listAttention(),
+    headers(),
+    import("@/lib/i18n/plugin-strings"),
+    on.has("people") ? import("@/plugins/people/store").then((m) => m.peopleIndex()) : Promise.resolve([]),
+    on.has("people") && on.has("workspace") ? import("@/plugins/workspace/people-database").then((m) => m.personHrefs()) : Promise.resolve({}),
+  ]);
   // The account's route ("/privat", "" for the first account — the proxy's header): the browser keeps it (account-nav-script).
-  const prefix = (await headers()).get(PREFIX_HEADER) ?? "";
+  const prefix = requestHeaders.get(PREFIX_HEADER) ?? "";
   // The mods that are on (docs/mods.md): loaded on the server (again when one changed), and what the page brings of them.
   const mods = modsForPage();
   // The plugins' own texts in this language (contributes.locales): a script of their own, cached for good (its address has their version).
-  const { pluginStringsVersion } = await import("@/lib/i18n/plugin-strings");
-  const stringsVersion = lang === "en" ? "" : pluginStringsVersion(lang);
+  const stringsVersion = lang === "en" ? "" : pluginStrings.pluginStringsVersion(lang);
+  const menu = getMenuPrefs();
+  const apps = allApps(on, menu);
+  const settings = settingsGroup(on);
+  const sections = searchSections(on);
   return (
     <html
       lang={lang}
@@ -163,26 +171,26 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             activityIds={activityNewsIds()}
             todoBadge={getTodoBadge()}
             waiting={attention.flatMap((a) => (a.kind === "question" && a.href?.startsWith("/work") ? [{ href: "/work", title: a.title }] : []))}
-            apps={allApps().map((a) => ({ href: a.href, label: a.label, hint: a.hint, place: a.place }))}
-            pluginGroups={pluginGroups()}
-            settingsGroup={settingsGroup()}
-            settingsSections={searchSections()}
-            hidden={getMenuPrefs().hidden}
-            order={getMenuPrefs().order}
-            tabs={headerTabs()}
-            account={headerAccount()}
+            apps={apps.map((a) => ({ href: a.href, label: a.label, hint: a.hint, place: a.place }))}
+            pluginGroups={pluginGroups(on, settings, apps, menu.order)}
+            settingsGroup={settings}
+            settingsSections={sections}
+            hidden={menu.hidden}
+            order={menu.order}
+            tabs={headerTabs(apps)}
+            account={headerAccount(on)}
             bare={setupPending}
-            backupMenu={installedPlugins().has("backup")}
+            backupMenu={on.has("backup")}
           />
           {isDemoAccount() && <DemoBar />}
           <SafeModeBar />
           {!setupPending && <AttentionBar items={attention} />}
           <MainArea>
-            <PluginFlagsProvider installed={[...installedPlugins()]} off={getTodoDisplayOff()} grants={setupPending ? [] : googleGrants()}>
+            <PluginFlagsProvider installed={[...on]} off={getTodoDisplayOff()} grants={setupPending ? [] : googleGrants()}>
               <AgentInstructionsProvider templates={getWorkSettings().agentInstructions}>
-                <SetupGate pending={setupPending} allowed={setupPages()} account={installedPlugins().has("accounts") ? currentAccount().name : undefined}>
+                <SetupGate pending={setupPending} allowed={setupPages()} account={on.has("accounts") ? currentAccount().name : undefined}>
                   {/* People named in texts (todos) as links with hover cards — with the People plugin. */}
-                  <PeopleProvider index={installedPlugins().has("people") ? await (await import("@/plugins/people/store")).peopleIndex() : []} hrefs={installedPlugins().has("people") && installedPlugins().has("workspace") ? (await import("@/plugins/workspace/people-database")).personHrefs() : {}}>
+                  <PeopleProvider index={peopleIndex} hrefs={personHrefs}>
                     {children}
                   </PeopleProvider>
                 </SetupGate>
@@ -195,7 +203,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           <Toaster />
           <StalePageGuard />
           {/* What flows ask you (a check-in, an approval): a card on every page. */}
-          {!setupPending && installedPlugins().has("workspace") && <FlowAsks />}
+          {!setupPending && on.has("workspace") && <FlowAsks />}
           {/* A newer version of a plugin in its repository: the note with Update / Later (and the merge when both sides changed). */}
           </BadgeLookProvider>
         </I18nProvider>

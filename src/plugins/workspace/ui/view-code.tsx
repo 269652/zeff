@@ -1,6 +1,7 @@
 "use client";
 
 import { confirmAction } from "@/components/confirm";
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
@@ -8,10 +9,14 @@ import type { View } from "../model";
 import type { ViewAppMeta } from "../view-apps";
 import { viewTemplateAiAction, type ViewChatTurn } from "../view-template-actions";
 import { viewReference, type TplError } from "../view-template";
-import { TemplateEditor } from "./template-editor";
 import { ViewBuilder } from "./view-builder";
 import { useBlockDefs } from "./use-blocks";
 import { templateToTree, treeToTemplate } from "../view-tree";
+
+const TemplateEditor = dynamic(() => import("./template-editor").then((m) => m.TemplateEditor), {
+  ssr: false,
+  loading: () => <div className="h-72 animate-pulse rounded-lg bg-zinc-100 dark:bg-zinc-800" />,
+});
 
 /**
  * A view's template as code (the view drawn from it shows below, live): written by hand — with its errors by line and the language's
@@ -27,8 +32,6 @@ export function ViewCode({ view, dbId, meta, draft, setDraft, errors, onSave, on
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<"code" | "visual">("visual");
   const changed = draft !== (view.template ?? meta.defaultTemplate(t));
-  const lines = draft.split("\n").length;
-
 
   const send = async () => {
     const request = ask.trim();

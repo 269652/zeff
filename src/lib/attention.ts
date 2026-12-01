@@ -163,13 +163,12 @@ export async function listAttention(): Promise<Attention[]> {
   // Only the todos that wait for an answer, from their own columns: every page asks (the header),
   // so this must not build the whole todo view (links, sources …) for every open todo.
   const { getDb, schema } = await import("@/db");
-  const { and, eq, isNotNull } = await import("drizzle-orm");
+  const { and, eq, isNotNull, ne } = await import("drizzle-orm");
   const questions = getDb()
     .select({ id: schema.todos.id, needsInput: schema.todos.needsInput, updatedAt: schema.todos.updatedAt })
     .from(schema.todos)
-    .where(and(eq(schema.todos.status, "open"), isNotNull(schema.todos.needsInput)))
+    .where(and(eq(schema.todos.status, "open"), isNotNull(schema.todos.needsInput), ne(schema.todos.needsInput, "")))
     .all()
-    .filter((todo) => todo.needsInput)
     .map((todo): Attention => ({
       key: `question:${todo.id}`,
       kind: "question",
@@ -191,10 +190,11 @@ export async function listAttention(): Promise<Attention[]> {
   // Live Claude sessions: what they ask (a permission, a plan, a question), and a finished turn waiting for your next message.
   // Live sessions (any provider's): what they ask, and a finished turn waiting for your next message.
   const { liveDrivers, askTitle } = await import("@/lib/work/live-driver");
-  const claude = liveDrivers().flatMap((d) => d.runIds()).flatMap((runId): Attention[] => {
-    const v = liveDrivers()
-      .find((d) => d.runIds().includes(runId))
-      ?.view(runId);
+  const drivers = liveDrivers();
+  const runDrivers = new Map<number, (typeof drivers)[number]>();
+  for (const driver of drivers) for (const runId of driver.runIds()) if (!runDrivers.has(runId)) runDrivers.set(runId, driver);
+  const claude = [...runDrivers].flatMap(([runId, driver]): Attention[] => {
+    const v = driver.view(runId);
     if (!v) return [];
     const ask = v.session.asks[0];
     if (ask) return [{ key: `claude-ask:${runId}:${ask.requestId}`, kind: "question", title: `${workRef(runId)} asks you`, body: `${askTitle(ask, t)}${v.live.permission?.detail ? ` — ${v.live.permission.detail}` : ""}`, at: ask.at, href: `/work?run=${runId}` }];

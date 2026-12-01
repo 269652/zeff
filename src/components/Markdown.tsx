@@ -1,8 +1,10 @@
 import { Fragment } from "react";
+import dynamic from "next/dynamic";
 import { parseMarkdown, type MdBlock, type MdInline } from "@/lib/markdown";
 import { useT } from "@/components/I18nProvider";
 import type { T } from "@/lib/i18n/shared";
-import { MathTex } from "@/components/MathTex";
+
+const MathTex = dynamic(() => import("@/components/MathTex").then((m) => m.MathTex));
 
 /**
  * A context message's Markdown as elements (no raw HTML, so pasted content can't run

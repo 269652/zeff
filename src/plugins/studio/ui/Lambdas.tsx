@@ -1,10 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import { createLambdaAction, lambdasAction } from "../server-actions";
-import { LambdaIDE } from "./LambdaIDE";
+
+const LambdaIDE = dynamic(() => import("./LambdaIDE").then((m) => m.LambdaIDE), {
+  ssr: false,
+  loading: () => <div className="h-96 animate-pulse rounded-lg bg-zinc-100 dark:bg-zinc-800" />,
+});
 
 /**
  * The lambdas: Zeff's own (the lookups' sources — TMDB, Wikipedia, Open Library, Google, the web search) and yours, each a Node.js

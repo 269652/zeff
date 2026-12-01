@@ -172,7 +172,13 @@ export function removeAccount(id: number, kind: "jira", value: string): void {
 /** Who has this account (e.g. the Jira user "thobecke1"). */
 export function personByAccount(kind: "jira", value: string): Person | null {
   const v = value.trim().toLowerCase();
-  return listPeople().find((p) => p.accounts.some((a) => a.kind === kind && a.value.toLowerCase() === v)) ?? null;
+  if (!v) return null;
+  const row = db()
+    .prepare(
+      "select p.* from people p where exists (select 1 from json_each(p.accounts) a where json_extract(a.value, '$.kind') = ? and lower(json_extract(a.value, '$.value')) = ?) order by p.starred desc, p.name collate nocase limit 1",
+    )
+    .get(kind, v) as PRow | undefined;
+  return row ? toPerson(row) : null;
 }
 
 /** Run on the claims/links tables when they exist (graph.ts makes them when first needed). */

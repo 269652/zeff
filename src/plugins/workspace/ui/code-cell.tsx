@@ -1,12 +1,12 @@
 "use client";
 
-import Editor, { type Monaco, type OnMount } from "@monaco-editor/react";
+import type { Monaco, OnMount } from "@monaco-editor/react";
+import dynamic from "next/dynamic";
 import { mergeAttributes, Node, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { answerPermissionAction, writeCodeAction, interruptCellAction, kernelCompleteAction, kernelVariablesAction, notebookStatusAction, readCellAction, restartKernelAction, runCellAction } from "@/plugins/notebook/server-actions";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { darkPage, setupMonaco } from "@/components/monaco";
 import type { NbOutput } from "@/plugins/notebook/outputs";
 import { GripBar } from "./app-nodes";
 import { CellOutputs } from "./code-output";
@@ -14,6 +14,15 @@ import { COMPLETIONS, type CompleteItem } from "./code-complete";
 import { Inline } from "./inline-edit";
 import { giveName, usePage } from "./pipe-nodes";
 import { Dropdown, MenuItem } from "./kit";
+
+const Editor = dynamic(async () => {
+  const [editor, config] = await Promise.all([import("@monaco-editor/react"), import("@/components/monaco")]);
+  config.setupMonaco();
+  return editor.default;
+}, {
+  ssr: false,
+  loading: () => <div className="h-14 animate-pulse bg-zinc-100 dark:bg-zinc-800" />,
+});
 
 /**
  * A code cell in a page (codeCell): the language chosen per block — those of the installed Notebook plugins that can run here
@@ -184,13 +193,12 @@ function CodeCellView({ node, updateAttributes, editor, extension, getPos, delet
     inputsRef.current = parseInputs(node.attrs.inputs);
   });
   const [height, setHeight] = useState(60);
-  const [dark] = useState(() => darkPage());
+  const [dark] = useState(() => typeof document !== "undefined" && document.documentElement.classList.contains("dark"));
   const srcRef = useRef(src);
   const langRef = useRef(language);
   const busyRef = useRef(false);
 
   useEffect(() => {
-    setupMonaco();
     void loadStatus().then(setStatus);
   }, []);
   // (What was written from outside — undo, the AI — shows unless it is being typed.)
@@ -517,7 +525,6 @@ function CodeCellView({ node, updateAttributes, editor, extension, getPos, delet
             setSrc(v ?? "");
           }}
           options={{ readOnly: !editable, fontSize: 13, minimap: { enabled: false }, lineNumbers: "off", glyphMargin: false, folding: false, scrollBeyondLastLine: false, automaticLayout: true, wordWrap: "on", tabSize: 4, renderLineHighlight: "none", overviewRulerLanes: 0, hideCursorInOverviewRuler: true, scrollbar: { vertical: "hidden", alwaysConsumeMouseWheel: false }, padding: { top: 6, bottom: 6 }, fixedOverflowWidgets: true }}
-          loading={<p className="p-3 text-sm text-zinc-500">{t("Loading the editor …")}</p>}
         />
       </div>
       {blocked && editable && <p className="border-t border-zinc-200 px-3 py-1.5 text-xs text-amber-700 dark:border-zinc-700 dark:text-amber-300">{blocked}</p>}

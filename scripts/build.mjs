@@ -17,7 +17,8 @@ const env = {
     : `--max-old-space-size=${heapMb}`,
 };
 
-const result = spawnSync(process.execPath, [path.join(root, "node_modules", "next", "dist", "bin", "next"), "build"], {
+const next = [path.join(root, "node_modules", "next", "dist", "bin", "next"), "build", ...(full ? [] : ["--webpack"])];
+const result = spawnSync(process.execPath, next, {
   cwd: root,
   env,
   stdio: "inherit",

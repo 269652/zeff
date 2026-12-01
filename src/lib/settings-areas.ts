@@ -2,6 +2,7 @@ import { t } from "@/lib/i18n/server";
 import { PLUGINS } from "@/plugins/catalog";
 import { catalogText } from "@/plugins/catalog-text";
 import { installedPlugins } from "@/plugins/state";
+import type { PluginId } from "@/plugins/catalog";
 
 /** A settings area: its page (or a section of one), its name, what is set there. */
 export type SettingsArea = { href: string; label: string; what: string };
@@ -14,8 +15,7 @@ const path = (href: string) => href.split("#")[0];
  * A plugin's settings that are a section of a page listed already (LLM → AI, Gmail and Google Drive → Connections) aren't listed
  * again; Code's settings (a section of the time-tracking settings) are an area of their own.
  */
-export function settingsAreas(): SettingsAreaGroup[] {
-  const on = installedPlugins();
+export function settingsAreas(on: Set<PluginId> = installedPlugins()): SettingsAreaGroup[] {
   const general: SettingsArea[] = [
     { href: "/preferences", label: t("General"), what: t("Language, parallel work, security key, lock") },
     { href: "/settings/about", label: t("About me"), what: t("What Zeff and its AI should know about you") },
@@ -60,8 +60,7 @@ export function settingsAreas(): SettingsAreaGroup[] {
  * The sections of the settings pages (each page's table of contents), for the search: "Lock", "Gmail accounts", "Weekly hours"
  * find their place — each with its page's name. Only what is there (a plugin's section with its plugin installed).
  */
-export function settingsSections(): SettingsArea[] {
-  const on = installedPlugins();
+export function settingsSections(on: Set<PluginId> = installedPlugins()): SettingsArea[] {
   const general = t("General");
   const ai = t("AI");
   const conn = t("Connections");

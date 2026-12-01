@@ -5,6 +5,7 @@ import { PLUGINS } from "./catalog";
 import { catalogText } from "./catalog-text";
 import { installedPlugins } from "./state";
 import { enabledPlugins } from "@/lib/ext/registry";
+import type { PluginId } from "./catalog";
 
 /** The applications' default order: the four tabs — Today and Todos (the Todos plugin), Workspace, Code —, then the menu's apps (Report, Chat, Mail …). */
 const TAB_ORDER = ["todos", "workspace", "work", "weekly-report", "monthly-report", "knowledge"];
@@ -21,10 +22,8 @@ export const setMenuPrefs = (patch: Partial<MenuPrefs>) => setPref("menu", { ...
  * menu's "Apps" by default) — each where the menu's settings put it. Their words (label, short,
  * hint, plugin name) in the account's language.
  */
-export function allApps(): AppView[] {
-  const on = installedPlugins();
+export function allApps(on: Set<PluginId> = installedPlugins(), prefs = getMenuPrefs()): AppView[] {
   const tr = (s: string) => catalogText(t, s);
-  const prefs = getMenuPrefs();
   const rank = (id: string) => (TAB_ORDER.includes(id) ? TAB_ORDER.indexOf(id) : TAB_ORDER.length);
   const plugins = PLUGINS.filter((p) => on.has(p.id)).sort((a, b) => rank(a.id) - rank(b.id));
   // External plugins (src/lib/ext) bring apps the same way: a panel of theirs opened as a page.
