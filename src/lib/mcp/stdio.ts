@@ -22,6 +22,8 @@ export type McpStdioConfig = {
   label?: string;
   /** What to add when the program isn't installed (default: say so, give its full path). */
   notFoundHint?: (command: string) => string;
+  /** Each line it writes to stderr, as it comes (a driver's step log into the server's log). */
+  onStderrLine?: (line: string) => void;
 };
 
 type JsonRpcResponse = {
@@ -82,7 +84,8 @@ export function runStdioSession<T>(
     // The sync it's part of stopped: the driver with it.
     const stopListening = onAbort(() => fail(ABORTED));
     const timer = setTimeout(
-      () => fail(`${t("{label} timed out after {ms}ms.", { label, ms: timeoutMs })}${stderr ? ` stderr: ${stderr.slice(0, 400)}` : ""}`),
+      // (the END of what it said: where it was when the time ran out)
+      () => fail(`${t("{label} timed out after {ms}ms.", { label, ms: timeoutMs })}${stderr ? ` stderr: …${stderr.slice(-600)}` : ""}`),
       timeoutMs,
     );
 
@@ -90,8 +93,16 @@ export function runStdioSession<T>(
     // The driver gone mid-session (crashed, not on PATH): writing to it fails here — not as an
     // uncaught EPIPE that takes the server down.
     child.stdin.on("error", (e) => fail(`${t("{label}: its input closed ({error}).", { label, error: e.message })}${stderr ? ` stderr: ${stderr.slice(0, 400)}` : ""}`));
+    let partial = "";
     child.stderr.on("data", (d) => {
-      stderr += d.toString();
+      const s = d.toString();
+      // (kept bounded: a long run's step log — the last 20 000 characters)
+      stderr = (stderr + s).slice(-20000);
+      if (config.onStderrLine) {
+        const lines = (partial + s).split(/\r?\n/);
+        partial = lines.pop() ?? "";
+        for (const l of lines) if (l.trim()) config.onStderrLine(l);
+      }
     });
     child.stdout.on("data", (d) => {
       buffer += d.toString();

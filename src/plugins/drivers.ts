@@ -59,5 +59,6 @@ export async function runDriver<T>(id: DriverId, label: string, body: (call: Dri
     });
   }
   const { runStdioSession } = await import("@/lib/mcp/stdio");
-  return runStdioSession({ command: process.execPath, args: [driverPath(id)], env: { ...automationEnv(), ...extraEnv }, label }, body, timeoutMs);
+  // (what it says on stderr — its step log — into the server's log as it goes: where a run that hangs is)
+  return runStdioSession({ command: process.execPath, args: [driverPath(id)], env: { ...automationEnv(), ...extraEnv }, label, onStderrLine: (line) => console.log(`[${id}] ${line.slice(0, 400)}`) }, body, timeoutMs);
 }
