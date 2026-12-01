@@ -117,7 +117,6 @@ const configFor = (modHooks: boolean): NextConfig => {
       // Low-memory machines should compile pages and server layers one at a time.
       // This avoids several Next.js workers competing for the same limited RAM.
       cpus: 1,
-      memoryBasedWorkersCount: true,
       workerThreads: false,
       parallelServerCompiles: false,
       parallelServerBuildTraces: false,

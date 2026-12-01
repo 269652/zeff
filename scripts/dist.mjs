@@ -192,7 +192,7 @@ async function buildApp() {
   } else {
     const next = path.join(app, "node_modules", "next", "dist", "bin", "next");
     // Turbopack's root: the copy itself (its node_modules are real folders) — not next.config's fallback, the home folder.
-    const env = { ...process.env, NEXT_TELEMETRY_DISABLED: "1", ...(release ? { ZEFF_TURBOPACK_ROOT: app } : {}) };
+    const env = { ...process.env, NEXT_TELEMETRY_DISABLED: "1", CIRCLE_NODE_TOTAL: "1", UV_THREADPOOL_SIZE: "1", NODE_OPTIONS: "--max-old-space-size=2048", ...(release ? { ZEFF_TURBOPACK_ROOT: app } : {}) };
     // The integrations' mount files (src/lib/integrations/mounted-*.ts) are generated, not committed: written for what
     // the copy has under integrations/ — a release has none (submodules aren't in a commit), so they come out empty.
     run(process.execPath, [path.join(app, "scripts", "integrations.mjs")], { cwd: app, env });

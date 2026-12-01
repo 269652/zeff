@@ -7,15 +7,14 @@
  *      work runs on the launcher's work host don't count: they outlive the restart; nor do an
  *      agent's runs (an outside session through the MCP: nothing of it lives in the server)
  *   3. typecheck, lint (errors), tests (npm test)
- *   4. next build (+ the knowledge server's with --knowledge) — into .next-build, while the
- *      server keeps serving .next undisturbed
- *   5. again: nothing running (a run started meanwhile: wait for it)
- *   6. restart through the launcher (it must be running: it brings the server back), the new
+ *   4. the old servers are paused, freeing several GB: the launcher won't restart them while
+ *      next build (+ the knowledge server's with --knowledge) writes .next-build
+ *   5. restart through the launcher (it must be running: it brings the server back), the new
  *      build swapped into .next while the server is down (scripts/swap-dist.mjs)
  *      A work session may deploy: its own run (ZEFF_WORK_RUN) isn't waited for, and its worker lives
  *      on the launcher's work host, not under the server that is restarted. A session started
  *      by the server itself (no host) would be killed with it: refused.
- *   7. the server checked: running from this checkout, the main pages load
+ *   6. the server checked: running from this checkout, the main pages load
  *   The sync host (second server from the same code, from its own build folder .next-sync) is restarted only
  *   when it has nothing to do — a sync or a briefing running there doesn't block the deploy of the pages and
  *   isn't cut off by it. Busy: its new build waits in .next-sync-build (`--sync-only` takes it over later).
@@ -190,6 +189,41 @@ function run(label, cmd, cmdArgs) {
   if (status !== 0) fail(`${label} fehlgeschlagen (exit ${status}).`);
 }
 
+let pausedMarkers = [];
+function resumeOldBuilds() {
+  for (const [held, marker] of pausedMarkers) {
+    if (fs.existsSync(held) && !fs.existsSync(marker)) fs.renameSync(held, marker);
+  }
+  pausedMarkers = [];
+}
+process.on("exit", resumeOldBuilds);
+
+/**
+ * Stop the old servers before a production build. Building beside the live development
+ * server made two full module graphs resident at once on Windows and pushed the machine
+ * into paging. The missing BUILD_ID keeps the launcher from bringing them back until the
+ * new build is swapped in; if anything fails, the exit hook restores the old markers.
+ */
+function pauseForBuild(apps, { sync = false } = {}) {
+  const liveBuilds = apps.map((app) => path.join(app, LIVE, "BUILD_ID"));
+  if (sync) liveBuilds.push(path.join(ROOT, SYNC.LIVE, "BUILD_ID"));
+  for (const marker of liveBuilds) {
+    if (!fs.existsSync(marker)) continue;
+    const held = `${marker}.build-paused`;
+    fs.rmSync(held, { force: true });
+    fs.renameSync(marker, held);
+    pausedMarkers.push([held, marker]);
+  }
+  const old = [
+    ...servers(new RegExp(`next.*start.*-p ${PORT}`)),
+    ...apps.filter((app) => app !== ROOT).flatMap(() => servers(/next.*start knowledge/)),
+    ...(sync ? servers(new RegExp(`next.*start.*-p ${SYNC_PORT}`)) : []),
+  ];
+  const unique = [...new Map(old.map((p) => [p.ProcessId, p])).values()];
+  if (unique.length) log(`Für den Build gestoppt: ${unique.map((p) => p.ProcessId).join(", ")}`);
+  for (const p of unique) spawnSync("taskkill", ["/PID", String(p.ProcessId), "/T", "/F"], { stdio: "ignore" });
+}
+
 /**
  * 4. next build into <app>/.next-build (ZEFF_DIST_DIR, next.config.ts). It points next-env.d.ts
  * at .next-build/types — put back as it was, for tsc and next dev. tsconfig.json lists
@@ -223,6 +257,8 @@ function build(label, app, { typecheck = true } = {}) {
   const status = exec(label, "npx", ["next", "build", "--webpack", ...(app === ROOT ? [] : [path.relative(ROOT, app)])], {
     ZEFF_DIST_DIR: STAGE,
     CIRCLE_NODE_TOTAL: "1",
+    UV_THREADPOOL_SIZE: "1",
+    NODE_OPTIONS: "--max-old-space-size=2048",
     ...(typecheck ? {} : { ZEFF_SKIP_TYPECHECK: "1" }),
     ...(db ? { DATABASE_PATH: db } : {}),
   });
@@ -335,6 +371,8 @@ async function main() {
   // Only the sync host: a build for it (no checks), taken over once it is idle — the pages' server isn't touched.
   if (args.has("--sync-host")) {
     if (!fs.existsSync(path.join(ROOT, SYNC.LIVE, "BUILD_ID"))) fail(`Es gibt noch keinen Sync-Host (${SYNC.LIVE} fehlt) — einmal: npm run deploy -- --sync`);
+    if (!processes().some((p) => p.Name === "Zeff.exe")) fail("Der Launcher (Zeff.exe) läuft nicht — ohne ihn käme der Sync-Host nach dem Build nicht wieder.");
+    pauseForBuild([], { sync: true });
     clearStage(ROOT);
     run("Integrationen", "node", ["scripts/integrations.mjs"]);
     log("⚠ Ohne Typecheck (auch nicht im Build), Lint und Tests (--sync-host).");
@@ -349,6 +387,9 @@ async function main() {
   }
   await waitIdle("before");
   const apps = [ROOT, ...(args.has("--knowledge") ? [path.join(ROOT, "knowledge")] : [])];
+  if (!processes().some((p) => p.Name === "Zeff.exe")) fail("Der Launcher (Zeff.exe) läuft nicht — ohne ihn käme der Server nach dem Build nicht wieder.");
+  const syncWasLive = fs.existsSync(path.join(ROOT, SYNC.LIVE, "BUILD_ID"));
+  pauseForBuild(apps, { sync: syncWasLive && !args.has("--no-sync") });
   for (const app of apps) clearStage(app);
   // The mounted integrations (Chrono, Punch: git submodules under integrations/) into the generated mount files — before anything compiles.
   run("Integrationen", "node", ["scripts/integrations.mjs"]);
@@ -361,14 +402,12 @@ async function main() {
   build("Build", ROOT, { typecheck: false });
   if (args.has("--knowledge")) build("Build (Wissens-Server)", apps[1], { typecheck: !args.has("--skip-checks") });
   // The sync host (once there is one, or with --sync the first time): its copy of the build, before the pages' swap moves it away.
-  const hostWanted = !args.has("--no-sync") && (args.has("--sync") || fs.existsSync(path.join(ROOT, SYNC.LIVE, "BUILD_ID")));
+  const hostWanted = !args.has("--no-sync") && (args.has("--sync") || syncWasLive);
   if (hostWanted) {
     copyForSyncHost(ROOT);
     log(`Build für den Sync-Host: ${SYNC.STAGE}`);
   } else if (!args.has("--no-sync")) log("Kein Sync-Host eingerichtet (erst mit --sync; der Launcher muss dafür neu gestartet sein).");
 
-  await waitIdle("after");
-  if (!processes().some((p) => p.Name === "Zeff.exe")) fail("Der Launcher (Zeff.exe) läuft nicht — ohne ihn käme der Server nach dem Neustart nicht wieder. Gebaut ist; starte den Launcher, dann `npm run deploy -- --skip-checks`.");
   // The sync host first: the pages' server, restarted next, then finds it (and hands its work over).
   if (hostWanted) await swapSyncHost(args.has("--sync"));
   const old = servers(new RegExp(`next.*start.*-p ${PORT}`));
