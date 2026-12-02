@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -67,16 +68,53 @@ const webpackForMods: NextJsWebpackConfig = (webpackConfig) => {
 // worktrees' node_modules are junctions) while path.resolve gives the logical one; a string include
 // then matches nothing, silently, and the chunk explosion comes back on exactly the machines the rule
 // was written for. Same shape as webpackForMods' include above, plus node_modules kept out.
+// A mounted integration is often a link to a checkout of its own (integrations/booking → ../Zeff-booking): webpack sees it by
+// that real path, which has neither "src" nor "integrations" in it — so each mount's real folder is named here as well.
+// (A pattern, not the path string: Windows paths reach webpack as "c:\…" or "C:\…", with either slash.)
+const mountedIntegrationDirs = (): RegExp[] => {
+  const dir = path.join(process.cwd(), "integrations");
+  try {
+    return fs.readdirSync(dir).flatMap((name) => {
+      try {
+        const parts = fs.realpathSync.native(path.join(dir, name)).split(/[\\/]+/);
+        const escaped = parts.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+        return [new RegExp(`^${escaped.join("[\\\\/]")}[\\\\/]`, "i")];
+      } catch {
+        return [];
+      }
+    });
+  } catch {
+    return [];
+  }
+};
 const eagerServerImports: NextJsWebpackConfig = (webpackConfig, { dev, isServer }) => {
   if (dev || !isServer) return webpackConfig;
   webpackConfig.module ??= {};
   webpackConfig.module.rules ??= [];
   webpackConfig.module.rules.push({
     test: /\.[cm]?[jt]sx?$/,
-    include: [/[\\/]src[\\/]/, /[\\/]integrations[\\/]/],
+    include: [/[\\/]src[\\/]/, /[\\/]integrations[\\/]/, ...mountedIntegrationDirs()],
     exclude: /[\\/]node_modules[\\/]/,
     parser: { dynamicImportMode: "eager" },
   });
+  return webpackConfig;
+};
+// Next's file tracer (the .nft.json beside every server entry: the files it reads at run time — for `output: "standalone"`, which
+// Zeff doesn't use) reads Zeff's own sources for paths. `path.join(process.cwd(), dir, file)` is, to it, "any file two folders
+// down from the checkout": a search of the whole folder — the worktrees under .claude/, data/, every .next*: 150 000+ files on a
+// developer's machine; on Windows, where the tracing root is the home folder (it follows turbopack.root below), a path under the
+// temp or home folder is a search of AppData\Local, Desktop, Downloads and Pictures as well — and every file found is then noted
+// on every module that reaches that line, thousands of them. That step
+// (between "modules built" and "seal"), not the chunk graph, was the build that ran out of memory and never finished here, and
+// most of the 3+ GB peak of a clean checkout. `outputFileTracingExcludes` doesn't reach this plugin in a webpack build (Next
+// hands it `traceIgnores: []`), so it is told here: ignore every path with a "*" in it — which is exactly the searches the tracer
+// makes up (no file is named so); a file the code names outright is traced as before.
+const noTraceSearches: NextJsWebpackConfig = (webpackConfig, { dev, isServer, nextRuntime }) => {
+  if (dev || !isServer || nextRuntime !== "nodejs") return webpackConfig;
+  const plugins: unknown[] = webpackConfig.plugins ?? [];
+  const tracer = plugins.find((p) => (p as object | null)?.constructor?.name === "TraceEntryPointsPlugin") as { traceIgnores?: unknown } | undefined;
+  if (Array.isArray(tracer?.traceIgnores)) tracer.traceIgnores.push("[*]");
+  else console.warn("[build] Next's file tracer wasn't found in the webpack config: its searches of the checkout are not switched off (next.config.ts, noTraceSearches) — the build may need far more memory.");
   return webpackConfig;
 };
 const configFor = (modHooks: boolean): NextConfig => {
@@ -136,9 +174,10 @@ const configFor = (modHooks: boolean): NextConfig => {
     // every compiler layer accumulate in the main process (experimental.webpackBuildWorker below turns it
     // back on). The callback is always there now — eagerServerImports for every build, the mods' hook
     // loader on top of it for a full build.
-    webpack: modHooks
-      ? (webpackConfig, context) => webpackForMods(eagerServerImports(webpackConfig, context), context)
-      : eagerServerImports,
+    webpack: (webpackConfig, context) => {
+      const base = noTraceSearches(eagerServerImports(webpackConfig, context), context);
+      return modHooks ? webpackForMods(base, context) : base;
+    },
     // Pages that moved: plain HTTP redirects (src/lib/moved-pages.ts — the proxy does the same under an account's prefix).
     redirects() {
       return Promise.resolve(MOVED_PAGES);

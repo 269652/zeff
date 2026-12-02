@@ -148,3 +148,20 @@ keeps its code splitting. Measured on the same checkout, cold, type check off (s
 
 `experimental.webpackMemoryOptimizations` is on too (Next shares repeated strings between modules).
 Keep server-side `await import()` for runtime laziness if you like — it no longer costs build memory.
+
+**The file tracer was the other half** — the half that still never finished on a developer's Windows machine.
+After the server's modules are built, Next's trace plugin reads Zeff's sources for file paths (for the
+`.nft.json` of `output: "standalone"`, which Zeff doesn't use). A path it can only half work out —
+`path.join(process.cwd(), dir, file)`, a file under `os.tmpdir()` or the home folder — becomes a search: of the
+whole checkout (the worktrees under .claude/, data/, every .next*), and on Windows, where the tracing root is
+the home folder (it follows `turbopack.root`), of `AppData\Local`, `Desktop`, `Downloads` and `Pictures` too.
+Every file found is then noted on every module that reaches that line. A clean checkout only paid memory for
+it; here the step was still running after 7 minutes at 4.7 GB. `outputFileTracingExcludes` doesn't reach
+that plugin in a webpack build, so next.config.ts (`noTraceSearches`) hands it one ignore pattern, `[*]`:
+every search (a path with a `*` in it) is skipped, a file the code names outright is traced as before.
+The same rule now also knows a mounted integration by its real folder (integrations/booking is a link to
+a checkout beside Zeff's: webpack sees it as `…/Zeff-booking/…`, which the `integrations/` pattern missed).
+
+Measured on that Windows machine (32 GB, cold): the tracing step 6 s instead of never; the server compile
+done after 98 s; the whole build **3.3 min** (`npm run build`), **4.3 min** as the deploy builds it (mods
+on, the dev server running beside it; the server compile's process peaks at ≈ 4.1 GB there).
