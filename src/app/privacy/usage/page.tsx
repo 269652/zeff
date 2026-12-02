@@ -73,7 +73,7 @@ export default async function UsagePage() {
             {t("{events} single uses (kept {eventDays} days) and {days} day totals (kept {totalDays} days)", { events: kept.events.toLocaleString(), eventDays: KEEP_EVENT_DAYS, days: kept.days.toLocaleString(), totalDays: KEEP_TOTAL_DAYS })}
             {kept.since ? ` — ${t("since {day}", { day: kept.since })}` : ""}
           </p>
-          <p className="text-zinc-500">{t("Who reads it: this page, and a plugin's flow you allowed to (its permissions name the two tables, usage_events and usage_days). An AI sees it only when such a flow hands it over — then it is on the list of what went to the AI.")}</p>
+          <p className="text-zinc-500">{t("Who reads it: this page, and a flow or a plugin's function that names the two tables (usage_events and usage_days) in what it may read. An AI sees it only when one of them hands it over — then it is on the list of what went to the AI.")}</p>
           <ClearUsageButton disabled={!kept.events && !kept.days} />
         </section>
 

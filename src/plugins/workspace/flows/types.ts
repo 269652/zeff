@@ -114,6 +114,8 @@ export type FlowPermissions = {
   money?: boolean;
   /** May mark todos done (with a note). */
   todos?: boolean;
+  /** May leave hints for you on pages of Zeff (hint.put — a short note with at most one link; lib/hints). */
+  hints?: boolean;
   /** The parts of Zeff's structure it may read or change (read, pages, databases, schema:<id>, blocks, flows, plugins, delete) — the meta.* actions. */
   meta?: string[];
   /** Rows core.sql.query may give at most (default 5000, up to 50000). */
@@ -302,6 +304,7 @@ function normalizePermissions(raw: unknown): FlowPermissions {
     ...(o.api === true ? { api: true } : {}),
     ...(o.money === true ? { money: true } : {}),
     ...(o.todos === true ? { todos: true } : {}),
+    ...(o.hints === true ? { hints: true } : {}),
     ...(Array.isArray(o.sync) && o.sync.map(str).filter((x) => SYNC_SOURCES.includes(x)).length ? { sync: [...new Set(o.sync.map(str).filter((x) => SYNC_SOURCES.includes(x)))] } : {}),
     ...(Array.isArray(o.store) && o.store.map(str).filter((x) => STORE_NAME.test(x)).length ? { store: [...new Set(o.store.map(str).filter((x) => STORE_NAME.test(x)))] } : {}),
     ...(Array.isArray(o.oauth) && o.oauth.map(str).filter((x) => STORE_NAME.test(x)).length ? { oauth: [...new Set(o.oauth.map(str).filter((x) => STORE_NAME.test(x)))] } : {}),

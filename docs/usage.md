@@ -16,7 +16,7 @@ One row per use, in `usage_events`:
 | `at`, `day`, `hour` | When: the time, and the local day and hour it fell in |
 | `kind` | `page`, `flow`, `lambda`, `action`, `tool`, `ai` or `error` |
 | `name` | The thing's name — see below |
-| `ref` | Which one of several: a page's number. A number or empty, never a text |
+| `ref` | Which one of several: a Workspace page's number — the page opened, or the page a flow, function or action was run from. A number or empty, never a text |
 | `via` | What started it: `click`, `view`, `schedule`, `event`, `manual`, `mcp`, `agent`, `session` … |
 | `ms` | How long it took — a page: how long it was in view |
 | `ok` | Whether it went through |
@@ -65,8 +65,18 @@ uses exactly as they were noted.
 - A flow you granted the tables: `permissions.sql: ["usage_events", "usage_days"]`, read with `core.sql.query`. Without
   the grant a flow gets "may not read the table". The switch itself is readable as the preference `usage.recording`
   (`permissions.pref`).
+- A plugin's function (lambda) that names the tables in its `lambda.json` (`"sql": ["usage_days", "usage_events"]`) — it
+  comes with the plugin you switched on, and only reads.
 - Nothing else. An AI sees any of it only when such a flow hands it over in a prompt — which then shows up under *What went
   to the AI* like every other prompt.
+
+Two reads go with it, so that names can be put to the numbers without reading what a page says (both read-only, for flows
+and functions):
+
+- `apps.list` → `{ apps: [{ href, label, plugin }] }`: the pages Zeff's menu offers — to tell what is there from what is used.
+- `pages.titles` with `ids` (page numbers) or `top: true` → `{ pages: [{ id, title, icon, kind, db?, dbTitle?, top, href }] }`:
+  the names of Workspace pages, never their text; a page marked secret is left out. A row says which database it is of
+  (`dbTitle`), so a reader can name the database instead of the row.
 
 A flow that counts the pages of the last 30 days:
 

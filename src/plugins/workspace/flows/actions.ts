@@ -17,6 +17,7 @@ import "./oauth-actions";
 import "./mirror-actions";
 import "./file-actions";
 import "./session-actions";
+import "./hint-actions";
 
 /**
  * The actions a flow's node can call — Zeff's own here (web, extraction, AI, lookups, databases, todos, plugin methods), more

@@ -257,8 +257,8 @@ function takeSandboxed(runner: string, dir: string, memoryMb: number): ChildProc
 }
 
 /** A lambda run with this event — and noted as one use (lib/usage: its name, how long, whether it failed; never the event or the result). */
-export async function runLambda(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean; /** How it was started (a view reading its data: "view") — for what is noted only. */ via?: string } = {}): Promise<LambdaRun> {
-  return noted({ kind: "lambda", name: l.manifest.name, via: opts.via ?? "" }, () => runLambdaNow(l, event, opts), (r) => !r.ok);
+export async function runLambda(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean; /** How it was started (a view reading its data: "view") and from which Workspace page (its number) — for what is noted only. */ via?: string; page?: string } = {}): Promise<LambdaRun> {
+  return noted({ kind: "lambda", name: l.manifest.name, via: opts.via ?? "", ref: opts.page }, () => runLambdaNow(l, event, opts), (r) => !r.ok);
 }
 
 async function runLambdaNow(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean }): Promise<LambdaRun> {

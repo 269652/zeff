@@ -8,6 +8,9 @@ import { run } from "./shared";
 
 const MAX_INPUT = 200_000;
 
+/** The Workspace page this was asked from (its number; "" none) — noted with the use: lib/usage/page-ref.ts. */
+const fromPage = async (): Promise<string> => (await import("@/lib/usage/page-ref")).requestPageRef();
+
 function inputOf(raw: unknown): Record<string, unknown> {
   const o = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   if (JSON.stringify(o).length > MAX_INPUT) throw new Error("The input is too large.");
@@ -19,7 +22,8 @@ export async function runFlowAction(name: string, input: Record<string, unknown>
   return run(async () => {
     const { runFlow } = await import("../flows/engine");
     const { timed } = await import("../perf");
-    return timed(`flow ${String(name)}`, () => runFlow(String(name), inputOf(input), { trigger: { kind: "button" }, ...(Number(opts.row) > 0 ? { row: Number(opts.row) } : {}), dry: opts.dry === true, ...(opts.auto === true ? { via: "view" } : {}) }));
+    const page = await fromPage();
+    return timed(`flow ${String(name)}`, () => runFlow(String(name), inputOf(input), { trigger: { kind: "button" }, ...(Number(opts.row) > 0 ? { row: Number(opts.row) } : {}), dry: opts.dry === true, ...(opts.auto === true ? { via: "view" } : {}), page }));
   });
 }
 
@@ -35,7 +39,8 @@ export async function runLambdaAction(name: string, input: Record<string, unknow
     if (l.manifest.kind !== "function") throw new Error(`“${l.manifest.name}” is a lookup, not a function.`);
     const { runLambda } = await import("../lambdas/run");
     const { timed } = await import("../perf");
-    const r = await timed(`lambda ${String(name)}`, () => runLambda(l, inputOf(input), { via: "view" }));
+    const page = await fromPage();
+    const r = await timed(`lambda ${String(name)}`, () => runLambda(l, inputOf(input), { via: "view", page }));
     return r.ok ? { status: "done" as const, output: r.result, error: null } : { status: "failed" as const, output: null, error: r.error };
   });
 }
@@ -55,7 +60,7 @@ export async function runUserAction(name: string, input: Record<string, unknown>
     const perms = { web: ["*"], write: "all" as const, ai: true, send: true };
     const { noted } = await import("@/lib/usage");
     // (noted by its name: a click of yours, or what the view did by itself)
-    const output = await noted({ kind: "action", name: a.name, via: opts.auto === true ? "view" : "click" }, () =>
+    const output = await noted({ kind: "action", name: a.name, via: opts.auto === true ? "view" : "click", ref: await fromPage() }, () =>
       a.run(shapeInput(inputOf(input), a.input), { flow: "button", runId: null, dryRun: false, perms, web: (u: string) => checkedUrl(u, perms), canWrite: () => undefined, may: () => undefined, log: () => undefined }),
     );
     return { output };

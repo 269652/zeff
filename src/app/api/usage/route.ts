@@ -6,7 +6,8 @@ export const dynamic = "force-dynamic";
 /**
  * POST /api/usage — what a page says about its own use (components/UsageBeacon.tsx; lib/usage, docs/usage.md):
  *
- *  - { name, ref? }             a page was opened: its route ("/workspace/[id]", the page's number as ref) → { id }
+ *  - { name, ref?, slug? }      a page was opened: its route ("/workspace/[id]", the page's number as ref — or the name it was
+ *                               opened at, looked up here and not kept) → { id }
  *  - { seen: id, ms }           how long that page has been in view so far
  *  - { failed: name }           a page failed while it was drawn (app/error.tsx): its route, nothing of the error
  *
@@ -17,7 +18,7 @@ export async function POST(req: Request) {
   await connection();
   const why = foreignRequest(req);
   if (why) return refused(why);
-  const b = ((await req.json().catch(() => null)) ?? {}) as { name?: unknown; ref?: unknown; seen?: unknown; ms?: unknown; failed?: unknown };
+  const b = ((await req.json().catch(() => null)) ?? {}) as { name?: unknown; ref?: unknown; slug?: unknown; seen?: unknown; ms?: unknown; failed?: unknown };
   const usage = await import("@/lib/usage");
   if (typeof b.seen === "number") {
     usage.pageSeen(b.seen, Number(b.ms));
@@ -28,5 +29,7 @@ export async function POST(req: Request) {
     return Response.json({});
   }
   if (typeof b.name !== "string" || !b.name.startsWith("/")) return Response.json({ id: null });
-  return Response.json({ id: usage.recordUse({ kind: "page", name: b.name, ref: typeof b.ref === "string" ? b.ref : "" }) });
+  // (a Workspace page opened at its name: noted by its number, as when opened by it)
+  const ref = await (await import("@/lib/usage/page-ref")).pageRef(b.name, b.ref, b.slug);
+  return Response.json({ id: usage.recordUse({ kind: "page", name: b.name, ref }) });
 }

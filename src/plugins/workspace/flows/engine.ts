@@ -41,6 +41,8 @@ export type RunOptions = {
   resolve?: (host: string) => Promise<string[]>;
   /** How it was started, where the trigger doesn't say (a view reading its data: "view") — only for what Zeff notes about its use. */
   via?: string;
+  /** The Workspace page it was run from (its number), when one — noted with the use, so what is slow or fails can be said there. */
+  page?: string;
 };
 
 export type RunResult = { runId: number; status: FlowRun["status"]; output: unknown; error: string | null; waiting: Waiting | null };
@@ -527,7 +529,7 @@ export async function runFlow(flow: Flow | string, input: Record<string, unknown
   const run = () => asFlow(f.name, () => execute(runId, def, full, {}, [], { dry: !!opts.dry, row: opts.row, trigger: opts.trigger, resolve: opts.resolve }));
   // That it ran, how long and whether it failed is noted (lib/usage: its name only) — a dry run is a try-out, not a use.
   if (opts.dry) return run();
-  return noted({ kind: "flow", name: f.name, via: opts.via ?? (kind === "button" ? "click" : (kind ?? "manual")) }, run, (r) => r.status === "failed");
+  return noted({ kind: "flow", name: f.name, via: opts.via ?? (kind === "button" ? "click" : (kind ?? "manual")), ref: opts.page }, run, (r) => r.status === "failed");
 }
 
 /** A run that waits at a question goes on with its answers (they are kept as that step's output). */

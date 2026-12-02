@@ -477,6 +477,53 @@ export const DATA_ACTIONS: FlowAction[] = [
       return { cases: at("workspace.casesDb"), debts: at("workspace.debtsDb"), people: at("workspace.peopleDb"), mail: at("workspace.mailDb"), chats: at("workspace.chatsDb"), inbox: at("workspace.inboxDb") };
     },
   },
+  {
+    name: "apps.list",
+    group: "data",
+    label: "The apps in Zeff's menu",
+    summary: "The pages Zeff's menu offers (the installed plugins' apps): their address, name and plugin — to tell what is there from what is used.",
+    input: [],
+    output: "{ apps: [{ href, label, plugin }] }",
+    run: async () => {
+      const { allApps } = await import("@/plugins/tabs");
+      return { apps: allApps().map((a) => ({ href: a.href, label: a.label, plugin: a.pluginName })) };
+    },
+  },
+  {
+    name: "pages.titles",
+    group: "data",
+    label: "Workspace pages by their numbers",
+    summary:
+      "The names of Workspace pages — those of the numbers given (ids, at most 500) or the top-level ones (top=true): id, title, icon, kind (page, database, or row with db and dbTitle — its database), top, href. Names only, never what a page says; a page you may not read (marked secret) is left out.",
+    input: [f("ids", "list"), f("top", "boolean")],
+    output: "{ pages: [{ id, title, icon, kind, db?, dbTitle?, top, href }] }",
+    run: async (i) => {
+      const { getSqlite } = await import("@/db");
+      const { pageLabel } = await import("@/plugins/workspace/sensitivity");
+      const { mayRead } = await import("@/lib/boundaries");
+      const { pageHref } = await import("@/plugins/workspace/slugs");
+      const ids = [...new Set((Array.isArray(i.ids) ? i.ids : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 500);
+      type P = { id: number; title: string; icon: string; kind: string; parent_id: number | null; db_id: number | null };
+      const d = getSqlite();
+      let rows: P[] = [];
+      try {
+        const cols = "id, title, icon, kind, parent_id, db_id from ws_pages where archived_at is null and template = 0";
+        rows = i.top === true ? (d.prepare(`select ${cols} and parent_id is null and db_id is null order by position limit 500`).all() as P[]) : ids.length ? (d.prepare(`select ${cols} and id in (${ids.map(() => "?").join(",")})`).all(...ids) as P[]) : [];
+      } catch {
+        return { pages: [] }; // (no Workspace yet)
+      }
+      const dbTitle = new Map<number, string>();
+      const titleOf = (id: number): string => {
+        if (!dbTitle.has(id)) dbTitle.set(id, (d.prepare("select title from ws_pages where id = ?").get(id) as { title: string } | undefined)?.title ?? "");
+        return dbTitle.get(id)!;
+      };
+      return {
+        pages: rows
+          .filter((p) => mayRead(pageLabel(p.id)) && pageLabel(p.id) !== "secret")
+          .map((p) => ({ id: p.id, title: p.title, icon: p.icon, kind: p.db_id !== null ? "row" : p.kind, ...(p.db_id !== null ? { db: p.db_id, dbTitle: titleOf(p.db_id) } : {}), top: p.parent_id === null && p.db_id === null, href: pageHref(p.id) })),
+      };
+    },
+  },
 ];
 
 // The kernel's own: always there (read with the other flow actions — flows/actions.ts flowActions()).

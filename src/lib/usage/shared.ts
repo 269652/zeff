@@ -57,14 +57,15 @@ const decoded = (s: string): string => {
  * was isn't kept), "/settings/gmail" stays (it names a part of Zeff). `params`: the route's, as useParams() gives them. The
  * query and the anchor are never part of it.
  */
-export function routeName(pathname: string, params: Record<string, string | string[] | undefined> = {}, query?: { get(key: string): string | null }): { name: string; ref: string } {
+export function routeName(pathname: string, params: Record<string, string | string[] | undefined> = {}, query?: { get(key: string): string | null }): { name: string; ref: string; /** A page at a name instead of its number ("/workspace/habits"): the server looks its number up — the name itself isn't kept. */ slug?: string } {
   const route = routeOnly(pathname, params);
   // (the part of a page that is a page of its own: /todos?part=tickets)
   const sub = NAMING_QUERY.flatMap((k) => {
     const v = query?.get(k) ?? "";
     return NAME_PART.test(v) ? [`${k}=${v.toLowerCase()}`] : [];
   })[0];
-  return { name: sub ? `${route.name}?${sub}` : route.name, ref: route.ref };
+  const id = typeof params.id === "string" ? decoded(params.id) : "";
+  return { name: sub ? `${route.name}?${sub}` : route.name, ref: route.ref, ...(!route.ref && NAME_PART.test(id) && !NUMBER.test(id) ? { slug: id } : {}) };
 }
 
 function routeOnly(pathname: string, params: Record<string, string | string[] | undefined>): { name: string; ref: string } {

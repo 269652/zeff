@@ -30,7 +30,7 @@ function Beacon() {
   const path = usePagePathname();
   const params = useParams();
   const query = useSearchParams();
-  const { name, ref } = routeName(path, params ?? {}, query ?? undefined);
+  const { name, ref, slug = "" } = routeName(path, params ?? {}, query ?? undefined);
   useEffect(() => {
     let id: number | null = null;
     let seen = 0;
@@ -41,7 +41,7 @@ function Beacon() {
     // mounts React makes of every component while developing)
     let opened: Promise<void> | null = null;
     const open = window.setTimeout(() => {
-      opened = post({ name, ref }).then((r) => {
+      opened = post({ name, ref, ...(slug ? { slug } : {}) }).then((r) => {
         id = typeof r?.id === "number" ? r.id : null;
       });
     }, OPEN_AFTER_MS);
@@ -88,7 +88,7 @@ function Beacon() {
         if (id !== null && total - said >= 1000) void post({ seen: id, ms: total }, true);
       });
     };
-  }, [name, ref]);
+  }, [name, ref, slug]);
   return null;
 }
 
