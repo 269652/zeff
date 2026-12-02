@@ -199,6 +199,29 @@ export function flowRuns(pageId: number, limit = 20, beforeId?: number): FlowRun
   return (db().prepare("select * from ws_flow_runs where page_id = ? and id < ? order by id desc limit ?").all(pageId, beforeId ?? Number.MAX_SAFE_INTEGER, limit) as RRow[]).map(toRun);
 }
 
+/** A flow's last runs are always kept in full (what its page shows). */
+export const KEEP_RUNS_PER_FLOW = 20;
+/** Beyond those: a run that went through is kept this many days, one that failed or was stopped this many. */
+export const KEEP_DONE_RUN_DAYS = 3;
+export const KEEP_FAILED_RUN_DAYS = 14;
+
+/**
+ * The old runs removed: a run keeps its whole record (the definition it ran, every step's input and output) — a flow by the clock
+ * fills hundreds of megabytes in weeks. Kept: every flow's last 20, a finished run for 3 days, a failed or stopped one for 14, and
+ * any that still runs or waits. That a flow ran, when, how long and whether it failed stays longer where it is small (lib/usage).
+ * How many were removed.
+ */
+export function pruneFlowRuns(now = new Date()): number {
+  const before = (days: number) => new Date(now.getTime() - days * 864e5).toISOString();
+  return db()
+    .prepare(
+      `delete from ws_flow_runs where status not in ('running', 'waiting')
+         and coalesce(ended_at, started_at) < case when status = 'done' then ? else ? end
+         and id not in (select id from (select id, row_number() over (partition by page_id order by id desc) rn from ws_flow_runs) where rn <= ?)`,
+    )
+    .run(before(KEEP_DONE_RUN_DAYS), before(KEEP_FAILED_RUN_DAYS), KEEP_RUNS_PER_FLOW).changes;
+}
+
 /** The runs that wait for you (an approval, a question), newest first. */
 export function waitingRuns(): FlowRun[] {
   return (db().prepare("select * from ws_flow_runs where status = 'waiting' and json_extract(waiting, '$.kind') in ('approve', 'ask') order by id desc limit 200").all() as RRow[]).map(toRun);

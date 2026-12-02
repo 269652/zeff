@@ -1,3 +1,5 @@
+import type { Instrumentation } from "next";
+
 /**
  * Runs once when a Zeff server starts (Node.js only, not while building): the start guard, then what instrumentation-node.ts
  * does — context items become one item per linked source (see unifySources), work runs are picked up again, and the periodic
@@ -25,3 +27,17 @@ export async function register() {
   }
   await node.startServer(boot);
 }
+
+/**
+ * A request that failed on the server: noted by its route (lib/usage — what Zeff notes about its use: names only, nothing of the
+ * error or the request), in the account it was for.
+ */
+export const onRequestError: Instrumentation.onRequestError = async (_error, request, context) => {
+  if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  try {
+    const header = request.headers["x-zeff-account"];
+    (await import("./instrumentation-node")).noteRequestFailed(Array.isArray(header) ? header[0] : header, context.routePath, context.routeType);
+  } catch {
+    // (noting it must never be what fails)
+  }
+};

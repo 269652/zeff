@@ -1,16 +1,25 @@
 "use client";
 
 import { useEffect } from "react";
+import { useParams } from "next/navigation";
 import { useT } from "@/components/I18nProvider";
+import { reportPageFailed } from "@/components/UsageBeacon";
+import { usePagePathname } from "@/lib/use-page-pathname";
 import { isStaleActionError, reloadIfStale } from "@/lib/stale-page";
 
 /** A page that failed while rendering: what went wrong, and a way to try again (re-renders the page). */
 export default function ErrorPage({ error, retry }: { error: Error & { digest?: string }; retry: () => void }) {
   const t = useT();
+  const path = usePagePathname();
+  const params = useParams();
   useEffect(() => {
     // A page older than the server (it was rebuilt): fetched again as it is now.
     if (reloadIfStale(error)) return;
     console.error(error);
+    // (That this page failed is noted — its route only, nothing of the error: lib/usage. Kept only while the switch is on. One
+    // that failed on the server has an id, and was noted there: instrumentation.ts.)
+    if (!error.digest) reportPageFailed(path, params ?? {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per error, not again when the address changes under it
   }, [error]);
 
   return (

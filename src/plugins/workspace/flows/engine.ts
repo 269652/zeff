@@ -3,11 +3,13 @@ import { isPackageRef, packagePage } from "../package-refs";
 import { fill, holds, evalExpr, text, type Scope } from "./expr";
 import { runScript } from "./sandbox";
 import { askUser, answerAsk, cancelAsk, expireAsks, type Ask } from "../asks";
-import { dueRuns, flowByName, getFlowRun, grantWrite, listFlows, saveFlowRun, secretValues, startFlowRun, type Flow, type FlowRun, type Journal, type LogEntry, type Waiting, cutOffRuns, keepRunProgress } from "./store";
+import { dueRuns, flowByName, getFlowRun, grantWrite, listFlows, saveFlowRun, secretValues, startFlowRun, type Flow, type FlowRun, type Journal, type LogEntry, type Waiting, cutOffRuns, keepRunProgress, pruneFlowRuns } from "./store";
 import { walkNodes, type FieldSpec, type FlowDef, type FlowNode, type FlowPermissions, type FlowTrigger } from "./types";
 import { resolveAction, type Capability } from "./capabilities";
 import { ensureDeclared } from "./declare";
 import { asFlow, currentFlow } from "../events";
+import { noted } from "@/lib/usage";
+import { currentAccountId } from "@/db/accounts";
 
 /**
  * The flow engine. A run goes through the nodes in order; what a node gives is `steps.<id>` for the ones after it. What reaches
@@ -37,6 +39,8 @@ export type RunOptions = {
   row?: number;
   /** For tests: what a node of the web resolves to. */
   resolve?: (host: string) => Promise<string[]>;
+  /** How it was started, where the trigger doesn't say (a view reading its data: "view") — only for what Zeff notes about its use. */
+  via?: string;
 };
 
 export type RunResult = { runId: number; status: FlowRun["status"]; output: unknown; error: string | null; waiting: Waiting | null };
@@ -520,7 +524,10 @@ export async function runFlow(flow: Flow | string, input: Record<string, unknown
   const full = withDefaults(f.inputs, input);
   const runId = startFlowRun({ pageId: f.pageId, name: f.name, def }, opts.trigger ?? { kind: "manual" }, { ...full, ...(opts.row ? { __row: opts.row } : {}) }, !!opts.dry);
   // (As this flow: what it changes never starts it again — events.ts.)
-  return asFlow(f.name, () => execute(runId, def, full, {}, [], { dry: !!opts.dry, row: opts.row, trigger: opts.trigger, resolve: opts.resolve }));
+  const run = () => asFlow(f.name, () => execute(runId, def, full, {}, [], { dry: !!opts.dry, row: opts.row, trigger: opts.trigger, resolve: opts.resolve }));
+  // That it ran, how long and whether it failed is noted (lib/usage: its name only) — a dry run is a try-out, not a use.
+  if (opts.dry) return run();
+  return noted({ kind: "flow", name: f.name, via: opts.via ?? (kind === "button" ? "click" : (kind ?? "manual")) }, run, (r) => r.status === "failed");
 }
 
 /** A run that waits at a question goes on with its answers (they are kept as that step's output). */
@@ -622,8 +629,21 @@ export async function resumeCutOffRuns(now = new Date(), opts: { /** Tests: wait
   return n;
 }
 
+/** When the old runs of an account were last removed. */
+const prunedRuns = ((globalThis as { __zeffPrunedFlowRuns?: Map<string, number> }).__zeffPrunedFlowRuns ??= new Map<string, number>());
+
 /** The waits that are over go on, the runs cut off are taken up again (the scheduler calls this every minute). */
 export async function resumeDueFlows(now = new Date(), opts: { /** Tests: wait for the runs taken up (the clock doesn't). */ wait?: boolean } = {}): Promise<number> {
+  // (The old runs' records go, once an hour per account: store.ts pruneFlowRuns.)
+  const account = currentAccountId();
+  if (now.getTime() - (prunedRuns.get(account) ?? 0) >= 3600_000) {
+    prunedRuns.set(account, now.getTime());
+    try {
+      pruneFlowRuns(now);
+    } catch (e) {
+      console.error(`[flows] removing old runs: ${e instanceof Error ? e.message : e}`);
+    }
+  }
   // (The questions nobody answered in time lapse: their runs end.)
   let n = await expireAsks(now);
   n += await resumeCutOffRuns(now, opts);

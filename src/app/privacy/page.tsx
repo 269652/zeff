@@ -6,6 +6,7 @@ import { dataDir } from "@/db";
 import { PLUGINS } from "@/plugins/catalog";
 import { catalogText } from "@/plugins/catalog-text";
 import { installedPlugins } from "@/plugins/state";
+import { recordingOn } from "@/lib/usage";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: t("What leaves this PC") };
@@ -28,7 +29,7 @@ export default async function PrivacyPage() {
           ← {t("Settings")}
         </Link>
         <h1 className="text-lg font-semibold">{t("What leaves this PC")}</h1>
-        <p className="text-sm text-zinc-500">{t("Zeff runs on your PC and has no account, no cloud and no usage tracking of its own. This is what is kept here, and what goes where because of the plugins you installed.")}</p>
+        <p className="text-sm text-zinc-500">{t("Zeff runs on your PC and has no account and no cloud. What it notes about its own use stays here too and is sent nowhere. This is what is kept here, and what goes where because of the plugins you installed.")}</p>
         <Link href="/diagnostics" className="text-sm text-indigo-600 hover:underline dark:text-indigo-400">
           {t("Diagnostics")}
         </Link>
@@ -39,6 +40,12 @@ export default async function PrivacyPage() {
           <h2 className="text-sm font-semibold text-zinc-500 uppercase">{t("Stays on this PC")}</h2>
           <p>{t("Everything Zeff reads and makes — mails, chats, tickets, todos, notes, the summaries — lives in a database in {dir}. Sign-ins are kept in the automation browser's profile on this PC; Zeff never types or stores your passwords for them.", { dir: dataDir() })}</p>
           <p className="text-zinc-500">{t("Backups are encrypted with your password and stay where you put them (Menu → Backups).")}</p>
+          <p>
+            <Link href="/privacy/usage" className="text-indigo-600 hover:underline dark:text-indigo-400">
+              📈 {t("What Zeff notes about its use")} →
+            </Link>{" "}
+            <span className="text-zinc-500">{recordingOn() ? t("which pages, flows and tools you use, when and how long — names and counts only, never a text of yours. The switch is there.") : t("switched off — nothing is noted.")}</span>
+          </p>
         </section>
 
         <section className="card space-y-2 p-4 text-sm">

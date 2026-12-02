@@ -12,6 +12,7 @@ import { getPlugin } from "@/lib/ext/registry";
 import { getLanguage } from "@/lib/i18n/server";
 import { pluginSettings } from "@/lib/ext/plugin-settings";
 import { secretValues } from "../flows/store";
+import { noted } from "@/lib/usage";
 import { getLambda } from "./store";
 import type { Lambda, LambdaManifest } from "./types";
 import { checkFields, checkHits, checkSchema, type FieldValue, type LookupHitOut } from "./validate";
@@ -255,7 +256,12 @@ function takeSandboxed(runner: string, dir: string, memoryMb: number): ChildProc
   return child ?? forkSandboxed(runner, dir, memoryMb);
 }
 
-export async function runLambda(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean } = {}): Promise<LambdaRun> {
+/** A lambda run with this event — and noted as one use (lib/usage: its name, how long, whether it failed; never the event or the result). */
+export async function runLambda(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean; /** How it was started (a view reading its data: "view") — for what is noted only. */ via?: string } = {}): Promise<LambdaRun> {
+  return noted({ kind: "lambda", name: l.manifest.name, via: opts.via ?? "" }, () => runLambdaNow(l, event, opts), (r) => !r.ok);
+}
+
+async function runLambdaNow(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean }): Promise<LambdaRun> {
   const t0 = Date.now();
   const driver = l.manifest.kind === "driver";
   if (driver) {

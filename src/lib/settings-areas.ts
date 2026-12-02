@@ -46,6 +46,7 @@ export function settingsAreas(on: Set<PluginId> = installedPlugins()): SettingsA
     { href: "/diagnostics", label: t("Diagnostics"), what: t("Health of the app, its syncs and the automation Chrome") },
     { href: "/privacy", label: t("What leaves this PC"), what: t("Every outgoing connection, listed") },
     { href: "/privacy/boundaries", label: t("Data boundaries"), what: t("What may flow where: open, personal, secret") },
+    { href: "/privacy/usage", label: t("What Zeff notes about its use"), what: t("Which pages, flows and tools you use — names and counts only; the switch") },
   ];
   return [
     { id: "general", title: t("General & AI"), areas: general, menu: true },

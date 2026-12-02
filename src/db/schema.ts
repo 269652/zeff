@@ -1522,3 +1522,44 @@ export const connectors = sqliteTable("connectors", {
   extra: text("extra").notNull().default("{}"),
 });
 export type ConnectorRow = typeof connectors.$inferSelect;
+
+/**
+ * What was used (lib/usage, docs/usage.md): a page opened, a flow / function / button action / tool / AI step run — its name,
+ * when, how long, whether it failed. Names and counts only, never a text of yours. One row per use, kept 90 days.
+ */
+export const usageEvents = sqliteTable(
+  "usage_events",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    at: text("at").notNull(),
+    /** The local day (YYYY-MM-DD) and hour (0–23) it happened in. */
+    day: text("day").notNull(),
+    hour: integer("hour").notNull(),
+    kind: text("kind").notNull(),
+    name: text("name").notNull(),
+    /** Which one of several: a page's number. Never a text. */
+    ref: text("ref").notNull().default(""),
+    /** How it started: a click, a view reading its data, the clock, an event, an agent. */
+    via: text("via").notNull().default(""),
+    /** How long it took (a page: how long it was in view) — null: not known. */
+    ms: integer("ms"),
+    ok: integer("ok", { mode: "boolean" }).notNull().default(true),
+  },
+  (t) => [index("usage_events_at_idx").on(t.at), index("usage_events_what_idx").on(t.kind, t.name, t.at)],
+);
+
+/** A day's totals of usage_events per thing — kept two years, after the single uses are gone. */
+export const usageDays = sqliteTable(
+  "usage_days",
+  {
+    day: text("day").notNull(),
+    kind: text("kind").notNull(),
+    name: text("name").notNull(),
+    ref: text("ref").notNull().default(""),
+    via: text("via").notNull().default(""),
+    n: integer("n").notNull().default(0),
+    fails: integer("fails").notNull().default(0),
+    ms: integer("ms").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.kind, t.name, t.ref, t.via] })],
+);

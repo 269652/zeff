@@ -33,7 +33,7 @@ export async function POST(req: Request) {
     return Response.json(kept ? { hit: true, at: kept.at, answer: kept.answer } : { hit: false });
   }
   const actions = await import("@/plugins/workspace/actions/flows");
-  const compute = (): Promise<unknown> => (kind === "do" ? actions.runUserAction(name, { ...(row ? { row } : {}), ...input }, { auto: true }).then((r) => (r.ok ? { ok: true as const, status: "done" as const, output: r.output, error: null } : r)) : kind === "lambda" ? actions.runLambdaAction(name, input) : actions.runFlowAction(name, input, { row }));
+  const compute = (): Promise<unknown> => (kind === "do" ? actions.runUserAction(name, { ...(row ? { row } : {}), ...input }, { auto: true }).then((r) => (r.ok ? { ok: true as const, status: "done" as const, output: r.output, error: null } : r)) : kind === "lambda" ? actions.runLambdaAction(name, input) : actions.runFlowAction(name, input, { row, auto: true }));
   const answer = (await (kind === "do" ? compute() : cache.inflight(key, compute))) as { ok?: boolean; status?: string };
   if (kind !== "do" && answer?.ok && answer.status === "done") cache.rememberAnswer(key, answer);
   return Response.json(answer);

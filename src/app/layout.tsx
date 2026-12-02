@@ -82,6 +82,8 @@ const headerAccount = (on: Set<PluginId>) => {
 };
 import { Toaster } from "@/components/Toaster";
 import { StalePageGuard } from "@/components/StalePageGuard";
+import { UsageBeacon } from "@/components/UsageBeacon";
+import { recordingOn } from "@/lib/usage";
 import { FlowAsks } from "@/plugins/workspace/ui/flow-asks";
 import { LockWatcher } from "@/components/LockWatcher";
 import { lockEnabled } from "@/lib/lock/shared";
@@ -202,6 +204,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           <HashHighlight />
           <Toaster />
           <StalePageGuard />
+          {/* Which page is open, and for how long (lib/usage — names and counts only; Privacy has the switch): not there when it is off. */}
+          {!setupPending && recordingOn() && <UsageBeacon />}
           {/* What flows ask you (a check-in, an approval): a card on every page. */}
           {!setupPending && on.has("workspace") && <FlowAsks />}
           {/* A newer version of a plugin in its repository: the note with Update / Later (and the merge when both sides changed). */}

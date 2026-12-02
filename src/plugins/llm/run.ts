@@ -18,6 +18,7 @@ import { claudeSessionSettings } from "@/lib/work/store";
 import { runCopilot } from "@/plugins/copilot-cli/cli";
 import { isInstalled, providerAvailable } from "@/plugins/state";
 import { recordUsage } from "@/lib/ai/usage";
+import { recordUse } from "@/lib/usage";
 import { countRedactions, recordReceipt } from "@/lib/ai/receipts";
 import { guardPrompt } from "@/lib/boundaries";
 import { getLlmSettings } from "./settings";
@@ -129,12 +130,22 @@ export function llm<T>(task: LlmTaskId, prompt: string, schema: object, opts: { 
   // Stopped while waiting for a slot: out of the line.
   const stop = new AbortController();
   const off = onAbort(() => stop.abort());
+  const t0 = Date.now();
+  // That the step ran is noted (lib/usage: the task's name, how long, whether it failed) — one you stopped is neither.
+  const note = (ok: boolean) => recordUse({ kind: "ai", name: task, via: provider, ms: Date.now() - t0, ok });
   return gate()
     .run(() => withNoJsonRetry(provider, attempt, () => throwIfAborted()), stop.signal, { first: !!opts.urgent })
-    .then((answer) => {
-      if (key) remember(task, key, answer);
-      recordUsage(task, provider, model, answer);
-      return answer;
-    })
+    .then(
+      (answer) => {
+        if (key) remember(task, key, answer);
+        recordUsage(task, provider, model, answer);
+        note(true);
+        return answer;
+      },
+      (e: unknown) => {
+        if (!stop.signal.aborted) note(false);
+        throw e;
+      },
+    )
     .finally(off);
 }

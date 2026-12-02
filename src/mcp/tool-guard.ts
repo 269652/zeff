@@ -6,6 +6,7 @@ import { callerRunId } from "./caller";
 import { getRun } from "@/lib/work/store";
 import { getTodo } from "@/lib/todos/store";
 import { isChatTodo } from "@/lib/chat";
+import { noted } from "@/lib/usage";
 
 /** Whether a Zeff run is a chat's (its todo is a chat's). */
 function chatRun(runId: number): boolean {
@@ -41,6 +42,7 @@ export function guardTools(server: McpServer): void {
       const source = TOOL_SOURCES[name];
       const label = source ? sourceLabel(source) : "open";
       if (!allows(clearance, label)) return { content: [{ type: "text", text: refusal(label, `What ${name} reads`) }], isError: true };
-      return withClearance(clearance, () => handler(...args));
+      // That the tool was called is noted (lib/usage: its name, how long, whether it failed — never what it was given or answered).
+      return noted({ kind: "tool", name, via: run ? "agent" : "session" }, () => withClearance(clearance, () => handler(...args)), (r) => (r as { isError?: boolean } | null)?.isError === true);
     });
 }

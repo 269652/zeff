@@ -11,7 +11,8 @@
 import { EventEmitter } from "node:events";
 import { loadMods } from "./lib/mods/server";
 import { failInterruptedRuns } from "./lib/runs/store";
-import { accountsInstalled, listAccounts, withAccount } from "./db/accounts";
+import { accountById, accountsInstalled, listAccounts, withAccount } from "./db/accounts";
+import { recordUse } from "./lib/usage";
 import { startSyncScheduler } from "./lib/sync-scheduler";
 import { unifySources } from "./lib/contexts";
 import "./lib/i18n/plugin-strings";
@@ -28,6 +29,20 @@ import { writeKnowledgeInstances } from "./plugins/knowledge/instances";
 import { startExtWatcher } from "./lib/ext/work";
 
 type Boot = { bootStep: (step: string) => void; bootReady: () => void } | null;
+
+/**
+ * A request that failed on the server (a page while it was drawn, a route, a server action) — noted by its route, in the account
+ * it was for (lib/usage: names only, nothing of the error). Never throws.
+ */
+export function noteRequestFailed(account: string | undefined, routePath: string, routeType: string): void {
+  try {
+    const note = () => void recordUse({ kind: "error", name: routePath, via: routeType, ok: false });
+    if (account && accountById(account)) withAccount(account, note);
+    else note();
+  } catch {
+    // (noting it must never be what fails)
+  }
+}
 
 export async function startServer(boot: Boot) {
   // The mods that are on (docs/mods.md): their hooks in place before the first request — also for what renders no page (API, actions).
