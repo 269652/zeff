@@ -62,13 +62,19 @@ const webpackForMods: NextJsWebpackConfig = (webpackConfig) => {
 // same folder and load with require), so Zeff's own server modules are parsed with dynamicImportMode
 // "eager": no chunk groups, and the module still runs when its `await import()` line runs — the same
 // effect turbopackServerSideNestedAsyncChunking has in dev. The browser keeps its code splitting.
+// The rule knows Zeff's own modules by a path segment, not by path.resolve: on Windows webpack hands
+// it the real path (a junction is stepped through — OneDrive moves "Documents" that way, and the
+// worktrees' node_modules are junctions) while path.resolve gives the logical one; a string include
+// then matches nothing, silently, and the chunk explosion comes back on exactly the machines the rule
+// was written for. Same shape as webpackForMods' include above, plus node_modules kept out.
 const eagerServerImports: NextJsWebpackConfig = (webpackConfig, { dev, isServer }) => {
   if (dev || !isServer) return webpackConfig;
   webpackConfig.module ??= {};
   webpackConfig.module.rules ??= [];
   webpackConfig.module.rules.push({
     test: /\.[cm]?[jt]sx?$/,
-    include: [path.resolve("src"), path.resolve("integrations")],
+    include: [/[\\/]src[\\/]/, /[\\/]integrations[\\/]/],
+    exclude: /[\\/]node_modules[\\/]/,
     parser: { dynamicImportMode: "eager" },
   });
   return webpackConfig;
