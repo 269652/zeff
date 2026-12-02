@@ -56,6 +56,23 @@ const webpackForMods: NextJsWebpackConfig = (webpackConfig) => {
   });
   return webpackConfig;
 };
+// Webpack made one chunk group per `await import()` — over 3 500 in src/, each carrying everything it
+// reaches, most of it shared with the page that imports it: the chunk graph grew quadratically and the
+// production build ran out of memory (16+ GB). On the server a split buys nothing (all chunks sit in the
+// same folder and load with require), so Zeff's own server modules are parsed with dynamicImportMode
+// "eager": no chunk groups, and the module still runs when its `await import()` line runs — the same
+// effect turbopackServerSideNestedAsyncChunking has in dev. The browser keeps its code splitting.
+const eagerServerImports: NextJsWebpackConfig = (webpackConfig, { dev, isServer }) => {
+  if (dev || !isServer) return webpackConfig;
+  webpackConfig.module ??= {};
+  webpackConfig.module.rules ??= [];
+  webpackConfig.module.rules.push({
+    test: /\.[cm]?[jt]sx?$/,
+    include: [path.resolve("src"), path.resolve("integrations")],
+    parser: { dynamicImportMode: "eager" },
+  });
+  return webpackConfig;
+};
 const configFor = (modHooks: boolean): NextConfig => {
   const turbopackRules = modHooks ? { rules: { "*.ts": hookRule, "*.tsx": hookRule } } : {};
   if (modHooks) writeCatalog();
@@ -109,15 +126,13 @@ const configFor = (modHooks: boolean): NextConfig => {
     // them was compiled again for every server layer (the instrumentation, the pages, the API routes) — a quarter of the server's
     // ~2 250 modules (zod, drizzle, the mail libraries …), for nothing. The browser's bundles are untouched.
     serverExternalPackages: ["drizzle-orm", "zod", "imapflow", "mailparser", "nodemailer", "htmlparser2", "domutils", "css-select", "quickjs-emscripten-core", "@jitl/quickjs-wasmfile-release-sync", "esbuild"],
-    // Keep Webpack's own build worker enabled for normal builds. A custom
-    // webpack callback disables that worker in Next.js and makes every compiler
-    // layer accumulate in the main process. Mods use the callback only for an
-    // explicitly requested full build.
-    ...(modHooks
-      ? {
-          webpack: webpackForMods,
-        }
-      : {}),
+    // Keep Webpack's own build worker enabled: a custom webpack callback disables it in Next.js and makes
+    // every compiler layer accumulate in the main process (experimental.webpackBuildWorker below turns it
+    // back on). The callback is always there now — eagerServerImports for every build, the mods' hook
+    // loader on top of it for a full build.
+    webpack: modHooks
+      ? (webpackConfig, context) => webpackForMods(eagerServerImports(webpackConfig, context), context)
+      : eagerServerImports,
     // Pages that moved: plain HTTP redirects (src/lib/moved-pages.ts — the proxy does the same under an account's prefix).
     redirects() {
       return Promise.resolve(MOVED_PAGES);
@@ -128,6 +143,9 @@ const configFor = (modHooks: boolean): NextConfig => {
       cpus: 1,
       workerThreads: false,
       webpackBuildWorker: true,
+      // Next's own memory savers for the webpack build (shares repeated strings instead of keeping a copy
+      // per module). Low risk, costs a little compile time.
+      webpackMemoryOptimizations: true,
       parallelServerCompiles: false,
       parallelServerBuildTraces: false,
       // Reuse a build cache when the same checkout is built again. A production

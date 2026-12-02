@@ -129,3 +129,22 @@ cache (`--warm-cache`: pages 0.3–3 s). Compiling the route handlers in the bac
 first page that much slower (both compile at once), so it is not done.
 
 Not causes (measured): source maps (off: no faster), a storm of file writes elsewhere under Turbopack's root (no recompiles).
+
+## Compiling (`next build`, Webpack)
+
+The same dynamic imports were the production build's memory problem: Webpack made one chunk group per
+`await import()` (3 500+ in src/), each carrying everything it reaches — most of it shared with the page
+importing it, so the chunk graph grew quadratically and the build ran out of memory (16+ GB on a 32 GB
+machine, never finishing). On the server a split buys nothing — the chunks sit in the same folder and load
+with require — so next.config.ts parses Zeff's own modules with `dynamicImportMode: "eager"` for the server
+compilers only: no chunk groups, and a module still runs when its `await import()` line runs. The browser
+keeps its code splitting. Measured on the same checkout, cold, type check off (scripts/build.mjs path):
+
+| | before | after |
+| --- | --- | --- |
+| server chunk files | 1 134 written in the first 70 s, still compiling | **43** |
+| peak memory of the whole build | 3.3 GB after 70 s and rising (16+ GB on the reporter's machine) | **3.7 GB, build done** |
+| time | never finished there | **≈ 2 min** (≈ 2.5 min with mods) |
+
+`experimental.webpackMemoryOptimizations` is on too (Next shares repeated strings between modules).
+Keep server-side `await import()` for runtime laziness if you like — it no longer costs build memory.
