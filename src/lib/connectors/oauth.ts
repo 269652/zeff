@@ -3,10 +3,12 @@
  * own redirect target (/api/<service>/callback). A client of your own, so nothing runs through
  * anyone else's account. Server only.
  */
-import crypto from "node:crypto";
 import { errorMessage } from "@/lib/errors";
 import { t } from "@/lib/i18n/server";
+import { newPkce, newState, oauthTokenRequest } from "@/lib/oauth-shared";
 import { clientOf, getConnector, updateConnector, type Provider } from "./store";
+
+export { newPkce, newState };
 
 export type OAuthEndpoints = {
   authUrl: string;
@@ -15,15 +17,6 @@ export type OAuthEndpoints = {
   /** More query parameters for the sign-in page. */
   extra?: Record<string, string>;
 };
-
-const b64url = (b: Buffer) => b.toString("base64url");
-
-export function newPkce(): { verifier: string; challenge: string } {
-  const verifier = b64url(crypto.randomBytes(48));
-  return { verifier, challenge: b64url(crypto.createHash("sha256").update(verifier).digest()) };
-}
-
-export const newState = () => b64url(crypto.randomBytes(24));
 
 export function authorizeUrl(ep: OAuthEndpoints, o: { clientId: string; redirectUri: string; state: string; challenge: string }): string {
   const q = new URLSearchParams({
@@ -39,17 +32,8 @@ export function authorizeUrl(ep: OAuthEndpoints, o: { clientId: string; redirect
   return `${ep.authUrl}${ep.authUrl.includes("?") ? "&" : "?"}${q}`;
 }
 
-type TokenResponse = { access_token?: string; expires_in?: number; refresh_token?: string; scope?: string; error?: string; error_description?: string };
-
-async function tokenRequest(url: string, body: Record<string, string>): Promise<TokenResponse> {
-  const res = await fetch(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body: new URLSearchParams(body), signal: AbortSignal.timeout(30000) });
-  const json = (await res.json().catch(() => ({}))) as TokenResponse;
-  if (!res.ok || json.error) {
-    if (json.error === "invalid_grant") throw new Error(t("The saved sign-in isn't accepted any more (revoked or expired). Connect again."));
-    throw new Error(`${json.error ?? res.status}${json.error_description ? `: ${json.error_description}` : ""}`);
-  }
-  return json;
-}
+const tokenRequest = (url: string, body: Record<string, string>) =>
+  oauthTokenRequest(url, body, { invalidGrant: t("The saved sign-in isn't accepted any more (revoked or expired). Connect again.") });
 
 /** The client's own parameters (a secret only when there is one: a public client signs in with PKCE alone). */
 const clientParams = (clientId: string, clientSecret: string) => ({ client_id: clientId, ...(clientSecret ? { client_secret: clientSecret } : {}) });

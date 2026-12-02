@@ -40,6 +40,11 @@ export const KERNEL_CONTRACT = {
   extensionPoints: {
     "api.methods": { form: "kernel", via: "functions" },
     // The daily series are the kernel's (lib/series): built-ins add theirs here; a plugin reads them (series.read) from its lambdas.
+    // The launcher's desktop notifications are the kernel's own surface (what the built-ins bring); a plugin reaches you
+    // proactively through its hooks (and its clock work through schedules).
+    "core.notificationItems": { form: "kernel", via: "hooks" },
+    // The built-ins' per-account clock work (a backup due, automations due); a plugin's is its manifest's schedules.
+    "core.scheduledTasks": { form: "covered", by: "schedules" },
     "correlations.series": { form: "kernel", via: "lambdas" },
     "documents.texts": { form: "owner", owner: "documents" },
     // A plugin's lists are its package's databases — every Workspace database is a collection already.

@@ -1,8 +1,8 @@
-import crypto from "node:crypto";
 import { getSqlite } from "@/db";
 import { getPref, setPref } from "@/lib/prefs";
 import { errorMessage } from "@/lib/errors";
 import { t } from "@/lib/i18n/server";
+import { newPkce, newState, oauthTokenRequest } from "@/lib/oauth-shared";
 import { saveSettings, pluginSettings, seal, unseal } from "./plugin-settings";
 import { getPlugin } from "./registry";
 import type { Manifest } from "./manifest";
@@ -98,12 +98,7 @@ function client(full: string): { id: string; secret: string } {
   return { id: String(v[decl.clientId] ?? "").trim(), secret: String(v[decl.clientSecret] ?? "").trim() };
 }
 
-const b64url = (b: Buffer) => b.toString("base64url");
-export const newState = () => b64url(crypto.randomBytes(24));
-export function newPkce(): { verifier: string; challenge: string } {
-  const verifier = b64url(crypto.randomBytes(48));
-  return { verifier, challenge: b64url(crypto.createHash("sha256").update(verifier).digest()) };
-}
+export { newPkce, newState };
 
 /** What it asks for: the default scopes, or the named set. */
 export function scopesOf(decl: OauthDecl, withSet?: string): string[] {
@@ -119,17 +114,8 @@ export function authorizeUrl(full: string, o: { redirectUri: string; state: stri
   return `${decl.authUrl}?${q}`;
 }
 
-type TokenResponse = { access_token?: string; expires_in?: number; refresh_token?: string; scope?: string; id_token?: string; error?: string; error_description?: string };
-
-async function tokenRequest(decl: OauthDecl, body: Record<string, string>): Promise<TokenResponse> {
-  const res = await fetch(decl.tokenUrl, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(body), signal: AbortSignal.timeout(30000) });
-  const json = (await res.json().catch(() => ({}))) as TokenResponse;
-  if (!res.ok || json.error) {
-    if (json.error === "invalid_grant") throw new Error(t("The saved sign-in is no longer accepted (revoked — or, for an app still in “Testing”, older than 7 days). Connect again."));
-    throw new Error(`${json.error ?? res.status}${json.error_description ? `: ${json.error_description}` : ""}`);
-  }
-  return json;
-}
+const tokenRequest = (decl: OauthDecl, body: Record<string, string>) =>
+  oauthTokenRequest(decl.tokenUrl, body, { invalidGrant: t("The saved sign-in is no longer accepted (revoked — or, for an app still in “Testing”, older than 7 days). Connect again.") });
 
 function emailOf(idToken?: string): string {
   try {

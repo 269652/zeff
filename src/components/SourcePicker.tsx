@@ -11,12 +11,10 @@ import { todoLink, type Entity } from "@/lib/entities-shared";
 import { gitlabDone, gitlabKindLabels, gitlabLinkKey, type GitlabKind } from "@/lib/gitlab/shared";
 import { teamsKindLabel, teamsLinkKey } from "@/lib/teams/shared";
 import { SearchIcon } from "./icons";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTimeOrEmpty as when } from "@/lib/format";
 import { useT } from "@/components/I18nProvider";
 import type { T } from "@/lib/i18n/shared";
 import { useComboboxKeys, useLatestSearch } from "@/components/Combobox";
-
-const when = (iso: string | null) => (iso ? formatDateTime(iso) : "");
 
 /** A search hit: the message / item, and the link that points at it. */
 export type Picked = Exclude<Entity, { source: "jira" | "jira-comment" | "work" | "time" }> & { url: string };

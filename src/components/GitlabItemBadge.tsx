@@ -8,11 +8,10 @@ import { SourceCard } from "./SourceCard";
 import { Markdown } from "./Markdown";
 import { ResolvedMark } from "./ResolvedMark";
 import { ResolveToggle } from "./ResolveToggle";
-import { formatDateTime, formatDayTime } from "@/lib/format";
+import { formatDateTimeOrEmpty as when, formatDayTime } from "@/lib/format";
 import type { T } from "@/lib/i18n/shared";
 import { useT } from "@/components/I18nProvider";
 
-const when = (iso: string | null) => (iso ? formatDateTime(iso) : "");
 const full = (iso: string) => formatDayTime(iso, { year: true });
 
 /** What a kind is, spelled out. */

@@ -5,11 +5,9 @@ import { useEffect, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "@/components/Toaster";
 import { useT } from "@/components/I18nProvider";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTimeOrEmpty as when } from "@/lib/format";
 import type { RichBoard } from "./shared";
 import { startBoardLageAction } from "./actions";
-
-const when = (iso: string | null) => (iso ? formatDateTime(iso) : "");
 
 /** Where the board's actions sit: the database view's toolbar row (TicketPick.tsx draws it), once it is there. */
 export const BOARD_ACTIONS_SLOT = "ws-board-actions";

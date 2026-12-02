@@ -15,6 +15,7 @@ import { stepMinutes } from "./sync/intervals";
 import { noteSyncResult } from "./sync/health";
 import { ABORTED } from "./abort";
 import { isInstalled, onlyThroughPort } from "@/plugins/state";
+import { scheduledTasks } from "./plugin-kit/scheduled-tasks";
 
 /** The automation Chrome is running (its debug port answers) — the Chrono, Punch and Outlook drivers would start it otherwise. */
 async function chromeUp(): Promise<boolean> {
@@ -103,78 +104,29 @@ export function startSyncScheduler(): void {
   let lastHealthCheck = 0;
   // The accounts synced since this server started (the first turn of each notes it: its steps weren't due before — the stale check).
   const syncing = new Set<string>();
+  // The plugins' server.ts register their scheduled tasks (their backup, their automations due) — loaded once, here.
+  const contributions = import("@/plugins/contributions");
   const tick = async () => {
+    await contributions;
     const { activeAccountId, listAccounts, withAccount, accountsInstalled, reloadAccounts } = await import("@/db/accounts");
     reloadAccounts(); // an account made or changed by the web server
     // (The demo's sample data stays as it is: nothing syncs, backs up or runs by itself there.)
     const accounts = accountsInstalled() ? listAccounts().filter((a) => !a.demo) : [{ id: activeAccountId(), name: "" }];
-    // A backup when it's due (Settings → Backups) — at any hour, quiet ones too; each account's
-    // by its own settings, the one you're in or not.
     for (const a of accounts) {
       await withAccount(a.id, async () => {
-        try {
-          const { backupDue, runBackup } = await import("@/plugins/backup/backup");
-          if ((await import("@/plugins/state")).isInstalled("backup") && backupDue()) {
-            const r = await runBackup();
-            if (!r.ok) console.warn(`[backup${a.name ? ` ${a.name}` : ""}] ${r.message}`);
-          }
-        } catch (e) {
-          console.error("[backup]", e);
-        }
-        // Safe mode (lib/kernel/safe-mode.ts): what you built doesn't start by itself — no pipelines, routines or flows by clock.
+        // The plugins' clock work (each its tasks from its server.ts — the installed plugins' only, the point
+        // says so). Safe mode (lib/kernel/safe-mode.ts): what you built doesn't start by itself — the tasks
+        // marked safeModeOff (pipelines, routines, flows by clock) sit out.
         const safe = (await import("@/lib/kernel/safe-mode")).safeMode();
-        // The Workspace's pipelines with a clock that are due (their AI outside the quiet hours).
-        try {
-          if (!safe && (await import("@/plugins/state")).isInstalled("workspace")) (await import("@/plugins/workspace/pipeline")).runDuePipelines({ ai: !quietAt() });
-        } catch (e) {
-          console.error("[pipelines]", e);
-        }
-        // The routines (automations and agents) with a clock that are due; agents' runs follow their workers.
-        try {
-          if (!safe && (await import("@/plugins/state")).isInstalled("workspace")) {
-            await (await import("@/plugins/workspace/routine-triggers")).runDueRoutines();
-            (await import("@/plugins/workspace/routine-agent")).syncAgentRuns();
-            // The flows with a clock, and the runs whose wait is over.
-            await (await import("@/plugins/workspace/flows/engine")).runDueFlows();
+        for (const { impl: tasks } of scheduledTasks.list()) {
+          for (const task of tasks) {
+            if (safe && task.safeModeOff) continue;
+            try {
+              await task.run();
+            } catch (e) {
+              console.error(`[${task.id}]`, e);
+            }
           }
-        } catch (e) {
-          console.error("[routines]", e);
-        }
-        // The Workspace's todo lists that feed the Todo engine (rows and list items), brought together with their todos.
-        try {
-          if ((await import("@/plugins/state")).isInstalled("workspace")) {
-            (await import("@/plugins/workspace/todo-engine")).syncTodoEngine();
-            (await import("@/plugins/workspace/task-lists")).syncTaskListsEngine();
-          }
-        } catch (e) {
-          console.error("[todo engine]", e);
-        }
-        // Rows that come back by themselves (the Workspace's repeating rules) that are due.
-        try {
-          if ((await import("@/plugins/state")).isInstalled("workspace")) (await import("@/plugins/workspace/recurring")).runDueRecurrences();
-        } catch (e) {
-          console.error("[repeating rows]", e);
-        }
-        // The local document folders: read when a file is added or changed (watched), and every hour all of them; then the readers of new documents.
-        try {
-          if ((await import("@/plugins/state")).isInstalled("documents")) await (await import("@/plugins/documents/watch")).keepFoldersRead();
-        } catch (e) {
-          console.error("[document folders]", e);
-        }
-        // The agents of the jobs databases that take their Ready column by themselves (when switched on): ended jobs settled, the next taken.
-        try {
-          if ((await import("@/plugins/state")).isInstalled("workspace")) await (await import("@/plugins/workspace/jobs")).runAutoJobs();
-        } catch (e) {
-          console.error("[agent jobs]", e);
-        }
-        // The timeline: what came in since the last minute (todos, rows, entries made in Zeff itself too), and the backfill a bit further — by rule, no AI.
-        try {
-          if ((await import("@/plugins/state")).isInstalled("timeline")) {
-            const r = await (await import("@/plugins/timeline/indexer")).indexTimeline();
-            if (!r.ok && r.error !== "already running") console.warn(`[timeline] ${r.error}`);
-          }
-        } catch (e) {
-          console.error("[timeline]", e);
         }
         // Reminders that have fallen due: told to the open pages (a browser notification) — at any hour.
         try {
@@ -187,15 +139,6 @@ export function startSyncScheduler(): void {
           await (await import("@/lib/calendar/todos")).calendarTodosWhenDue();
         } catch (e) {
           console.error("[calendar todos]", e);
-        }
-        // The Kennzahlen's value of the day into their history — and a todo for one that crossed a threshold (once a day).
-        try {
-          if ((await import("@/plugins/state")).isInstalled("workspace")) {
-            const r = await (await import("@/plugins/workspace/metrics")).snapshotMetrics();
-            if (r.alerts.length) console.log(`[kennzahlen${a.name ? ` ${a.name}` : ""}] beyond a threshold: ${r.alerts.join(", ")}`);
-          }
-        } catch (e) {
-          console.error("[kennzahlen]", e);
         }
       });
     }

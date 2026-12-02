@@ -32,6 +32,8 @@ added or removed by its folder alone; no other file names it.
 | **AI tasks** | `llm-tasks.ts` | the LLM settings, `llm()` |
 | **boards for Kanban** | `server.ts` → `boardProviders.contribute(id, …)` | Kanban overview and menu |
 | **tab dropdowns** | `server.ts` → `tabMenus.contribute(id, …)` | the header |
+| **scheduled tasks** (by the clock, once a minute, in every account; `safeModeOff: true` sits out in safe mode) | `server.ts` → `scheduledTasks.contribute(id, […])` | the sync scheduler (`lib/sync-scheduler.ts`) |
+| **desktop notification items** | `server.ts` → `notificationItems.contribute(id, …)` | the launcher (polls `/api/notifications`) |
 | rules, commands, panels, apps, MCP servers, hooks | external plugins' `zeff-plugin.json` | Work, the menu |
 
 A built-in plugin's contribution is there while the plugin is installed (`isInstalled`); an external plugin's while

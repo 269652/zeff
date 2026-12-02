@@ -28,29 +28,24 @@ export type HostSpawn = {
   stdinLines?: string[];
 };
 
-/** The work host answers? (Asked right before each start: it may be restarting.) */
-export async function workHostUp(): Promise<boolean> {
-  if (!hostUrl()) return false;
-  try {
-    const r = await fetch(`${hostUrl()}/health`, { headers: headers(), signal: AbortSignal.timeout(1500) });
-    return r.ok;
-  } catch {
-    return false;
-  }
-}
-
-/** What the running work host can do (its /health): null when it's down. An older host (started before an update) lacks the newer features. */
-export async function workHostFeatures(): Promise<string[] | null> {
+/** The host's /health answer — null when there is no host, it's down, or it refused. */
+async function hostHealth(): Promise<{ features: string[] } | null> {
   if (!hostUrl()) return null;
   try {
     const r = await fetch(`${hostUrl()}/health`, { headers: headers(), signal: AbortSignal.timeout(1500) });
     if (!r.ok) return null;
     const j = (await r.json().catch(() => ({}))) as { features?: unknown };
-    return Array.isArray(j.features) ? j.features.filter((f): f is string => typeof f === "string") : [];
+    return { features: Array.isArray(j.features) ? j.features.filter((f): f is string => typeof f === "string") : [] };
   } catch {
     return null;
   }
 }
+
+/** The work host answers? (Asked right before each start: it may be restarting.) */
+export const workHostUp = async (): Promise<boolean> => (await hostHealth()) !== null;
+
+/** What the running work host can do (its /health): null when it's down. An older host (started before an update) lacks the newer features. */
+export const workHostFeatures = async (): Promise<string[] | null> => (await hostHealth())?.features ?? null;
 
 /** Start a worker on the host — its pid. */
 export async function spawnOnHost(spec: HostSpawn): Promise<number> {

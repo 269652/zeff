@@ -49,15 +49,14 @@ export type NodeDeps = {
   dir?: string;
 };
 
-const defaultFetchJson = async (url: string) => {
+const checkedFetch = async (url: string) => {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${url}: ${r.status}`);
-  return r.json();
+  return r;
 };
+const defaultFetchJson = async (url: string) => (await checkedFetch(url)).json();
 const defaultDownload = async (url: string, to: string) => {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${url}: ${r.status}`);
-  fs.writeFileSync(/*turbopackIgnore: true*/ to, Buffer.from(await r.arrayBuffer()));
+  fs.writeFileSync(/*turbopackIgnore: true*/ to, Buffer.from(await (await checkedFetch(url)).arrayBuffer()));
 };
 
 /** The portable Node in Zeff's tools folder — downloaded and unpacked when it isn't there yet. Returns its program and npm entry. */

@@ -77,6 +77,9 @@ export function formatDayTime(d: Date | string | number, opts: { year?: boolean 
   return `${formatDate(d, opts)}, ${formatTime(d)}`;
 }
 
+/** A timestamp for a list's meta line — "" when there is none. */
+export const formatDateTimeOrEmpty = (d: Date | string | number | null | undefined): string => (d ? formatDateTime(d) : "");
+
 /** In a list: the time when it is today, else the date ("14:05" / "Mon 12 Oct"). */
 export function formatSmart(d: Date | string | number): string {
   const date = toDate(d);

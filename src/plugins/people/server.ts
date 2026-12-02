@@ -18,6 +18,7 @@ import "./todo-settle"; // (a promise kept when its todo is done)
 import "./flow-actions"; // (people.names, people.accounts for lambdas and flows)
 import { refCardProviders } from "@/lib/refs/point";
 import { PERSON_REF_CARD } from "./ref-card";
+import { notificationItems, type NotificationItem } from "@/lib/plugin-kit/notification-items";
 
 /** What People registers for other plugins (loaded through plugins/contributions): its profiles as a source of the Workspace's pipelines. */
 workspaceSources.contribute("people", [PEOPLE_SOURCE]);
@@ -34,3 +35,32 @@ proposalSources.contribute("people", PEOPLE_PROPOSALS);
 correlationSeries.contribute("people", [PEOPLE_SERIES]);
 // A person named in a text: their hover card.
 refCardProviders.contribute("people", [PERSON_REF_CARD]);
+// … and your people's days and what was promised as desktop notifications: once when the reminder starts, once on the day.
+notificationItems.contribute("people", async (): Promise<NotificationItem[]> => {
+  const { upcoming } = await import("./store");
+  const { personHref } = await import("@/plugins/workspace/people-database");
+  const { inDaysText, upcomingTitle } = await import("./shared");
+  const { openCommitments } = await import("./graph");
+  const { localDay } = await import("@/lib/dates");
+  const { t } = await import("@/lib/i18n/server");
+  const now = new Date();
+  const items: NotificationItem[] = [];
+  for (const u of upcoming({ withinReminder: true }))
+    items.push({
+      id: `person-date:${u.date.id}:${u.on}:${u.inDays === 0 ? "today" : "soon"}`,
+      title: u.inDays === 0 ? t("Today: {what}", { what: upcomingTitle(u, t) }) : `${upcomingTitle(u, t)} ${inDaysText(u.inDays, u.on, t)}`,
+      body: u.date.kind === "birthday" ? t("Don't forget to congratulate.") : u.date.label || "",
+      href: personHref(u.person.id),
+      at: now.toISOString(),
+    });
+  const day = localDay(now);
+  for (const c of openCommitments().filter((x) => x.due && x.due <= day).slice(0, 5))
+    items.push({
+      id: `commitment:${c.id}:${day}`,
+      title: c.direction === "mine" ? t("You owe {name}: due {due}", { name: c.personName, due: c.due }) : t("{name} owes you: due {due}", { name: c.personName, due: c.due }),
+      body: c.text.slice(0, 200),
+      href: personHref(c.personId),
+      at: now.toISOString(),
+    });
+  return items;
+});

@@ -56,6 +56,8 @@ import { todoDone } from "./todo-engine";
 import "./ext-points";
 import { refCardProviders } from "@/lib/refs/point";
 import { PAGE_REF_CARD } from "./ref-card";
+import { accountTag, scheduledTasks } from "@/lib/plugin-kit/scheduled-tasks";
+import { quietAt } from "@/lib/sync/registry";
 
 /** What Workspace registers for other plugins (loaded through plugins/contributions). */
 collectionProviders.contribute("workspace", workspaceCollections);
@@ -96,4 +98,57 @@ workspacePackages.contribute("workspace", () => {
 });
 // A page or a row named in a text: its hover card.
 refCardProviders.contribute("workspace", [PAGE_REF_CARD]);
+
+// Its clock work, once a minute in every account (the sync scheduler runs the point): the automations due,
+// the engines fed, the folders' numbers taken — each its own task, so one failing never stops the others.
+scheduledTasks.contribute("workspace", [
+  // The pipelines with a clock that are due (their AI outside the quiet hours).
+  {
+    id: "pipelines",
+    safeModeOff: true,
+    run: async () => {
+      (await import("./pipeline")).runDuePipelines({ ai: !quietAt() });
+    },
+  },
+  // The routines (automations and agents) with a clock that are due; agents' runs follow their workers. The flows with a clock, and the runs whose wait is over.
+  {
+    id: "routines",
+    safeModeOff: true,
+    run: async () => {
+      await (await import("./routine-triggers")).runDueRoutines();
+      (await import("./routine-agent")).syncAgentRuns();
+      await (await import("./flows/engine")).runDueFlows();
+    },
+  },
+  // The todo lists that feed the Todo engine (rows and list items), brought together with their todos.
+  {
+    id: "todo engine",
+    run: async () => {
+      (await import("./todo-engine")).syncTodoEngine();
+      (await import("./task-lists")).syncTaskListsEngine();
+    },
+  },
+  // Rows that come back by themselves (the repeating rules) that are due.
+  {
+    id: "repeating rows",
+    run: async () => {
+      (await import("./recurring")).runDueRecurrences();
+    },
+  },
+  // The agents of the jobs databases that take their Ready column by themselves (when switched on): ended jobs settled, the next taken.
+  {
+    id: "agent jobs",
+    run: async () => {
+      (await import("./jobs")).runAutoJobs();
+    },
+  },
+  // The Kennzahlen's value of the day into their history — and a todo for one that crossed a threshold (once a day).
+  {
+    id: "kennzahlen",
+    run: async () => {
+      const r = await (await import("./metrics")).snapshotMetrics();
+      if (r.alerts.length) console.log(`[kennzahlen${await accountTag()}] beyond a threshold: ${r.alerts.join(", ")}`);
+    },
+  },
+]);
 import "./jobs-toggles"; // (the planning step of a jobs database, as a switch in its view bar)

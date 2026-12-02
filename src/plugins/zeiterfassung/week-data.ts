@@ -21,6 +21,7 @@ import { absenceLabels, type AbsenceType } from "@/lib/schedule-shared";
 import { listTags } from "@/lib/tags";
 import { weekClose } from "@/lib/week-close";
 import { ticketInfos } from "./tickets";
+import { pastWeeksCard, statusMark } from "./past-weeks";
 import { todoContextCounts } from "./entry-context";
 import { closeSlotItems, closeWith, fullAction, fullCard, pastWeekSlotData, weekSlotData, type SlotMark } from "./time-slots";
 import { currentWeek, formatDay, formatWeekRange, isoDate, resolveWeek, shiftWeek, todayIso } from "@/lib/week";
@@ -37,13 +38,8 @@ import { formatMinutes } from "@/lib/work/shared";
 type Tone = "plain" | "good" | "warn" | "bad";
 const h = (n: number) => formatHours(n);
 
-/** A status card's sign by its tone (cross: hours missing, info: a heads-up, check: all booked). */
 /** What a row offers to book with a click: the flow, its days, the button's words. */
 type Offer = { run: string; dates: string; label: string; tip: string };
-
-function statusMark(tone: string): string {
-  return ({ bad: "cross", warn: "info", good: "check" } as Record<string, string>)[tone] ?? "";
-}
 
 function bookedStatus(booked: number, target: number, days: { gap: number; state: string; label: string }[], started: boolean): { tone: Tone; caption: string } | null {
   const missing = days.filter((d) => d.state === "missing");
@@ -105,32 +101,12 @@ export async function weekScreen(input: { week?: string; by?: string } = {}) {
         : "",
   };
   const due = getPastWeeksDue(lastAndCurrentMonth().last.startIso, today, today, { reportedBy: by });
-  const since = formatDate(due.fromIso, { weekday: false });
   const noPast = due.filtered || due.weeks.length === 0;
-  const shortDays = due.weeks.reduce((a, w) => a + w.shortDays.length, 0);
-  const pastStatus: { tone: Tone; caption: string } | null = noPast
-    ? null
-    : due.missing > 0
-      ? { tone: "bad", caption: shortDays === 1 ? t("1 day short since {since}", { since }) : t("{n} days short since {since}", { n: shortDays, since }) }
-      : { tone: "good", caption: t("All booked since {since}", { since }) };
+  const pastCard = pastWeeksCard(due);
   const past = {
     label: t("Due in past weeks"),
-    value: noPast ? "–" : `${h(due.missing)} h`,
-    sub: pastStatus ? pastStatus.caption : due.filtered ? t("Not shown while filtered") : t("No past weeks yet"),
-    tone: pastStatus?.tone ?? "plain",
-    mark: pastStatus ? statusMark(pastStatus.tone) : "",
-    weeks: noPast
-      ? []
-      : due.weeks.map((w) => ({
-          key: w.key,
-          label: `${t("W{week}", { week: w.week })}${w.missing > 0 ? ` −${h(w.missing)}` : ""}`,
-          missing: w.missing > 0,
-          tone: w.missing > 0 ? "bad" : "good",
-          title:
-            w.missing > 0
-              ? t("Week {week}: {hours} h missing — {days}", { week: w.week, hours: h(w.missing), days: w.shortDays.map((d) => `${formatDate(d.date)} −${h(d.gap)}`).join(", ") })
-              : t("Week {week}: {booked} of {target} h booked", { week: w.week, booked: h(w.booked), target: h(w.target) }),
-        })),
+    ...pastCard,
+    weeks: pastCard.weeks.map((w) => ({ ...w, tone: w.missing ? "bad" : "good" })),
   };
 
   // The past weeks that have hours: is each one in the booking systems (as they last said)? A green pill when every system confirms it.
