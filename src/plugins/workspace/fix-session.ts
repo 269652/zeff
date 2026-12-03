@@ -7,6 +7,7 @@
  */
 import fs from "node:fs";
 import { getSqlite } from "@/db";
+import { jobModel } from "./job-model";
 import { getPage } from "./store";
 import type { JobDeps } from "./jobs";
 
@@ -111,7 +112,7 @@ export async function startFix(rowId: number, kind: FixKind, deps?: JobDeps): Pr
     "- Antworte zum Schluss kurz auf Deutsch: Ursache, was du getan hast, ob es jetzt geht (selbst geprüft).",
   ].join("\n");
   const todo = d.addTodo({ ticket: ticket.key, text: `Beheben: ${what.title} — ${row.title}`.slice(0, 300) });
-  const run = d.dispatch(todo.id, { instruction, autopilot: true, ...(folder ? { folder } : {}) });
+  const run = d.dispatch(todo.id, { instruction, autopilot: true, ...(folder ? { folder } : {}), ...(jobModel(rowId) ? { model: jobModel(rowId)! } : {}) });
   db().prepare("insert into ws_fixes (row_id, kind, run_id, todo_id, said) values (?, ?, ?, ?, null) on conflict(row_id, kind) do update set run_id = excluded.run_id, todo_id = excluded.todo_id, said = null").run(rowId, kind, run.id, todo.id);
   return { run: run.id, status: "working", said: null };
 }

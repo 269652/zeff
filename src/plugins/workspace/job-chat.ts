@@ -7,6 +7,7 @@
  */
 import fs from "node:fs";
 import { getSqlite } from "@/db";
+import { jobModel } from "./job-model";
 import { getPage } from "./store";
 import type { JobDeps } from "./jobs";
 
@@ -63,7 +64,7 @@ export async function sendJobChat(rowId: number, v: { text: string; mode: "ask" 
     .join("\n")
     .trim();
   const todo = d.addTodo({ ticket: ticket.key, text: `Frage: ${text}`.slice(0, 300) });
-  const run = d.dispatch(todo.id, { instruction, readOnly: true, autopilot: true, ...(folder ? { folder } : {}) });
+  const run = d.dispatch(todo.id, { instruction, readOnly: true, autopilot: true, ...(folder ? { folder } : {}), ...(jobModel(rowId) ? { model: jobModel(rowId)! } : {}) });
   insert(run.id, todo.id);
 }
 

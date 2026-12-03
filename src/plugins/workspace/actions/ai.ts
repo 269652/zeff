@@ -244,6 +244,23 @@ export async function answerJobWorkerAction(runId: number, v: { option?: string;
   });
 }
 
+/** The job's model chosen on its card: the worker at work is switched for its next turn, every later one of this job starts with it. */
+export async function setJobModelAction(rowId: number, runId: number, model: string) {
+  return run(async () => {
+    (await import("../job-model")).keepJobModel(Number(rowId), String(model));
+    let now = false;
+    if (model) {
+      try {
+        await (await import("@/lib/work/live-actions")).liveDo(Number(runId), { do: "model", model: String(model) });
+        now = true;
+      } catch {
+        // (no live session to switch, or it can't: the next worker takes the model)
+      }
+    }
+    return { now };
+  });
+}
+
 /** A job's plan approved — the agent works it off. */
 export async function approvePlanAction(rowId: number) {
   return run(async () => {

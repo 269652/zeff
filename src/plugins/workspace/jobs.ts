@@ -1,3 +1,5 @@
+import { jobModel } from "./job-model";
+import { copilotModelName } from "@/lib/ai/shared";
 import fs from "node:fs";
 import { skipsChecks } from "./job-chat";
 import { getSqlite } from "@/db";
@@ -223,7 +225,7 @@ function liveDeliveryTodo(open: import("@/lib/todos/shared").TodoView[], ticket:
 export type JobPanel = {
   state?: string;
   /** The worker on it: its AI (copilot, claude …) and model, and whether it is at it now. */
-  worker?: { provider: string; model: string | null; status: string; run: number; /** At work right now (not waiting for you, not left open). */ busy?: boolean; /** Its live session's mode now, and the ones it has (Copilot: agent, plan, autopilot) — switched on the card. */ mode?: string; modes?: { id: string; name: string }[] };
+  worker?: { provider: string; model: string | null; status: string; run: number; /** At work right now (not waiting for you, not left open). */ busy?: boolean; /** Its live session's mode now, and the ones it has (Copilot: agent, plan, autopilot) — switched on the card. */ mode?: string; modes?: { id: string; name: string }[]; /** The models to choose from, and the one chosen for this job ("": the settings'). */ models?: { value: string; label: string }[]; chosen?: string };
   /** What its worker waits for from you right now: a permission (a command, an edit it may run) or a question in its session — open it to answer. */
   waiting?: string[];
   /** A Copilot session asking a permission: what, and the answers it offers — answered right on the card. */
@@ -251,12 +253,17 @@ export type JobPanel = {
  * Whether a checker's report on a card is an earlier round's: the job is at that checker again (or at one before it), or back with
  * planning or the implementer — every report there is gets written anew.
  */
-export function oldReport(state: string | null, gates: string[], name: string): boolean {
+export function oldReport(state: string | null | undefined, gates: string[], name: string): boolean {
   if (!state) return false;
   if (["Eingang", "Planung", "Plan prüfen", "Ready", "In Arbeit"].includes(state)) return true;
   const at = gates.indexOf(state);
   return at >= 0 && gates.indexOf(name) >= at;
 }
+
+const modelFor = (rowId: number) => {
+  const model = jobModel(rowId);
+  return model ? { model } : {};
+};
 
 const SHOWS_WORK: JobState[] = ["In Arbeit", "Rückfrage", "Zur Prüfung", "Fertig"];
 
@@ -314,11 +321,17 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
           const modes = cv.modes.filter((m) => short(m.id) !== "plan").map((m) => ({ id: m.id, name: short(m.id) === "autopilot" ? t("Auto — no permission prompts") : short(m.id) === "agent" ? t("Asks before it acts") : m.name }));
           panel.worker = { ...panel.worker, mode: cv.mode, modes };
         }
+        // (the model it runs on now — switched on the card, the run's own record still names the one it started with)
+        if (cv && panel.worker && cv.model) panel.worker = { ...panel.worker, model: cv.model, models: cv.models };
         if (cv?.permission) panel.permission = cv.permission;
         else if (cv && !cv.busy && cv.waiting) panel.said = cv.waiting.slice(0, 1500);
       } catch {
         // (no live sessions here)
       }
+    }
+    if (panel.worker?.provider === "copilot") {
+      const models = panel.worker.models ?? (await (await import("@/plugins/copilot-cli/cli")).copilotModels()).map((m) => ({ value: m, label: copilotModelName(m) }));
+      if (models.length) panel.worker = { ...panel.worker, models, chosen: jobModel(r.id) ?? "" };
     }
     // A team: the checkers' reports (each as it stands — the one at it now marked), the test guide, the rounds.
     const gates = rowDb ? gatesOf(rowDb) : [];
@@ -478,7 +491,7 @@ export type JobDeps = {
   /** A todo for the job (the worker's handle on it) — its id. */
   addTodo: (v: { ticket: string; text: string }) => { id: number };
   /** The todo handed to a worker with this instruction — its run's id. */
-  dispatch: (todoId: number, v: { instruction: string; /** Go on in this run's session (its folder, branch and everything it knows) instead of starting from scratch. */ continueRun?: number; /** No permission prompts (the board's agents on auto). */ autopilot?: boolean; /** Only reads (the planning step, a checker): no file written, nothing committed. */ readOnly?: boolean; /** With readOnly: may check out branches and install packages to try the thing (a checker). */ setup?: boolean; /** Work in this folder as it is (a team's checker: the implementer's worktree, its branch). */ folder?: string; /** This AI (a team agent's own). */ provider?: "copilot" | "claude" | "codex" }) => { id: number };
+  dispatch: (todoId: number, v: { instruction: string; /** Go on in this run's session (its folder, branch and everything it knows) instead of starting from scratch. */ continueRun?: number; /** No permission prompts (the board's agents on auto). */ autopilot?: boolean; /** Only reads (the planning step, a checker): no file written, nothing committed. */ readOnly?: boolean; /** With readOnly: may check out branches and install packages to try the thing (a checker). */ setup?: boolean; /** Work in this folder as it is (a team's checker: the implementer's worktree, its branch). */ folder?: string; /** This AI (a team agent's own). */ provider?: "copilot" | "claude" | "codex"; /** The model chosen on the job (job-model.ts). */ model?: string }) => { id: number };
   /** A run as it stands. */
   run: (id: number) => { status: string; todoId: number; summary: string | null; error: string | null; result: string | null; cwd?: string | null; branch?: string | null; repo?: string | null } | undefined;
   /** The todo not needed any more. */
@@ -514,7 +527,7 @@ async function realDeps(): Promise<JobDeps> {
   const [{ addManualTodo, setTodoStatus, getTodo, setTodoNeedsInput, deliveryTodo }, runner, { getRun, runsForTodos }] = await Promise.all([import("@/lib/todos/store"), import("@/lib/work/runner"), import("@/lib/work/store")]);
   return {
     addTodo: (v) => addManualTodo(v),
-    dispatch: (todoId, v) => runner.dispatchTodo(todoId, { instruction: v.instruction, ...(v.continueRun ? { continueRun: v.continueRun } : {}), ...(v.folder ? { repoPath: v.folder, workspace: "checkout" as const } : {}), ...(v.provider ? { provider: v.provider } : {}),...(v.autopilot || v.readOnly ? { session: { ...(v.autopilot ? { permissionMode: "autopilot" } : {}), ...(v.readOnly ? { readOnly: true } : {}), ...(v.setup ? { setup: true } : {}) } } : {}) }),
+    dispatch: (todoId, v) => runner.dispatchTodo(todoId, { instruction: v.instruction, ...(v.continueRun ? { continueRun: v.continueRun } : {}), ...(v.folder ? { repoPath: v.folder, workspace: "checkout" as const } : {}), ...(v.provider ? { provider: v.provider } : {}),...(v.autopilot || v.readOnly || v.model ? { session: { ...(v.model ? { model: v.model } : {}), ...(v.autopilot ? { permissionMode: "autopilot" } : {}), ...(v.readOnly ? { readOnly: true } : {}), ...(v.setup ? { setup: true } : {}) } } : {}) }),
     run: (id) => getRun(id),
     newestRun: (todoId) => {
       const r = runsForTodos([todoId]).get(todoId)?.find((x) => x.provider !== "zeff");
@@ -678,7 +691,7 @@ export async function dispatchJob(rowId: number, deps?: JobDeps, opts: { extra?:
       ? `${instruction}\n\n### Wo du weitermachst\nDu arbeitest im Ordner der letzten Runde (${folder}) auf ihrem Branch ${earlierRun!.branch}. Dort ist die bisherige Arbeit — auch was noch nicht committet ist. Bleib auf diesem Branch, leg keinen neuen an und wechsle ihn nicht; schau dir zuerst mit git status und git diff an, was schon da ist.`
       : instruction;
     const todo = goOn ? { id: goOn.todoId } : d.addTodo({ ticket: (await linkedTicket(rowId)).key, text: row.title });
-    const run = d.dispatch(todo.id, { instruction: told, ...(goOn ? { continueRun: earlierId! } : {}), ...(folder ? { folder } : {}), ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(planning ? { readOnly: true } : {}), ...(implementer?.provider && !goOn ? { provider: implementer.provider } : {}) });
+    const run = d.dispatch(todo.id, { instruction: told, ...(goOn ? { continueRun: earlierId! } : {}), ...(folder ? { folder } : {}), ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(planning ? { readOnly: true } : {}), ...(implementer?.provider && !goOn ? { provider: implementer.provider } : {}), ...modelFor(rowId) });
     setCell(rowId, JOB.run, `W-${run.id}`);
     setCell(rowId, JOB.question, null);
     if (implementer) {
@@ -789,7 +802,7 @@ export async function dispatchStage(rowId: number, deps?: JobDeps, opts: { extra
     setCell(rowId, JOB.verdict, null);
     const instruction = [await stageInstruction(rowId, g.gate, g.gates, impl?.branch ?? null), opts.extra].filter(Boolean).join("\n\n");
     const todo = d.addTodo({ ticket: (await linkedTicket(rowId)).key, text: `${g.gate.name}: ${row.title}`.slice(0, 300) });
-    const run = d.dispatch(todo.id, { instruction, readOnly: true, setup: true, ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(folder ? { folder } : {}), ...(g.gate.provider ? { provider: g.gate.provider } : {}) });
+    const run = d.dispatch(todo.id, { instruction, readOnly: true, setup: true, ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(folder ? { folder } : {}), ...(g.gate.provider ? { provider: g.gate.provider } : {}), ...modelFor(rowId) });
     setCell(rowId, JOB.run, `W-${run.id}`);
     setCell(rowId, JOB.stage, g.gate.name);
     setCell(rowId, JOB.question, null);

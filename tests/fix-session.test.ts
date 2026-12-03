@@ -46,3 +46,21 @@ test("a report from before is marked old while a new round runs or is to come", 
   assert.equal(oldReport("In Arbeit", gates, "Code Review"), true);
   assert.equal(oldReport("Zur Prüfung", gates, "QA"), false);
 });
+
+test("a model chosen on a job goes to the workers it starts afterwards", async () => {
+  const { keepJobModel, jobModel } = await import("@/plugins/workspace/job-model");
+  const j = await import("@/plugins/workspace/jobs");
+  const w = await import("@/plugins/workspace/store");
+  const f = await import("@/plugins/workspace/fix-session");
+  const dbId = j.createJobsDatabase(null, "Model");
+  w.updateSchema(dbId, { ...w.getDatabase(dbId)!.schema, agents: { parallel: 1, perDay: 20, team: j.DEFAULT_TEAM } });
+  j.ensureJobStates(dbId);
+  const id = j.addJob(dbId, { title: "M", instruction: "x" });
+  w.setCell(id, j.JOB.howto, "- [Seite](http://127.0.0.1:1/x) — x");
+  keepJobModel(id, "mai-code-2");
+  let got: string | undefined;
+  await f.startFix(id, "test-links", { addTodo: () => ({ id: 1 }), dispatch: (_t: number, v: { model?: string }) => ((got = v.model), { id: 2 }), run: () => undefined, closeTodo: () => {} } as never);
+  assert.equal(got, "mai-code-2");
+  keepJobModel(id, "");
+  assert.equal(jobModel(id), null);
+});

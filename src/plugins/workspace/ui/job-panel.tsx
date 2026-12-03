@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import { TodoBlock } from "@/components/todos/TodoBlock";
-import { checkTestLinksAction, answerJobAction, answerJobWorkerAction, approvePlanAction, proposeJobDeliveryAction, restartStageAction, replanJobAction, runJobDeliveryAction, setCellAction } from "../actions";
+import { checkTestLinksAction, answerJobAction, answerJobWorkerAction, setJobModelAction, approvePlanAction, proposeJobDeliveryAction, restartStageAction, replanJobAction, runJobDeliveryAction, setCellAction } from "../actions";
 import type { JobPanel as JobPanelData } from "../jobs";
 import { Markdown } from "@/components/Markdown";
 import { testLinks } from "../test-links";
@@ -175,6 +175,35 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
                 </option>
               ))}
             </select>
+          )}
+          {panel.worker.models && (
+            <div className="basis-full">
+              <select
+                className="input w-auto max-w-full py-0.5 text-xs"
+                value={panel.worker.chosen ?? ""}
+                disabled={busy}
+                aria-label={t("The agent's model")}
+                title={t("The model of this job's workers: the one at work is switched for its next step, every later one starts with it")}
+                onChange={(e) => {
+                  const model = e.target.value;
+                  void act(
+                    async () => {
+                      const r = await setJobModelAction(rowId, panel.worker!.run, model);
+                      if (r.ok) setTimeout(changed, 500);
+                      return r;
+                    },
+                    (r) => (r.now ? t("Model switched — for this worker's next step and all later ones.") : t("Model saved — the next worker of this job starts with it.")),
+                  );
+                }}
+              >
+                <option value="">{t("Model: as in the settings")}</option>
+                {panel.worker.models.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           )}
         </div>
       )}
