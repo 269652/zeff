@@ -7,6 +7,7 @@ import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import { bookTicketTimeAction, saveTicketFocusAction, ticketFocusAction } from "../actions";
 import type { Workbench } from "../ticket-workbench";
+import { AcList } from "./ac-list";
 import { WS_CHANGED } from "./ChatPanel";
 import { NextStep, StageRail, Timeline, useWorkbench } from "./ticket-workbench";
 
@@ -171,7 +172,7 @@ export function TicketFocus({ rowId, back }: { rowId: number; back: string }) {
       <div className="mt-6 grid gap-6 lg:grid-cols-12">
         <main className="min-w-0 space-y-6 lg:col-span-8">
           <NextStep wb={wb} panel={panel} rowId={rowId} onChanged={() => window.dispatchEvent(new Event(WS_CHANGED))} />
-          {wb.criteria.length > 0 && <Criteria focus={focus} criteria={wb.criteria} />}
+          {wb.criteria.length > 0 && <Criteria criteria={wb.criteria} checks={wb.checks} />}
           {wb.description && <Section title={`📄 ${t("Description")}`}>
             <div className="max-w-prose text-[15px] leading-relaxed whitespace-pre-wrap text-zinc-800 [overflow-wrap:anywhere] dark:text-zinc-200">{wb.description}</div>
           </Section>}
@@ -344,11 +345,10 @@ function FocusTimer({ ticket }: { ticket: string }) {
 
 type Focus = ReturnType<typeof useTicketFocus>;
 
-/** What it has to fulfil, to tick off while you work (kept with the ticket). */
-function Criteria({ focus, criteria }: { focus: Focus; criteria: string[] }) {
+/** What it has to fulfil — ticked by the checker's verdicts, not by hand (ac-list). */
+function Criteria({ criteria, checks }: { criteria: string[]; checks: Workbench["checks"] }) {
   const t = useT();
-  const done = focus.ticks;
-  const n = criteria.filter((c) => done.includes(c)).length;
+  const n = criteria.filter((_, i) => checks?.by[i]?.ok).length;
   const pct = Math.round((n / criteria.length) * 100);
   return (
     <Section
@@ -362,27 +362,7 @@ function Criteria({ focus, criteria }: { focus: Focus; criteria: string[] }) {
         </span>
       }
     >
-      <ol className="space-y-1">
-        {criteria.map((c, i) => {
-          const on = done.includes(c);
-          return (
-            <li key={i}>
-              <label className={`flex gap-3 rounded-lg px-2 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-900 ${focus.ready ? "cursor-pointer" : "opacity-60"} ${on ? "text-zinc-400 line-through" : ""}`}>
-                <input
-                  type="checkbox"
-                  className="mt-1 size-4 shrink-0 accent-emerald-600"
-                  checked={on}
-                  disabled={!focus.ready}
-                  // (a tick of a criterion no longer there stays — the criterion may come back)
-                  onChange={() => focus.setTicks(on ? done.filter((x) => x !== c) : [...done, c])}
-                />
-                <span className="mt-0.5 shrink-0 text-xs font-semibold text-zinc-400 no-underline">AC{i + 1}</span>
-                <span className="text-[15px] leading-relaxed [overflow-wrap:anywhere]">{c}</span>
-              </label>
-            </li>
-          );
-        })}
-      </ol>
+      <AcList criteria={criteria} checks={checks} />
     </Section>
   );
 }
