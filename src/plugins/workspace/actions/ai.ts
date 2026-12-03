@@ -256,8 +256,10 @@ export async function approvePlanAction(rowId: number) {
 /** A ticket's workbench: where it stands, its job's panel (what to do next), its acceptance criteria and the timeline of everything. */
 export async function ticketWorkbenchAction(rowId: number) {
   return run(async () => {
-    const wb = await (await import("../ticket-workbench")).ticketWorkbench(Number(rowId));
     const jobs = await import("../jobs");
+    // (a worker that ended — or ended its turn — moves its card on as it is looked at, as on the board)
+    await jobs.settleJobs().catch((e) => console.error("[jobs] settling", e));
+    const wb = await (await import("../ticket-workbench")).ticketWorkbench(Number(rowId));
     const { getPage } = await import("../store");
     const jobRow = wb.job ? getPage(wb.job.rowId) : null;
     const panel = jobRow ? ((await jobs.jobPanels([{ id: jobRow.id, cells: jobRow.props }]))[jobRow.id] ?? null) : null;

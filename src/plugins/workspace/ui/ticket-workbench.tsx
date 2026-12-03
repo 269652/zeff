@@ -12,6 +12,7 @@ import type { JobPanel as JobPanelData } from "../jobs";
 import type { TimelineItem, TimelineKind, Workbench } from "../ticket-workbench";
 import { WS_CHANGED } from "./ChatPanel";
 import { JobPanel } from "./job-panel";
+import { useLiveJobs } from "./live-jobs";
 
 /**
  * A ticket's workbench (ticket-workbench.ts): the way from Ready to done as one line of stages, the one thing to do next (its job's panel —
@@ -49,6 +50,7 @@ export function useWorkbench(rowId: number) {
     window.addEventListener(WS_CHANGED, on);
     return () => window.removeEventListener(WS_CHANGED, on);
   }, [load]);
+  useLiveJobs(load);
   return { wb, panel, error };
 }
 

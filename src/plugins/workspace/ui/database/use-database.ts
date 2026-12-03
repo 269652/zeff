@@ -6,6 +6,7 @@ import { useT } from "@/components/I18nProvider";
 import { pressButtonAction, addRowAction, archivePageAction, restorePageAction, duplicateRowAction, loadDatabaseAction, placeRowAction, setCellAction, updateSchemaAction, type DatabaseData } from "../../actions";
 import { isComputed, newId, TITLE, withCell, type DbSchema } from "../../model";
 import { createReloadGate } from "./reload-gate";
+import { useLiveJobs } from "../live-jobs";
 
 /** The views' state and the changes to the database: shared by the page and the blocks. */
 export function useDatabase(initial: DatabaseData | null, dbId: number) {
@@ -89,6 +90,9 @@ export function useDatabase(initial: DatabaseData | null, dbId: number) {
       source.close();
     };
   }, [reload]);
+
+  // A board of jobs: cards move on without a click (a worker ends, or only ends its turn, which nothing announces).
+  useLiveJobs(reload, !!data?.extras?.jobs);
 
   const reloadSoon = useCallback(() => {
     if (reloadTimer.current) clearTimeout(reloadTimer.current);
