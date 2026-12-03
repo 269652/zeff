@@ -309,11 +309,16 @@ function build(label, app) {
 // 6. The processes (Windows): the launcher, the servers.
 function processes() {
   // (UTF-8 out: a command line with an "ß" in it — a CLI's prompt — read in the console's code page broke the JSON.)
-  const out = execFileSync("powershell", ["-NoProfile", "-Command", "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('node.exe','Zeff.exe') } | Select-Object ProcessId,Name,CommandLine | ConvertTo-Json -Compress"], { encoding: "utf8" });
+  const out = execFileSync("powershell", ["-NoProfile", "-Command", "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('node.exe','Zeff.exe','electron.exe') } | Select-Object ProcessId,Name,CommandLine | ConvertTo-Json -Compress"], { encoding: "utf8" });
   const list = JSON.parse(out || "[]");
   return (Array.isArray(list) ? list : [list]).filter(Boolean);
 }
 const servers = (pattern) => processes().filter((p) => p.Name === "node.exe" && pattern.test(p.CommandLine ?? ""));
+/** The launcher: the bundle's Zeff.exe, or a checkout's own Electron running its launcher/ folder (`electron <app>`, not one of its helpers). */
+const launcherRuns = () => {
+  const folder = path.join(ROOT, "launcher").toLowerCase();
+  return processes().some((p) => p.Name === "Zeff.exe" || (p.Name === "electron.exe" && !/--type=/.test(p.CommandLine ?? "") && (p.CommandLine ?? "").toLowerCase().includes(folder)));
+};
 
 /** Server process IDs that own Zeff's ports. Next  dev names its child process "next-server", so matching only the command line misses it. */
 function portServers(ports) {
@@ -422,7 +427,7 @@ async function main() {
   // Only the sync host: a build for it (no checks), taken over once it is idle — the pages' server isn't touched.
   if (args.has("--sync-host")) {
     if (!fs.existsSync(path.join(ROOT, SYNC.LIVE, "BUILD_ID"))) fail(`Es gibt noch keinen Sync-Host (${SYNC.LIVE} fehlt) — einmal: npm run deploy -- --sync`);
-    if (!processes().some((p) => p.Name === "Zeff.exe")) fail("Der Launcher (Zeff.exe) läuft nicht — ohne ihn käme der Sync-Host nach dem Build nicht wieder.");
+    if (!launcherRuns()) fail("Der Launcher (Zeff.exe) läuft nicht — ohne ihn käme der Sync-Host nach dem Build nicht wieder.");
     await pauseForBuild([], { sync: true });
     clearStage(ROOT);
     run("Integrationen", "node", ["scripts/integrations.mjs"]);
@@ -439,7 +444,7 @@ async function main() {
   }
   await waitIdle("before");
   const apps = [ROOT, ...(args.has("--knowledge") ? [path.join(ROOT, "knowledge")] : [])];
-  if (!processes().some((p) => p.Name === "Zeff.exe")) fail("Der Launcher (Zeff.exe) läuft nicht — ohne ihn käme der Server nach dem Build nicht wieder.");
+  if (!launcherRuns()) fail("Der Launcher (Zeff.exe) läuft nicht — ohne ihn käme der Server nach dem Build nicht wieder.");
   const syncWasLive = fs.existsSync(path.join(ROOT, SYNC.LIVE, "BUILD_ID"));
   await pauseForBuild(apps, { sync: syncWasLive && !args.has("--no-sync") });
   for (const app of apps) clearStage(app);
