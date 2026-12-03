@@ -67,6 +67,8 @@ test("<markdown>: rich text as the view's own nodes, no HTML gets through", () =
   assert.match(flat, /"t":"a","a":\{"href":"https:\/\/example.org"\}/);
   assert.doesNotMatch(flat, /javascript:/i.source.length ? /"href":"javascript/ : /x/, "an unsafe address never becomes a link");
   assert.match(flat, /"t":"quote"/);
+  // (A paragraph's words and bold flow as one sentence: one child, not parts set side by side.)
+  assert.match(flat, /"t":"text","a":\{\},"c":\[\{"t":"prose","a":\{\},"c":\["Some ",\{"t":"b"/);
   assert.match(flat, /"pre":"true"/);
   // (The script tag is only text in a paragraph.)
   assert.match(flat, /<script>/);

@@ -43,7 +43,8 @@ function Hints() {
     void post({ dismiss: id });
   };
   return (
-    <div className="fixed bottom-4 left-4 z-40 flex w-[22rem] max-w-[calc(100vw-2rem)] flex-col gap-2 print:hidden">
+    // (above the corner itself: the Workspace sidebar's assistant button stays reachable under it)
+    <div className="fixed bottom-20 left-4 z-40 flex w-[22rem] max-w-[calc(100vw-2rem)] flex-col gap-2 print:hidden">
       {hints.map((h) => (
         <div key={h.id} role="note" className="card flex items-start gap-2 p-3 shadow-xl">
           <span aria-hidden className="text-lg">

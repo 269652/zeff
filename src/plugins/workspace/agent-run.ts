@@ -1,3 +1,4 @@
+import { getLanguage } from "@/lib/i18n/server";
 import { workspaceChat } from "./agent";
 import { inAgentScope } from "./agent-scope";
 import { undoable } from "./undo";
@@ -22,6 +23,15 @@ export type AssistantRun = {
 /** The longest request the assistant reads whole (agent.ts cuts a message there). */
 export const MAX_REQUEST = 4000;
 
+/** The language you have Zeff in, by its English name ("German"). */
+function answerLanguage(): string {
+  try {
+    return new Intl.DisplayNames(["en"], { type: "language" }).of(getLanguage()) ?? "English";
+  } catch {
+    return "English";
+  }
+}
+
 export async function runAssistantRequest(request: string, opts: { page?: number; label?: string; ask?: Parameters<typeof workspaceChat>[2] } = {}): Promise<AssistantRun> {
   const text = String(request ?? "").trim();
   if (!text) throw new Error("request: what the assistant should do.");
@@ -29,7 +39,8 @@ export async function runAssistantRequest(request: string, opts: { page?: number
   // (an assistant's own tool call can't start another assistant: no loops, and what it does stays one answer)
   if (inAgentScope()) throw new Error("The assistant can't hand a request to itself — this runs when you start it, not when the assistant does.");
   const label = (opts.label?.trim() || `Assistant: ${text.replace(/\s+/g, " ")}`).slice(0, 120);
-  const { value, undoId } = await undoable(label, () => workspaceChat([{ role: "user", text }], opts.page, opts.ask), "ai");
+  // (a flow's order is no chat message of yours — often written in English: the answer comes in Zeff's language)
+  const { value, undoId } = await undoable(label, () => workspaceChat([{ role: "user", text }], opts.page, opts.ask, undefined, answerLanguage()), "ai");
   let made: AssistantRun["made"] = [];
   if (undoId) {
     const set = await (await import("./undo-changes")).undoChanges(undoId);

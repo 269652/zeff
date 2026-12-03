@@ -200,6 +200,8 @@ export function applyOps(schema: DbSchema, ops: DbOp[], ctx: OpsContext): { sche
         break;
       case "add_property": {
         if (s.properties.some((x) => lc(x.name) === lc(o.name))) throw new Error(`There is a property "${o.name}" already.`);
+        // (order, filters and sorts mean the title column by "title" and by its name: a field of that name could never be addressed)
+        if (lc(o.name) === "title" || lc(o.name) === lc(s.titleName ?? "Name")) throw new Error(`"${o.name}" means the title column ("${s.titleName ?? "Name"}") — name that column (titleName, or rename_title) instead of adding a field for it, or give the field another name.`);
         const made = fillProperty(s, newProperty(o.name, ((PROP_TYPES as readonly string[]).includes(o.type ?? "text") ? (o.type ?? "text") : "text") as PropType), { ...o, name: o.name }, ctx);
         const at = o.position !== undefined ? Math.max(0, Math.min(s.properties.length, o.position)) : s.properties.length;
         s = { ...s, properties: [...s.properties.slice(0, at), made, ...s.properties.slice(at)] };

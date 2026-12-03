@@ -90,16 +90,19 @@ where a click runs it" (`jira_transition_issue` from `jira-lage/move.ts`, `runGm
 owner's attention, they are safety guards); in `ext` the manifest's JSON schema is out of date (`npm run plugin:schema`). The
 i18n test "every UI text is in the German and the Spanish pack" fails because the packs lag the kernel.
 
-**Not yet checked — do this first.** A full run was stopped before the end. It also showed failures whose cause is unknown; they may
-or may not come from this branch: "mail attachments: fetched once, the rules applied…", three "identity: …" tests (people),
-"“worked on it”: a suggestion for a todo…", "a Codex session's next message resumes its thread…". Run those files here and on
-`81fd2a3c` (a temporary worktree under `.claude/worktrees/` so `node_modules` resolves), then run the whole suite once
-(`npm test`).
+**Also failing the same way on `81fd2a3c`** (compared in a temporary worktree): "mail attachments: fetched once, the rules
+applied…" (a `zeff-attach-*` folder left in the system's temp folder), three "identity: …" tests (people: an import cycle,
+`IDENTITY_SOURCE` before initialization — worth fixing), "“worked on it”: a suggestion for a todo…" (0.75 h instead of 0.25),
+"a Codex session's next message resumes its thread…" (fails and then keeps the process alive: run with `--test-force-exit`).
+A full run (`npm test`) to the end has not been made.
 
 ## Open points
 
 - The migration `0110_usage` may need a new number when merged.
-- No check in a browser yet: the change card, the Introspection workbench, the new permissions tab.
+- Checked in a browser with a real AI (suggest, wish, pitch, refine, build, change card, Undo, hint). Not yet in a browser: the new
+  permissions tab. Try it: `node scripts/test-server.mjs --seed e2e/seed-introspection.mts --real-ai --ttl 480 --port 9460`
+  (made-up data in a temp folder), then `/workspace/introspection`.
+- The seed leaves the interface in English although it brings the German pack.
 - Two template findings left in plugins: `work-ext` `<scroller top=true>`, `zeiterfassung-ext` `<badge color=teal>`.
 - A build by the assistant runs as a flow the browser waits for; AI-written functions stay off until switched on and the AI can't
   test-run them.

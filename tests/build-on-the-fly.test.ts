@@ -176,6 +176,45 @@ test("what an action changed can be read — what it was, what it is — and tak
   assert.equal(await undoChanges(99999), null);
 });
 
+test("a database made under a page is seen there — and what was made and then shaped is listed once", async () => {
+  const { call, w } = await setup();
+  const { undoable } = await import("@/plugins/workspace/undo");
+  const { undoChanges } = await import("@/plugins/workspace/undo-changes");
+  const blocks = (id: number) => w.getPage(id)!.content.content.map((n) => n.type);
+  const dbIn = (page: number) => w.tree().find((x) => x.parentId === page && x.kind === "database")!.id;
+
+  const written = w.createPage({ title: "Written", content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Mine." }] }] } });
+  const { undoId } = await undoable(
+    "AI: lending",
+    async () => {
+      await call("workspace_create_page", { title: "Lending" });
+      const page = w.tree().find((x) => x.title === "Lending")!.id;
+      const made = await call("workspace_create_database", { title: "Loans", parent: page, titleName: "Book", properties: [{ name: "To", type: "text" }] });
+      assert.ok(!made.isError, text(made));
+      assert.match(text(made), new RegExp(`It is shown on page ${page}`));
+    },
+    "ai",
+  );
+  const page = w.tree().find((x) => x.title === "Lending")!.id;
+  assert.deepEqual(blocks(page), ["databaseView", "paragraph"]);
+  assert.equal(w.getPage(page)!.content.content[0].attrs!.dbId, dbIn(page));
+  // The page and the database: made. Not once more as "changed" for the fields it was given after it was there.
+  const set = (await undoChanges(undoId!))!;
+  assert.deepEqual(set.changes.map((c) => [c.kind, c.how, c.title]), [["page", "made", "Lending"], ["database", "made", "Loans"]]);
+  assert.match(set.changes[1].parts[0], /^fields: Book, To$/);
+
+  // A field that "title" or the title column's name would mean could never be addressed: not made, and said so.
+  const twice = await call("workspace_create_database", { title: "Books", titleName: "Book", properties: [{ name: "Title", type: "text" }] });
+  assert.ok(twice.isError);
+  assert.match(text(twice), /"Title" means the title column \("Book"\) — name that column/);
+  assert.ok(!w.tree().some((x) => x.title === "Books"), "nothing half made is left");
+
+  // A page with text of its own stays as it is; how to show the database there is said.
+  const other = await call("workspace_create_database", { title: "More", parent: written });
+  assert.match(text(other), new RegExp(`not shown on page ${written} yet: a line \`:::database ${dbIn(written)}\``));
+  assert.deepEqual(blocks(written), ["paragraph"]);
+});
+
 test("a flow hands a request to the assistant only when you allowed it — and what the assistant did is one thing to undo", async () => {
   const { w } = await setup();
   await import("@/plugins/workspace/flows/actions");
@@ -207,6 +246,8 @@ test("a flow hands a request to the assistant only when you allowed it — and w
   assert.equal(r.made[0].title, "Reading list");
   assert.match(r.made[0].href, /^\/workspace\/\d+$/);
   assert.match(prompts[0], /Nutzer: Build me a reading list\./);
+  // (a flow's order says nothing about your language: Zeff's is what the answer comes in)
+  assert.match(prompts[0], /# Sprache\nreply schreibst du in dieser Sprache: English\./);
   const set = (await undoChanges(r.undo!))!;
   assert.equal(set.label, "Build: reading list");
   assert.equal(set.actor, "ai");

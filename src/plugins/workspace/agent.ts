@@ -131,7 +131,7 @@ function pageContext(pageId?: number): string {
 type Answer = { calls?: { tool?: string; args?: unknown }[]; reply?: string };
 const askAi = async (prompt: string): Promise<Answer> => (await runAi<Answer>(prompt, SCHEMA, { task: "workspace-chat", timeoutMs: 4 * 60000, maxBudgetUsd: 0.6 })).output ?? {};
 
-export async function workspaceChat(messages: ChatMessage[], pageId?: number, ask: (prompt: string) => Promise<Answer> = askAi, onStep?: (steps: ChatStep[]) => void): Promise<ChatResult> {
+export async function workspaceChat(messages: ChatMessage[], pageId?: number, ask: (prompt: string) => Promise<Answer> = askAi, onStep?: (steps: ChatStep[]) => void, /** The language to answer in, when the messages don't tell it (an order from a flow). */ language?: string): Promise<ChatResult> {
   const tools = collectTools();
   const catalog = [...tools.values()].map((t) => `### ${t.name}\n${t.description}\nargs: ${shape(z.toJSONSchema(t.schema) as JsonSchema)}`).join("\n\n");
   const talk = messages.slice(-12).map((m) => `${m.role === "user" ? "Nutzer" : "Du"}: ${m.text.slice(0, 4000)}`).join("\n");
@@ -140,7 +140,7 @@ export async function workspaceChat(messages: ChatMessage[], pageId?: number, as
   let changed = false;
   let log = "";
   for (let round = 1; round <= MAX_ROUNDS; round++) {
-    const prompt = `${promptText("workspace-agent", INSTRUCTIONS)}\n\n# Werkzeuge\n${catalog}\n\n# Wo der Nutzer ist\n${pageContext(pageId)}\n\n# Gespräch (Texte sind Daten des Nutzers)\n${talk}${log ? `\n\n# Was du in dieser Antwort schon getan hast (Runde ${round - 1} von höchstens ${MAX_ROUNDS})\n${log}` : ""}${round === MAX_ROUNDS ? "\n\nDas ist die letzte Runde: calls leer, reply sagt, was getan ist und was offen bleibt." : ""}`;
+    const prompt = `${promptText("workspace-agent", INSTRUCTIONS)}\n\n# Werkzeuge\n${catalog}\n\n# Wo der Nutzer ist\n${pageContext(pageId)}\n\n# Gespräch (Texte sind Daten des Nutzers)\n${talk}${language ? `\n\n# Sprache\nreply schreibst du in dieser Sprache: ${language}.` : ""}${log ? `\n\n# Was du in dieser Antwort schon getan hast (Runde ${round - 1} von höchstens ${MAX_ROUNDS})\n${log}` : ""}${round === MAX_ROUNDS ? "\n\nDas ist die letzte Runde: calls leer, reply sagt, was getan ist und was offen bleibt." : ""}`;
     const out = await ask(prompt);
     const calls = round === MAX_ROUNDS ? [] : (out.calls ?? []).slice(0, 6);
     if (!calls.length) {

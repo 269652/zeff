@@ -144,8 +144,11 @@ export async function undoChanges(id: number): Promise<ChangeSet | null> {
   for (const [dbId, n] of madeRows) changes.push({ kind: "rows", how: "made", title: `${n} ${n === 1 ? "row" : "rows"} in “${titleOfDb(dbId)}”`, href: `/workspace/${dbId}`, parts: [], diffs: [] });
 
   // ---- what it changed (or removed)
+  // (What it made and then went on shaping is listed once, as made: the entry above says how it is now.)
+  const made = new Set(data.made);
   const changedRows = new Map<number, { n: number; removed: number; lines: string[] }>();
   for (const was of data.rows) {
+    if (made.has(was.id)) continue;
     const p = now(was.id);
     const gone = !p || (!!p.archived_at && !was.archived_at);
     if (was.db_id) {
@@ -206,11 +209,11 @@ export async function undoChanges(id: number): Promise<ChangeSet | null> {
       if (x.kind === "part") {
         const v = (await import("./part-versions")).partVersion(x.version);
         if (!v) continue;
+        // (a flow, a database's fields, a routine or a form made and then changed within the same action: listed as made)
+        if (made.has(v.ref)) continue;
         const title = String(now(v.ref)?.title || `#${v.ref}`);
         if (v.kind === "flow") {
           const cur = getFlow(v.ref);
-          // (a flow made and then changed within the same action: it is listed as made)
-          if (parted.get(v.ref)?.how === "made") continue;
           const asks = permWords(cur?.requested ?? {});
           changes.push({ kind: "flow", how: cur ? "changed" : "removed", title, href: `/workspace/${v.ref}`, parts: ["its definition"], diffs: [{ label: "definition", before: flowBody((v.body ?? {}) as Record<string, unknown>), after: cur ? flowBody(cur as unknown as Record<string, unknown>) : "" }], ...(asks.length ? { asks } : {}) });
         } else if (v.kind === "fields") {

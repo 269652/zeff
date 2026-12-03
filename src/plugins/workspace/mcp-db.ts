@@ -134,6 +134,19 @@ function describeSchema(p: store.Page, schema: DbSchema): string {
 
 const related = (key: number | string): DbSchema | null => (typeof key === "string" ? sourceTable(key)?.schema ?? null : store.getDatabase(key)?.schema ?? null);
 
+/**
+ * A database made under a page is seen there: on a page with nothing on it yet it is put right in (like one you make from the
+ * editor); a page with text of its own is left as it is, and the maker is told how to show it. Returns what to tell.
+ */
+function showOnPage(pageId: number, dbId: number): string {
+  const p = store.getPage(pageId);
+  if (!p || p.kind !== "page") return "";
+  const blank = p.content.content.every((n) => n.type === "paragraph" && !n.content?.length);
+  if (!blank || p.locked) return `It is not shown on page ${pageId} yet: a line \`:::database ${dbId}\` there (workspace_write_page, mode append) shows it.`;
+  store.updatePage(pageId, { content: { type: "doc", content: [{ type: "databaseView", attrs: { dbId, viewId: "", title: "" } }, { type: "paragraph" }] } });
+  return `It is shown on page ${pageId} (keep the line \`:::database ${dbId}\` when you rewrite that page).`;
+}
+
 export function registerWorkspaceDbTools(server: McpServer, h: Helpers): void {
   const guard = <T extends object>(fn: (a: T) => Promise<ReturnType<Helpers["ok"]>> | ReturnType<Helpers["ok"]>) => (a: T) =>
     h.run(async () => {
@@ -193,7 +206,9 @@ export function registerWorkspaceDbTools(server: McpServer, h: Helpers): void {
       title: "Create a database in the workspace",
       description:
         "Make a Notion-style database: a title column, typed properties (text, number, select, multi_select, status, date, checkbox, url, email, phone, person, relation, rollup, formula, created_time, updated_time, todo = Zeff todo, ticket = Jira ticket, ai) and views (table, board, list, gallery, calendar). " +
-        "Without properties it gets Status and Date; without views one table. Optionally rows (title + values by property name). Change it later with workspace_update_database.",
+        "Without properties it gets Status and Date; without views one table. Optionally rows (title + values by property name). Change it later with workspace_update_database. " +
+        "The title column holds what a row is called: name it with titleName (Book, Task …) and add no property for the same thing (none called “Title”). " +
+        "Under a page that is still empty it is shown right on that page; under a page with text it is only a sub-page until a line `:::database <id>` stands on it.",
       inputSchema: z.object({
         title: z.string().min(1).max(300),
         parent: ref.optional(),
@@ -232,7 +247,8 @@ export function registerWorkspaceDbTools(server: McpServer, h: Helpers): void {
           made++;
           skipped.push(...c.notes);
         }
-        return h.ok(`Created database ${id} "${a.title}" (${notes.length} change(s) to its schema${made ? `, ${made} rows` : ""})${skipped.length ? ` — ignored: ${[...new Set(skipped)].join("; ")}` : ""}. Open: /workspace/${id}\n\n${describeSchema(store.getPage(id)!, store.getDatabase(id)!.schema)}`);
+        const shown = up ? showOnPage(up.id, id) : "";
+        return h.ok(`Created database ${id} "${a.title}" (${notes.length} change(s) to its schema${made ? `, ${made} rows` : ""})${skipped.length ? ` — ignored: ${[...new Set(skipped)].join("; ")}` : ""}. Open: /workspace/${id}${shown ? `\n${shown}` : ""}\n\n${describeSchema(store.getPage(id)!, store.getDatabase(id)!.schema)}`);
       } catch (e) {
         // A database that could not be shaped is not left behind half made.
         store.deletePage(id);

@@ -27,13 +27,16 @@ export function inlineMarkdown(s: string): VNode[] {
   return out;
 }
 
+/** A line of running text: its words, bold and links flow as one sentence — not set side by side as a view's parts are. */
+const prose = (c: VNode[]): VNode[] => [{ t: "prose", a: {}, c }];
+
 /** Markdown as one column of blocks. */
 export function markdownNodes(src: string): VNode[] {
   const lines = src.slice(0, MAX_MARKDOWN).replace(/\r\n?/g, "\n").split("\n");
   const blocks: VNode[] = [];
   let para: string[] = [];
   const flush = () => {
-    if (para.length) blocks.push({ t: "text", a: {}, c: inlineMarkdown(para.join(" ")) });
+    if (para.length) blocks.push({ t: "text", a: {}, c: prose(inlineMarkdown(para.join(" "))) });
     para = [];
   };
   for (let i = 0; i < lines.length; i++) {
@@ -57,7 +60,7 @@ export function markdownNodes(src: string): VNode[] {
     const h = /^(#{1,6})\s+(.*)$/.exec(line);
     if (h) {
       flush();
-      blocks.push({ t: "heading", a: { level: String(Math.min(3, h[1].length)) }, c: inlineMarkdown(h[2].trim()) });
+      blocks.push({ t: "heading", a: { level: String(Math.min(3, h[1].length)) }, c: prose(inlineMarkdown(h[2].trim())) });
       continue;
     }
     if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
@@ -70,7 +73,7 @@ export function markdownNodes(src: string): VNode[] {
       flush();
       const quoted = [q[1]];
       while (i + 1 < lines.length && /^\s*>/.test(lines[i + 1])) quoted.push(lines[++i].replace(/^\s*>\s?/, ""));
-      blocks.push({ t: "quote", a: {}, c: inlineMarkdown(quoted.join(" ")) });
+      blocks.push({ t: "quote", a: {}, c: prose(inlineMarkdown(quoted.join(" "))) });
       continue;
     }
     const li = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(line);
@@ -82,7 +85,7 @@ export function markdownNodes(src: string): VNode[] {
         const m = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(lines[k]);
         if (!m) break;
         const depth = Math.min(4, Math.floor(m[1].replace(/\t/g, "  ").length / 2));
-        items.push({ t: "text", a: {}, c: [`${"   ".repeat(depth)}${/^\d/.test(m[2]) ? m[2] : "•"} `, ...inlineMarkdown(m[3])] });
+        items.push({ t: "text", a: {}, c: prose([`${"   ".repeat(depth)}${/^\d/.test(m[2]) ? m[2] : "•"} `, ...inlineMarkdown(m[3])]) });
       }
       i = k - 1;
       blocks.push({ t: "col", a: { gap: "1" }, c: items });

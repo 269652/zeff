@@ -106,6 +106,10 @@ An app that suits your case can be made while you watch. The kernel brings four 
   and export `handler`; it is kept with a version of what was there before and belongs to the answer's Undo — and it is **held**:
   nothing runs it (no flow, no view, no lookup) until you switch it on, on the card under the answer or in the Studio, where a banner
   says what it may reach. Saved by you in the Studio it is on: you looked at it. The AI writes no driver.
+- **What is built can be seen.** A database the assistant makes under a still empty page is shown on that page
+  (`workspace_create_database`; a page with text of its own is left as it is, and the assistant is told how to show it there). A
+  field that "title" or the title column's name would mean is refused — it could never be addressed. And a flow's order says nothing
+  about your language, so the assistant answers a flow in the language you have Zeff in.
 - **An app wraps into a plugin.** `workspace_app_as_plugin` (and *Save as plugin* in a page's menu) writes the app's package, the
   lambdas of yours that its flows and views call, and a README of what it is and what it asks for into Zeff's plugins folder
   ([app-plugin.ts](../src/plugins/workspace/app-plugin.ts)). The folder is checked as a plugin is — one that doesn't pass is not kept;

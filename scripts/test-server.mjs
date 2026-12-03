@@ -10,6 +10,8 @@
  *   npm run test:server -- --fake-ai             the same with a fake AI: CLAUDE_CLI is tests/fake-claude-json.mjs, which answers
  *       every AI call with the JSON in <dataDir>/fake-ai-output.json (FAKE_CLAUDE_OUTPUT_FILE, read at each call — a test
  *       writes it before each step; no file: {}), and the seed installs the LLM + Claude CLI plugins. No real AI, no cost.
+ *   npm run test:server -- --real-ai             for trying an AI feature by hand: your own Claude CLI answers (it costs what any
+ *       AI call costs; everything else stays cut off). Never used by tests.
  *   npm run test:server -- --stop <pid|port>     stops one (its tree, its data folder)
  *   npm run test:servers                          lists the registered ones
  *   npm run test:servers -- --reap [--dry-run]    kills every registered server past its TTL, and stray `next dev`s of
@@ -89,7 +91,7 @@ async function removeDir(dir) {
 }
 
 /** The environment of a test server: its data, and nothing that reaches out (Chrome, syncs, AI CLIs, the sync host). */
-export function testEnv(dataDir, distDir, { fakeAi = false } = {}) {
+export function testEnv(dataDir, distDir, { fakeAi = false, realAi = false } = {}) {
   const env = { ...process.env };
   for (const k of ["ZEFF_ROLE", "ZEFF_SYNC_HOST", "ZEFF_SYNC_TOKEN", "ZEFF_CDP_BASE", "ZEFF_BRIDGE_TOKEN", "ZEFF_DEV_ORIGINS", "ZEFF_TURBOPACK_ROOT", "PORT"]) delete env[k];
   const nothing = path.join(dataDir, "no-ai-cli-in-test-servers.exe");
@@ -110,6 +112,12 @@ export function testEnv(dataDir, distDir, { fakeAi = false } = {}) {
   for (const k of CDP_VARS) env[k] = UNROUTABLE;
   // --fake-ai: the fake Claude CLI, answering from a file the e2e tests write (fakeAiFile).
   if (fakeAi) Object.assign(env, { CLAUDE_CLI: path.join(REPO, "tests", "fake-claude-json.mjs"), FAKE_CLAUDE_OUTPUT_FILE: fakeAiFile(dataDir), ZEFF_FAKE_AI: "1" });
+  // --real-ai: the Claude CLI as this machine has it (its own place, or found on the PATH).
+  if (realAi && !fakeAi) {
+    if (process.env.CLAUDE_CLI) env.CLAUDE_CLI = process.env.CLAUDE_CLI;
+    else delete env.CLAUDE_CLI;
+    env.ZEFF_REAL_AI = "1";
+  }
   return env;
 }
 
@@ -129,7 +137,7 @@ const ownDistTaken = (dist) => readRegistry().some((e) => alive(e.pid) && e.repo
  * Start one. Resolves with its registry entry once it answers HTTP (the first page compile is the caller's).
  * opts: { port?, ttlMs?, seeds?: string[], force?, fakeAi?, log?, nextArgs?: string[] (more for `next dev`, e.g. --internal-trace) }
  */
-export async function startTestServer({ port, ttlMs = DEFAULT_TTL_MS, seeds = [], force = false, fakeAi = false, log = (s) => console.error(s), readyTimeoutMs = 5 * 60_000, nextArgs = [] } = {}) {
+export async function startTestServer({ port, ttlMs = DEFAULT_TTL_MS, seeds = [], force = false, fakeAi = false, realAi = false, log = (s) => console.error(s), readyTimeoutMs = 5 * 60_000, nextArgs = [] } = {}) {
   if (!force && os.freemem() < MIN_FREE_BYTES) throw new Error(`Only ${(os.freemem() / 1024 ** 3).toFixed(1)} GB of RAM free (< 4 GB): no test server started (--force to start anyway).`);
   if (!fs.existsSync(NEXT_BIN)) throw new Error(`No Next.js at ${NEXT_BIN} (node_modules missing?).`);
   port = port ? Number(port) : await freePort();
@@ -137,7 +145,7 @@ export async function startTestServer({ port, ttlMs = DEFAULT_TTL_MS, seeds = []
   if (!(await portFree(port))) throw new Error(`Port ${port} is taken.`);
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-test-server-"));
   const distDir = ownDistTaken(".next-e2e") ? `.next-e2e-${port}` : ".next-e2e";
-  const env = testEnv(dataDir, distDir, { fakeAi });
+  const env = testEnv(dataDir, distDir, { fakeAi, realAi });
   log(`▶ test server: data ${dataDir}, port ${port}, dist ${distDir}`);
   // (What `npm run dev` does first: the generated list of mounted integrations — the seed imports the app too.)
   spawnSync(process.execPath, [path.join(REPO, "scripts", "integrations.mjs")], { cwd: REPO, stdio: "ignore", windowsHide: true });
@@ -287,7 +295,7 @@ async function main(argv) {
     return console.log(`Stopped the test server on port ${e.port} (pid ${e.pid}).`);
   }
   const seeds = argv.flatMap((a, i) => (argv[i - 1] === "--seed" ? [a] : []));
-  const e = await startTestServer({ port: val("--port"), ttlMs: val("--ttl") ? Number(val("--ttl")) * 60_000 : DEFAULT_TTL_MS, seeds, force: has("--force"), fakeAi: has("--fake-ai") });
+  const e = await startTestServer({ port: val("--port"), ttlMs: val("--ttl") ? Number(val("--ttl")) * 60_000 : DEFAULT_TTL_MS, seeds, force: has("--force"), fakeAi: has("--fake-ai"), realAi: has("--real-ai") });
   console.log(JSON.stringify({ pid: e.pid, port: e.port, url: e.url, dataDir: e.dataDir, expires: e.expires, ...(e.fakeAi ? { fakeAi: e.fakeAi } : {}) }));
 }
 
