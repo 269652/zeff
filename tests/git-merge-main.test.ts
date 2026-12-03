@@ -1,0 +1,38 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+test("merge and push are two steps: the merge moves the local main only, the push sends it", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-merge-"));
+  process.env.DATABASE_PATH = path.join(dir, "zeff.db");
+  const origin = path.join(dir, "origin.git");
+  const repo = path.join(dir, "repo");
+  const git = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...a], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  git(dir, "init", "--bare", "-b", "main", origin);
+  git(dir, "clone", origin, repo);
+  git(repo, "config", "user.name", "t");
+  git(repo, "config", "user.email", "t@example.com");
+  git(repo, "checkout", "-b", "main");
+  fs.writeFileSync(path.join(repo, "a.txt"), "a");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-m", "a");
+  git(repo, "push", "-u", "origin", "main");
+  git(repo, "checkout", "-b", "feature/x");
+  fs.writeFileSync(path.join(repo, "b.txt"), "b");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-m", "b");
+  git(repo, "checkout", "main");
+  const { runGitMergeMain, runGitPush } = await import("@/plugins/work/run");
+  const before = git(origin, "rev-parse", "main");
+  const merged = await runGitMergeMain({ type: "git-merge-main", repo, branch: "feature/x", target: "main" });
+  assert.equal(git(origin, "rev-parse", "main"), before, "nothing pushed yet");
+  assert.ok(fs.existsSync(path.join(repo, "b.txt")), "the checked-out main has it");
+  assert.equal(git(repo, "status", "--porcelain"), "");
+  const push = merged.next!.ops[0] as Parameters<typeof runGitPush>[0];
+  const r = await runGitPush(push);
+  assert.equal(git(origin, "rev-parse", "main"), git(repo, "rev-parse", "main"));
+  assert.equal(r.next, undefined);
+});

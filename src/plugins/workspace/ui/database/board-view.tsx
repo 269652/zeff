@@ -39,11 +39,15 @@ export function BoardView({ view, rows, visible, schema, ctx, api, labels, openR
     return null;
   };
   return (
-    <div className="flex items-start gap-3 overflow-x-auto pb-2">
+    <div className="flex items-stretch overflow-x-auto pb-2">
       {groups.map((g) => (
+        // A column's lane: as tall as the board and up to the next column, and all of it takes a dropped card — not only the column's own
+        // box. (A short column beside a tall one was a small target, with dead strips below and between: on a large screen, with a job's tall
+        // card in hand, hard to hit.) The column looks as before: its box inside the lane, as tall as its cards.
         <div
           key={g.key || "none"}
-          className={`ws-column w-72 shrink-0 space-y-2 rounded-xl p-2 ${over?.key === g.key ? "ws-column-over" : ""} ${colOver === g.key ? "ws-column-drop-before" : ""}`}
+          data-col={g.key}
+          className="w-[18.75rem] shrink-0 pr-3"
           onDragOver={(e) => {
             e.preventDefault();
             if (e.dataTransfer.types.includes("text/ws-col")) return void (colOver !== g.key && setColOver(g.key));
@@ -86,6 +90,7 @@ export function BoardView({ view, rows, visible, schema, ctx, api, labels, openR
             }
           }}
         >
+          <div className={`ws-column space-y-2 rounded-xl p-2 ${over?.key === g.key ? "ws-column-over" : ""} ${colOver === g.key ? "ws-column-drop-before" : ""}`}>
           <ColumnHead g={g} gp={gp} view={view} rows={rows} api={api} locked={!!ctx.data.locked} />
           {g.rows.map((r) => (
             <div key={r.id} className="group/sub relative">
@@ -98,6 +103,7 @@ export function BoardView({ view, rows, visible, schema, ctx, api, labels, openR
                 e.dataTransfer.setData("text/ws-row", String(r.id));
                 e.dataTransfer.setData("text/ws-from", g.key);
                 e.dataTransfer.effectAllowed = "move";
+                dragGhost(e, r.title);
               }}
               onClick={() => openRow(r.id)}
               role="button"
@@ -113,13 +119,32 @@ export function BoardView({ view, rows, visible, schema, ctx, api, labels, openR
             {!ctx.data.locked && !isSubtask(r) && <SubtaskGhost parentId={r.id} after={() => void api.reload()} />}
             </div>
           ))}
-          {over?.key === g.key && over.before === null && <div className="ws-drop-line" aria-hidden />}
+          {over?.key === g.key && over.before === null && <div className="ws-card-drop-end" aria-hidden />}
           {!ctx.data.locked && !ctx.data.noNewRows && <NewCard cells={{ [gp.id]: valueFor(g.key) }} add={(cells, title) => api.addRow(cells, title)} onForm={onForm} />}
+          </div>
         </div>
       ))}
       {!ctx.data.locked && (gp.type === "status" || gp.type === "select" || gp.type === "multi_select") && <AddColumn add={(name) => void api.addOption(gp.id, name)} />}
     </div>
   );
+}
+
+/** A card taller than this is dragged as its title only. */
+const TALL_CARD = 160;
+
+/**
+ * What follows the cursor while a tall card is dragged: its title on a small card — not a picture of the whole card (a job's card, with
+ * its plan and reports, is taller than the columns it is dragged over: it hid where it would land). A short card keeps its own picture.
+ */
+function dragGhost(e: React.DragEvent<HTMLElement>, title: string): void {
+  if (e.currentTarget.offsetHeight <= TALL_CARD) return;
+  const el = document.createElement("div");
+  el.className = "ws-card ws-drag-ghost";
+  el.textContent = title.trim() || "…";
+  document.body.appendChild(el);
+  e.dataTransfer.setDragImage(el, 20, 16);
+  // (the browser has its picture once this event is over)
+  setTimeout(() => el.remove(), 0);
 }
 
 /**
@@ -233,7 +258,7 @@ function AddColumn({ add }: { add: (name: string) => void }) {
   const t = useT();
   const [name, setName] = useState("");
   return (
-    <div className="w-72 shrink-0 rounded-xl border-2 border-dashed border-zinc-200 p-2 dark:border-zinc-800">
+    <div className="w-72 shrink-0 self-start rounded-xl border-2 border-dashed border-zinc-200 p-2 dark:border-zinc-800">
       <input
         value={name}
         onChange={(e) => setName(e.target.value)}

@@ -39,11 +39,12 @@ export async function setTemplateAction(id: number, on: boolean) {
   return run(async () => ((await import("../templates")).setTemplate(Number(id), !!on), {}));
 }
 
-/** The user's answer to what a worker asked in a job: it goes on (see jobs.ts answerJob). */
+/** The user's answer to what a worker asked in a job: it goes on (see jobs.ts answerJob). `state`: where the job is after it — for what the page says. */
 export async function answerJobAction(rowId: number, answer: string) {
   return run(async () => {
-    await (await import("../jobs")).answerJob(Number(rowId), String(answer ?? ""));
-    return {};
+    const jobs = await import("../jobs");
+    await jobs.answerJob(Number(rowId), String(answer ?? ""));
+    return { state: jobs.stateOf(Number(rowId)) ?? null };
   });
 }
 

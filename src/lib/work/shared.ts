@@ -277,6 +277,8 @@ export type SessionOptions = {
   elevated?: boolean;
   /** Only reads: no file written, nothing committed (an agent job's planning step). */
   readOnly?: boolean;
+  /** With readOnly (a team's checker): it writes no code, but sets up what it needs to try the thing — checks out a branch, installs packages. */
+  setup?: boolean;
 };
 
 /** The Code tab's settings for live Claude sessions (a pref, not columns). */

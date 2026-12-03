@@ -15,6 +15,8 @@ const DDL = `
     );
     create index if not exists ws_pages_parent on ws_pages (parent_id);
     create index if not exists ws_pages_db on ws_pages (db_id);
+    -- Only the databases: finding them scanned every page, through the long texts that stand before archived_at in a row.
+    create index if not exists ws_pages_databases on ws_pages (archived_at) where kind = 'database';
     create table if not exists ws_versions (id integer primary key autoincrement, page_id integer not null, title text not null default '', content text not null, at text not null);
     create index if not exists ws_versions_page on ws_versions (page_id, id);
     create table if not exists ws_view_versions (id integer primary key autoincrement, db_id integer not null, view_id text not null, template text not null, by text not null default '', at text not null);
@@ -24,6 +26,13 @@ const DDL = `
     create virtual table if not exists ws_fts using fts5(title, body, tokenize = 'unicode61 remove_diacritics 2');
   `;
 
+/** The connections that have them (a new connection — another account, a restored database — is asked once more). */
+const ensured = new WeakSet<Database.Database>();
+
 export function ensureWorkspaceTables(d: Database.Database): void {
+  // Once per connection, not per call: the store asks before every read, and SQLite parses and checks the whole script each
+  // time — a tenth of the server's time when measured, with every request waiting behind it.
+  if (ensured.has(d)) return;
   d.exec(DDL);
+  ensured.add(d);
 }

@@ -22,7 +22,38 @@ const shortMode = (id: string) => id.replace(/^.*#/, "");
 
 type Rpc = { jsonrpc: "2.0"; id?: number | string; method?: string; params?: Record<string, unknown>; result?: unknown; error?: { message?: string } };
 
-const log = (runId: number, text: string) => fs.appendFileSync(/*turbopackIgnore: true*/ logPath(runId), text);
+/**
+ * Into the run's log. What it says and thinks comes a word at a time (`streamed`): gathered for a moment and written in one go — a
+ * write per word (open, append, close, each held up by a virus scanner) took a tenth of the server's time when measured, with every
+ * request waiting behind it. Everything else (its tools, a permission, your message, the end of a turn) is written at once, after
+ * what was gathered — so the log is whole at every point something reads it for more than showing it.
+ */
+const LOG_EVERY_MS = 150;
+const unwritten = new Map<string, string>();
+let logTimer: ReturnType<typeof setTimeout> | null = null;
+
+function writeLog() {
+  if (logTimer) clearTimeout(logTimer);
+  logTimer = null;
+  for (const [file, text] of unwritten) {
+    unwritten.delete(file);
+    try {
+      fs.appendFileSync(/*turbopackIgnore: true*/ file, text);
+    } catch (e) {
+      // (from a timer: nothing above to catch it)
+      console.error(`[copilot] writing ${file} failed:`, e instanceof Error ? e.message : e);
+    }
+  }
+}
+
+const log = (runId: number, text: string, streamed = false) => {
+  const file = logPath(runId);
+  unwritten.set(file, (unwritten.get(file) ?? "") + text);
+  if (!streamed) return writeLog();
+  if (logTimer) return;
+  logTimer = setTimeout(writeLog, LOG_EVERY_MS);
+  logTimer.unref?.();
+};
 
 function send(live: Live, msg: Record<string, unknown>) {
   live.child.stdin?.write(`${JSON.stringify({ jsonrpc: "2.0", ...msg })}\n`);
@@ -52,7 +83,7 @@ function onUpdate(live: Live, u: Record<string, unknown>) {
     const c = u.content as { type?: string; text?: string } | undefined;
     if (c?.type === "text" && c.text) {
       live.turnText += c.text;
-      log(live.runId, c.text);
+      log(live.runId, c.text, true);
     }
     return;
   }
@@ -61,8 +92,8 @@ function onUpdate(live: Live, u: Record<string, unknown>) {
   if (kind === "agent_thought_chunk") {
     const c = u.content as { type?: string; text?: string } | undefined;
     const text = c?.type === "text" && c.text ? c.text.replace(/\s*\r?\n\s*/g, " ") : "";
-    if (!live.thinking) log(live.runId, `\n💭 ${text.trimStart()}`);
-    else if (text) log(live.runId, text);
+    if (!live.thinking) log(live.runId, `\n💭 ${text.trimStart()}`, true);
+    else if (text) log(live.runId, text, true);
     live.thinking = true;
     return;
   }
@@ -196,6 +227,8 @@ async function turn(live: Live, text: string, extra: Record<string, unknown>[] =
 
 /** The run taken in (its result from the log), the session closed. */
 async function end(live: Live) {
+  // (gone in the middle of a sentence: what it said last is in the log before the log is read)
+  writeLog();
   const { finalize } = await import("@/lib/work/runner");
   await finalize(live.runId);
   close(live);

@@ -35,7 +35,8 @@ import { briefFor, sessionTodoNote, taskFor, workerRules } from "./brief";
 import { listRepos, repoForTicket } from "@/lib/repos";
 import { projectBackendForTicket } from "@/lib/code-projects";
 import { addBranchWorktree, addWorktreeAsync, baseForAsync, git, gitSummary, repoRoot, switchBranch } from "./git";
-import { startInteractive } from "@/plugins/copilot-cli/interactive";
+import { sendToLive, startInteractive } from "@/plugins/copilot-cli/interactive";
+import { liveView as copilotSession } from "@/plugins/copilot-cli/live-state";
 import { readSessionOpts, saveSessionOpts } from "@/plugins/claude-cli/live";
 import { liveDriverFor, liveDriverOf, liveDrivers, liveIdle } from "./live-driver";
 import { errPath, logPath, readErrors, readLog, readOutput, workDir } from "./log";
@@ -64,10 +65,12 @@ const jiraConfigPath = (id: number) => path.join(workDir(), `jira-mcp-${id}.json
  * the token stays off the command line; Copilot wants `tools` on each server), the todo tools
  * allowed without asking and the booking tools denied, as Claude's.
  */
-/** A run that only reads (an agent job's planning): Copilot may not write files, patch, or commit — also on autopilot. */
+/** A run that only reads (an agent job's planning, a team's checker): Copilot may not write files, patch, or commit — also on autopilot. */
 function readOnlyDenials(id: number): string[] {
-  if (!readSessionOpts(id)?.readOnly) return [];
-  return ["write", "edit", "apply_patch", "str_replace_editor", "shell(git add)", "shell(git commit)", "shell(git checkout)", "shell(git switch)", "shell(rm)", "shell(del)", "shell(mv)", "shell(npm install)"].flatMap((tool) => ["--deny-tool", tool]);
+  const opts = readSessionOpts(id);
+  if (!opts?.readOnly) return [];
+  const setup = opts.setup ? [] : ["shell(git checkout)", "shell(git switch)", "shell(npm install)"];
+  return ["write", "edit", "apply_patch", "str_replace_editor", "shell(git add)", "shell(git commit)", ...setup, "shell(rm)", "shell(del)", "shell(mv)"].flatMap((tool) => ["--deny-tool", tool]);
 }
 
 function copilotMcpArgs(id: number): string[] {
@@ -675,10 +678,15 @@ export async function messageRunningSession(runId: number, text: string): Promis
   const message = text.trim();
   if (!message) throw new ValidationError("What's your message?");
   const driver = liveDriverOf(runId);
-  if (r.status !== "running" || (r.provider !== "claude" && !driver)) throw new ValidationError(`${workRef(runId)} isn't a working session.`);
+  // A Copilot session (ACP — its own module holds it, there is no driver for it): your message is its next turn, as from the Code tab.
+  // (Without this an answer to a Copilot worker waiting in its session was refused as "isn't a working session".)
+  const copilot = !driver && !!copilotSession(runId);
+  if (r.status !== "running" || (r.provider !== "claude" && !driver && !copilot)) throw new ValidationError(`${workRef(runId)} isn't a working session.`);
   // Its chat's stored conversation changed (a lesson's messages edited): a fresh session takes the message instead.
   if (await (await import("./conversation-guard")).freshInstead(runId, message)) return;
   if (driver?.view(runId)) await driver.send(runId, message, []);
+  // (in the middle of a turn it says so — "Copilot is still at it" — and the message isn't lost: whoever sent it keeps it)
+  else if (copilot) sendToLive(runId, message.slice(0, 8000));
   else if (!(await sendToHost(runId, message))) throw new ValidationError(`${workRef(runId)} can't take a message right now - it is just finishing (or the work host isn't running). Send it again in a moment.`);
   addTodoInstruction(r.todoId, message, runId);
 }
@@ -865,7 +873,7 @@ export async function deliveryPlan(r: WorkRun, res?: { summary?: string; entry?:
   // A merge request is open for this branch already (an earlier round's): the new commits are only pushed to it.
   const openMr = direct ? undefined : listGitlabItems({ kind: "mr", limit: 500 }).find((m) => m.project === repo!.gitlabProject && m.branch === remote && /opened/i.test(m.state ?? ""));
   const ops: TodoOp[] = direct
-    ? [{ type: "git-merge-main", repo: r.repo, branch: local, target: base }]
+    ? [{ type: "git-merge-main", repo: r.repo, branch: local, target: base }, { type: "git-push", repo: r.repo, branch: base, remote: base, target: base }]
     : [
         ...(onRemote ? [] : [{ type: "git-push" as const, repo: r.repo, branch: local, remote, target: base, title, description }]),
         // The merge request is open already (an earlier round's): it is merged, never opened a second time.
@@ -873,7 +881,7 @@ export async function deliveryPlan(r: WorkRun, res?: { summary?: string; entry?:
           ? { type: "gitlab-merge" as const, project: repo!.gitlabProject!, iid: Number(openMr.ref.replace("!", "")), source: remote }
           : { type: "gitlab-open-mr" as const, repo: r.repo, project: repo!.gitlabProject!, source: remote, target: base, title, description },
       ];
-  const text = direct ? `Merge ${local} into ${base} and push` : openMr ? (onRemote ? `Merge ${openMr.ref} (${remote}) into ${base}` : `Push the new commits of ${local} to ${remote}, then merge ${openMr.ref}`) : onRemote ? `Open the merge request for ${remote} into ${base}` : `Deliver ${local}: push as ${remote}, merge request into ${base}`;
+  const text = direct ? `Merge ${local} into ${base}, then push` : openMr ? (onRemote ? `Merge ${openMr.ref} (${remote}) into ${base}` : `Push the new commits of ${local} to ${remote}, then merge ${openMr.ref}`) : onRemote ? `Open the merge request for ${remote} into ${base}` : `Deliver ${local}: push as ${remote}, merge request into ${base}`;
   return { text, ops, branch: direct ? local : remote, local, direct };
 }
 

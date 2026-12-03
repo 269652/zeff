@@ -136,12 +136,12 @@ export function todoAlternatives(
       alts.push({
         label: t("Merge into {target}", { target }),
         title: commit
-          ? t("Instead of a merge request: commit, then merge {name} straight into {target} (in a worktree of its own) and push", { name, target })
-          : t("Instead of a merge request: merge {name} straight into {target} (in a worktree of its own) and push", { name, target }),
-        ops: [...(commit ? [commit] : []), { type: "git-merge-main", repo, branch, target }],
-        text: `Merge ${name} into ${target} and push`,
+          ? t("Instead of a merge request: commit, then merge {name} straight into {target}, then push", { name, target })
+          : t("Instead of a merge request: merge {name} straight into {target}, then push", { name, target }),
+        ops: [...(commit ? [commit] : []), { type: "git-merge-main", repo, branch, target }, { type: "git-push", repo, branch: target, remote: target, target }],
+        text: `Merge ${name} into ${target}, then push`,
       });
-    } else if (merge && !push && !mr) {
+    } else if (merge && (!push || push.remote === merge.target) && !mr) {
       const project = listRepos().find((r) => r.path === merge.repo)?.gitlabProject;
       const name = (commit?.branch ?? merge.branch).replace(/^origin\//, "");
       if (project && name !== merge.target) {

@@ -545,6 +545,8 @@ export function PageView({ page, row, database, form, app }: { page: PageViewDat
                   close();
                   const r = await archivePageAction(page.id);
                   if (!r.ok) return toast(r.error, { tone: "error" });
+                  // (a board still on the screen — behind this page, beside it — reads its rows again)
+                  window.dispatchEvent(new Event("ws-changed"));
                   toast(t("Moved to the trash."), {
                     tone: "ok",
                     action: {

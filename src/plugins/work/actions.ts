@@ -45,7 +45,7 @@ export const WORK_ACTIONS = [
       str(o.repo) && str(o.branch) && str(o.remote)
         ? { type: "git-push", repo: str(o.repo), branch: str(o.branch), remote: str(o.remote), target: str(o.target) || "main", title: str(o.title) || undefined, description: str(o.description) || undefined }
         : null,
-    title: (op, t = EN) => t("Push {branch} as {remote}", { branch: op.branch, remote: op.remote }),
+    title: (op, t = EN) => (op.branch === op.target && op.remote === op.target ? t("Push {target}", { target: op.target }) : t("Push {branch} as {remote}", { branch: op.branch, remote: op.remote })),
     note: (op, t = EN) => ({ heading: t("Push branch"), detail: `${op.branch} → origin/${op.remote}`, body: null }),
   }),
   action({
@@ -55,10 +55,10 @@ export const WORK_ACTIONS = [
     verb: "Merge",
     delivery: true,
     clean: (o) => (str(o.repo) && str(o.branch) ? { type: "git-merge-main", repo: str(o.repo), branch: str(o.branch), target: str(o.target) || "main" } : null),
-    title: (op, t = EN) => t("Merge {branch} into {target} and push", { branch: op.branch, target: op.target }),
+    title: (op, t = EN) => t("Merge {branch} into {target}", { branch: op.branch, target: op.target }),
     note: (op, t = EN) => ({
       heading: t("Merge into {target}", { target: op.target }),
-      detail: t("{branch} → {target}, then push", { branch: op.branch.replace(/^origin\//, ""), target: op.target }),
+      detail: t("{branch} → {target}", { branch: op.branch.replace(/^origin\//, ""), target: op.target }),
       body: null,
     }),
   }),

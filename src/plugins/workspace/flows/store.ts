@@ -199,6 +199,12 @@ export function flowRuns(pageId: number, limit = 20, beforeId?: number): FlowRun
   return (db().prepare("select * from ws_flow_runs where page_id = ? and id < ? order by id desc limit ?").all(pageId, beforeId ?? Number.MAX_SAFE_INTEGER, limit) as RRow[]).map(toRun);
 }
 
+/** How a flow's newest run ended — without its journal, log and definition (often megabytes), which the sync's overview doesn't show. */
+export function lastFlowRun(pageId: number): Pick<FlowRun, "status" | "output" | "error" | "startedAt" | "endedAt"> | null {
+  const r = db().prepare("select status, output, error, started_at, ended_at from ws_flow_runs where page_id = ? order by id desc limit 1").get(pageId) as Pick<RRow, "status" | "output" | "error" | "started_at" | "ended_at"> | undefined;
+  return r ? { status: r.status as RunStatus, output: parse<unknown>(r.output, null), error: r.error, startedAt: r.started_at, endedAt: r.ended_at } : null;
+}
+
 /** The runs that wait for you (an approval, a question), newest first. */
 export function waitingRuns(): FlowRun[] {
   return (db().prepare("select * from ws_flow_runs where status = 'waiting' and json_extract(waiting, '$.kind') in ('approve', 'ask') order by id desc limit 200").all() as RRow[]).map(toRun);

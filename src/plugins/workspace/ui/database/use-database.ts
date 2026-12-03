@@ -215,7 +215,15 @@ export function useDatabase(initial: DatabaseData | null, dbId: number) {
 
   const removeRow = useCallback(
     async (rowId: number) => {
-      const r = await archivePageAction(rowId);
+      // Gone from the screen at once: the save and the read after it can take seconds (they wait behind a read on its way).
+      // The gate keeps such an earlier read from bringing the row back; a refusal reads it back.
+      gate.startEdit();
+      const cur = dataRef.current;
+      if (cur) {
+        dataRef.current = { ...cur, rows: cur.rows.filter((x) => x.id !== rowId) };
+        setData(dataRef.current);
+      }
+      const r = await archivePageAction(rowId).finally(() => gate.endEdit());
       if (!r.ok) toast(r.error, { tone: "error" });
       else
         toast(t("Moved to the trash."), {
@@ -230,7 +238,7 @@ export function useDatabase(initial: DatabaseData | null, dbId: number) {
         });
       await reload();
     },
-    [reload, t],
+    [reload, gate, t],
   );
 
   const duplicateRow = useCallback(

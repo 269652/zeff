@@ -239,7 +239,7 @@ export async function proposeAgentDelivery(t: TodoView, runId: number, v: { bran
     ...(unpushed ? [{ type: "git-push" as const, repo: repo.path, branch: name, remote: name, target: base, title: v.title, description: v.description }] : []),
     ...(repo.gitlabProject ? [{ type: "gitlab-open-mr" as const, repo: repo.path, project: repo.gitlabProject, source: name, target: base, title: v.title, description: v.description }] : []),
   ];
-  const direct: TodoOp[] = [...(commit ? [commit] : []), { type: "git-merge-main", repo: repo.path, branch: local ? name : `origin/${name}`, target: base }];
+  const direct: TodoOp[] = [...(commit ? [commit] : []), { type: "git-merge-main", repo: repo.path, branch: local ? name : `origin/${name}`, target: base }, { type: "git-push", repo: repo.path, branch: base, remote: base, target: base }];
   const viaDirect = repo.delivery === "direct" || !repo.gitlabProject;
   const ops = viaDirect ? direct : viaMr;
   const text = `Deliver ${name}: ${viaDirect ? `merge into ${base}` : `merge request into ${base}`}${commit?.type === "git-commit-branch" ? ` (${commit.files.length} file${commit.files.length === 1 ? "" : "s"} not committed yet)` : ""}`;

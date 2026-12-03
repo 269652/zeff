@@ -37,13 +37,15 @@ export async function runGitPush(op: Extract<TodoOp, { type: "git-push" }>, ctx?
       ]);
       // On the remote now: the todo's context says so (its branch entry, no longer "not pushed") — not a line of text that goes away.
       const { markBranchOnRemote } = await import("@/lib/work/branch-remote");
-      if (markBranchOnRemote(op.repo, op.remote) && ctx?.todo) (await import("@/lib/todos/store")).recordBranch(ctx.todo.id, op.remote, op.repo, "push");
+      // (the default branch itself pushed — the second step of a direct merge: no branch of the todo's, no merge request)
+      const itself = op.remote === op.target;
+      if (!itself && markBranchOnRemote(op.repo, op.remote) && ctx?.todo) (await import("@/lib/todos/store")).recordBranch(ctx.todo.id, op.remote, op.repo, "push");
       const project = listRepos().find(
         (r) => r.path === op.repo,
       )?.gitlabProject;
       return {
         what: t("{branch} pushed as origin/{remote}", { branch: op.branch, remote: op.remote }),
-        next: project
+        next: project && !itself
           ? {
               text: `Open merge request ${op.remote} → ${op.target}`,
               ops: [
@@ -86,9 +88,9 @@ export async function runGitCommit(op: Extract<TodoOp, { type: "git-commit-branc
       };
     }
 
-/** The branch merged into the default branch (in a worktree of its own) and pushed. */
+/** The branch merged into the local default branch (the merge itself made in a worktree of its own) — pushing it is the next step, a click of its own. */
 export async function runGitMergeMain(op: Extract<TodoOp, { type: "git-merge-main" }>): Promise<ActionResult> {
-      // In a worktree of its own (your checkout stays as it is): the default branch from origin, the branch merged in, pushed.
+      // In a worktree of its own: the default branch, the branch merged in; then the local default branch moved to that commit.
       const dir = path.join(
         path.dirname(op.repo),
         ".zeff-worktrees",
@@ -100,11 +102,13 @@ export async function runGitMergeMain(op: Extract<TodoOp, { type: "git-merge-mai
         op.target,
         ...(op.branch.startsWith("origin/") ? [op.branch.slice(7)] : []),
       ]);
-      await gitAsync(
-        op.repo,
-        ["worktree", "add", "--detach", dir, `origin/${op.target}`],
-        300000,
-      );
+      // From the local default branch when it has what origin has (commits of yours not pushed stay in), else from origin's.
+      const remote = `origin/${op.target}`;
+      const contains = (a: string, b: string) => gitAsync(op.repo, ["merge-base", "--is-ancestor", a, b]).then(() => true, () => false);
+      const local = await gitAsync(op.repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${op.target}`]).catch(() => "");
+      const ahead = !!local && (await contains(remote, local));
+      if (local && !ahead && !(await contains(local, remote))) throw new Error(t("{target} and origin/{target} have both moved on — bring them together first.", { target: op.target }));
+      await gitAsync(op.repo, ["worktree", "add", "--detach", dir, ahead ? local : remote], 300000);
       try {
         try {
           await gitAsync(dir, [
@@ -120,7 +124,12 @@ export async function runGitMergeMain(op: Extract<TodoOp, { type: "git-merge-mai
             t("Merge conflict — {branch} can't be merged into {target} by itself: {error}", { branch: op.branch, target: op.target, error: errorMessage(e) }),
           );
         }
-        await gitAsync(dir, ["push", "origin", `HEAD:refs/heads/${op.target}`]);
+        const merged = await gitAsync(dir, ["rev-parse", "HEAD"]);
+        // Checked out somewhere: moved there, its files with it (git refuses when your changes are in the way). Else only the branch.
+        const at = (await gitAsync(op.repo, ["worktree", "list", "--porcelain"])).split(/\r?\n\r?\n/).find((w) => w.split(/\r?\n/).includes(`branch refs/heads/${op.target}`));
+        const checkout = at?.split(/\r?\n/)[0].replace(/^worktree /, "");
+        if (checkout) await gitAsync(checkout, ["merge", "--ff-only", merged]);
+        else await gitAsync(op.repo, ["update-ref", `refs/heads/${op.target}`, merged]);
       } finally {
         await gitAsync(op.repo, ["worktree", "remove", "--force", dir]).catch(
           () =>
@@ -130,7 +139,11 @@ export async function runGitMergeMain(op: Extract<TodoOp, { type: "git-merge-mai
             }),
         );
       }
-      return { what: t("{branch} merged into {target} and pushed", { branch: op.branch, target: op.target }) };
+      return {
+        what: t("{branch} merged into {target} — not pushed yet", { branch: op.branch, target: op.target }),
+        // (a delivery with its push beside it makes no todo of this; one with the merge alone does)
+        next: { text: `Push ${op.target}`, ops: [{ type: "git-push", repo: op.repo, branch: op.target, remote: op.target, target: op.target }] },
+      };
 }
 
 /** The todo handed to a worker with the instruction — a run on the Code tab (its report comes back on the todo). */

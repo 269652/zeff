@@ -55,6 +55,8 @@ test("a job is started by a click: instruction with the rules' hints, state 'In 
   assert.match(text, /workspace_tree|workspace_search/, "how to find the place the job names");
   assert.match(text, /nicht nur/, "make it for real, don't describe it");
   assert.match(text, /kurzen Bericht/, "the result field holds a short report of what was made, not the content");
+  assert.match(text, /Deeplinks/, "where to check it locally, as links");
+  assert.match(text, /git checkout --detach/, "it sets up what its worktree lacks itself");
   assert.doesNotMatch(text, /Schreib dein Ergebnis mit dem MCP-Werkzeug/, "no rule that sends all content into the field");
   assert.match(text, /Schreib auf Deutsch, nüchtern\. \(Hausstil\)/, "a hint that holds for every job");
   assert.doesNotMatch(text, /Rechnungen nie bezahlen/, "a hint whose condition doesn't hold for this job");
@@ -654,6 +656,60 @@ test("a team: the code review asks for changes and asks you something — your a
   }
 });
 
+test("a team: the review has sent the work back as often as it may and now asks you something — your answer still sends it to 'In Arbeit' (the rounds start over), not to you as it is", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const { JOB, reportProp } = j;
+  const dbId = j.createJobsDatabase(null, "Team-Frage-nach-drei-Runden");
+  w.updateSchema(dbId, { ...w.getDatabase(dbId)!.schema, agents: { parallel: 1, perDay: 20, team: j.DEFAULT_TEAM } });
+  j.ensureJobStates(dbId);
+  const f = fakeDeps();
+  const asks = new Map<number, string>();
+  const deps = { ...f.deps, asking: (todoId: number) => asks.get(todoId) ?? null, answered: (todoId: number) => void asks.delete(todoId) };
+  j.useJobDeps(deps);
+  const runOfRow = (id: number) => Number(/^W-(\d+)$/.exec(String(w.getPage(id)!.props[JOB.run]))![1]);
+  const tick = async (until: () => boolean) => {
+    for (let i = 0; i < 50 && !until(); i++) await new Promise((r) => setTimeout(r, 10));
+  };
+  try {
+    const id = j.addJob(dbId, { title: "Tab-Akkordeon", instruction: "Baue es." });
+    const impl = await j.dispatchJob(id, deps);
+    f.runs.get(impl.run)!.status = "done";
+    await j.settleJobs(deps);
+    await tick(() => f.calls.instructions.length === 2);
+    // (three rounds went to and fro before this check)
+    w.setCell(id, JOB.rounds, "3");
+    const review = runOfRow(id);
+    w.setCell(id, reportProp("review"), "- Storybook startet nicht");
+    w.setCell(id, JOB.verdict, "ÄNDERUNGEN NÖTIG");
+    asks.set(f.runs.get(review)!.todoId, "Kannst du die Prüfumgebung bereitstellen?");
+    f.runs.get(review)!.status = "done";
+    await j.settleJobs(deps);
+    assert.equal(j.stateOf(id), "Rückfrage");
+
+    await j.answerJob(id, "DDEV ist wieder erreichbar", deps);
+    assert.equal(j.stateOf(id), "In Arbeit", "your answer is your go-ahead: back to the implementer");
+    assert.equal(w.getPage(id)!.props[JOB.rounds], "1", "you looked at it: the rounds start over");
+    assert.match(f.calls.instructions.at(-1)!, /DDEV ist wieder erreichbar/);
+
+    // without you, the limit holds: the fourth round the review asks for by itself comes to you as it is
+    w.setCell(id, JOB.rounds, "3");
+    const told = f.calls.instructions.length;
+    f.runs.get(runOfRow(id))!.status = "done";
+    await j.settleJobs(deps);
+    // (the review's checker starts by itself, a moment later)
+    await tick(() => f.calls.instructions.length === told + 1);
+    assert.equal(j.stateOf(id), "Code Review");
+    const again = runOfRow(id);
+    w.setCell(id, JOB.verdict, "ÄNDERUNGEN NÖTIG");
+    f.runs.get(again)!.status = "done";
+    await j.settleJobs(deps);
+    assert.equal(j.stateOf(id), "Zur Prüfung");
+  } finally {
+    j.useJobDeps(undefined);
+  }
+});
+
 test("a team: 'check again' stops the checker still at it and starts a new one in its column", async () => {
   const w = await import("@/plugins/workspace/store");
   const j = await import("@/plugins/workspace/jobs");
@@ -715,6 +771,68 @@ test("the ticket workbench: acceptance criteria from the description; the job's 
     assert.ok(rail.includes("In Arbeit:done") && rail.includes("Code Review:now") && rail.includes("QA:next"), rail.join(" "));
     assert.ok(wb.timeline.some((x) => x.kind === "review" && /Bericht/.test(x.title) && x.body === "Fokus fehlt"), "the report is in the timeline");
     assert.ok(wb.timeline.some((x) => x.kind === "agent" && /→ Code Review/.test(x.title)), "the agents' events are in it");
+  } finally {
+    j.useJobDeps(undefined);
+  }
+});
+
+test("a worker's session that waits for you (a permission, a turn ended on a question) moves the job to 'Rückfrage' — and back once it works again", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const { createJobsDatabase, addJob, dispatchJob, settleJobs, stateOf, JOB } = await import("@/plugins/workspace/jobs");
+  const jobs = createJobsDatabase(null, "Wartet");
+  const id = addJob(jobs, { title: "W", instruction: "w" });
+  const f = fakeDeps();
+  let waits: { permission?: string; said?: string } | null = null;
+  const deps = { ...f.deps, waiting: async () => waits };
+  await dispatchJob(id, deps);
+  for (const [now, asks] of [[{ said: "Welche Mobile-Darstellung soll es sein?" }, /Mobile-Darstellung/], [{ permission: "Run a command — npm install" }, /npm install/]] as const) {
+    waits = now;
+    await settleJobs(deps);
+    assert.equal(stateOf(id), "Rückfrage");
+    assert.match(String(w.getPage(id)!.props[JOB.question]), asks);
+    await settleJobs(deps);
+    assert.equal(stateOf(id), "Rückfrage", "stays there while it waits");
+    waits = null;
+    await settleJobs(deps);
+    assert.equal(stateOf(id), "In Arbeit");
+  }
+});
+
+test("a team: a blocked checker asks you instead of sending the job back; your answer starts it again", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const { JOB } = j;
+  assert.equal(j.verdictOf("BLOCKIERT"), "blocked");
+  assert.equal(j.verdictOf("ÄNDERUNGEN NÖTIG, ein Blocker bleibt"), "changes");
+  assert.equal(j.verdictOf("Freigegeben, nichts ist blockiert"), "pass");
+  const dbId = j.createJobsDatabase(null, "Team-Blockiert");
+  w.updateSchema(dbId, { ...w.getDatabase(dbId)!.schema, agents: { parallel: 1, perDay: 20, team: j.DEFAULT_TEAM } });
+  j.ensureJobStates(dbId);
+  const f = fakeDeps();
+  j.useJobDeps(f.deps);
+  const runOfRow = (id: number) => Number(/^W-(\d+)$/.exec(String(w.getPage(id)!.props[JOB.run]))![1]);
+  const told = async (n: number) => {
+    for (let i = 0; i < 50 && f.calls.instructions.length < n; i++) await new Promise((r) => setTimeout(r, 10));
+  };
+  try {
+    const id = j.addJob(dbId, { title: "Blockiert", instruction: "x" });
+    const impl = await j.dispatchJob(id, f.deps);
+    f.runs.get(impl.run)!.status = "done";
+    await j.settleJobs(f.deps);
+    await told(2);
+    assert.match(f.calls.instructions[1], /BLOCKIERT/);
+    w.setCell(id, j.reportProp("review"), "## Befunde\nKeine.\n\n### Was ich von dir brauche\nJennys Mobile-Entscheidung.\n\n## Geprüft\nTests");
+    w.setCell(id, JOB.verdict, "BLOCKIERT");
+    f.runs.get(runOfRow(id))!.status = "done";
+    await j.settleJobs(f.deps);
+    await j.settleJobs(f.deps);
+    assert.equal(j.stateOf(id), "Rückfrage");
+    assert.equal(w.getPage(id)!.props[JOB.question], "Jennys Mobile-Entscheidung.");
+    assert.equal(f.calls.instructions.length, 2, "nobody was started");
+    await j.answerJob(id, "Umbruch ist in Ordnung", f.deps);
+    assert.equal(j.stateOf(id), "Code Review");
+    await told(3);
+    assert.match(f.calls.instructions[2], /Deine Rolle: Code Review[\s\S]*Umbruch ist in Ordnung/);
   } finally {
     j.useJobDeps(undefined);
   }

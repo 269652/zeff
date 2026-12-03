@@ -64,3 +64,36 @@ test("a Copilot session: its model and effort set, pictures and files sent with 
   lives.delete(runId, live.account);
   live.child.kill();
 });
+
+test("a message to a running run that is a Copilot session is its next turn (an answer from a job's card) — and what it says is in the log when a turn ends", async () => {
+  const { startInteractive } = await import("@/plugins/copilot-cli/interactive");
+  const { liveView, lives } = await import("@/plugins/copilot-cli/live-state");
+  const { createRun, updateRun } = await import("@/lib/work/store");
+  const { addManualTodo } = await import("@/lib/todos/store");
+  const { messageRunningSession } = await import("@/lib/work/runner");
+  const { readOutput } = await import("@/lib/work/log");
+  const todo = addManualTodo({ ticket: "ACP-1", text: "Tabs bauen" });
+  const run = createRun({ ticket: "ACP-1", todoId: todo.id, mode: "code", provider: "copilot", model: null, permissionMode: "acp", repo: null, prompt: "Baue die Tabs." });
+  updateRun(run.id, { status: "running" });
+  const before = sent().filter((m) => m.method === "session/prompt").length;
+  await startInteractive({ runId: run.id, command: process.execPath, args: [path.join(ROOT, "tests", "fake-acp-agent.mjs")], cwd: dir, env: process.env, prompt: "Baue die Tabs.", autopilot: false });
+  try {
+    await until(() => liveView(run.id)?.busy === false);
+    // (a turn's end writes what was gathered: nothing it said waits for a timer)
+    assert.match(readOutput(run.id), /Done looking\.\s+\[Zeff\] Turn ended/);
+
+    await messageRunningSession(run.id, "DDEV ist wieder erreichbar.");
+    await until(() => sent().filter((m) => m.method === "session/prompt").length === before + 2);
+    const prompt = sent().filter((m) => m.method === "session/prompt").at(-1)!.params!.prompt as { type: string; text?: string }[];
+    assert.equal(prompt[0].text, "DDEV ist wieder erreichbar.");
+    await until(() => liveView(run.id)?.busy === false);
+    assert.match(readOutput(run.id), /\[Du\] DDEV ist wieder erreichbar\./);
+  } finally {
+    // (also when it fails: the stand-in agent left running would keep the test run from ending)
+    const live = lives.get(run.id);
+    if (live) {
+      lives.delete(run.id, live.account);
+      live.child.kill();
+    }
+  }
+});
