@@ -66,20 +66,17 @@ export function registerFlowTools(server: McpServer, h: Helpers): void {
     "workspace_flow_docs",
     {
       title: "How flows are written, and what they can call",
-      description: "The flow language (nodes, expressions, filters, triggers, permissions) and the catalog of actions a node can call, each with its inputs and output. Read it before writing a flow.",
-      inputSchema: z.object({}),
+      description:
+        'The flow language (nodes, expressions, filters, triggers, permissions) and the actions a node can call: those every app is built from in full, every other by name. With actions (["time.*", "mail.send"]): those in full, with their inputs, output and what they need. Read it before writing a flow.',
+      inputSchema: z.object({ actions: z.array(z.string().max(60)).max(40).optional() }),
       annotations: { readOnlyHint: true, idempotentHint: true },
     },
-    async () =>
+    async ({ actions }: { actions?: string[] }) =>
       h.run(async () => {
-        const { declaredCatalog } = await import("./declare");
-        const { needsLine } = await import("./needs");
-        const actions = declaredCatalog()
-          .map((a) => `- ${a.name} — ${a.summary} Input: ${a.input.map((f) => `${f.name}${f.required ? "*" : ""} (${f.type}${f.options ? `: ${f.options.join("|")}` : ""})`).join(", ") || "none"}. Gives: ${a.output}.${needsLine(a) ? ` ${needsLine(a)}` : ""}`)
-          .join("\n");
         const { lookupSources } = await import("../lookups");
-        const { flowReference } = await import("./reference");
-        return h.ok(`${flowReference()}\n\nACTIONS:\n${actions}\n\nLOOKUP SOURCES (lookup.search source=): ${lookupSources().map((s) => s.id).join(", ") || "none"}`);
+        const { declaredCatalog } = await import("./declare");
+        const { flowDocs } = await import("./docs");
+        return h.ok(flowDocs(declaredCatalog(), lookupSources().map((s) => s.id), actions));
       }),
   );
 

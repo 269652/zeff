@@ -161,6 +161,11 @@ when it gets something wrong. Both come from the code now, not from a text kept 
   (`workspace_flow_docs`) lists every kind of step, every permission a flow can ask for and every event a trigger can wait for
   (`flows/reference.ts`: `NODE_NOTES` and `PERMISSION_NOTES` have one entry per kind and per permission, or the code doesn't
   compile). A tag, a step or a permission added to Zeff is in what the AI reads from that moment on.
+- **What it reads, it reads whole.** The Workspace assistant takes a docs answer up to a limit and what is past it is not there
+  for it. Both big references had outgrown theirs — the view docs lost every tag after the paragraphs and the lookup sources,
+  the flow docs two thirds of the actions. Now the view docs have a limit they fit under, and `workspace_flow_docs` answers in
+  two steps (`flows/docs.ts`): the language, the actions every app is built from in full and **every other action by name**;
+  asked with `actions: ["time.*", "mail.send"]`, those in full. Tests hold both under what is read (`tests/ai-docs.test.ts`).
 - **An attribute a tag doesn't take is said, with its line.** It used to be dropped in silence — the view looked almost right and
   nobody knew why not quite. Now: `line 2: <button> has no attribute “lok” — it is ignored. Did you mean “lock”? <button> takes: …`,
   and for a value written out that doesn't fit: `<grid cols="many">: “cols” takes a whole number (0–999)`. These are **warnings**:
