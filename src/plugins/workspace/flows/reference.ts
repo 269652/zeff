@@ -1,3 +1,5 @@
+import { differencesText, filterSignatures } from "../view-filters";
+import { FLOW_FILTERS } from "./expr";
 import { EVENTS, NODE_KINDS, type FlowNodeKind, type FlowPermissions } from "./types";
 
 /**
@@ -62,7 +64,9 @@ export function flowReference(): string {
     `FLOWS — what an app does on the server. A flow: { name (lowercase, dots: movie.enrich), title, description, inputs: [{ name, type: text|number|boolean|json|list|date|url|db|row, required, default, label }], nodes: [...], output (an expression; none: the last node's output), triggers: [{ kind: manual } | { kind: schedule, everyMinutes (+ from: '08:00', to: '22:00' — only in those hours) | at: '07:30', days: [0..6] (0 Sunday) } | { kind: event, event: ${EVENTS.join("|")}, db, field, equals, name }], permissions (asked for — see PERMISSIONS), lookup: { label, what, fields: { name: what it is }, slow } (makes it a lookup source 'flow.<name>': called with input.mode 'search' (input.query, input.language) → hits [{ id, title, subtitle, image }]; mode 'details' (input.id) → the fields) }.`,
     `NODES (each has an id; its output is steps.<id> for the nodes after it) — ${NODE_KINDS.length} kinds:\n${NODE_KINDS.map((k) => `- ${NODE_NOTES[k]}`).join("\n")}`,
     `PERMISSIONS (only asked for: the user grants them — until then a node that needs one fails and says what is missing):\n${(Object.keys(PERMISSION_NOTES) as (keyof FlowPermissions)[]).map((k) => `- ${k}: ${PERMISSION_NOTES[k]}`).join("\n")}`,
-    "EXPRESSIONS in any text: {{ input.q }}, {{ steps.search.hits[0].id }}, {{ steps.list.rows | pluck('title') | join(', ') }}, {{ row.Status }} (the row a button or an event is about), {{ secrets.TMDB_KEY }} (keys the user set; never logged), {{ env.today }}, {{ env.local }} (now, local: 2026-11-08T14:00 — for a date field with its time), {{ env.hour }}; a text that is only {{ … }} keeps the value's kind (a list stays a list). Conditions: steps.r.count > 3 and not vars.done. Filters: json, parse, text, trim, upper, lower, number, round(2), default('x'), first, last, count, join(', '), split(','), lines, slice(0, 5), pluck('f'), where('f', v), sort('f', 'desc'), unique, keys, values, sum('f'), urlencode, date, truncate(80), replace('a', 'b'), stripHtml.",
+    "EXPRESSIONS in any text: {{ input.q }}, {{ steps.search.hits[0].id }}, {{ steps.list.rows | pluck('title') | join(', ') }}, {{ row.Status }} (the row a button or an event is about), {{ secrets.TMDB_KEY }} (keys the user set; never logged), {{ env.today }}, {{ env.local }} (now, local: 2026-11-08T14:00 — for a date field with its time), {{ env.hour }}; a text that is only {{ … }} keeps the value's kind (a list stays a list). Conditions: steps.r.count > 3 and not vars.done.",
+    `FILTERS (after |): ${filterSignatures(Object.keys(FLOW_FILTERS)).join(", ")}. where('f', '>', 5) compares (=, !=, >, <, >=, <=, contains, in 'a|b', empty, filled).`,
+    `THE SAME NAME, ANOTHER MEANING in a view — ${differencesText("flow")}.`,
     "In a view: <button run=\"name\" with=\"q={{ state.q }}\" into=\"result\"/>, <data name=\"x\" flow=\"name\" with=\"…\"/> (workspace_view_template_docs).",
   ].join("\n");
 }

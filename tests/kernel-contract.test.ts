@@ -111,6 +111,13 @@ test("views: the elements of the view language", async () => {
   same("view elements", Object.keys(VIEW_TAGS), KERNEL_CONTRACT.viewElements);
 });
 
+test("pipes: the filters of views and of flows", async () => {
+  const { viewFilterNames } = await import("@/plugins/workspace/view-template");
+  const { FLOW_FILTERS } = await import("@/plugins/workspace/flows/expr");
+  same("view filters", viewFilterNames(), KERNEL_CONTRACT.viewFilters);
+  same("flow filters", Object.keys(FLOW_FILTERS), KERNEL_CONTRACT.flowFilters);
+});
+
 test("formulas: the functions", async () => {
   const { FORMULA_FUNCTIONS } = await import("@/plugins/workspace/formula");
   same("formula functions", FORMULA_FUNCTIONS, KERNEL_CONTRACT.formulaFunctions);

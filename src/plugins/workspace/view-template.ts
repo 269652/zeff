@@ -21,6 +21,9 @@ import { checkWidgetHtml, WIDGET_LIBS } from "@/lib/widgets/sandbox";
 import { checkSpec, specHtml, type ExerciseSet } from "@/lib/widgets/spec";
 import { MAX_SETTINGS, settingsWithDefaults, type SettingDecl } from "./view-settings";
 import { ANY_TAG_ATTRS, cardScope, CARD_TAGS, checkAttr, FILTERS as CARD_FILTERS, isField, isNode, KEYWORDS, keyNode, nodeKey, numOf, parseFilter, parseTemplate, splitPipes, textOf, vnodeToString, type AttrKind, type CardScope, type Ctx as CardCtx, type Field, type TagDef, type TNode, type TplError, type VNode } from "./card-template";
+import { FLOW_FILTERS } from "./flows/expr";
+import { STDLIB } from "./flows/stdlib";
+import { applyShared, differencesText, filterSignatures, NOT_IN_VIEWS, sharedFilterNames } from "./view-filters";
 import { noLabels, TITLE, type Labels, type Property, type Row } from "./model";
 import { localDay } from "@/lib/dates";
 import { blockFlowName, blockSignature, paramValue, type BlockDef } from "./blocks";
@@ -407,6 +410,8 @@ type Ctx = {
   item: Record<string, unknown> | null;
   locals: Map<string, Field>;
   errors: TplError[];
+  /** What is drawn all the same, but likely not as meant. */
+  warnings: TplError[];
   parts: Set<string>;
   actions: Set<string>;
   scopes: Map<number, CardScope>;
@@ -767,8 +772,10 @@ const LIST_FILTERS: Record<string, (v: unknown, a: (string | number)[], ctx: Ctx
   number: (v, a, ctx) => (numOf(plain(v)) === null ? "" : numOf(plain(v))!.toLocaleString(ctx.data.locale ?? "de-DE", { maximumFractionDigits: typeof a[0] === "number" ? a[0] : 2 })),
 };
 
-/** The filters a view's values and collections take (the editor's completion). */
-export const viewFilterNames = (): string[] => [...new Set([...Object.keys(LIST_FILTERS), ...Object.keys(CARD_FILTERS)])].sort();
+const ownFilterNames = (): Set<string> => new Set([...Object.keys(LIST_FILTERS), ...Object.keys(CARD_FILTERS)]);
+
+/** The filters a view's values and collections take: its own, and the flows' it doesn't have (the editor's completion, the contract). */
+export const viewFilterNames = (): string[] => [...ownFilterNames(), ...sharedFilterNames(ownFilterNames())].sort();
 
 function pipe(src: string, ctx: Ctx, line: number): unknown {
   let parts: string[];
@@ -795,14 +802,39 @@ function applyFilter(v: unknown, call: FilterCall, ctx: Ctx): unknown {
   const card = CARD_FILTERS[call.name];
   if (card) return card(isRows(v) ? v.rows.length : v, argsOf(call, ctx), cardCtx(ctx));
   if (ctx.fns.has(norm(call.name))) return callUser(ctx, call.name, [v, ...argsOf(call, ctx)]);
-  throw new Error(`There is no filter “${call.name}”.`);
+  // A flow's filter (view-filters.ts) — after the view's own functions: a <def name="chunk"> stays the view's.
+  if (isRows(v) && call.name in FLOW_FILTERS && !(call.name in NOT_IN_VIEWS)) throw new Error(`${call.name} doesn't take rows — pluck('Field') first, or use where, sort, limit, groupby.`);
+  return applyShared(call.name, valueOf(v, readsOf(call.name)), valuesAsTheyAre(call, ctx));
+}
+
+/** The flows' filters that read any value as text: a property gives them what is written, not what is stored. */
+const READS_TEXT = new Set(["text", "trim", "split", "lines", "replace", "stripHtml", "urlencode"]);
+const readsOf = (name: string): string | undefined => (READS_TEXT.has(name) ? "text" : STDLIB[name]?.params[0]);
+
+/** A property's value as a flow's filter takes it: the value itself (a date's start); for one that reads a text, what is written. */
+function valueOf(v: unknown, want?: string): unknown {
+  if (!isField(v)) return v;
+  const x = v.value && typeof v.value === "object" && "start" in (v.value as object) ? (v.value as { start: unknown }).start : v.value;
+  return want === "text" && x !== null && typeof x !== "string" ? v.text : x;
+}
+
+/** The arguments of a flow's filter: a name gives its value as it is (a list stays a list). */
+function valuesAsTheyAre(call: { args: (string | number)[]; names?: boolean[] }, ctx: Ctx): unknown[] {
+  return call.args.map((a, i) => {
+    if (!call.names?.[i] || typeof a !== "string") return a;
+    const x = resolve(ctx, a.replace(/^\[|\]$/g, ""));
+    if (!x.found) return a;
+    return isRows(x.value) ? x.value.rows.map((r) => ({ id: r.id, title: r.title })) : valueOf(x.value);
+  });
 }
 
 /** A value through filters, in order (written as text, or already read): one that fails is said at its line and skipped. */
 function applyFilters(v: unknown, filters: (string | FilterCall)[], ctx: Ctx, line: number): unknown {
   for (const f of filters) {
     try {
-      v = applyFilter(v, typeof f === "string" ? parseFilter(f) : f, ctx);
+      const call = typeof f === "string" ? parseFilter(f) : f;
+      if (call.name === "where" && call.args.length === 1) ctx.warnings.push({ line, message: `where('${call.args[0]}') keeps the items where it is empty — write where('${call.args[0]}', 'empty') or where('${call.args[0]}', 'filled').` });
+      v = applyFilter(v, call, ctx);
     } catch (e) {
       ctx.errors.push({ line, message: (e as Error).message });
     }
@@ -1992,6 +2024,7 @@ export function renderView(src: string, data: ViewData, opts: { parts?: PartMeta
     item: null,
     locals: new Map(),
     errors: [],
+    warnings: [],
     parts: new Set((opts.parts ?? []).map((p) => p.name)),
     actions: new Set((opts.actions ?? []).map((a) => a.name)),
     scopes: new Map(),
@@ -2016,7 +2049,8 @@ export function renderView(src: string, data: ViewData, opts: { parts?: PartMeta
   fill(nodes);
   const seen = new Set<string>();
   const errors = [...parsed.errors, ...ctx.errors].filter((e) => (seen.has(`${e.line}:${e.message}`) ? false : (seen.add(`${e.line}:${e.message}`), true)));
-  return { nodes, errors, warnings: parsed.warnings, state: ctx.state };
+  const warnings = [...parsed.warnings, ...ctx.warnings].filter((w, i, all) => all.findIndex((x) => x.line === w.line && x.message === w.message) === i);
+  return { nodes, errors, warnings, state: ctx.state };
 }
 
 export type ViewNavEntry = { id: string; label: string; icon: string; n: number; group?: string; row?: number; state?: string; value?: string; href?: string };
@@ -2082,6 +2116,8 @@ export function viewReference(parts: PartMeta[] = [], actions: ActionMeta[] = []
     "NAMES OF YOUR OWN: <let name=\"open\" value=\"rows | where('Status', '!=', 'Done')\"/> — a value named for what follows it (siblings after it and what is inside them): {{ open | count }}, <list source=\"open | limit(5)\">. <switch on=\"{{ Status }}\"><case value=\"Done|Closed\">…</case><otherwise>…</otherwise></switch>.",
     "MORE BLOCKS: <tabset bind=\"t\"><tab id=\"open\" label=\"Open\" n=\"{{ open | count }}\">content</tab><tab id=\"all\" label=\"All\">…</tab></tabset> (tabs with their content; only the one shown is drawn). <dialog bind=\"edit\" title=\"…\" side=center|right wide=true>…</dialog> (open while state.edit is filled: <button action=\"state\" state=\"edit\" value=\"true\" label=\"…\"/>; its ✕ empties it; side=right: a drawer). <input bind=\"n\" type=text|number|date|time|month|color|textarea|email|url label=\"…\" placeholder=\"…\" value=\"start\"/> and <slider bind=\"x\" min=0 max=100 step=5 label=\"…\" unit=\"%\" value=\"50\"/> (state you type or drag: {{ state.n }}, rows | where('Amount', '>', state.x)). <calendar source=\"rows\" date=\"Due\" empty=\"…\">item</calendar> (a month: the items on their days, ‹ › to page months — bind=\"m\" holds the month as 2026-11). <heatmap source=\"rows\" date=\"Date\" value=\"Hours\" calc=count|sum weeks=26 label=\"…\" unit=\"h\"/> (a day by day grid, darker where more happened). <pivot source=\"rows\" rows=\"Owner\" cols=\"Status\" value=\"Amount\" calc=count|sum|avg format=\"euro(0)\" total=true/> (a cross table with totals; format: a value filter). <gauge value=\"{{ … }}\" max=100 label=\"…\" sub=\"…\" tone=good|warn|bad size=96/> (a ring). <rating value=\"{{ … }}\" max=5/> (stars) — in a row <rating prop=\"Stars\"/> sets a number property by a click. <copy text=\"{{ URL }}\" label=\"Copy\"/> (to the clipboard). <qr value=\"{{ URL }}\" size=160 label=\"…\"/> (a text as a QR code: a link, a ticket, a Wi-Fi login; at most 331 bytes). <speak text=\"{{ … }}\" label=\"Listen\" lang=\"de-DE\"/> (a text read aloud by the browser's voice). <stories groups=\"data.news.stories\" bind=\"story\" emit=\"seen\" actions=\"like|❤️|Like; save|🔖|Save\" read=\"reading\"/> (a strip of round pictures, each a run of reports — [{ key, label, items: [{ id, title, text, image, meta, url }] }] — played full screen like stories; the report on screen: its id in state.story, then the event). <visible value=\"{{ id }}\" bind=\"seen\" emit=\"shown\"/> (in a card: once it was on screen for a moment its value joins the list in state.seen and the event goes out — what of a feed was seen). <grid masonry=true min=280 cols=3> (the cells in columns, each in the shortest).",
     "MORE FILTERS: groupby('Status') → items {group, count, items} ({{#each rows | groupby('Owner')}}<section title=\"{{ group }}\" aside=\"{{ count }}\"><list source=\"this.items\">…</list></section>{{/each}}; groupby('Owner', '—', 'count') biggest first), distinct('Tag') (each value once), offset(10), reverse, between('Due', now, '2026-12-31'), where('Status', 'in', 'Open|Waiting'), json (to look at a value).",
+    `FILTERS FROM FLOWS, the same as there (an empty value gives nothing, a list filter an empty list; not on rows): ${filterSignatures(sharedFilterNames(ownFilterNames())).join(", ")}.`,
+    `THE SAME NAME, ANOTHER MEANING in a flow — ${differencesText("view")}.`,
     blocks.length
       ? `BLOCKS of your own (use them; workspace_save_block makes more): ${blocks.map((b) => `${blockSignature(b)} — ${b.description || b.title || b.name}${b.params.some((p) => p.help) ? ` (${b.params.filter((p) => p.help).map((p) => `${p.name}: ${p.help}`).join("; ")})` : ""}`).join("; ")}. What stands inside <use>…</use> goes where its <slot/> is.`
       : "BLOCKS of your own: none yet — something used again and again (a card of a deal, a filter bar, a finder that calls a web service) can become one: workspace_block_docs tells how.",

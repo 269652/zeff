@@ -125,6 +125,30 @@ How Introspection uses them — its page, *Something you need?* or *Pitch it* on
 
 Tested in `tests/build-on-the-fly.test.ts` (the kernel's pieces) and `tests/introspection-ext.test.ts` (the plugin, with a stand-in AI).
 
+## One pipe for views and flows
+
+`value | filter | filter(…)` is written the same way in a card, a view and a flow, and each had grown its own filters: a view
+couldn't `trim` or take the first three of a list, and eleven names meant one thing in a view and another in a flow — which
+whoever builds (the AI first of all) could only find out by getting it wrong.
+
+- **One cut.** `workspace/pipes.ts` splits a pipe for all three. (A flow still lets a backslash keep a quote; a view's quotes end
+  at the next one, as before.)
+- **A view takes the flows' filters** it has no name of its own for: `{{ state.q | trim | capitalize }}`,
+  `{{ data.hits | take(3) | concat(app.pinned) }}`, `{{ Due | addDays(7) | date }}`, `includes`, `has`, `pick`, `merge`, `split`,
+  `replace` … An empty value is no mistake there (a list filter gets an empty list, one that reads a text or a number gives
+  nothing). A view's own filters and functions come first, so nothing written before changes. Not on rows (a view has
+  `where`, `sort`, `limit`, `groupby` for them), and not in a view at all: the regular-expression filters and `repeat` (a view
+  draws by itself — one bad pattern would freeze the page) and `groupBy` (`view-filters.ts`: `NOT_IN_VIEWS`).
+- **What differs is written down** (`view-filters.ts`: `FILTER_DIFFERENCES`): `clamp count date drop get keys number pluck sort
+  truncate where`. Both references tell it, and a test fails when a shared name answers differently without being listed. None
+  was changed in meaning under what is already written.
+- **Two traps closed.** A flow's `where('age', '>', 10)` used to read the `>` as the value and give nothing; it now compares, as a
+  view does. A view's `where('city')` keeps the items where the field is **empty** (a flow keeps the filled ones): it still does,
+  and is now named as a warning when the view is saved.
+- **In the contract.** The filters of views and of flows are listed in [the kernel contract](kernel-contract.md).
+
+Tested in `tests/pipes.test.ts`.
+
 ## What whoever builds is told
 
 A part built on the fly is only as good as what its author — most of the time the AI — knows about the kit, and what it hears back

@@ -10,6 +10,7 @@
  * No script and no raw HTML: a template becomes a tree of known nodes (VNode) that the page draws with its own components; a value is
  * text, an address that isn't http(s), mailto or relative is dropped, an attribute not on the tag's list is dropped. Client-safe.
  */
+import { splitPipes } from "./pipes";
 import { evalFormula } from "./formula";
 import { cellText, COLORS, noLabels, type Labels, type Property, type Row } from "./model";
 import { localDay } from "@/lib/dates";
@@ -68,32 +69,8 @@ function readMustache(src: string, i: number): { inner: string; end: number } | 
   return end < 0 ? null : { inner: src.slice(i + 2, end), end: end + 2 };
 }
 
-/** Splits `a | b(1, "x") | c` at the single bars (not inside quotes, brackets or parentheses, and not `||`). */
-export function splitPipes(s: string): string[] {
-  const parts: string[] = [];
-  let cur = "";
-  let depth = 0;
-  let quote = "";
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (quote) {
-      cur += c;
-      if (c === quote) quote = "";
-      continue;
-    }
-    if (c === '"' || c === "'") quote = c;
-    if (c === "(" || c === "[") depth++;
-    if (c === ")" || c === "]") depth--;
-    if (c === "|" && depth === 0 && s[i + 1] !== "|" && s[i - 1] !== "|") {
-      parts.push(cur);
-      cur = "";
-      continue;
-    }
-    cur += c;
-  }
-  parts.push(cur);
-  return parts.map((p) => p.trim());
-}
+// (cut in pipes.ts, for cards, views and flows)
+export { splitPipes };
 
 export function parseFilter(src: string): FilterCall {
   const m = /^([A-Za-z]+)\s*(?:\(([\s\S]*)\))?$/.exec(src.trim());

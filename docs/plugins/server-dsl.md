@@ -74,6 +74,9 @@ doc table is generated from it, not written by hand. **Next:** `regexSplit`, `so
 correlations lib needs), `formatNumber(locale)`, `uuid`-free hashing (`sha256`), `base64`, higher-order helpers as *nodes*, not lambdas in
 expressions (an expression stays a pure value, never a program).
 
+Views take these filters too, where they have no name of their own — and eleven names mean something else there: see
+[One pipe for views and flows](../zeff-in-zeff.md#one-pipe-for-views-and-flows). `where` also compares: `where('age', '>', 10)`.
+
 ### 2.3 Statements (nodes)
 `set` (flat `vars`) · `if/switch` · `foreach` (≤ 1000) · ★`while` (≤ `max`, default 200; still true at `max` = error, not silent cut) ·
 `parallel` · `try` with ★`finally` · ★`fn` + ★`apply` (user functions) · `call` (another flow) · `return` · `fail` · `action` (a capability) ·

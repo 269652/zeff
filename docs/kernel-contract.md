@@ -37,6 +37,8 @@ update, `appsBlockingKernel(version)` (in `package-life.ts`) names the installed
 | Events a flow can wait for | `EVENTS` in `plugins/workspace/flows/types.ts` | 10 |
 | View-language elements | `VIEW_TAGS` in `plugins/workspace/view-template.ts` | 172 |
 | Formula functions | `FORMULA_FUNCTIONS` in `plugins/workspace/formula.ts` | 43 |
+| Filters of a view (after `\|`) | `viewFilterNames()` in `plugins/workspace/view-template.ts` | 109 |
+| Filters of a flow's expressions | `FLOW_FILTERS` in `plugins/workspace/flows/expr.ts` | 77 |
 
 ## How a plugin reaches each extension point
 
@@ -61,9 +63,6 @@ behind. An external plugin contributes as `ext:<id>`.
 
 ## Not covered yet
 
-- **The filters of the view language** (`| date`, `| map(…)`, `| fromjson` …). They are spread over several tables in
-  `view-template.ts` and `card-template.ts`, and there is no single list to check. Exporting one list is a small change to
-  `view-template.ts`, and it waits until that file isn't being edited elsewhere.
 - **The built-in flow actions.** They come through `workspace.flowActions`; their names are not listed here yet. (The events a
   trigger waits for and the permissions a flow asks for are covered since 2026-12-03.)
 - **Driver capabilities** (`zeff.mail.*` and the like, in [the kernel and the rest](zeff-kernel.md#the-line)). They don't exist yet.

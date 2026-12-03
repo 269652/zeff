@@ -1,4 +1,5 @@
 import { evalFormula } from "../formula";
+import { splitPipes } from "../pipes";
 import { stdlibFilters } from "./stdlib";
 
 /**
@@ -34,33 +35,6 @@ export function readPath(scope: Scope, path: string): unknown {
 }
 
 const isPath = (s: string) => PATH.test(s) && !/^(true|false|null|and|or|not)$/i.test(s);
-
-/** Splits at the | that aren't inside quotes, brackets or parentheses (and not ||). */
-function splitPipes(s: string): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let quote = "";
-  let cur = "";
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (quote) {
-      if (c === "\\") (cur += c + (s[i + 1] ?? ""), i++);
-      else (c === quote && (quote = ""), (cur += c));
-      continue;
-    }
-    if (c === "'" || c === '"') quote = c;
-    else if ("([{".includes(c)) depth++;
-    else if (")]}".includes(c)) depth--;
-    else if (c === "|" && depth === 0 && s[i + 1] !== "|" && s[i - 1] !== "|") {
-      parts.push(cur.trim());
-      cur = "";
-      continue;
-    }
-    cur += c;
-  }
-  parts.push(cur.trim());
-  return parts;
-}
 
 /** A filter's call and what follows it: "count > 1" → ["count", "> 1"], "default('a') == 'b'" → ["default('a')", "== 'b'"]. */
 function splitCall(s: string): [string, string] {
@@ -110,6 +84,24 @@ export const text = (v: unknown): string => (v === null || v === undefined ? "" 
 
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === null || v === undefined || v === "" ? [] : [v]);
 
+const COMPARISONS = new Set(["=", "==", "!=", ">", "<", ">=", "<=", "contains", "in", "empty", "filled"]);
+
+/** A field's value against another: figures as figures, anything else as texts; nothing is not more or less than something. */
+function compares(f: unknown, op: string, want: unknown): boolean {
+  const none = f === null || f === undefined || f === "" || (Array.isArray(f) && !f.length);
+  if (op === "empty") return none;
+  if (op === "filled") return !none;
+  const figures = typeof f === "number" && want !== "" && Number.isFinite(Number(want));
+  const [a, b] = figures ? [f, Number(want)] : [text(f), text(want)];
+  if (op === "=" || op === "==") return a === b;
+  if (op === "!=") return a !== b;
+  if (op === "contains") return Array.isArray(f) ? f.map(text).includes(text(want)) : text(f).includes(text(want));
+  if (op === "in") return (Array.isArray(want) ? want.map(text) : text(want).split("|")).includes(text(f));
+  if (none) return false;
+  const order = typeof a === "number" ? a - (b as number) : a.localeCompare(b as string, undefined, { numeric: true });
+  return op === ">" ? order > 0 : op === "<" ? order < 0 : op === ">=" ? order >= 0 : order <= 0;
+}
+
 export const FLOW_FILTERS: Record<string, { what: string; fn: (v: unknown, ...a: unknown[]) => unknown }> = {
   json: { what: "the value as JSON text", fn: (v) => JSON.stringify(v ?? null) },
   parse: { what: "JSON text as a value", fn: (v) => (typeof v === "string" ? JSON.parse(v) : v) },
@@ -128,7 +120,16 @@ export const FLOW_FILTERS: Record<string, { what: string; fn: (v: unknown, ...a:
   lines: { what: "a text's lines as a list", fn: (v) => text(v).split(/\r?\n/).map((s) => s.trim()).filter(Boolean) },
   slice: { what: "slice(0, 5): part of a list or text", fn: (v, a, b) => (typeof v === "string" ? v.slice(Number(a ?? 0), b === undefined ? undefined : Number(b)) : list(v).slice(Number(a ?? 0), b === undefined ? undefined : Number(b))) },
   pluck: { what: "pluck('title'): that field of every item", fn: (v, k) => list(v).map((x) => (x && typeof x === "object" ? (x as Record<string, unknown>)[text(k)] : null)) },
-  where: { what: "where('field', value): the items whose field is that value (where('field'): is filled)", fn: (v, k, want) => list(v).filter((x) => { const f = x && typeof x === "object" ? (x as Record<string, unknown>)[text(k)] : undefined; return want === undefined ? !!f : text(f) === text(want); }) },
+  where: {
+    what: "where('field', value): the items whose field is that value (where('field'): is filled; where('field', '>', 5): compared — =, !=, >, <, >=, <=, contains, in 'a|b', empty, filled)",
+    fn: (v, k, want, other) =>
+      list(v).filter((x) => {
+        const f = x && typeof x === "object" ? (x as Record<string, unknown>)[text(k)] : undefined;
+        // (three arguments: the comparison in the middle, as a view writes it)
+        if (other !== undefined && COMPARISONS.has(text(want))) return compares(f, text(want), other);
+        return want === undefined ? !!f : text(f) === text(want);
+      }),
+  },
   sort: { what: "sort('field', 'desc')", fn: (v, k, dir) => [...list(v)].sort((a, b) => { const x = k ? (a as Record<string, unknown>)?.[text(k)] : a; const y = k ? (b as Record<string, unknown>)?.[text(k)] : b; const c = typeof x === "number" && typeof y === "number" ? x - y : text(x).localeCompare(text(y), undefined, { numeric: true }); return dir === "desc" ? -c : c; }) },
   unique: { what: "without repeats", fn: (v) => [...new Map(list(v).map((x) => [text(x), x])).values()] },
   keys: { what: "an object's keys", fn: (v) => (v && typeof v === "object" ? Object.keys(v) : []) },
@@ -177,7 +178,7 @@ function toFormula(expr: string): string {
 
 /** An expression's value: a path, a literal or a formula, then its filters. */
 export function evalExpr(src: string, scope: Scope): unknown {
-  const [head, ...filters] = splitPipes(src.trim());
+  const [head, ...filters] = splitPipes(src.trim(), { escapes: true });
   let v: unknown;
   if (head === "") v = null;
   else if (isPath(head)) v = readPath(scope, head) ?? null;
