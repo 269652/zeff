@@ -22,7 +22,7 @@ import { delegates } from "@/lib/host/role";
 import { integrationServer, integrationServerIds } from "@/lib/integrations/server";
 import { accountFlag } from "@/lib/sync/account-flags";
 import { runFlow } from "@/plugins/workspace/flows/engine";
-import { flowByName, flowRuns, listFlows, type Flow } from "@/plugins/workspace/flows/store";
+import { flowByName, lastFlowRun, listFlows, type Flow } from "@/plugins/workspace/flows/store";
 /** Quiet hours: from 19:00 to 08:00 nothing syncs by itself (by hand it still does). */
 export const QUIET = { from: 19, to: 8 };
 export const quietAt = (at = new Date()) => at.getHours() >= QUIET.from || at.getHours() < QUIET.to;
@@ -636,7 +636,7 @@ function readFlowSteps(): Record<string, Step> {
           return { ok, message: said(r.status, r.output, r.error) };
         },
         last: () => {
-          const run = flowRuns(f.pageId, 1)[0];
+          const run = lastFlowRun(f.pageId);
           if (!run) return { lastAt: null, lastOk: null, lastMessage: null };
           const failed = run.status === "failed" || (!!run.output && typeof run.output === "object" && (run.output as { ok?: unknown }).ok === false);
           return { lastAt: iso(run.endedAt ?? run.startedAt), lastOk: run.status === "done" ? !failed : failed ? false : null, lastMessage: said(run.status, run.output, run.error).slice(0, 500) };

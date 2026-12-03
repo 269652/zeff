@@ -110,7 +110,7 @@ export async function runTodoOps(
       }
       // What's next as a todo — unless this run delivers further itself (commit → push → MR, or → merge, in one go).
       if (r.next && !left.some((o) => actionOf(o.type).delivery)) next.push(r.next);
-      if (op.type === "git-push" || op.type === "gitlab-open-mr" || op.type === "gitlab-merge" || op.type === "git-merge-main") {
+      if (op.type === "git-push" || op.type === "gitlab-open-mr" || op.type === "gitlab-merge") {
         const { mrLink } = await import("@/lib/todos/requester");
         // The merge request's link wins over a push's words (push → MR in one go: the MR is what they review).
         const link = mrLink(r.what);

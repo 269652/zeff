@@ -265,6 +265,19 @@ export async function ticketWorkbenchAction(rowId: number) {
   });
 }
 
+/** A ticket's notes and ticked acceptance criteria from its focus view (ticket-focus.ts) — read, and saved. */
+export async function ticketFocusAction(ticket: string) {
+  return run(async () => ({ focus: (await import("../ticket-focus")).getTicketFocus(String(ticket)) }));
+}
+export async function saveTicketFocusAction(ticket: string, patch: { notes?: string; ticks?: string[] }) {
+  return run(async () => {
+    const p: { notes?: string; ticks?: string[] } = {};
+    if (typeof patch?.notes === "string") p.notes = patch.notes;
+    if (Array.isArray(patch?.ticks)) p.ticks = patch.ticks.map(String);
+    return { focus: (await import("../ticket-focus")).saveTicketFocus(String(ticket), p) };
+  });
+}
+
 /** A job moved into a column of its board (the workbench's buttons). */
 export async function moveJobAction(rowId: number, column: string) {
   return run(async () => {

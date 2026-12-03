@@ -1,4 +1,5 @@
 import { getSqlite } from "@/db";
+import { earlierResults } from "./earlier-results";
 import { cellText } from "./model";
 import { getDatabase, getPage } from "./store";
 
@@ -26,6 +27,8 @@ export type Workbench = {
   description: string | null;
   criteria: string[];
   booked: number;
+  /** How many time bookings those minutes are. */
+  bookings: number;
   timeline: TimelineItem[];
 };
 
@@ -189,6 +192,20 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
     }
   if (job) {
     const team = jobDb?.schema.agents?.team ?? [];
+    // The results in full: the history keeps only a result's first words — the rest is in the field (this round) and folded on the page (earlier ones).
+    const { docToMarkdown } = await import("./doc");
+    const plain = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
+    const earlier = earlierResults(jobRow?.content).map((r) => ({ label: r.label, text: docToMarkdown({ type: "doc", content: r.blocks }).trim(), told: false }));
+    const current = String(jobRow?.props[jobs.JOB.result] ?? "").trim();
+    const results = [...earlier, ...(current ? [{ label: "", text: current, told: false }] : [])].map((r) => ({ r, key: plain(r.text) }));
+    /** The full result a line of the history begins — marked as told. */
+    const full = (start: string) => {
+      const k = plain(start).slice(0, 150);
+      const hit = k.length >= 20 ? results.find((x) => !x.r.told && x.key.startsWith(k)) : undefined;
+      if (!hit) return null;
+      hit.r.told = true;
+      return hit.r;
+    };
     for (const a of q<{ id: number; at: string; actor: string; field: string; old: string; new: string }>("select id, at, actor, field, old, new from ws_activity where page_id = ? order by id", job)) {
       if (a.field === "event") {
         const text = a.new.replace(/^🤖\s*/, "");
@@ -201,14 +218,25 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
       if (gate) push({ id: `jr${a.id}`, at: a.at, kind: "review", title: `${gate.title ?? gate.name}: Bericht`, body: a.new, by: gate.title ?? gate.name });
       else if (a.field === "Urteil") push({ id: `jv${a.id}`, at: a.at, kind: "review", title: `Urteil: ${a.new}`, verdict: /ÄNDERUNG|CHANGES/i.test(a.new) ? "changes" : "pass", by: "Prüfer" });
       else if (a.field === "Plan") push({ id: `jp${a.id}`, at: a.at, kind: "scope", title: a.old ? "Plan geändert" : "Plan geschrieben", body: a.new, by: actorName(a.actor) });
-      else if (a.field === "Ergebnis") push({ id: `jx${a.id}`, at: a.at, kind: "agent", title: "Ergebnis der Umsetzung", body: a.new, by: actorName(a.actor) });
+      else if (a.field === "Ergebnis") {
+        const r = full(a.new);
+        push({ id: `jx${a.id}`, at: a.at, kind: "agent", title: r?.label ? `Ergebnis der Umsetzung (auf der Seite: ${r.label})` : "Ergebnis der Umsetzung", body: r ? r.text.slice(0, 8000) : a.new, by: actorName(a.actor) });
+      }
       else if (a.field === "Testanleitung") push({ id: `jt${a.id}`, at: a.at, kind: "review", title: "Testanleitung geschrieben", body: a.new, by: "QA" });
       else if (a.field === "Rückfrage") push({ id: `jq${a.id}`, at: a.at, kind: "agent", title: "Rückfrage an dich", body: a.new, by: "Agent" });
       else if (a.field === "Anweisung") push({ id: `ji${a.id}`, at: a.at, kind: "scope", title: "Anweisung geändert", body: a.new, by: actorName(a.actor) });
     }
+    // An earlier result no line of the history stands for: where its run ended (a run unknown: where the job began).
+    earlier.forEach((r, i) => {
+      if (r.told) return;
+      const run = /^W-(\d+)$/.exec(r.label)?.[1];
+      const when = run ? q<{ at: string | null }>("select coalesce(finished_at, started_at, queued_at) at from work_runs where id = ?", Number(run))[0]?.at : null;
+      push({ id: `jo${job}-${i}`, at: when ?? jobRow?.createdAt ?? "", kind: "agent", title: `Früheres Ergebnis (${r.label})`, body: r.text.slice(0, 8000), by: "Agenten-Board" });
+    });
   }
   items.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
-  const booked = items.filter((x) => x.kind === "time").reduce((s, x) => s + (Number(/^(\d+)/.exec(x.title)?.[1]) || 0), 0);
+  const times = items.filter((x) => x.kind === "time");
+  const booked = times.reduce((s, x) => s + (Number(/^(\d+)/.exec(x.title)?.[1]) || 0), 0);
   const description = ticket?.description?.trim() || null;
   return {
     key,
@@ -220,6 +248,7 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
     description,
     criteria: description ? acceptanceCriteria(description) : [],
     booked,
+    bookings: times.length,
     timeline: items.slice(0, 400),
   };
 }

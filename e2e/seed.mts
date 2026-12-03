@@ -126,4 +126,18 @@ if (!seed.assistPage) {
     fs.writeFileSync(out, JSON.stringify({ ...seed, ownTemplate, ownTemplateTitle }, null, 2));
   }
 }
+// A board to drag on (e2e/board.e2e.mjs): three columns — the first with a tall card (a long title) and short ones, the others empty.
+{
+  const seed = JSON.parse(fs.readFileSync(out, "utf8"));
+  if (!seed.dragDb) {
+    const { createPage, addRow } = await import("@/plugins/workspace/store");
+    const { newProperty, newView } = await import("@/plugins/workspace/model");
+    const status = { ...newProperty("Status", "status"), options: [{ id: "e2eDragWait", name: "Wartet", color: "gray" }, { id: "e2eDragRun", name: "Läuft", color: "blue" }, { id: "e2eDragDone", name: "Geschafft", color: "green" }] };
+    const dragDb = createPage({ kind: "database", title: "E2E Ziehboard", schema: { titleName: "Karte", properties: [status], views: [{ ...newView("Board", "board"), groupBy: status.id }] } });
+    const dragShort = addRow(dragDb, { title: "E2E kurze Karte", cells: { [status.id]: "e2eDragWait" } });
+    const dragTall = addRow(dragDb, { title: `E2E hohe Karte ${"mit sehr viel Text ".repeat(40)}`.trim(), cells: { [status.id]: "e2eDragWait" } });
+    for (const title of ["E2E Karte drei", "E2E Karte vier"]) addRow(dragDb, { title, cells: { [status.id]: "e2eDragWait" } });
+    fs.writeFileSync(out, JSON.stringify({ ...seed, dragDb, dragStatus: status.id, dragShort, dragTall }, null, 2));
+  }
+}
 console.log(`e2e seed: ${out}`);

@@ -44,26 +44,52 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
   useEffect(() => {
     if (!askKey) setAnsweredAsk(null);
   }, [askKey]);
+  // A reply sent: its box goes at once (the next look at the board may take a while) — a new message of the agent shows again.
+  const [answeredSaid, setAnsweredSaid] = useState<string | null>(null);
+  // The same for the job's question: gone with your click (back if the answer didn't get through).
+  const [answeredQuestion, setAnsweredQuestion] = useState<string | null>(null);
+  // (the board has caught up: the same words asked again later show again)
+  if (answeredQuestion !== null && !panel.question) setAnsweredQuestion(null);
+  if (answeredSaid !== null && !panel.said) setAnsweredSaid(null);
   const planChanged = plan !== (panel.plan ?? "");
   const changed = () => window.dispatchEvent(new Event(WS_CHANGED));
   const stop = { onClick: (e: React.MouseEvent) => e.stopPropagation(), onKeyDown: (e: React.KeyboardEvent) => e.stopPropagation() };
 
-  const act = async (fn: () => Promise<{ ok: true } | { ok: false; error: string }>, okText: string) => {
+  /** `okText`: what the toast says — a function when it depends on the answer. Whether it worked. */
+  const act = async <R extends { ok: true } | { ok: false; error: string }>(fn: () => Promise<R>, okText: string | ((r: Extract<R, { ok: true }>) => string)): Promise<boolean> => {
     setBusy(true);
-    const r = await fn();
-    setBusy(false);
+    let r: R;
+    try {
+      r = await fn();
+    } catch (e) {
+      // (the call itself failed — the server away, this page older than the server: said, and the button is yours again, not turning for good)
+      toast(e instanceof Error && e.message ? e.message : t("That didn't reach Zeff — try again."), { tone: "error" });
+      changed();
+      return false;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       toast(r.error, { tone: "error" });
-      return changed();
+      changed();
+      return false;
     }
-    toast(okText, { tone: "ok" });
+    toast(typeof okText === "string" ? okText : okText(r as Extract<R, { ok: true }>), { tone: "ok" });
     changed();
+    return true;
   };
 
   const send = async () => {
     if (!answer.trim() || busy) return;
-    await act(() => answerJobAction(rowId, answer), t("Answered — the agent goes on."));
-    setAnswer("");
+    setAnsweredQuestion(panel.question ?? null);
+    // (the toast says where the job went: on with the agent — or to you, when it could not go on)
+    const sent = await act(
+      () => answerJobAction(rowId, answer),
+      (r) => (r.state === "Zur Prüfung" || r.state === "Fehlgeschlagen" ? t("Answered — the job is now in “{state}”.", { state: r.state }) : t("Answered — the agent goes on.")),
+    );
+    // (an answer that didn't get through stays in the box)
+    if (sent) setAnswer("");
+    else setAnsweredQuestion(null);
   };
 
   const deliver = async (at: number) => {
@@ -87,9 +113,10 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
   const link = "inline-flex max-w-full items-center gap-1 truncate rounded bg-zinc-100 px-1.5 py-0.5 text-xs text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700";
   return (
     <div className="mt-1.5 space-y-1.5" {...stop}>
-      {panel.question && (
+      {panel.question && panel.question === answeredQuestion && busy && <div className="text-xs text-zinc-500">{t("Sending your answer …")}</div>}
+      {panel.question && panel.question !== answeredQuestion && (
         <div className="rounded-md bg-amber-50 p-2 text-sm ring-1 ring-amber-300 dark:bg-amber-950/40 dark:ring-amber-800">
-          <div className="font-medium text-amber-800 dark:text-amber-300">❓ {panel.question}</div>
+          <div className="font-medium [overflow-wrap:anywhere] text-amber-800 dark:text-amber-300">❓ {panel.question}</div>
           <textarea
             className="input mt-1.5 w-full text-sm"
             rows={2}
@@ -153,7 +180,8 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
           </ol>
         </div>
       )}
-      {panel.plan === undefined && working && panel.activity && (
+      {/* (a checker at work: what it does is in its own row below, not in a second box) */}
+      {panel.plan === undefined && working && panel.activity && !panel.team?.reports.some((r) => r.now) && (
         <div className="min-w-0 overflow-hidden rounded-md bg-indigo-50 p-2 text-sm ring-1 ring-indigo-200 dark:bg-indigo-950/40 dark:ring-indigo-900">
           <button type="button" className="flex w-full min-w-0 items-center gap-1 text-left text-xs font-semibold text-indigo-800 dark:text-indigo-300" aria-expanded={showActivity} onClick={() => setShowActivity((v) => !v)}>
             <span aria-hidden>{showActivity ? "▾" : "▸"}</span>
@@ -196,7 +224,7 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
           </div>
         </div>
       )}
-      {panel.said && panel.worker && (
+      {panel.said && panel.said !== answeredSaid && !panel.question && panel.worker && (
         <div className="rounded-md bg-amber-50 p-2 text-sm ring-1 ring-amber-300 dark:bg-amber-950/40 dark:ring-amber-800">
           <div className="font-medium text-amber-800 dark:text-amber-300">💬 {t("The agent waits for your reply")}</div>
           <div className="mt-1 max-h-32 overflow-auto text-xs whitespace-pre-wrap text-amber-900 dark:text-amber-200">{panel.said}</div>
@@ -206,7 +234,7 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
             className="btn btn-primary btn-sm mt-1"
             disabled={busy || !answer.trim()}
             aria-busy={busy || undefined}
-            onClick={() => void act(async () => { const r = await answerJobWorkerAction(panel.worker!.run, { text: answer }); if (r.ok) setAnswer(""); return r.ok ? { ok: true as const } : r; }, t("Sent — the agent goes on."))}
+            onClick={() => void act(async () => { const r = await answerJobWorkerAction(panel.worker!.run, { text: answer }); if (r.ok) { setAnswer(""); setAnsweredSaid(panel.said ?? null); } return r.ok ? { ok: true as const } : r; }, t("Sent — the agent goes on."))}
           >
             {t("Answer")}
           </button>
@@ -340,7 +368,7 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
         </div>
       )}
 
-      {panel.team && <TeamReports team={panel.team} toReview={panel.state === "Zur Prüfung"} />}
+      {panel.team && <TeamReports team={panel.team} toReview={panel.state === "Zur Prüfung"} activity={working ? panel.activity : undefined} waiting={panel.worker?.busy === false} />}
       {panel.recheck && (
         <div className="flex flex-wrap items-center gap-1.5" {...stop}>
           <button
@@ -427,7 +455,7 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
                 // One button per action, in order: push, then the merge request (each runs on its own; what ran leaves the list).
                 <div className="flex flex-wrap items-center gap-1.5">
                   {d.ops.map((o, i) => (
-                    <button key={o.at} type="button" className={`btn btn-sm ${i === 0 ? "btn-primary" : ""}`} disabled={busy} aria-busy={!!busy || undefined} title={o.label} onClick={() => void deliver(o.at)}>
+                    <button key={o.at} type="button" className={`btn btn-sm ${i === 0 ? "btn-primary" : ""}`} disabled={!!busy || (o.type === "git-push" && d.ops.slice(0, i).some((x) => x.type === "git-merge-main"))} aria-busy={!!busy || undefined} title={o.label} onClick={() => void deliver(o.at)}>
                       {o.type === "git-push" ? `⬆ ${t("Push")}` : o.type === "gitlab-open-mr" ? `⎇ ${t("Open MR")}` : o.type === "gitlab-merge" ? `⎇ ${t("Merge")}` : o.type === "git-merge-main" ? `⎇ ${t("Merge into main")}` : o.label}
                     </button>
                   ))}
@@ -460,16 +488,21 @@ export function WorkerBadge({ worker }: { worker: { provider: string; model?: st
 }
 
 /** A team's reports on the card: each checker's (its verdict; the one at work now), why it came to you as it is, and how you test it yourself. */
-function TeamReports({ team, toReview }: { team: NonNullable<JobPanelData["team"]>; toReview: boolean }) {
+function TeamReports({ team, toReview, activity, waiting }: { team: NonNullable<JobPanelData["team"]>; toReview: boolean; /** What the checker at work does right now, and whether it only waits. */ activity?: JobPanelData["activity"]; waiting?: boolean }) {
   const t = useT();
   const [open, setOpen] = useState<string | null>(null);
-  const item = (key: string, head: React.ReactNode, text: string, tone: string) => (
+  const item = (key: string, head: React.ReactNode, text: string, tone: string, steps?: JobPanelData["activity"]) => (
     <li key={key} className={`min-w-0 overflow-hidden rounded-md p-1.5 ring-1 ${tone}`}>
       <button type="button" className="flex w-full min-w-0 items-center gap-1 text-left text-xs font-semibold" aria-expanded={open === key} onClick={() => setOpen((v) => (v === key ? null : key))}>
         <span aria-hidden>{open === key ? "▾" : "▸"}</span>
         {head}
       </button>
-      {open === key && <div className="mt-1 max-h-72 overflow-auto font-mono text-[11px] whitespace-pre-wrap [overflow-wrap:anywhere]">{text || t("Nothing yet …")}</div>}
+      {open === key && !!steps?.length && (
+        <div className="mt-1.5 rounded bg-white/70 p-1.5 dark:bg-zinc-900/60">
+          <ActivityList steps={steps} />
+        </div>
+      )}
+      {open === key && (text || !steps?.length) && <div className="mt-1 max-h-72 overflow-auto font-mono text-[11px] whitespace-pre-wrap [overflow-wrap:anywhere]">{text || t("Nothing yet …")}</div>}
     </li>
   );
   return (
@@ -480,9 +513,10 @@ function TeamReports({ team, toReview }: { team: NonNullable<JobPanelData["team"
           item(
             r.name,
             <>
-              <span className="truncate">{r.name}</span>
+              <span className="shrink-0">{r.name}</span>
+              {r.now && !!activity?.length && <span className="min-w-0 truncate font-normal text-indigo-700/80 dark:text-indigo-400/80">{latestLine(activity)}</span>}
               {r.now ? (
-                <span className="ml-auto shrink-0 font-normal text-zinc-500">{t("checking …")}</span>
+                <span className="ml-auto shrink-0 font-normal text-zinc-500">{waiting ? `⏸ ${t("Waiting")}` : t("checking …")}</span>
               ) : r.verdict === "pass" ? (
                 <span className="ml-auto shrink-0 text-emerald-700 dark:text-emerald-400">✓ {t("approved")}</span>
               ) : r.verdict === "changes" ? (
@@ -490,7 +524,8 @@ function TeamReports({ team, toReview }: { team: NonNullable<JobPanelData["team"
               ) : null}
             </>,
             r.text,
-            r.verdict === "changes" && !r.now ? "bg-rose-50 ring-rose-200 dark:bg-rose-950/30 dark:ring-rose-900" : "bg-zinc-50 ring-zinc-200 dark:bg-zinc-900/60 dark:ring-zinc-800",
+            r.now ? "bg-indigo-50 ring-indigo-200 dark:bg-indigo-950/40 dark:ring-indigo-900" : r.verdict === "changes" ? "bg-rose-50 ring-rose-200 dark:bg-rose-950/30 dark:ring-rose-900" : "bg-zinc-50 ring-zinc-200 dark:bg-zinc-900/60 dark:ring-zinc-800",
+            r.now ? activity : undefined,
           ),
         )}
         {team.howto && item("howto", <span>🧪 {t("How to test it yourself")}</span>, team.howto, toReview ? "bg-emerald-50 ring-emerald-200 dark:bg-emerald-950/30 dark:ring-emerald-900" : "bg-zinc-50 ring-zinc-200 dark:bg-zinc-900/60 dark:ring-zinc-800")}

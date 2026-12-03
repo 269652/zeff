@@ -916,10 +916,23 @@
 .ws-card-drop-before {
   box-shadow: 0 -3px 0 0 var(--color-indigo-500, #6366f1);
 }
-.ws-drop-line {
+/* (its own name: the editor's .ws-drop-line below is absolute and sized by script — under that name this one had no width and never showed) */
+.ws-card-drop-end {
   height: 3px;
   border-radius: 2px;
   background: var(--color-indigo-500, #6366f1);
+}
+/* What follows the cursor while a tall card is dragged: its title on a small card, drawn off screen for the browser to take its picture. */
+.ws-drag-ghost {
+  position: fixed;
+  top: -1000px;
+  left: -1000px;
+  width: 16rem;
+  max-height: 4.5rem;
+  overflow: hidden;
+  font-size: 0.875rem;
+  font-weight: 500;
+  box-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.35);
 }
 .ws-chip[data-kind="flag"] {
   background: color-mix(in oklab, var(--color-emerald-500, #10b981) 14%, transparent);

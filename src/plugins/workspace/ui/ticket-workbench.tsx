@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { fullScreen } from "@/lib/full-screen";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import { moveJobAction, sendRowAction, ticketWorkbenchAction } from "../actions";
@@ -13,8 +15,8 @@ import { JobPanel } from "./job-panel";
  * A ticket's workbench (ticket-workbench.ts): the way from Ready to done as one line of stages, the one thing to do next (its job's panel —
  * approve, answer, check again, deliver — or "hand it to the agents"), what it has to fulfil, and the timeline of everything that happened to it.
  */
-export function TicketWorkbench({ rowId }: { rowId: number }) {
-  const t = useT();
+/** A ticket's workbench and its job's panel, read again whenever the Workspace changes (one read at a time). */
+export function useWorkbench(rowId: number) {
   const [wb, setWb] = useState<Workbench | null>(null);
   const [panel, setPanel] = useState<JobPanelData | null>(null);
   const [error, setError] = useState("");
@@ -45,15 +47,20 @@ export function TicketWorkbench({ rowId }: { rowId: number }) {
     window.addEventListener(WS_CHANGED, on);
     return () => window.removeEventListener(WS_CHANGED, on);
   }, [load]);
+  return { wb, panel, error };
+}
 
+export function TicketWorkbench({ rowId }: { rowId: number }) {
+  const t = useT();
+  const { wb, panel, error } = useWorkbench(rowId);
   if (error) return <p className="text-sm text-red-600">{error}</p>;
   if (!wb) return <div className="h-40 animate-pulse rounded-xl bg-zinc-100 dark:bg-zinc-900" />;
   return (
     <section className="space-y-4" data-workbench>
-      <Header wb={wb} />
+      <Header wb={wb} rowId={rowId} />
       {wb.stages.length > 0 && <StageRail stages={wb.stages} working={panel?.worker?.busy ?? false} />}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-        <div className="min-w-0 space-y-4">
+      <div className="grid gap-4 lg:grid-cols-12">
+        <div className="min-w-0 space-y-4 lg:col-span-8">
           <NextStep wb={wb} panel={panel} rowId={rowId} onChanged={() => window.dispatchEvent(new Event(WS_CHANGED))} />
           {wb.criteria.length > 0 && (
             <Box title={`✅ ${t("Acceptance criteria")}`} count={wb.criteria.length}>
@@ -69,7 +76,12 @@ export function TicketWorkbench({ rowId }: { rowId: number }) {
           )}
           {wb.description && <Description text={wb.description} />}
         </div>
-        <Timeline items={wb.timeline} />
+        {/* (as in the focus view: the narrower column beside the work, staying while you scroll) */}
+        <div className="min-w-0 lg:col-span-4">
+          <div className="lg:sticky lg:top-2">
+            <Timeline items={wb.timeline} booked={wb.booked} bookings={wb.bookings} tall />
+          </div>
+        </div>
       </div>
       {/* (a row without a ticket key: only its own history) */}
       {!wb.key && !wb.job && <p className="text-xs text-zinc-500">{t("No ticket key — the timeline shows this row's own history only.")}</p>}
@@ -77,7 +89,7 @@ export function TicketWorkbench({ rowId }: { rowId: number }) {
   );
 }
 
-function Box({ title, count, children, tone = "plain", open: initial = true }: { title: string; count?: number; children: React.ReactNode; tone?: "plain" | "accent"; open?: boolean }) {
+export function Box({ title, count, children, tone = "plain", open: initial = true }: { title: string; count?: number; children: React.ReactNode; tone?: "plain" | "accent"; open?: boolean }) {
   const [open, setOpen] = useState(initial);
   return (
     <div className={`rounded-xl p-3 ring-1 ${tone === "accent" ? "bg-violet-50/60 ring-violet-200 dark:bg-violet-950/20 dark:ring-violet-900" : "bg-white ring-zinc-200 dark:bg-zinc-950 dark:ring-zinc-800"}`}>
@@ -91,7 +103,13 @@ function Box({ title, count, children, tone = "plain", open: initial = true }: {
   );
 }
 
-function Header({ wb }: { wb: Workbench }) {
+/** The focus view of a row (app/workspace/[id]/focus): full screen, back to the page it was opened from. */
+export function focusHref(rowId: number): string {
+  const from = typeof window !== "undefined" ? window.location.pathname + window.location.search : "";
+  return fullScreen(`/workspace/${rowId}/focus${from ? `?from=${encodeURIComponent(from)}` : ""}`);
+}
+
+export function Header({ wb, rowId }: { wb: Workbench; rowId: number }) {
   const t = useT();
   const j = wb.jira;
   const chip = "rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300";
@@ -111,12 +129,15 @@ function Header({ wb }: { wb: Workbench }) {
           {t("Open in Jira")} ↗
         </a>
       )}
+      <Link href={focusHref(rowId)} className="btn btn-primary btn-sm" title={t("Work on this ticket full screen, with nothing else around it")}>
+        ⤢ {t("Focus")}
+      </Link>
     </div>
   );
 }
 
 /** Its way from Ready to done: each column of its board — done, where it is now (working, asking), what comes. */
-function StageRail({ stages, working }: { stages: Workbench["stages"]; working: boolean }) {
+export function StageRail({ stages, working }: { stages: Workbench["stages"]; working: boolean }) {
   const t = useT();
   return (
     <ol className="flex items-center gap-0 overflow-x-auto pb-1" aria-label={t("Stages")}>
@@ -148,7 +169,7 @@ function StageRail({ stages, working }: { stages: Workbench["stages"]; working: 
 }
 
 /** The one thing to do now: not with the agents yet — hand it to them; with them — its job's panel (what it waits for from you), and the step to done. */
-function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel: JobPanelData | null; rowId: number; onChanged: () => void }) {
+export function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel: JobPanelData | null; rowId: number; onChanged: () => void }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [board, setBoard] = useState<number | null>(wb.boards[0]?.id ?? null);
@@ -231,7 +252,7 @@ function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel: JobPa
   );
 }
 
-function Description({ text }: { text: string }) {
+export function Description({ text }: { text: string }) {
   const t = useT();
   const [all, setAll] = useState(false);
   return (
@@ -260,7 +281,7 @@ const KIND: Record<TimelineKind, { icon: string; dot: string }> = {
 };
 
 /** Everything that happened to it, newest first, by day — filtered by what you want to see. */
-function Timeline({ items }: { items: TimelineItem[] }) {
+export function Timeline({ items, booked, bookings, tall = false }: { items: TimelineItem[]; booked: number; bookings: number; tall?: boolean }) {
   const t = useT();
   const FILTERS: { id: string; label: string; kinds: TimelineKind[] }[] = useMemo(
     () => [
@@ -305,10 +326,22 @@ function Timeline({ items }: { items: TimelineItem[] }) {
           );
         })}
       </div>
+      {/* (the bookings' total, above the list: it stays while the entries scroll) */}
+      {bookings > 0 && (
+        <div className="mb-2 flex items-center gap-2 rounded-lg bg-zinc-50 px-2.5 py-1.5 text-xs text-zinc-600 shadow-sm ring-1 ring-zinc-200 dark:bg-zinc-900 dark:text-zinc-300 dark:ring-zinc-800">
+          <span aria-hidden>⏱</span>
+          <span className="font-semibold tabular-nums">
+            {Math.floor(booked / 60)}:{String(booked % 60).padStart(2, "0")} h
+          </span>
+          <span className="text-zinc-400">{t("booked")}</span>
+          <span className="flex-1" />
+          <span className="tabular-nums">{t("{n} entries", { n: bookings })}</span>
+        </div>
+      )}
       {!shown.length ? (
         <p className="text-sm text-zinc-400">{t("Nothing yet.")}</p>
       ) : (
-        <div className="max-h-[70vh] space-y-4 overflow-y-auto pr-1">
+        <div className={`${tall ? "max-h-[calc(100vh-13rem)]" : "max-h-[70vh]"} space-y-4 overflow-y-auto pr-1`}>
           {[...days.entries()].map(([day, list]) => (
             <div key={day}>
               <div className="sticky top-0 z-10 mb-1.5 bg-white/90 py-0.5 text-[11px] font-semibold tracking-wide text-zinc-500 uppercase backdrop-blur dark:bg-zinc-950/90">{day}</div>
@@ -330,6 +363,16 @@ function Item({ x }: { x: TimelineItem }) {
   const [open, setOpen] = useState(false);
   const k = KIND[x.kind];
   const long = (x.body?.length ?? 0) > 220 || (x.body?.split("\n").length ?? 0) > 3;
+  // A time booking is a side note: one small grey line (there are many of a minute each).
+  if (x.kind === "time")
+    return (
+      <li className="relative -my-1 min-w-0" data-booking>
+        <span aria-hidden className="absolute top-1.5 -left-[19px] size-1.5 rounded-full bg-zinc-300 dark:bg-zinc-700" />
+        <div className="truncate text-[11px] text-zinc-400" title={[x.title, x.by].filter(Boolean).join(" · ")}>
+          {new Date(x.at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })} · ⏱ {x.title.replace(" gebucht", "")}
+        </div>
+      </li>
+    );
   return (
     <li className="relative min-w-0">
       <span aria-hidden className={`absolute top-1.5 -left-[21px] size-2.5 rounded-full ring-2 ring-white dark:ring-zinc-950 ${k.dot}`} />
