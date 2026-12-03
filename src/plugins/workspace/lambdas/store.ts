@@ -3,6 +3,7 @@ import path from "node:path";
 import { getSqlite } from "@/db";
 import { emitChange } from "@/lib/events";
 import { extensionPoint } from "@/lib/plugin-kit/extension-point";
+import { rememberUndo } from "../undo";
 import { normalizeFiles, normalizeManifest, type Lambda, type LambdaManifest } from "./types";
 
 /**
@@ -14,11 +15,22 @@ import { normalizeFiles, normalizeManifest, type Lambda, type LambdaManifest } f
 /** Plugins bring built-in lambdas: folders (relative to the checkout) holding one lambda each. */
 export const builtinLambdasPoint = extensionPoint<{ dir: string }>("workspace.lambdas");
 
+const ready = new WeakSet<object>();
+
 function db() {
   const d = getSqlite();
+  if (ready.has(d)) return d;
   d.exec("create table if not exists ws_lambdas (name text primary key, manifest text not null, files text not null, builtin integer not null default 0, updated_at text not null)");
+  // (held: written by the AI and not switched on yet — a column that came later)
+  if (!(d.prepare("pragma table_info(ws_lambdas)").all() as { name: string }[]).some((c) => c.name === "held")) d.exec("alter table ws_lambdas add column held integer not null default 0");
+  d.exec("create table if not exists ws_lambda_versions (id integer primary key autoincrement, name text not null, at text not null, by text not null default '', manifest text not null, files text not null)");
+  d.exec("create index if not exists ws_lambda_versions_name on ws_lambda_versions (name, id)");
+  ready.add(d);
   return d;
 }
+
+/** How many earlier states of a lambda are kept. */
+const KEEP_VERSIONS = 30;
 
 let cache: { at: number; list: Map<string, Lambda> } | null = null;
 
@@ -59,15 +71,32 @@ export function builtinLambdas(): Map<string, Lambda> {
   return list;
 }
 
-type Row = { name: string; manifest: string; files: string; builtin: number; updated_at: string };
+type Row = { name: string; manifest: string; files: string; builtin: number; updated_at: string; held?: number };
+/** A lambda as it is stored — what Undo and a version put back. */
+export type StoredLambda = { manifest: string; files: string; builtin: number; held: number };
 
 const fromRow = (r: Row): Lambda | null => {
   try {
-    return { manifest: normalizeManifest({ ...JSON.parse(r.manifest), name: r.name }), files: normalizeFiles(JSON.parse(r.files)), builtin: !!r.builtin, changed: !!r.builtin, updatedAt: r.updated_at };
+    return { manifest: normalizeManifest({ ...JSON.parse(r.manifest), name: r.name }), files: normalizeFiles(JSON.parse(r.files)), builtin: !!r.builtin, changed: !!r.builtin, updatedAt: r.updated_at, ...(r.held ? { held: true } : {}) };
   } catch {
     return null;
   }
 };
+
+const stored = (name: string): StoredLambda | null => {
+  const r = db().prepare("select manifest, files, builtin, held from ws_lambdas where name = ?").get(name) as StoredLambda | undefined;
+  return r ?? null;
+};
+
+/** Before a stored lambda changes: its state now kept as a version (the newest 30), and named to Undo (the first per action counts). */
+function keep(name: string, by: string): void {
+  const before = stored(name);
+  rememberUndo(`lambda:${name}`, { kind: "lambda", name, before });
+  if (!before) return;
+  const d = db();
+  d.prepare("insert into ws_lambda_versions (name, at, by, manifest, files) values (?, ?, ?, ?, ?)").run(name, new Date().toISOString(), by, before.manifest, before.files);
+  d.prepare("delete from ws_lambda_versions where name = ? and id not in (select id from ws_lambda_versions where name = ? order by id desc limit ?)").run(name, name, KEEP_VERSIONS);
+}
 
 /** Every lambda: Zeff's (or your change of one) and yours. */
 export function listLambdas(): Lambda[] {
@@ -83,33 +112,83 @@ export function listLambdas(): Lambda[] {
 
 export const getLambda = (name: string): Lambda | null => listLambdas().find((l) => l.manifest.name === name) ?? null;
 
-/** A lambda saved: a new one of yours, a change of yours, or a change of a built-in (kept beside Zeff's). */
-export function saveLambda(raw: { manifest: unknown; files: unknown; previous?: string }): Lambda {
+/**
+ * A lambda saved: a new one of yours, a change of yours, or a change of a built-in (kept beside Zeff's). What it was before is kept as
+ * a version and can be undone. Saved by the AI (`by: "ai"`) it is held: kept and shown, but nothing runs it until you switch it on
+ * (setLambdaHeld) — what code makes is inert until you say so.
+ */
+export function saveLambda(raw: { manifest: unknown; files: unknown; previous?: string }, opts: { by?: "you" | "ai" } = {}): Lambda {
   const manifest: LambdaManifest = normalizeManifest(raw.manifest);
   const files = normalizeFiles(raw.files);
   const builtin = builtinLambdas().has(manifest.name);
+  const by = opts.by ?? "you";
   const prev = raw.previous?.trim();
   if (prev && prev !== manifest.name) {
     if (builtinLambdas().has(prev)) throw new Error("A built-in lambda keeps its name — duplicate it to have one of another name.");
     if (getLambda(manifest.name)) throw new Error(`There is a lambda “${manifest.name}” already.`);
+    keep(prev, by);
     db().prepare("delete from ws_lambdas where name = ?").run(prev);
   }
+  keep(manifest.name, by);
   db()
-    .prepare("insert into ws_lambdas (name, manifest, files, builtin, updated_at) values (?, ?, ?, ?, ?) on conflict(name) do update set manifest = excluded.manifest, files = excluded.files, builtin = excluded.builtin, updated_at = excluded.updated_at")
-    .run(manifest.name, JSON.stringify(manifest), JSON.stringify(files), builtin ? 1 : 0, new Date().toISOString());
+    .prepare("insert into ws_lambdas (name, manifest, files, builtin, updated_at, held) values (?, ?, ?, ?, ?, ?) on conflict(name) do update set manifest = excluded.manifest, files = excluded.files, builtin = excluded.builtin, updated_at = excluded.updated_at, held = excluded.held")
+    .run(manifest.name, JSON.stringify(manifest), JSON.stringify(files), builtin ? 1 : 0, new Date().toISOString(), by === "ai" ? 1 : 0);
   emitChange("workspace");
   return getLambda(manifest.name)!;
 }
 
 /** A new lambda of yours (the name must be free). */
-export function createLambda(raw: { manifest: unknown; files: unknown }): Lambda {
+export function createLambda(raw: { manifest: unknown; files: unknown }, opts: { by?: "you" | "ai" } = {}): Lambda {
   const m = normalizeManifest(raw.manifest);
   if (getLambda(m.name)) throw new Error(`There is a lambda “${m.name}” already.`);
-  return saveLambda(raw);
+  return saveLambda(raw, opts);
 }
 
-/** Yours deleted; a changed built-in back to Zeff's. */
-export function deleteLambda(name: string): void {
+/** Yours deleted; a changed built-in back to Zeff's. (What it was is kept as a version, and can be undone.) */
+export function deleteLambda(name: string, opts: { by?: "you" | "ai" } = {}): void {
+  keep(name, opts.by ?? "you");
   db().prepare("delete from ws_lambdas where name = ?").run(name);
   emitChange("workspace");
+}
+
+/** A lambda the AI wrote switched on (it runs from now on) — or off again. Only a stored one can be held. */
+export function setLambdaHeld(name: string, held: boolean): boolean {
+  const n = db().prepare("update ws_lambdas set held = ? where name = ?").run(held ? 1 : 0, name).changes;
+  if (n) emitChange("workspace");
+  return n > 0;
+}
+
+/** Undo, a version brought back: the stored state as it was — none: it wasn't stored (a built-in as Zeff ships it, or not there at all). */
+export function putStoredLambda(name: string, state: StoredLambda | null): void {
+  if (!state) db().prepare("delete from ws_lambdas where name = ?").run(name);
+  else
+    db()
+      .prepare("insert into ws_lambdas (name, manifest, files, builtin, updated_at, held) values (?, ?, ?, ?, ?, ?) on conflict(name) do update set manifest = excluded.manifest, files = excluded.files, builtin = excluded.builtin, updated_at = excluded.updated_at, held = excluded.held")
+      .run(name, state.manifest, state.files, state.builtin ? 1 : 0, new Date().toISOString(), state.held ? 1 : 0);
+  emitChange("workspace");
+}
+
+export type LambdaVersion = { id: number; name: string; at: string; by: string; size: number };
+
+/** A lambda's earlier states, newest first. */
+export function lambdaVersions(name: string): LambdaVersion[] {
+  return db().prepare("select id, name, at, by, length(files) as size from ws_lambda_versions where name = ? order by id desc").all(name) as LambdaVersion[];
+}
+
+/** One earlier state whole: its manifest and files. */
+export function lambdaVersion(id: number): { name: string; at: string; manifest: LambdaManifest; files: Record<string, string> } | null {
+  const r = db().prepare("select name, at, manifest, files from ws_lambda_versions where id = ?").get(id) as { name: string; at: string; manifest: string; files: string } | undefined;
+  if (!r) return null;
+  try {
+    return { name: r.name, at: r.at, manifest: normalizeManifest({ ...JSON.parse(r.manifest), name: r.name }), files: normalizeFiles(JSON.parse(r.files)) };
+  } catch {
+    return null;
+  }
+}
+
+/** An earlier state put back (what it is now is kept as a version in turn). By the AI it is held, like any change of the AI's. */
+export function restoreLambdaVersion(id: number, opts: { by?: "you" | "ai" } = {}): Lambda {
+  const v = lambdaVersion(id);
+  if (!v) throw new Error("That version is no longer kept.");
+  return saveLambda({ manifest: v.manifest, files: v.files }, opts);
 }

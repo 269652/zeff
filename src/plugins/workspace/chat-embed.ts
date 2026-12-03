@@ -18,7 +18,10 @@ export type WidgetEmbed = { kind: "widget"; href: string; title: string; html: s
 /** A mod the assistant wrote (workspace_mod_save): off until the user switches it on — right here, under the answer. */
 export type ModEmbed = { kind: "mod"; href: string; id: string; name: string; description: string; problems: string[]; isNew: boolean; accounts?: string[]; hooks: string[] };
 
-export type ChatEmbed = TicketsEmbed | WidgetEmbed | ModEmbed;
+/** A lambda the assistant wrote (workspace_save_lambda): off until the user switches it on — right here, under the answer. */
+export type LambdaEmbed = { kind: "lambda"; href: string; name: string; label: string; what: string; /** What it may reach, in words. */ reach: string[]; isNew: boolean };
+
+export type ChatEmbed = TicketsEmbed | WidgetEmbed | ModEmbed | LambdaEmbed;
 
 /** The embeds a tool's result carries (none: []). */
 export const embedsOf = (res: unknown): ChatEmbed[] => (res && typeof res === "object" ? ((res as { [CHAT_EMBED]?: ChatEmbed[] })[CHAT_EMBED] ?? []) : []);

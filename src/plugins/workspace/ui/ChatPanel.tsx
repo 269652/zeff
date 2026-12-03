@@ -6,13 +6,13 @@ import { useEffect, useRef, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import { AiProgressBar, AiWorkingLabel, announceAiWorking } from "@/components/AiWorking";
-import { undoAction } from "../actions";
 import { askWorkspace } from "./chat-client";
 import type { ChatStep } from "../agent";
 import type { ChatEmbed } from "../chat-embed";
 import { TicketsEmbedCard } from "@/plugins/jira-lage/TicketPick";
 import { WidgetEmbedCard } from "./widget-embed";
 import { ModEmbedCard } from "./mod-embed";
+import { ChangeCard, LambdaEmbedCard } from "./change-card";
 import { pickElement, pointedLabel, pointedText, type Pointed } from "@/lib/mods/pick";
 
 /** Tell this to the editors and databases on screen: the workspace was changed by the assistant - read it again. */
@@ -163,22 +163,20 @@ ${pointedText(m.pointed)}` : m.text })), pageId, setLive);
                 )}
                 {m.pointed && <div className="text-xs text-violet-600 dark:text-violet-300">👆 {pointedLabel(m.pointed)}</div>}
                 <div className="whitespace-pre-wrap">{m.text}</div>
-                {m.role === "assistant" && m.embeds?.map((e, j) => (e.kind === "tickets" ? <TicketsEmbedCard key={j} embed={e} /> : e.kind === "widget" ? <WidgetEmbedCard key={j} embed={e} pageId={pageId} /> : e.kind === "mod" ? <ModEmbedCard key={j} embed={e} /> : null))}
+                {m.role === "assistant" && m.embeds?.map((e, j) => (e.kind === "tickets" ? <TicketsEmbedCard key={j} embed={e} /> : e.kind === "widget" ? <WidgetEmbedCard key={j} embed={e} pageId={pageId} /> : e.kind === "mod" ? <ModEmbedCard key={j} embed={e} /> : e.kind === "lambda" ? <LambdaEmbedCard key={j} embed={e} /> : null))}
+                {/* What this answer changed, to read — and all of it taken back with one click. */}
                 {m.role === "assistant" && m.undoId && (
-                  <button
-                    type="button"
-                    className="text-xs text-zinc-500 hover:underline disabled:opacity-50"
-                    disabled={m.undone}
-                    onClick={async () => {
-                      const u = await undoAction(m.undoId!);
-                      if (!u.ok) return void toast(u.error, { tone: "error" });
+                  <ChangeCard
+                    undoId={m.undoId}
+                    title={t("What this answer changed")}
+                    undoLabel={t("Undo what this answer changed")}
+                    open={false}
+                    onUndone={() => {
                       setMsgs((cur) => cur.map((x, j) => (j === i ? { ...x, undone: true } : x)));
                       router.refresh();
                       window.dispatchEvent(new Event(WS_CHANGED));
                     }}
-                  >
-                    ↩ {m.undone ? t("undone") : t("Undo what this answer changed")}
-                  </button>
+                  />
                 )}
               </div>
             ))}

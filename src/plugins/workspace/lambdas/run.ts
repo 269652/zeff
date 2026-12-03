@@ -263,6 +263,8 @@ export async function runLambda(l: Lambda, event: unknown, opts: { resolve?: (ho
 
 async function runLambdaNow(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean }): Promise<LambdaRun> {
   const t0 = Date.now();
+  // What the AI wrote is inert until you switch it on (the Studio tries it out as it is in the editor: that never comes here held).
+  if (l.held) return { ok: false, error: `The function “${l.manifest.name}” was written by the AI and is switched off — look at it in the Studio (Functions) and switch it on there.`, logs: [], ms: 0 };
   const driver = l.manifest.kind === "driver";
   if (driver) {
     const no = driverRefused(l, opts.asDriver === true);

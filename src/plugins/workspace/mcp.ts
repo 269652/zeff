@@ -17,6 +17,7 @@ import { registerFlowTools } from "./flows/mcp";
 import { registerWidgetTools } from "./mcp-widgets";
 import { registerBlockTools } from "./mcp-blocks";
 import { registerFunctionTools } from "./mcp-functions";
+import { registerLambdaTools } from "./mcp-lambdas";
 import { registerPackageTools } from "./mcp-packages";
 import { registerVersionTools } from "./mcp-versions";
 import { registerModTools } from "@/lib/mods/mcp";
@@ -371,6 +372,8 @@ export function registerWorkspaceTools(real: McpServer, h: Helpers): void {
   registerBlockTools(server, h);
   // The server functions plugins bring.
   registerFunctionTools(server, h);
+  // Lambdas (the Studio's functions): read, written switched off, versions brought back.
+  registerLambdaTools(server, h);
   // Packages that live: installed, on offer, install, update in place, history, roll back, tests.
   registerPackageTools(server, h);
   registerVersionTools(server, h);

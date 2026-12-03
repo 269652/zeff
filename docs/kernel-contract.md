@@ -33,9 +33,9 @@ update, `appsBlockingKernel(version)` (in `package-life.ts`) names the installed
 | `zeff.*` in widgets | `CALL_METHODS` in `lib/widgets/bridge.ts` | 25 |
 | Meta operations (structure) | `META_OPS` in `plugins/workspace/meta.ts` | 18 |
 | Flow steps | `NODE_KINDS` in `plugins/workspace/flows/types.ts` | 18 |
-| What a flow can ask for (permissions) | `FlowPermissions`, told in `PERMISSION_NOTES` (`plugins/workspace/flows/reference.ts`) | 22 |
+| What a flow can ask for (permissions) | `FlowPermissions`, told in `PERMISSION_NOTES` (`plugins/workspace/flows/reference.ts`) | 23 |
 | Events a flow can wait for | `EVENTS` in `plugins/workspace/flows/types.ts` | 10 |
-| View-language elements | `VIEW_TAGS` in `plugins/workspace/view-template.ts` | 171 |
+| View-language elements | `VIEW_TAGS` in `plugins/workspace/view-template.ts` | 172 |
 | Formula functions | `FORMULA_FUNCTIONS` in `plugins/workspace/formula.ts` | 43 |
 
 ## How a plugin reaches each extension point

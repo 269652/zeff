@@ -18,6 +18,7 @@ import "./mirror-actions";
 import "./file-actions";
 import "./session-actions";
 import "./hint-actions";
+import "./assistant-actions";
 
 /**
  * The actions a flow's node can call — Zeff's own here (web, extraction, AI, lookups, databases, todos, plugin methods), more

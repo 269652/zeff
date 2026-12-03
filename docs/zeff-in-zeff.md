@@ -82,6 +82,47 @@ itself must change — a [mod](mods.md#for-your-case-point-say-try-keep-or-undo)
 is for the account you are in, and *Undo* takes back everything the answer changed (pages, part versions, functions, blocks, mods). A mod
 an update of Zeff held back is adapted with one click. Tested in `tests/mods.test.ts`.
 
+## Built on the fly: pitched, refined, built — and yours to take back
+
+An app that suits your case can be made while you watch. The kernel brings four generic pieces for it; the Introspection plugin
+(`zeff-plugins/plugins/introspection-ext`) is composed from them and from the kit, with nothing of its own in the kernel.
+
+- **A flow may hand a request to the assistant — when you allowed it.** The flow action `assistant.run` gives a request (at most 4000
+  characters) to the Workspace assistant, who works it through with all its tools and answers
+  `{ reply, changed, undo, steps, failed, made: [{ title, kind, href }] }` ([agent-run.ts](../src/plugins/workspace/agent-run.ts),
+  [flows/assistant-actions.ts](../src/plugins/workspace/flows/assistant-actions.ts)). It needs the flow's permissions `assistant` and
+  `ai`, never runs in a dry run, and an assistant can't start it (no loops). A view's button still can't hand a row's text to the
+  assistant (`action="assistant"` is refused in a row): that guard stays — what a row says becomes a request only through a flow you
+  granted `assistant`, and the plugin shows you the exact text first.
+- **The change card.** What an action that can be undone changed can be read before you keep it
+  ([undo-changes.ts](../src/plugins/workspace/undo-changes.ts)): every page, database, view, flow, function, block it made or
+  changed, what it was and what it is line by line, what a new flow asks to be allowed, and the code that is still switched off with
+  its switch — and one button takes all of it back. It stands under every answer of the assistant, and a view draws it with
+  `<changes undo="…"/>` (the number is `undo` of `assistant.run`, or `data.<into>.undo` of a `<button action="assistant" into=…>`).
+- **A function the AI writes is switched off.** The assistant reads and writes lambdas now (`workspace_lambdas`,
+  `workspace_lambda_docs`, `workspace_lambda_source`, `workspace_save_lambda`, `workspace_restore_lambda`). What it saves must parse
+  and export `handler`; it is kept with a version of what was there before and belongs to the answer's Undo — and it is **held**:
+  nothing runs it (no flow, no view, no lookup) until you switch it on, on the card under the answer or in the Studio, where a banner
+  says what it may reach. Saved by you in the Studio it is on: you looked at it. The AI writes no driver.
+- **An app wraps into a plugin.** `workspace_app_as_plugin` (and *Save as plugin* in a page's menu) writes the app's package, the
+  lambdas of yours that its flows and views call, and a README of what it is and what it asks for into Zeff's plugins folder
+  ([app-plugin.ts](../src/plugins/workspace/app-plugin.ts)). The folder is checked as a plugin is — one that doesn't pass is not kept;
+  saved again it is the same plugin one version up with the version before kept in `.versions/`; a new one is switched off until you
+  switch it on under Menu → Plugins.
+
+How Introspection uses them — its page, *Something you need?* or *Pitch it* on a suggestion:
+
+1. **Pitch.** The flow `introspection.pitch` asks the AI what Zeff would build: what you see, what it keeps, what runs by itself,
+   what it would ask to be allowed, what it leaves alone — plus the questions still open, and the order for the assistant. It is given
+   the suggestion (or your wish, in your words) and the names and counts of what you use, never what is in your pages.
+2. **Refine.** What you answer is kept with the suggestion and goes back with the pitch so far; it pitches again. As often as you like.
+   Nothing is built.
+3. **Build.** *Build it* shows the order word for word, asks, and hands it to the assistant through `introspection.build`
+   (`assistant.run`). The suggestion then shows what the assistant said, a link to what it made, and the change card — *Undo all of
+   it* takes the build back and the suggestion is pitched again, ready to be said differently.
+
+Tested in `tests/build-on-the-fly.test.ts` (the kernel's pieces) and `tests/introspection-ext.test.ts` (the plugin, with a stand-in AI).
+
 ## What whoever builds is told
 
 A part built on the fly is only as good as what its author — most of the time the AI — knows about the kit, and what it hears back

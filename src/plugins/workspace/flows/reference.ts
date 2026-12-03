@@ -44,6 +44,7 @@ export const PERMISSION_NOTES: Record<keyof FlowPermissions, string> = {
   money: "true — may book money (payments, what a payment settles)",
   todos: "true — may mark todos done",
   hints: "true — may leave hints on pages of Zeff (hint.put)",
+  assistant: "true — may hand a request to the Workspace assistant (assistant.run), who makes and changes pages, views and flows with all its tools; what it makes that runs code stays switched off, and the run can be undone as one",
   meta: "['read', 'pages', 'databases', 'schema:<id>', 'blocks', 'flows', 'plugins', 'delete'] — the parts of Zeff's structure it may read or change (meta.*)",
   sql: "['table'] — the tables core.sql.query may read",
   sqlWrite: "['table'] — the tables core.sql.exec may change",

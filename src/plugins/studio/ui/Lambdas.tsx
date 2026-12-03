@@ -17,7 +17,7 @@ const LambdaIDE = dynamic(() => import("./LambdaIDE").then((m) => m.LambdaIDE), 
  * view's <lookup> can search) or a function (any JSON in, JSON out — a flow's lambda.invoke).
  */
 
-type Item = { name: string; label: string; what: string; kind: "lookup" | "function" | "driver"; builtin: boolean; changed: boolean; missing: string | null };
+type Item = { name: string; label: string; what: string; kind: "lookup" | "function" | "driver"; builtin: boolean; changed: boolean; /** Written by the AI, not switched on yet. */ held?: boolean; missing: string | null };
 
 export function Lambdas({ initial }: { initial: string | null }) {
   const t = useT();
@@ -66,6 +66,7 @@ export function Lambdas({ initial }: { initial: string | null }) {
                         <span className="block truncate font-mono text-[11px] text-zinc-500">
                           {l.name}
                           {l.changed ? ` · ${t("changed")}` : ""}
+                          {l.held ? ` · ${t("switched off")}` : ""}
                         </span>
                       </span>
                       {l.missing && <span className="size-2 shrink-0 rounded-full bg-amber-500" title={l.missing} />}

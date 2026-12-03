@@ -47,7 +47,8 @@ import { useWidgetOutputs } from "./use-outputs";
 import { WidgetFrame } from "@/components/widgets/WidgetFrame";
 import { ChatBox } from "./chat-box";
 import { errorMessage, resultMessage } from "../widget-tell";
-import { chatStartAction, chatTellAction, runFlowAction, runUserAction } from "../actions";
+import { chatStartAction, chatTellAction, runFlowAction, runUserAction, undoAction } from "../actions";
+import { ChangeCard } from "./change-card";
 import { PackageUpdateNote } from "./package-update-note";
 import { parseWith } from "../flows/with";
 import type { BlockDef } from "../blocks";
@@ -471,10 +472,24 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
         case "assistant": {
           if (!a.request?.trim()) return;
           toast(t("The assistant is on it …"), { ms: 5000 });
+          if (a.into) setData(a.into, { [`${a.into}_status`]: "loading" });
           const r = await askWorkspace([{ role: "user", text: a.request }], props.data.id);
           props.reload();
           app.reload();
-          return toast(r.ok ? r.reply || t("Done.") : r.error, { tone: r.ok ? "ok" : "error" });
+          if (!r.ok) {
+            if (a.into) setData(a.into, { [`${a.into}_status`]: "error", [`${a.into}_error`]: r.error });
+            return toast(r.error, { tone: "error" });
+          }
+          // into="name": what it said and the number of what it changed (data.name.undo — <changes undo="{{ data.name.undo }}"/> shows it, with Undo).
+          if (a.into) setData(a.into, { [a.into]: { reply: r.reply, undo: r.undoId ?? "", changed: r.changed, steps: r.steps.length }, [`${a.into}_status`]: "ok" });
+          const undoId = r.undoId;
+          // (no into=: the answer is said — and what it changed can be taken back from the notice)
+          const undo = undoId && !a.into ? () => void undoAction(undoId).then((u) => (u.ok ? (props.reload(), app.reload()) : toast(u.error, { tone: "error" }))) : undefined;
+          for (const pair of (a.then ?? "").split(";")) {
+            const i = pair.indexOf("=");
+            if (i > 0) setState(pair.slice(0, i).trim(), pair.slice(i + 1).trim());
+          }
+          return toast(r.reply || t("Done."), { tone: "ok", ...(undo ? { ms: 12000, action: { label: t("Undo"), run: undo } } : {}) });
         }
         case "run":
           return await runFlowButton(a, { row: rowId, setData, setState, reload: () => (props.reload(), app.reload()), t });
@@ -980,6 +995,21 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
       }
       case "know":
         return <KnowPanel key={key} row={Number(a.row)} compact={a.compact !== "false"} />;
+      case "changes":
+        // What an action that can be undone changed (an answer of the assistant, a build), to read — and to take back (change-card.tsx).
+        return (
+          <ChangeCard
+            key={`${key}:${a.undo}`}
+            undoId={Number(a.undo)}
+            title={a.title || undefined}
+            open={a.open !== "false"}
+            onUndone={() => {
+              if (a.undone) void fire(a.undone);
+              props.reload();
+              app.reload();
+            }}
+          />
+        );
       case "todomark":
         return <TodoMark key={key} mark={props.data.extras?.todoMarks?.[Number(a.row)]} />;
       case "data":

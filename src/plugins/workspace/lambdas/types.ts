@@ -50,7 +50,29 @@ export type LambdaManifest = {
   memoryMb?: number;
 };
 
-export type Lambda = { manifest: LambdaManifest; files: Record<string, string>; builtin: boolean; /** A built-in changed by you (reset gives back Zeff's). */ changed: boolean; updatedAt: string | null; /** Whose it is: the plugin that brings it ("lookups", or "ext:<id>" for an external plugin's) — its secrets come from there. */ plugin?: string };
+export type Lambda = {
+  manifest: LambdaManifest;
+  files: Record<string, string>;
+  builtin: boolean;
+  /** A built-in changed by you (reset gives back Zeff's). */
+  changed: boolean;
+  updatedAt: string | null;
+  /** Whose it is: the plugin that brings it ("lookups", or "ext:<id>" for an external plugin's) — its secrets come from there. */
+  plugin?: string;
+  /** Written or changed by the AI and not switched on by you yet: it is kept, shown and can be tried in the Studio, but nothing runs it. */
+  held?: boolean;
+};
+
+/** What a lambda may reach, in words — said to the AI, and to the user before they switch it on. */
+export function lambdaReach(m: LambdaManifest): string[] {
+  return [
+    ...(m.web?.length ? [`web: ${m.web.join(", ")}`] : []),
+    ...(m.zeff?.length ? [`Zeff functions: ${m.zeff.join(", ")}`] : []),
+    ...(m.sql?.length ? [`reads the tables: ${m.sql.join(", ")}`] : []),
+    ...(m.secrets?.length ? [`secrets: ${m.secrets.join(", ")}`] : []),
+    ...(m.dependencies && Object.keys(m.dependencies).length ? [`npm packages: ${Object.entries(m.dependencies).map(([k, v]) => `${k}@${v || "latest"}`).join(", ")}`] : []),
+  ];
+}
 
 export const LAMBDA_NAME = /^[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)*$/;
 export const FILE_NAME = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.(mjs|js|json|txt|md)$/;

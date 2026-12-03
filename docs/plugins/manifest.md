@@ -200,7 +200,8 @@ an app's widgets and flows may do is asked of whoever installs it.
 ```
 
 The easiest way to make one: open the page in the Workspace, **⋯ → Save as plugin** — Zeff writes the folder
-(`app-<name>/zeff-plugin.json` and `app.json`) into the plugins folder; saved again, its version goes one up. Copy
+(`app-<name>/zeff-plugin.json` and `app.json`) into the plugins folder, with the lambdas of yours it calls (`lambdas/`) and a `README.md`; saved again, its version goes
+one up and the version before is kept in `.versions/`. Copy
 the folder to hand the app on.
 
 ### `locales`

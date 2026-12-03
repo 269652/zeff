@@ -88,6 +88,26 @@ export async function undoAction(id: number) {
   return run(async () => (await import("../undo")).undo(Number(id)));
 }
 
+/** What an action changed, to read (the change card): each page, flow, function with what it was and what it is. */
+export async function undoChangesAction(id: number) {
+  return run(async () => {
+    const set = await (await import("../undo-changes")).undoChanges(Number(id));
+    if (!set) throw new Error(t("That change is no longer in the history."));
+    return { set };
+  });
+}
+
+/** A function the AI wrote switched on — from now on it runs — or off again. Your click is the approval: it says what it may reach first. */
+export async function setLambdaHeldAction(name: string, held: boolean) {
+  return run(async () => {
+    const { getLambda, setLambdaHeld } = await import("../lambdas/store");
+    const l = getLambda(String(name));
+    if (!l) throw new Error(t("That function is gone."));
+    if (!setLambdaHeld(l.manifest.name, !!held)) throw new Error(t("That function is a plugin's own — there is nothing to switch."));
+    return { held: !!held };
+  });
+}
+
 /** One field set for several rows at once - what could not be set (a computed field, a value that does not fit) is told. */
 export async function bulkSetAction(rowIds: number[], propId: string, value: unknown) {
   return run(() => asUndoable(t("Bulk edit: {n} rows", { n: rowIds.length }), () => {

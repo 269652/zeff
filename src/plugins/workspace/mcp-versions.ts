@@ -119,6 +119,31 @@ export function registerVersionTools(server: McpServer, h: Helpers): void {
   );
 
   server.registerTool(
+    "workspace_app_as_plugin",
+    {
+      title: "Wrap an app as a plugin",
+      description:
+        "A page and everything under it (its pages, databases, views, flows) wrapped as a plugin in Zeff's plugins folder — with the lambdas of the user's that its flows and views call, and a README of what it is and what it asks for. Checked as a plugin is; a new one is SWITCHED OFF until the user switches it on under Menu → Plugins (then its app is offered under New → templates, and on another PC the folder installs it). Called again for the same page: the same plugin one version up, the version before kept beside it. Use it when the user wants to keep an app, hand it on or install it elsewhere — say that it is off, and what it asks for.",
+      inputSchema: z.object({ pageId: z.number().int(), includeRows: z.boolean().optional().describe("Its databases' rows too (else it comes empty)"), description: z.string().max(300).optional() }),
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    async ({ pageId, includeRows, description }) =>
+      guarded(h, async () => {
+        const r = (await import("./app-plugin")).appAsPlugin(pageId, { includeRows: includeRows === true, ...(description ? { description } : {}) });
+        return h.ok(
+          [
+            `${r.isNew ? "Made" : "Updated"} the plugin “${r.id}”, version ${r.version}${r.isNew ? " — switched off until the user switches it on (Menu → Plugins)" : r.enabled ? " (it is switched on in this account)" : " (switched off)"}.`,
+            r.lambdas.length ? `Functions in it: ${r.lambdas.join(", ")}.` : "",
+            r.asks.length ? `It asks for:\n${r.asks.map((x) => `- ${x}`).join("\n")}` : "It asks for nothing beyond its own pages.",
+            r.warnings.length ? `Mind:\n${r.warnings.map((x) => `- ${x}`).join("\n")}` : "",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        );
+      }),
+  );
+
+  server.registerTool(
     "workspace_export_package",
     {
       title: "Export as a package",

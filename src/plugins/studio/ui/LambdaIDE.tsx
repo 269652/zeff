@@ -7,6 +7,8 @@ import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import { deleteLambdaAction, duplicateLambdaAction, installLambdaAction, lambdaAction, lambdaTypesAction, saveLambdaAction, testLambdaAction } from "../server-actions";
 import { LAMBDA_DTS, LAMBDA_SCHEMA } from "./lambda-editor-types";
+import { setLambdaHeldAction } from "@/plugins/workspace/actions";
+import { lambdaReach, normalizeManifest } from "@/plugins/workspace/lambdas/types";
 
 /**
  * A lambda in the Studio's IDE: its files on the left (lambda.json — its manifest — index.mjs and whatever else it has), each in the
@@ -19,7 +21,16 @@ import { LAMBDA_DTS, LAMBDA_SCHEMA } from "./lambda-editor-types";
 setupMonaco();
 
 type Files = Record<string, string>;
-type Meta = { name: string; kind: "lookup" | "function" | "driver"; builtin: boolean; changed: boolean };
+/** What the function in the editor may reach, in words (its lambda.json as it stands) — said before it is switched on. */
+const heldReach = (json: string | undefined): string[] => {
+  try {
+    return lambdaReach(normalizeManifest(JSON.parse(json ?? "{}")));
+  } catch {
+    return [];
+  }
+};
+
+type Meta = { name: string; kind: "lookup" | "function" | "driver"; builtin: boolean; changed: boolean; /** Written by the AI, not switched on yet: nothing runs it. */ held: boolean };
 type TestRun = { run: { ok: boolean; result?: unknown; error?: string; stack?: string; logs: string[]; ms: number }; problems: string[] };
 
 const langOf = (f: string) => (f.endsWith(".json") ? "json" : f.endsWith(".md") ? "markdown" : f.endsWith(".txt") ? "plaintext" : "javascript");
@@ -64,7 +75,7 @@ export function LambdaIDE({ name, onChanged, onOpen, onList }: { name: string; o
     const all: Files = { "lambda.json": pretty(l.manifest), ...l.files };
     setFiles(all);
     setSaved(JSON.stringify(all));
-    setMeta({ name: l.manifest.name, kind: l.manifest.kind, builtin: l.builtin, changed: l.changed });
+    setMeta({ name: l.manifest.name, kind: l.manifest.kind, builtin: l.builtin, changed: l.changed, held: !!l.held });
     setEvent(pretty(l.manifest.kind === "lookup" ? { mode: "search", query: "Dune", language: "de-DE" } : { name: "Zeff" }));
     setResult(null);
   }, [name]);
@@ -221,6 +232,7 @@ export function LambdaIDE({ name, onChanged, onOpen, onList }: { name: string; o
         <h2 className="font-mono text-base font-semibold">{meta.name}</h2>
         <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] dark:bg-zinc-800">{lookup ? t("lookup") : t("function")}</span>
         {meta.builtin && <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[11px] text-sky-700 dark:bg-sky-950 dark:text-sky-300">{meta.changed ? t("Zeff's, changed by you") : t("Zeff's")}</span>}
+        {meta.held && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-800 dark:bg-amber-950 dark:text-amber-300">{t("switched off")}</span>}
         {dirty && <span className="text-xs text-amber-600">● {t("not saved")}</span>}
         <div className="ml-auto flex flex-wrap gap-1.5">
           <button type="button" className="btn btn-sm" onClick={() => void duplicate()}>
@@ -242,6 +254,33 @@ export function LambdaIDE({ name, onChanged, onOpen, onList }: { name: string; o
           </button>
         </div>
       </header>
+      {meta.held && (
+        // What the AI wrote is inert until you say so: read it here, try it with Test, then switch it on — or delete it.
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+          <span className="min-w-0 flex-1">
+            {t("The AI wrote this function. It is switched off: nothing runs it until you switch it on. Read it, try it with “Test” — then switch it on, or delete it.")}{" "}
+            {(() => {
+              const reach = heldReach(files["lambda.json"]);
+              return reach.length ? t("It may reach: {reach}", { reach: reach.join("; ") }) : t("It reaches nothing but its own files.");
+            })()}
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            disabled={dirty || busy !== ""}
+            title={dirty ? t("Save first — saving it yourself switches it on.") : undefined}
+            onClick={async () => {
+              const r = await setLambdaHeldAction(meta.name, false);
+              if (!r.ok) return void toast(r.error, { tone: "error" });
+              toast(t("Switched on."), { tone: "ok" });
+              onChanged();
+              await load();
+            }}
+          >
+            {t("Switch on")}
+          </button>
+        </div>
+      )}
 
       <div className="grid min-h-0 flex-1 grid-cols-[8.5rem_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_16rem] gap-2 @[72rem]:grid-cols-[9.5rem_minmax(0,1fr)_23rem] @[72rem]:grid-rows-1">
         {/* The files and the packages. */}

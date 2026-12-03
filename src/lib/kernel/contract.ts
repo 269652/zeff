@@ -107,7 +107,7 @@ export const KERNEL_CONTRACT = {
 
   /** The elements of the view language (workspace/view-template.ts). */
   viewElements: [
-    "a", "actioncard", "ask", "avatar", "b", "badge", "bar", "board", "box", "bubble", "button", "calendar", "callout", "caption", "card", "cardaction", "cards", "cardtools", "case",
+    "a", "actioncard", "ask", "avatar", "b", "badge", "bar", "board", "box", "bubble", "button", "calendar", "callout", "caption", "card", "cardaction", "cards", "cardtools", "case", "changes",
     "chart", "chat", "check", "checklist", "checkrow", "chip", "clamp", "code", "codewidget", "col", "column", "copy", "copytext", "cover", "data", "datatable", "datepick", "def",
     "dialog", "diff", "divider", "dock", "dossier", "dot", "drag", "drop", "edit", "empty", "entry", "facets", "field", "fill", "fold", "form", "frame", "gallery", "gauge", "girocode",
     "graph", "grid", "groups", "grow", "header", "heading", "heatmap", "hover", "hoverbar", "hovercard", "hr", "i", "iconbtn", "img", "ink", "input", "inset", "item", "know", "kv",
@@ -120,7 +120,7 @@ export const KERNEL_CONTRACT = {
   ],
 
   /** What a flow can ask for (`permissions`, a package's `requested`; workspace/flows/types.ts FlowPermissions — told in flows/reference.ts). */
-  flowPermissions: ["ai", "api", "create", "driver", "fs", "hints", "maxSteps", "meta", "money", "oauth", "pref", "runTimeoutMs", "secret", "send", "sql", "sqlMaxRows", "sqlWrite", "store", "sync", "todos", "web", "write"],
+  flowPermissions: ["ai", "api", "assistant", "create", "driver", "fs", "hints", "maxSteps", "meta", "money", "oauth", "pref", "runTimeoutMs", "secret", "send", "sql", "sqlMaxRows", "sqlWrite", "store", "sync", "todos", "web", "write"],
 
   /** What a flow's event trigger can wait for (workspace/flows/types.ts EVENTS). */
   flowEvents: ["form.submitted", "ledger.changed", "page.added", "page.changed", "page.removed", "row.added", "row.changed", "row.removed", "signal", "transition"],

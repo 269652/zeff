@@ -114,7 +114,10 @@ changes a widget, the AI reads the requests so far. A copy of a page (duplicate,
 widget's code (`db: 12`, `zeff.db.rows(12)`) becomes a placeholder on export and the new id on install, `writes`
 likewise; the page's shared values and the flows below it come along (their permissions granted again by whoever
 installs it). **⋯ → Save as plugin** writes a plugin folder (`app-<name>/zeff-plugin.json` + `app.json`, manifest
-field `contributes.workspacePackages`): switched on, its app is offered under New → templates.
+field `contributes.workspacePackages`; the lambdas of yours its flows and views call under `lambdas/`; a `README.md` of what
+it is and what it asks for): switched on, its app is offered under New → templates. The folder is checked as a plugin is;
+saved again it is one version up, the version before kept in `.versions/` (the newest 10). The assistant does the same
+with `workspace_app_as_plugin`.
 
 ## Markdown
 

@@ -79,7 +79,7 @@ const ACTIONS: Record<string, { row?: boolean; what: string }> = {
   print: { what: "print the view (a PDF)" },
   reload: { what: "read the data again (every <data> on the screen too — the blocks beside it on a page)" },
   say: { what: 'say something into a plugin’s live chat (the one a <chat> shows): chat="plugin.chat" key="{{ … }}" text="Give me a hint" — a chat that has not begun begins with it (title= names it)' },
-  assistant: { what: 'hand a request to the Workspace assistant, who works it through with all its tools in the background: request="…", what was typed in it with {{ state.name }} (not in a row: a row\'s text must not become a request)' },
+  assistant: { what: 'hand a request to the Workspace assistant, who works it through with all its tools in the background: request="…", what was typed in it with {{ state.name }} (not in a row: a row\'s text must not become a request). into="built": data.built holds { reply, undo, changed, steps } when it is through — <changes undo="{{ data.built.undo }}"/> shows what it changed, with Undo; without into= its answer is said in a notice that offers Undo' },
 };
 
 const T = (attrs: Record<string, AttrKind>, isVoid = false): TagDef => ({ attrs, void: isVoid });
@@ -178,6 +178,10 @@ export const VIEW_TAGS: Record<string, TagDef> = {
   workflow: T({ todo: "text", summary: "text" }, true),
   // A transfer as a GiroCode (EPC QR code) to scan with a banking app, its fields beside it.
   girocode: T({ name: "text", iban: "text", bic: "text", amount: "text", purpose: "text" }, true),
+  // The change card: what an action that can be undone changed (an answer of the assistant, a build) — each page, view, flow and function
+  // with what it was and what it is, the code still switched off with its switch, and Undo. undo: the action's number (the assistant
+  // action's data.<into>.undo, the flow action assistant.run's `undo`); undone: an event sent once it was taken back.
+  changes: T({ undo: "text", title: "text", open: { oneOf: ["true", "false"] }, undone: "text" }, true),
   panes: T({ /** lg: side by side only from 1024 px wide (below, one under the other). */ wide: { oneOf: ["md", "lg"] }, /** true: no frames — the columns stand on the page as they are (a full-window app: a sidebar and its content). */ plain: { oneOf: ["true", "false"] } }),
   pane: T({ title: "text", aside: "text", width: "int", flush: { oneOf: ["true", "false"] }, /** true: a « at its top folds it away (a » brings it back), kept in this browser — a sidebar. */ fold: { oneOf: ["true", "false"] } }),
   cover: T({ src: "url", h: "int", title: "text", subtitle: "text" }, true),
@@ -1626,6 +1630,11 @@ function drawTag(n: Extract<TNode, { k: "tag" }>, ctx: Ctx): VNode[] {
     case "girocode":
       if (!a.iban?.trim()) return [];
       return [{ t: "girocode", a, c: [] }];
+    case "changes": {
+      // (no number yet — nothing was changed, or the action is still to come: nothing is drawn)
+      const id = Number(a.undo);
+      return Number.isInteger(id) && id > 0 ? [{ t: "changes", a: { ...a, undo: String(id) }, c: [] }] : [];
+    }
     case "sources":
       return (a.refs?.trim() && a.refs.trim() !== "[]") || a.todo?.trim() ? [{ t: "sources", a, c: [] }] : [];
     case "rowtimeline": {

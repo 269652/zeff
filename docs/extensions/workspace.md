@@ -774,6 +774,10 @@ What an app is made of can be changed while Zeff runs, by you or the AI, and eve
   with `test` it is called at once and the code before comes back if that fails), `workspace_restore_function` goes back
   ([function-source.ts](../../src/plugins/notebook/function-source.ts); versions in the plugin's `.versions/`). A plugin brought with
   Zeff (Learn) doesn't overwrite a function changed this way when a newer version is copied in.
+- **A lambda** (a function of the Studio): `workspace_lambda_source` reads it with its earlier states, `workspace_save_lambda` writes a new one
+  or changes one (the code must parse and export `handler`), `workspace_restore_lambda` goes back. Every state before a change is kept
+  (the newest 30, [lambdas/store.ts](../../src/plugins/workspace/lambdas/store.ts)), by you or the AI — and what the **AI** writes is
+  **switched off** until you switch it on (the card under its answer, or the banner in the Studio): nothing runs it before.
 - **Repair**: a view whose template has mistakes says so above itself, with **Repair with the AI** — the assistant reads the template and
   the mistakes, fixes it or brings an earlier version back.
 
@@ -790,6 +794,8 @@ What an app is made of can be changed while Zeff runs, by you or the AI, and eve
 | Routines | `workspace_routines`, `workspace_routine_runs`, `workspace_run_routine`, `agent_report` |
 | Blocks | `workspace_block_docs`, `workspace_blocks`, `workspace_save_block` (with its flows; checked on a database's rows before anything is kept), `workspace_delete_block` |
 | Flows & lifecycles | `workspace_flows`, `workspace_read_flow`, `workspace_save_flow`, `workspace_run_flow`, `workspace_flow_runs`, `workspace_flow_docs`, `workspace_set_lifecycle`, `workspace_transition` |
+| Lambdas (the Studio's functions) | `workspace_lambdas`, `workspace_lambda_docs`, `workspace_lambda_source`, `workspace_save_lambda` (saved switched off: you switch it on), `workspace_restore_lambda` |
+| Apps as plugins | `workspace_app_as_plugin` (a page and what is below it as a plugin folder with its lambdas, checked, versioned, switched off) |
 | Questions | `zeff_ask`, `zeff_ask_result` |
 | Kennzahlen | `metric_list`, `metric_get`, `metric_define` |
 

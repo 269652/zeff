@@ -116,6 +116,12 @@ export type FlowPermissions = {
   todos?: boolean;
   /** May leave hints for you on pages of Zeff (hint.put — a short note with at most one link; lib/hints). */
   hints?: boolean;
+  /**
+   * May hand a request to the Workspace assistant (assistant.run), who works it through with all its tools: it makes and changes pages,
+   * views and flows. What it makes that runs code stays switched off, a flow it makes has no permissions, and all of it is one entry
+   * of the undo history.
+   */
+  assistant?: boolean;
   /** The parts of Zeff's structure it may read or change (read, pages, databases, schema:<id>, blocks, flows, plugins, delete) — the meta.* actions. */
   meta?: string[];
   /** Rows core.sql.query may give at most (default 5000, up to 50000). */
@@ -305,6 +311,7 @@ function normalizePermissions(raw: unknown): FlowPermissions {
     ...(o.money === true ? { money: true } : {}),
     ...(o.todos === true ? { todos: true } : {}),
     ...(o.hints === true ? { hints: true } : {}),
+    ...(o.assistant === true ? { assistant: true } : {}),
     ...(Array.isArray(o.sync) && o.sync.map(str).filter((x) => SYNC_SOURCES.includes(x)).length ? { sync: [...new Set(o.sync.map(str).filter((x) => SYNC_SOURCES.includes(x)))] } : {}),
     ...(Array.isArray(o.store) && o.store.map(str).filter((x) => STORE_NAME.test(x)).length ? { store: [...new Set(o.store.map(str).filter((x) => STORE_NAME.test(x)))] } : {}),
     ...(Array.isArray(o.oauth) && o.oauth.map(str).filter((x) => STORE_NAME.test(x)).length ? { oauth: [...new Set(o.oauth.map(str).filter((x) => STORE_NAME.test(x)))] } : {}),

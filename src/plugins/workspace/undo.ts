@@ -18,7 +18,9 @@ export type UndoExtra =
   | { kind: "part"; version: number }
   | { kind: "function"; plugin: string; name: string; code: string }
   | { kind: "block"; name: string; def: unknown | null }
-  | { kind: "mod"; id: string; version: string | null; enabled?: boolean };
+  | { kind: "mod"; id: string; version: string | null; enabled?: boolean }
+  /** A lambda as it was stored before (null: it wasn't — a new one, or a built-in as Zeff ships it). */
+  | { kind: "lambda"; name: string; before: { manifest: string; files: string; builtin: number; held: number } | null };
 type Scope = { before: Map<number, Raw>; made: Set<number>; extra: Map<string, UndoExtra> };
 
 const scope = new AsyncLocalStorage<Scope>();
@@ -174,5 +176,8 @@ async function undoExtra(x: UndoExtra): Promise<void> {
       (await import("@/lib/mods/server")).loadMods(true);
       return;
     }
+    case "lambda":
+      (await import("./lambdas/store")).putStoredLambda(x.name, x.before);
+      return;
   }
 }
