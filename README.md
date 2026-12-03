@@ -12,6 +12,14 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/269652/zeff/stargazers"><img src="https://img.shields.io/github/stars/269652/zeff?style=flat&color=gold" alt="GitHub stars"></a>
+  <a href="https://github.com/269652/zeff-alpha/releases"><img src="https://img.shields.io/github/v/release/269652/zeff-alpha?label=release" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/269652/zeff" alt="Licence"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-blue" alt="Platforms">
+  <img src="https://img.shields.io/badge/local-first-100%25-success" alt="Local first">
+</p>
+
+<p align="center">
   <a href="https://getzeff.com">Website</a> ·
   <a href="https://github.com/269652/zeff-alpha/releases">Download (alpha)</a> ·
   <a href="#extensions">Extensions</a> ·
@@ -22,7 +30,22 @@
 </p>
 
 <p align="center">
+  <b>If Zeff sounds like the tool you wished existed, a ⭐ helps others find it — and tells us what to build next.</b>
+</p>
+
+<p align="center">
   <img src="docs/screenshots/todos.png" width="900" alt="Zeff's todo list: each todo with where it came from, its kind, when it's due, its context and a ready action — one opened to show the mail it came from">
+</p>
+
+<p align="center">
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#extensions">Extensions</a> ·
+  <a href="#get-it">Get it</a> ·
+  <a href="#make-zeff-yours-plugins">Plugins</a> ·
+  <a href="#connect-an-agent-mcp">MCP</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#develop">Develop</a> ·
+  <a href="#status">Status</a>
 </p>
 
 ---
@@ -66,6 +89,10 @@ agents that take todos over in your own repos, and a **Studio** to build whateve
   the knowledge server, agents and MCP all respect.
 - 🧩 **A channel is a plugin.** Each source that feeds your todos is one: install more from a
   [marketplace](https://github.com/269652/zeff-plugins), or build your own.
+- 🔍 **Zeff improves itself.** The [Introspection](https://github.com/269652/zeff-plugins) plugin watches how you use
+  Zeff — what you open, what you never do, what fails, what you repeat by hand — suggests what could be better, and
+  *builds it*: you say what you need, Zeff pitches it, you refine it together, and its assistant builds it. Nothing
+  changes without your click, and every build is undone with one.
 
 ## Screenshots
 
@@ -137,6 +164,7 @@ with what it does, how to set it up, its settings and **screenshots** — follow
 | [**AI backends**](docs/extensions/ai-backends.md) | Claude Code, ChatGPT (Codex CLI), GitHub Copilot CLI, local models (Ollama, LM Studio) |
 | [**Auto actions**](docs/extensions/auto-actions.md) | A ready-made action for every open todo · you review, adjust, click |
 | [**Actions**](docs/extensions/actions.md) | The one-click buttons on todos and rows — writes only on your click |
+| **Introspection** *(new, [plugin](https://github.com/269652/zeff-plugins))* | How you use Zeff and what could be better — what you never open, what fails, what is slow, what you repeat by hand · suggestions from the AI and a hint on the page where something stands in your way · say what you need or pick a suggestion: Zeff pitches what it would build, you refine it together, its assistant builds it — and **Undo** takes the whole build back with one click · reads only names and counts, never content |
 
 ### Connectors
 
@@ -302,8 +330,18 @@ tests/  e2e/      node:test + tsx; Playwright smoke suite
 
 ## Status
 
-Zeff is **alpha**. It is used every day, on Windows first; Linux builds are checked, macOS builds are not published
-yet. Expect rough edges, migrations and the occasional breaking change.
+Zeff is **alpha** — and **used every day**, on Windows first; Linux builds are checked, macOS builds are not published
+yet. The latest release is **[v0.1.5](https://github.com/269652/zeff-alpha/releases)**. Expect rough edges,
+migrations and the occasional breaking change.
+
+In flight right now: **self-improvement**. Zeff learns to notice how it is used — one small row per use (names and
+counts, never content, kept on your machine, with a switch under *Settings → What leaves this PC*;
+[docs/usage.md](https://github.com/269652/zeff/blob/feat/introspection/docs/usage.md)) — and the **Introspection** plugin turns that into suggestions and, on your word,
+into things its assistant builds for you. Landing from `feat/introspection` here and in
+[zeff-plugins](https://github.com/269652/zeff-plugins).
+
+Want to shape what comes next? **Star the repo**, open an issue with the channel you miss, or build it as a
+[plugin](docs/plugins/README.md) — the AI can help with that, too.
 
 ## Disclaimer
 
