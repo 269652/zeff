@@ -9,6 +9,7 @@ import type { JobPanel as JobPanelData } from "../jobs";
 import { Markdown } from "@/components/Markdown";
 import { testLinks } from "../test-links";
 import { latestLine } from "../worker-activity";
+import { FixIt } from "./fix-it";
 import { ActivityList } from "./activity-list";
 import { WS_CHANGED } from "./ChatPanel";
 
@@ -370,6 +371,7 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
         </div>
       )}
 
+      {panel.state === "Fehlgeschlagen" && <FixIt rowId={rowId} kind="job-failed" />}
       {panel.team && <TeamReports rowId={rowId} team={panel.team} toReview={panel.state === "Zur Prüfung"} activity={working ? panel.activity : undefined} waiting={panel.worker?.busy === false} />}
       {panel.recheck && (
         <div className="flex flex-wrap items-center gap-1.5" {...stop}>
@@ -533,6 +535,7 @@ function TestLinks({ rowId, text }: { rowId: number; text: string }) {
   const links = testLinks(text);
   // Does each page answer now? Asked when shown and every half minute while the tab is looked at.
   const [states, setStates] = useState<Record<string, { ok: boolean; status: number | null }>>({});
+  const [again, setAgain] = useState(0);
   useEffect(() => {
     let gone = false;
     const ask = async () => {
@@ -546,8 +549,9 @@ function TestLinks({ rowId, text }: { rowId: number; text: string }) {
       gone = true;
       clearInterval(every);
     };
-  }, [rowId, text]);
+  }, [rowId, text, again]);
   if (!links.length) return null;
+  const down = links.some((l) => states[l.href] && !states[l.href].ok);
   return (
     <div className="rounded-md bg-emerald-50 p-1.5 ring-1 ring-emerald-200 dark:bg-emerald-950/30 dark:ring-emerald-900" data-test-links>
       <div className="mb-1 text-xs font-semibold">🔗 {t("Test it here")}</div>
@@ -564,6 +568,11 @@ function TestLinks({ rowId, text }: { rowId: number; text: string }) {
           </li>
         ))}
       </ul>
+      {down && (
+        <div className="mt-1.5">
+          <FixIt rowId={rowId} kind="test-links" onCheck={() => setAgain((n) => n + 1)} />
+        </div>
+      )}
     </div>
   );
 }

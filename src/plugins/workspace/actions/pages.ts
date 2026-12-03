@@ -80,6 +80,15 @@ export async function checkTestLinksAction(rowId: number) {
   });
 }
 
+/** A problem on a job fixed by a code session (fix-session.ts): started by your click, and how it stands. */
+export async function startFixAction(rowId: number, kind: import("../fix-session").FixKind) {
+  return run(async () => ({ fix: await (await import("../fix-session")).startFix(Number(rowId), kind) }));
+}
+
+export async function fixStateAction(rowId: number, kind: import("../fix-session").FixKind) {
+  return run(async () => ({ fix: await (await import("../fix-session")).fixState(Number(rowId), kind) }));
+}
+
 /** The delivery proposed under a job, run now: push the branch, open the merge request (the todo's actions). */
 export async function runJobDeliveryAction(rowId: number, only?: number[]) {
   return run(async () => {
