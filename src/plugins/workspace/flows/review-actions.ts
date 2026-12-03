@@ -19,6 +19,7 @@ export const REVIEW_ACTIONS: FlowAction[] = [
     input: [],
     output: "{ ok }",
     writes: true,
+    needs: ["api"],
     run: async (_i, ctx) => {
       if (ctx.dryRun) return { ok: true };
       await (await import("@/plugins/workspace/lage-fields")).ensureBoardReviews();
@@ -64,8 +65,8 @@ export const REVIEW_ACTIONS: FlowAction[] = [
     summary: "The databases with a pipeline read their sources again — with ai: their AI steps too (the fields of the rows that changed, the summaries).",
     input: [f("ai", "boolean")],
     output: "{ ok }",
-    needs: ["ai"],
     writes: true,
+    mayNeed: ["ai"],
     run: async (i, ctx) => {
       const ai = i.ai === true || i.ai === "true";
       if (ai) ctx.may("ai");

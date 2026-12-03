@@ -8,6 +8,8 @@ import { blocksFolder, getBlock, saveBlock } from "./block-store";
 import { addRow, createPage, getPage, setPageProps, updatePage, updateSchema } from "./store";
 import { setPageState } from "./widget-bridge";
 import { adoptFlow, createFlow, flowByName, getFlow, saveFlow } from "./flows/store";
+import { withAskedCommands } from "./flows/asks";
+import type { FlowPermissions } from "./flows/types";
 import { createRoutine } from "./routines";
 import { compareVersions, satisfies } from "./semver";
 import { getInstalled, hashOf, keepSnapshot, listInstalled, MAX_HISTORY, packageIdOf, read, readSnaps, versionsKept, write, type HistoryEntry, type TestResult } from "./package-registry";
@@ -80,7 +82,8 @@ export function packagePermissions(pkg: WorkspacePackage): { flows: string[]; ro
   const widgets: string[] = [];
   const routines: string[] = [];
   const flowLine = (f: Record<string, unknown>) => {
-    const wants = describePerm(f.requested ?? f.permissions);
+    // (with the commands its steps name: asked for whether the package wrote them down or not)
+    const wants = describePerm(withAskedCommands({ nodes: f.nodes, requested: (f.requested ?? f.permissions) as FlowPermissions | undefined }).requested);
     if (wants.length) flows.push(`${String(f.title ?? f.name)}: ${wants.join("; ")}`);
   };
   for (const i of pkg.items) {
@@ -283,7 +286,7 @@ const applyFlow: Applier = (i, page, env) => {
   if (!i.flow || typeof i.flow !== "object") return false;
   const cur = getFlow(page.id);
   if (cur && untouched) {
-    saveFlow(page.id, { ...i.flow, permissions: cur.permissions });
+    saveFlow(page.id, withAskedCommands({ ...i.flow, permissions: cur.permissions }));
     if (!isNew) changes.push(`flow “${page.title}” updated (its permissions stay as you gave them)`);
   } else if (cur && base?.flow && typeof base.flow === "object") {
     // Step by step (by their ids), its settings key by key; its permissions stay as you gave them.
@@ -293,12 +296,12 @@ const applyFlow: Applier = (i, page, env) => {
       return rest;
     };
     const r = mergeRecord(strip(base.flow), strip(cur), strip(i.flow), "");
-    if (r.took.length) saveFlow(page.id, { ...(r.value as typeof cur), permissions: cur.permissions });
+    if (r.took.length) saveFlow(page.id, withAskedCommands({ ...(r.value as typeof cur), permissions: cur.permissions }));
     report(page, r, env, "flow");
   } else if (cur) kept.push(`flow “${page.title}”: your version stays`);
   else if (isNew) {
     try {
-      adoptFlow(page.id, { ...i.flow, permissions: {} });
+      adoptFlow(page.id, withAskedCommands({ ...i.flow, permissions: {} }));
     } catch {
       /* (a flow of that name is there already) */
     }

@@ -26,6 +26,7 @@ export const PANEL_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("at", "text", { required: true }), f("text", "text", { required: true })],
     output: OUT,
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       need(ctx, "todos");
       if (ctx.dryRun) return done();
@@ -42,6 +43,7 @@ export const PANEL_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("at", "text", { required: true })],
     output: OUT,
     writes: true,
+    needs: ["todos", "api"],
     run: async (i, ctx) => {
       need(ctx, "todos", "api");
       if (ctx.dryRun) return done();
@@ -63,6 +65,7 @@ export const PANEL_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("text", "text", { required: true })],
     output: OUT,
     writes: true,
+    needs: ["todos", "api"],
     run: async (i, ctx) => {
       need(ctx, "todos", "api");
       const text = String(i.text ?? "").trim();
@@ -84,6 +87,7 @@ export const PANEL_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true })],
     output: "{ ok, text, channel, to, openUrl, error }",
     writes: true,
+    needs: ["todos", "api", "ai"],
     run: async (i, ctx) => {
       need(ctx, "todos", "api");
       if (!ctx.perms.ai) throw new Error("This flow may not use the AI — grant it the permission “ai”.");
@@ -100,6 +104,7 @@ export const PANEL_ACTIONS: FlowAction[] = [
     input: [f("url", "text", { required: true })],
     output: OUT,
     writes: true,
+    needs: ["todos", "api"],
     run: async (i, ctx) => {
       need(ctx, "todos", "api");
       if (ctx.dryRun) return done();
@@ -117,6 +122,7 @@ export const PANEL_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true })],
     output: OUT,
     writes: true,
+    needs: ["todos", "api"],
     run: async (i, ctx) => {
       need(ctx, "todos", "api");
       if (ctx.dryRun) return done();
@@ -136,6 +142,7 @@ export const PANEL_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("label", "text", { required: true })],
     output: OUT,
     writes: true,
+    needs: ["todos", "api"],
     run: async (i, ctx) => {
       need(ctx, "todos", "api");
       if (ctx.dryRun) return done();
@@ -167,6 +174,7 @@ export const PANEL_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("freq", "text", { options: ["", "daily", "weekly", "monthly", "yearly"] })],
     output: OUT,
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       need(ctx, "todos");
       if (ctx.dryRun) return done();
@@ -185,6 +193,7 @@ export const PANEL_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true })],
     output: OUT,
     writes: true,
+    needs: ["todos", "api"],
     run: async (i, ctx) => {
       need(ctx, "todos", "api");
       if (ctx.dryRun) return done();
@@ -207,6 +216,7 @@ export const PANEL_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true })],
     output: "{}",
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       need(ctx, "todos");
       if (!ctx.dryRun) (await import("@/lib/work/todo-time")).deleteTodoTime(Number(i.id));
@@ -221,6 +231,7 @@ export const PANEL_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true })],
     output: OUT,
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       need(ctx, "todos");
       if (ctx.dryRun) return done();
@@ -237,6 +248,7 @@ export const PANEL_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("ref", "text", { required: true })],
     output: "{}",
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       need(ctx, "todos");
       if (!ctx.dryRun) (await import("@/lib/todos/store")).dismissTodoContext(Number(i.id), String(i.ref ?? ""));
@@ -251,6 +263,7 @@ export const PANEL_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("index", "number", { required: true }), f("text", "text", { required: true })],
     output: OUT,
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       need(ctx, "todos");
       if (ctx.dryRun) return done();
@@ -273,6 +286,7 @@ export const PANEL_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("index", "number", { required: true }), f("name", "text"), f("iban", "text"), f("bic", "text"), f("amount", "text"), f("purpose", "text")],
     output: OUT,
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       need(ctx, "todos");
       if (ctx.dryRun) return done();
@@ -298,6 +312,7 @@ export const PANEL_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("index", "number", { required: true })],
     output: OUT,
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       need(ctx, "todos");
       if (ctx.dryRun) return done();
@@ -313,6 +328,7 @@ export const PANEL_ACTIONS: FlowAction[] = [
     input: [f("ticket", "text", { required: true }), f("question", "text", { required: true })],
     output: "{ ok, answer, sources, id, error }",
     writes: true,
+    needs: ["todos", "api", "ai"],
     run: async (i, ctx) => {
       need(ctx, "todos", "api");
       if (!ctx.perms.ai) throw new Error("This flow may not use the AI — grant it the permission “ai”.");
@@ -333,6 +349,7 @@ export const PANEL_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true })],
     output: "{}",
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       need(ctx, "todos");
       if (!ctx.dryRun) (await import("@/lib/runs/ticket-chat")).dismissChatItem(Number(i.id));
@@ -347,6 +364,7 @@ export const PANEL_ACTIONS: FlowAction[] = [
     input: [f("kind", "text", { required: true, options: ["jira", "gitlab"] }), f("key", "text", { required: true }), f("ticket", "text"), f("resolved", "boolean", { required: true })],
     output: "{ ok, error }",
     writes: true,
+    needs: ["todos", "api"],
     run: async (i, ctx) => {
       need(ctx, "todos", "api");
       if (ctx.dryRun) return { ok: true, error: "" };
@@ -375,6 +393,7 @@ export const PANEL_ACTIONS: FlowAction[] = [
     input: [f("jql", "text", { required: true })],
     output: OUT,
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       need(ctx, "todos");
       const jql = String(i.jql ?? "").trim();
@@ -414,6 +433,7 @@ export const PANEL_ACTIONS: FlowAction[] = [
     input: [f("key", "text", { required: true }), f("stop", "boolean")],
     output: OUT,
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       need(ctx, "api");
       if (ctx.dryRun) return done();
@@ -441,6 +461,7 @@ export const PANEL_ACTIONS: FlowAction[] = [
     input: [],
     output: "{}",
     writes: true,
+    needs: ["todos"],
     run: async (_i, ctx) => {
       need(ctx, "todos");
       if (!ctx.dryRun) (await import("@/lib/prefs")).setPref("todos:seen-at", new Date().toISOString());
@@ -455,6 +476,7 @@ export const PANEL_ACTIONS: FlowAction[] = [
     input: [f("run", "number", { required: true }), f("hide", "boolean")],
     output: OUT,
     writes: true,
+    needs: ["todos", "api"],
     run: async (i, ctx) => {
       need(ctx, "todos", "api");
       if (ctx.dryRun) return done();

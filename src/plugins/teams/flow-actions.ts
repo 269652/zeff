@@ -22,6 +22,7 @@ export const TEAMS_FLOW_ACTIONS: FlowAction[] = [
     input: [{ name: "messages", type: "json" }, { name: "ok", type: "boolean" }, { name: "message", type: "text" }],
     output: "{ ok, message }",
     writes: true,
+    needs: ["sync"],
     run: async (i, ctx) => {
       if (!(ctx.perms.sync ?? []).includes("teams")) throw new Error("This flow may not keep Teams' messages — grant “teams” under the flow's permissions (sync).");
       if (ctx.dryRun) return { ok: true, message: "dry run" };

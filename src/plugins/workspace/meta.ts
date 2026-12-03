@@ -7,6 +7,7 @@ import { checkBlock } from "./block-check";
 import { deleteBlock, listBlocks, saveBlock } from "./block-store";
 import { markdownToDoc, sanitizeDoc } from "./doc";
 import { createFlow, deleteFlow, getFlow, listFlows, saveFlow } from "./flows/store";
+import { withAskedCommands } from "./flows/asks";
 import type { DbSchema } from "./model";
 import { applyOps, type DbOp, type PropIn, type ViewIn } from "./schema-ops";
 import * as store from "./store";
@@ -169,11 +170,12 @@ export function metaRun(op: string, a: Record<string, unknown>): unknown {
         const id = pageId(a.page, "flow");
         const cur = getFlow(id);
         if (!cur) throw new Error("This page is no flow.");
-        const saved = saveFlow(id, { ...flow, permissions: cur.permissions });
+        const saved = saveFlow(id, withAskedCommands({ ...flow, permissions: cur.permissions }));
         return { id: saved.pageId, name: saved.name };
       }
       delete flow.permissions;
-      const saved = createFlow(flow, a.parent !== undefined && a.parent !== null ? pageId(a.parent) : null);
+      // (it has none — and says which commands its steps name, so its page offers to grant them)
+      const saved = createFlow(withAskedCommands(flow), a.parent !== undefined && a.parent !== null ? pageId(a.parent) : null);
       return { id: saved.pageId, name: saved.name };
     }
     case "page.read": {

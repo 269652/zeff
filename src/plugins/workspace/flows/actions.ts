@@ -3,6 +3,7 @@ import { lookup as dnsLookup } from "node:dns/promises";
 import { extensionPoint } from "@/lib/plugin-kit/extension-point";
 import type { FieldSpec, FlowPermissions } from "./types";
 import { text } from "./expr";
+import { demand } from "./needs";
 import { rawRowObject, rowObject } from "./rows";
 // The kernel's mail and message actions (mail.thread, row.op, mail.archive …), contributed as Zeff's own.
 import "./mail-actions";
@@ -27,7 +28,12 @@ import "./assistant-actions";
  * was granted), the AI, sending out. A dry run does what only reads and says what the rest would have done. Server only.
  */
 
-export type Need = "web" | "write" | "ai" | "send" | "api";
+/**
+ * What an action can ask of the flow that runs it (needs.ts): a flag the flow holds (ai, send, create, money, todos, hints, assistant),
+ * `api` — a command, granted by its name (permissions.commands) or with every command (api) — or a need with a name of its own, which
+ * the action asks itself with its input (a web address, a database, a store, a sign-in, a driver, a source, a part of the structure …).
+ */
+export type Need = "web" | "write" | "ai" | "send" | "api" | "create" | "money" | "todos" | "hints" | "assistant" | "sync" | "store" | "oauth" | "driver" | "meta" | "pref" | "sql" | "fs";
 
 /** meta.read / meta.run: the operation's permission is one of the flow's (Zeff's structure); a dry run changes nothing. */
 async function runMeta(i: Record<string, unknown>, ctx: ActionCtx, change: boolean): Promise<unknown> {
@@ -72,11 +78,27 @@ export type FlowAction = {
   input: FieldSpec[];
   /** What it gives back, in words (the AI and the Studio's path picker read it). */
   output: string;
+  /**
+   * What it always needs. The flags and `api` are asked before its code runs (runAction — so an action that names them can't forget
+   * to ask); the ones with a name of their own it asks itself. An action that writes names at least one need, here or in mayNeed.
+   */
   needs?: Need[];
+  /** What it needs only for a part of what it does (a draft needs nothing, sending does): it asks when it gets there. */
+  mayNeed?: Need[];
   /** Changes something: a dry run doesn't run it, it says what it would do. */
   writes?: boolean;
   run: (input: Record<string, unknown>, ctx: ActionCtx) => Promise<unknown> | unknown;
 };
+
+/**
+ * An action run for a flow — the one way in (the engine, a capability that wraps one): what it always needs is asked first. A command
+ * granted by its name holds `api` for this one run, so its own code — which asks for `api` as it always did — lets it through.
+ */
+export function runAction(a: FlowAction, input: Record<string, unknown>, ctx: ActionCtx): Promise<unknown> | unknown {
+  demand(a, ctx.perms);
+  const named = !ctx.perms.api && (a.needs ?? []).includes("api");
+  return a.run(input, named ? { ...ctx, perms: { ...ctx.perms, api: true }, may: (need) => (need === "api" ? undefined : ctx.may(need)) } : ctx);
+}
 
 /** Plugins add actions here (their server.ts): name → action. */
 export const flowActionsPoint = extensionPoint<FlowAction[]>("workspace.flowActions");
@@ -667,6 +689,7 @@ const CORE: FlowAction[] = [
     input: [f("text", "text", { required: true }), f("ticket", "text")],
     output: "{ id, ref }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const { callBuiltin } = await import("@/lib/plugins/api");
       return callBuiltin("workspace", "todos.add", { text: text(i.text).slice(0, 500), ...(text(i.ticket) ? { ticket: text(i.ticket) } : {}) });
@@ -680,6 +703,7 @@ const CORE: FlowAction[] = [
     input: [f("name", "text", { required: true }), f("payload", "json")],
     output: "{ sent }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const { fireRoutineEvent } = await import("../routine-triggers");
       const payload = valuesText(i.payload);
@@ -697,6 +721,7 @@ const CORE: FlowAction[] = [
     input: [f("method", "text", { required: true }), f("params", "json")],
     output: "what the method gives back",
     writes: true,
+    mayNeed: ["api"],
     run: async (i, ctx) => {
       const { apiMethods, callBuiltin } = await import("@/lib/plugins/api");
       const m = apiMethods()[text(i.method)];
@@ -713,6 +738,7 @@ const CORE: FlowAction[] = [
     input: [f("plugin", "text", { required: true }), f("name", "text", { required: true }), f("args", "json")],
     output: "what the function returns",
     writes: true,
+    needs: ["meta"],
     run: async (i, ctx) => {
       const plugin = text(i.plugin);
       const name = text(i.name);
@@ -738,6 +764,7 @@ const CORE: FlowAction[] = [
     input: [f("op", "text", { required: true }), f("args", "json")],
     output: "{ id } / { name } …",
     writes: true,
+    needs: ["meta"],
     run: async (i, ctx) => runMeta(i, ctx, true),
   },
   {
@@ -800,6 +827,7 @@ function externalFlowActions(): FlowAction[] {
             input: a.input.map((i) => ({ name: i.name, type: i.type, ...(i.label ? { label: i.label } : {}), ...(i.required ? { required: true } : {}), ...(i.help ? { help: i.help } : {}) })),
             output: a.output,
             ...(a.writes ? { writes: true } : {}),
+            needs: ["meta"],
             run: async (i, ctx) => {
               if (!(ctx.perms.meta ?? []).includes(`call:${p.id}.${a.function}`)) throw new Error(`This flow may not call the function “${p.id}.${a.function}” (the action “${p.id}.${a.name}”) — grant it under the flow's permissions (Zeff's structure: functions it may call).`);
               if (ctx.dryRun && a.writes) return { dryRun: true, action: `${p.id}.${a.name}` };

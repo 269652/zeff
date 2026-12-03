@@ -46,6 +46,7 @@ export const JIRA_FLOW_ACTIONS: FlowAction[] = [
     input: [{ name: "read", type: "json" }, { name: "ok", type: "boolean" }, { name: "message", type: "text" }],
     output: "{ ok, message }",
     writes: true,
+    needs: ["sync"],
     run: async (i, ctx) => {
       if (!(ctx.perms.sync ?? []).includes("jira")) throw new Error("This flow may not keep Jira's tickets — grant “jira” under the flow's permissions (sync).");
       if (ctx.dryRun) return { ok: true, message: "dry run" };
@@ -113,6 +114,7 @@ export const JIRA_FLOW_ACTIONS: FlowAction[] = [
     input: [],
     output: "{ done } — how many tickets were read",
     writes: true,
+    needs: ["api"],
     run: async (_i, ctx) => {
       if (ctx.dryRun) return { dryRun: true, would: "sync" };
       const r = await (await import("@/lib/sync/registry")).syncAndWait("jira");

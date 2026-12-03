@@ -81,7 +81,7 @@ export const MAIL_ACTIONS: FlowAction[] = [
     input: [f("row", "row", { required: true }), f("op", "json", { required: true }), f("mode", "text", { options: ["send", "draft"] })],
     output: "{ href, what }",
     writes: true,
-    needs: ["send"],
+    mayNeed: ["send"],
     run: async (i, ctx) => {
       const mode = i.mode === "send" || i.mode === "draft" ? i.mode : undefined;
       if (mode !== "draft") ctx.may("send");

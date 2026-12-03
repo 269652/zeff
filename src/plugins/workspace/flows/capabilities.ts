@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { dataDir, getSqlite } from "@/db";
-import { flowAction, type ActionCtx, type FlowAction } from "./actions";
+import { flowAction, runAction, type ActionCtx, type FlowAction } from "./actions";
 import { checkExpr, fill } from "./expr";
 import { applyPatch, type NodePatch } from "./patch";
 import { FLOW_NAME, normalizeField, normalizeNodes, walkNodes, type Expr, type FieldSpec, type FlowNode } from "./types";
@@ -424,7 +424,7 @@ async function runUse(use: string, input: Record<string, unknown>, ctx: ActionCt
     // (a kernel operation that no row declares yet: still callable as a wrapper's target)
     const k = flowAction(use);
     if (k && declaredRow(use)?.enabled === false) throw new Error(`The action “${use}” is switched off.`);
-    if (k) return k.run(input, ctx);
+    if (k) return runAction(k, input, ctx);
     throw new Error(`There is no capability “${use}”.`);
   }
   return runCapability(c, input, ctx, run, depth + 1);
@@ -437,7 +437,7 @@ async function runCapability(cap: Capability, input: Record<string, unknown>, ct
   if ("command" in cap.impl) {
     const a = flowAction(cap.impl.command);
     if (!a) throw new Error(`The kernel operation “${cap.impl.command}” is declared but its code is gone.`);
-    return a.run(input, ctx);
+    return runAction(a, input, ctx);
   }
   if ("nodes" in cap.impl) return run(cap as Capability & { impl: { nodes: FlowNode[]; output?: Expr } }, input);
   const args = cap.impl.input ? (fill(cap.impl.input, { input }) as Record<string, unknown>) : input;

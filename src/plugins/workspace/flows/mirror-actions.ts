@@ -183,6 +183,7 @@ export const MIRROR_ACTIONS: FlowAction[] = [
     input: [f("name", "text", { required: true }), f("setup", "json", { required: true }), f("key", "text", { required: true }), f("records", "json", { required: true })],
     output: "{ database, records, created, updated, archived }",
     writes: true,
+    needs: ["store"],
     run: async (i, ctx) => {
       const name = String(i.name ?? "").trim();
       if (!(ctx.perms.store ?? []).includes(name)) throw new Error(`This flow may not keep the mirror “${name}” — grant it under the flow's permissions (store).`);

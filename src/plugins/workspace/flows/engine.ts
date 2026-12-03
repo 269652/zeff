@@ -1,4 +1,5 @@
-import { checkedUrl, type ActionCtx } from "./actions";
+import { checkedUrl, runAction, type ActionCtx } from "./actions";
+import { refusal } from "./needs";
 import { isPackageRef, packagePage } from "../package-refs";
 import { fill, holds, evalExpr, text, type Scope } from "./expr";
 import { runScript } from "./sandbox";
@@ -143,7 +144,7 @@ function actionCtx(ctx: Ctx, logs: string[]): ActionCtx {
       if (!(w === "all" || (Array.isArray(w) && w.some(mine)))) throw new Error(`This flow may not write the database ${dbId} — grant it under the flow's permissions (write).`);
     },
     may: (need) => {
-      if (!ctx.perms[need]) throw new Error(`This flow may not ${need === "ai" ? "use the AI" : need === "send" ? "send anything out" : need === "create" ? "make databases" : "call that plugin method"} — grant it under the flow's permissions (${need}).`);
+      if (!ctx.perms[need]) throw new Error(refusal(need));
     },
     grantWrite: (dbId) => {
       const w = ctx.perms.write;
@@ -323,7 +324,7 @@ async function runNode(n: FlowNode, ctx: Ctx, prefix: string, depth: number, ext
       let attempt = 0;
       for (;;) {
         try {
-          const r = await journaled(ctx, key, async () => def.run(input, actionCtx(ctx, logs)));
+          const r = await journaled(ctx, key, async () => runAction(def, input, actionCtx(ctx, logs)));
           if (!r.replayed) logNode(ctx, n, key, depth, { status: "ok", ms: Date.now() - t0, input, output: r.output, ...(logs.length ? { logs } : {}) });
           return r.output;
         } catch (e) {

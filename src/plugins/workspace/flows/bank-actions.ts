@@ -46,6 +46,7 @@ export const BANK_ACTIONS: FlowAction[] = [
     input: [f("appId", "text", { required: true }), f("privateKey", "text"), f("aspsp", "text"), f("country", "text")],
     output: "{ what }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       (await import("@/lib/bank/sync")).saveBankSettings({ appId: text(i.appId), privateKey: text(i.privateKey) || undefined, aspsp: text(i.aspsp) || "Revolut", country: text(i.country) || "DE" });
       return { what: (await import("@/lib/i18n/server")).t("Saved.") };
@@ -59,6 +60,7 @@ export const BANK_ACTIONS: FlowAction[] = [
     input: [],
     output: "{ href }",
     writes: true,
+    needs: ["api"],
     run: async () => ({ href: (await (await import("@/lib/bank/sync")).startBankAuth(`${await origin()}/api/bank/callback`)).url }),
   },
   {
@@ -86,6 +88,7 @@ export const BANK_ACTIONS: FlowAction[] = [
     input: [],
     output: "{ added, total, what }",
     writes: true,
+    needs: ["api"],
     run: async () => {
       const r = await (await import("@/lib/bank/sync")).syncBank();
       const { t } = await import("@/lib/i18n/server");
@@ -100,6 +103,7 @@ export const BANK_ACTIONS: FlowAction[] = [
     input: [f("csv", "text", { required: true }), f("name", "text")],
     output: "{ added, total, what }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const r = await (await import("@/lib/bank/statements")).importStatement(text(i.csv), text(i.name));
       // The knowledge reads the new months (and your income in them) — synced and compiled in the background.

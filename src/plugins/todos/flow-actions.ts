@@ -220,6 +220,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("status", "text", { required: true, options: ["open", "done", "dismissed"] }), f("early", "boolean")],
     output: "{ ok, confirm?, error? }",
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       if (!ctx.perms.todos) throw new Error("This flow may not change todos — grant it under the flow's permissions (todos).");
       if (ctx.dryRun) return { ok: true };
@@ -235,6 +236,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("flagged", "boolean", { required: true })],
     output: "{}",
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       if (!ctx.perms.todos) throw new Error("This flow may not change todos — grant it under the flow's permissions (todos).");
       if (!ctx.dryRun) (await import("@/lib/todos/store")).setTodoFlagged(Number(i.id), i.flagged === true || i.flagged === "true");
@@ -249,6 +251,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("deferred", "boolean", { required: true })],
     output: "{}",
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       if (!ctx.perms.todos) throw new Error("This flow may not change todos — grant it under the flow's permissions (todos).");
       if (!ctx.dryRun) (await import("@/lib/todos/store")).setTodoDeferred(Number(i.id), i.deferred === true || i.deferred === "true");
@@ -263,6 +266,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("at", "text")],
     output: "{ reminder: string }",
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       if (!ctx.perms.todos) throw new Error("This flow may not change todos — grant it under the flow's permissions (todos).");
       const at = typeof i.at === "string" ? i.at.trim() : "";
@@ -281,6 +285,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("due", "text")],
     output: "{}",
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       if (!ctx.perms.todos) throw new Error("This flow may not change todos — grant it under the flow's permissions (todos).");
       const raw = typeof i.due === "string" ? i.due.trim() : "";
@@ -298,6 +303,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("text", "text", { required: true })],
     output: "{}",
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       if (!ctx.perms.todos) throw new Error("This flow may not change todos — grant it under the flow's permissions (todos).");
       if (!ctx.dryRun) (await import("@/lib/todos/store")).setTodoText(Number(i.id), String(i.text ?? ""));
@@ -312,6 +318,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("text", "text", { required: true })],
     output: "{ ok, message?, error? }",
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       if (!ctx.perms.todos) throw new Error("This flow may not change todos — grant it under the flow's permissions (todos).");
       if (ctx.dryRun) return { ok: true };
@@ -398,6 +405,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("only", "list")],
     output: "{ message }",
     writes: true,
+    needs: ["todos", "api"],
     run: async (i, ctx) => {
       if (!ctx.perms.todos || !ctx.perms.api) throw new Error("This flow may not run a todo's actions — grant it the permissions “todos” and “api”.");
       if (ctx.dryRun) return { message: "" };
@@ -412,6 +420,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("index", "number", { required: true })],
     output: "{ ok, message?, error? }",
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       if (!ctx.perms.todos) throw new Error("This flow may not change todos — grant it under the flow's permissions (todos).");
       if (ctx.dryRun) return { ok: true };
@@ -426,6 +435,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("minutes", "number", { required: true }), f("note", "text")],
     output: "{ id }",
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       if (!ctx.perms.todos) throw new Error("This flow may not change todos — grant it under the flow's permissions (todos).");
       if (ctx.dryRun) return { id: null };
@@ -441,6 +451,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("at", "text", { required: true })],
     output: "{}",
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       if (!ctx.perms.todos) throw new Error("This flow may not change todos — grant it under the flow's permissions (todos).");
       if (!ctx.dryRun) (await import("@/lib/todos/store")).removeTodoUserNote(Number(i.id), String(i.at));
@@ -472,6 +483,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true })],
     output: "{}",
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       if (!ctx.perms.todos) throw new Error("This flow may not change todos — grant it under the flow's permissions (todos).");
       if (ctx.dryRun) return {};
@@ -490,6 +502,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     input: [f("run", "number", { required: true })],
     output: "{ dismissed, kept, claims, message }",
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       if (!ctx.perms.todos) throw new Error("This flow may not change todos — grant it under the flow's permissions (todos).");
       if (ctx.dryRun) return { dismissed: 0, kept: 0, claims: 0 };
@@ -614,6 +627,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     input: [f("stop", "boolean")],
     output: "{ ok, message }",
     writes: true,
+    needs: ["todos", "api"],
     run: async (i, ctx) => {
       if (!ctx.perms.todos || !ctx.perms.api) throw new Error("This flow may not run the briefing — grant it the permissions “todos” and “api”.");
       if (ctx.dryRun) return { ok: true, message: "" };
@@ -631,6 +645,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     input: [f("run", "number", { required: true }), f("ticket", "text", { required: true }), f("idx", "number", { required: true })],
     output: "{ ok, message, error }",
     writes: true,
+    needs: ["todos", "api"],
     run: async (i, ctx) => {
       if (!ctx.perms.todos || !ctx.perms.api) throw new Error("This flow may not change tickets — grant it the permissions “todos” and “api”.");
       if (ctx.dryRun) return { ok: true, message: "", error: "" };
@@ -650,6 +665,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     input: [f("key", "text", { required: true }), f("value", "number", { required: true })],
     output: "{}",
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       if (!ctx.perms.todos) throw new Error("This flow may not change todos — grant it under the flow's permissions (todos).");
       const v = Number(i.value);
@@ -709,6 +725,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     input: [f("day", "text", { required: true })],
     output: "{ ok, message }",
     writes: true,
+    needs: ["todos", "api"],
     run: async (i, ctx) => {
       if (!ctx.perms.todos || !ctx.perms.api) throw new Error("This flow may not write the recap — grant it the permissions “todos” and “api”.");
       if (ctx.dryRun) return { ok: true, message: "" };
@@ -831,6 +848,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("ops", "json"), f("why", "text"), f("mode", "text", { help: "set | gap" }), f("replace", "boolean"), f("reviewedAt", "text")],
     output: "{ changed }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const { getDb, schema } = await import("@/db");
       const { eq } = await import("drizzle-orm");

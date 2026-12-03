@@ -65,6 +65,7 @@ export const KNOW_FLOW_ACTIONS: FlowAction[] = [
     input: [f("scope", "text", { required: true }), f("ref", "text", { required: true }), f("hash", "text", { required: true }), f("value", "json"), f("at", "text")],
     output: "{ ok }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       if (!SCOPE.test(text(i.scope))) throw new Error("scope: lower-case words with dashes.");
       const { memoSet } = await import("@/lib/ai/memo");

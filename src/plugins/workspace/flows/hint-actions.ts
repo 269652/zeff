@@ -18,6 +18,7 @@ export const HINT_ACTIONS: FlowAction[] = [
     input: [f("key", "text", { required: true }), f("page", "text", { required: true }), f("ref", "text"), f("text", "text", { required: true }), f("href", "text"), f("label", "text"), f("days", "number", { default: 14 })],
     output: "{ id, shown } — shown: false when you closed this hint before",
     writes: true,
+    needs: ["hints"],
     run: async (i, ctx) => {
       if (!ctx.perms.hints) throw new Error("This flow may not leave hints on pages — grant it under the flow's permissions (hints).");
       const { putHint } = await import("@/lib/hints");
@@ -32,6 +33,7 @@ export const HINT_ACTIONS: FlowAction[] = [
     input: [f("key", "text", { required: true })],
     output: "{ cleared }",
     writes: true,
+    needs: ["hints"],
     run: async (i, ctx) => {
       if (!ctx.perms.hints) throw new Error("This flow may not leave hints on pages — grant it under the flow's permissions (hints).");
       const { clearHint } = await import("@/lib/hints");

@@ -9,7 +9,8 @@ import { RepairButton } from "@/plugins/workspace/ui/repair-button";
 import { flowRepairRequest } from "@/plugins/workspace/repair-requests";
 import { askWorkspace } from "@/plugins/workspace/ui/chat-client";
 import type { FlowRun } from "@/plugins/workspace/flows/store";
-import { FIELD_TYPES, NODE_KINDS, type FieldSpec, type FlowDef, type FlowNode, type FlowNodeKind, type FlowPermissions, type FlowTrigger } from "@/plugins/workspace/flows/types";
+import { FIELD_TYPES, NODE_KINDS, type FieldSpec, type FlowDef, type FlowNode, type FlowNodeKind, type FlowPermissions, type FlowTrigger } from "@/plugins/workspace/flows/types";
+import { grantRequested, stillAsked } from "@/plugins/workspace/flows/needs";
 import { findNode, insertNode, moveNode, newNode, pathsBefore, removeNode, updateNode, type Slot } from "../tree";
 import { Canvas, KIND_ICON, type NodeRun } from "./Canvas";
 import { Inspector, type CatalogAction } from "./Inspector";
@@ -144,8 +145,10 @@ export function FlowEditor({ pageId, onChanged }: { pageId: number; onChanged: (
     setAdding(null);
   };
 
-  const requested = draft.requested && Object.keys(draft.requested).length ? draft.requested : null;
-  const grant = () => set({ permissions: { ...draft.permissions, ...draft.requested }, requested: undefined });
+  // (what it asks for and doesn't hold: the AI's or the package's wishes, and the commands its steps name)
+  const open = stillAsked(draft.permissions, draft.requested);
+  const requested = Object.keys(open).length ? open : null;
+  const grant = () => set({ permissions: grantRequested(draft.permissions, draft.requested), requested: undefined });
 
   const TABS: [Tab, string][] = [
     ["canvas", t("Canvas")],
@@ -209,7 +212,7 @@ export function FlowEditor({ pageId, onChanged }: { pageId: number; onChanged: (
       {requested && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-sm dark:border-amber-900 dark:bg-amber-950/30">
           <span className="flex-1">
-            {t("The AI asks for")}: <code className="text-xs">{JSON.stringify(requested)}</code>
+            {t("This flow asks for")}: <code className="text-xs">{JSON.stringify(requested)}</code>
           </span>
           <button type="button" className="btn btn-sm btn-primary" onClick={grant}>
             {t("Grant")}
@@ -463,7 +466,23 @@ function Permissions({ value, dbs, onChange }: { value: FlowPermissions; dbs: { 
     const next = on ? [...new Set([...cur, id])] : cur.filter((x) => x !== id);
     onChange({ ...value, write: next.length ? next : undefined });
   };
-  const flag = (k: "ai" | "send" | "api" | "create", label: string, help: string) => (
+  const list = (k: "commands" | "sync" | "store" | "oauth" | "driver", label: string, help: string, placeholder: string) => (
+    <label className="block space-y-1">
+      <span className="text-sm font-medium">{label}</span>
+      <span className="block text-xs text-zinc-500">{help}</span>
+      <input
+        key={(value[k] ?? []).join(",")}
+        className="input font-mono text-xs"
+        placeholder={placeholder}
+        defaultValue={(value[k] ?? []).join(", ")}
+        onBlur={(e) => {
+          const next = [...new Set(e.target.value.split(",").map((x) => x.trim()).filter(Boolean))];
+          onChange({ ...value, [k]: next.length ? next : undefined });
+        }}
+      />
+    </label>
+  );
+  const flag = (k: "ai" | "send" | "api" | "create" | "money" | "todos" | "hints" | "assistant", label: string, help: string) => (
     <label className="flex items-start gap-2 text-sm">
       <input type="checkbox" className="mt-1 accent-indigo-600" checked={!!value[k]} onChange={(e) => onChange({ ...value, [k]: e.target.checked || undefined })} />
       <span>
@@ -483,7 +502,12 @@ function Permissions({ value, dbs, onChange }: { value: FlowPermissions; dbs: { 
         {flag("create", t("Make databases"), t("db.ensure makes a database when it isn't there — and the flow may write what it made."))}
         {flag("ai", t("The AI"), t("AI nodes (pick out fields, answer, sort) — they cost."))}
         {flag("send", t("Sending out"), t("Requests that change something elsewhere (POST, PUT, DELETE), mail, messages."))}
-        {flag("api", t("Every plugin method"), t("Also the methods that aren't marked safe for automations."))}
+        {list("commands", t("Commands of Zeff's apps"), t("What changes something an app keeps — a booking of time, a todo's actions, a code session: each by its name, or a family with .* — separated by commas. A step that names one says so when it is missing."), "time.entry-add, appointments.*")}
+        {flag("api", t("Every command and plugin method"), t("All commands of Zeff's apps at once — and the plugin methods that aren't marked safe for automations."))}
+        {flag("todos", t("Todos"), t("Add todos, mark them done, change their text, date and notes."))}
+        {flag("money", t("Money"), t("Book payments into the ledger, confirm them, say what they settle."))}
+        {flag("hints", t("Hints on pages"), t("Leave a short note on a page of Zeff, with at most one link."))}
+        {flag("assistant", t("The Workspace assistant"), t("Hand a request to the assistant, who makes and changes pages, views and flows with all its tools. What it makes that runs code stays switched off, and the run can be undone as one."))}
         <div className="space-y-1.5 rounded-lg border border-zinc-200 p-2.5 dark:border-zinc-800">
           <h4 className="text-sm font-semibold">{t("Zeff's structure")}</h4>
           <p className="text-xs text-zinc-500">{t("What the meta actions may read or change of how Zeff is built — each kind apart. What a flow makes stays inert: a flow it saves has no permissions, a plugin stays switched off.")}</p>
@@ -518,6 +542,13 @@ function Permissions({ value, dbs, onChange }: { value: FlowPermissions; dbs: { 
               </label>
             );
           })}
+        </div>
+        <div className="space-y-2 rounded-lg border border-zinc-200 p-2.5 dark:border-zinc-800">
+          <h4 className="text-sm font-semibold">{t("What plugins bring")}</h4>
+          {list("store", t("Plugins' stores"), t("The stores it may read and write: plugin.store, separated by commas."), "my-plugin.items")}
+          {list("oauth", t("Sign-ins"), t("The sign-ins it may use — a call to the service as you: plugin.id, separated by commas."), "google-drive-ext.drive")}
+          {list("driver", t("Driver functions"), t("The driver functions it may run (a scraper in the automation browser, a desktop app's reader): their names, separated by commas."), "my-plugin.driver")}
+          {list("sync", t("Sources it reads into Zeff"), t("The sources a sync may keep in Zeff: their names, separated by commas."), "gcalendar")}
         </div>
         <label className="block space-y-1">
           <span className="label mb-0">{t("Most steps per run")}</span>

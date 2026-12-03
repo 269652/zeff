@@ -11,7 +11,7 @@ import { KIND_ICON } from "./Canvas";
  * click puts {{ path }} where the cursor was.
  */
 
-export type CatalogAction = { name: string; group: string; label: string; summary: string; input: FieldSpec[]; output: string; needs?: string[]; writes?: boolean };
+export type CatalogAction = { name: string; group: string; label: string; summary: string; input: FieldSpec[]; output: string; needs?: string[]; mayNeed?: string[]; writes?: boolean };
 
 type Props = {
   node: FlowNode;
@@ -152,7 +152,13 @@ export function Inspector(p: Props) {
               ))}
             </select>
           </Field>
-          {action?.needs?.length ? <p className="rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">{t("Needs the flow's permission: {needs}", { needs: action.needs.join(", ") })}</p> : null}
+          {action?.needs?.length ? (
+            <p className="rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+              {/* (a command is granted by its name — or with every command) */}
+              {t("Needs the flow's permission: {needs}", { needs: action.needs.map((n) => (n === "api" ? `commands: ${action.name}` : n)).join(", ") })}
+            </p>
+          ) : null}
+          {action?.mayNeed?.length ? <p className="rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">{t("For a part of what it does it needs: {needs}", { needs: action.mayNeed.join(", ") })}</p> : null}
           {(action?.input ?? []).map((f) => (
             <Field key={f.name} label={`${f.label || f.name}${f.required ? " *" : ""}`} help={f.help ?? (f.options ? f.options.join(" | ") : undefined)}>
               {f.type === "json" || f.type === "list" ? (

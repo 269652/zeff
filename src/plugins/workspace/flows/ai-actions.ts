@@ -100,6 +100,7 @@ export const AI_ACTIONS: FlowAction[] = [
     input: [f("url", "text", { required: true }), f("model", "text"), f("secretLocal", "boolean")],
     output: "{ what, url, model, secretLocal }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const { saveLocalAiConfig } = await import("@/lib/ai/local/config");
       const { t } = await import("@/lib/i18n/server");

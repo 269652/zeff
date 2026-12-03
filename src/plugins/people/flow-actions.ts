@@ -58,6 +58,7 @@ export const PEOPLE_FLOW_ACTIONS: FlowAction[] = [
     input: [{ name: "items", type: "json", required: true }],
     output: "{ ids: (id | null)[] } in the items' order",
     writes: true,
+    mayNeed: ["api"],
     run: async (i, ctx) => {
       const { contactFor } = await import("./contact");
       const items = (Array.isArray(i.items) ? i.items : []).slice(0, 50) as { name?: unknown; make?: unknown; new?: unknown; kind?: unknown; creditor?: unknown; orPerson?: unknown; notPerson?: unknown }[];

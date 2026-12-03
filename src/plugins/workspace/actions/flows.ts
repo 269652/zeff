@@ -129,12 +129,15 @@ export async function getFlowAction(pageId: number) {
   });
 }
 
+/** A flow as the Studio saves it: with the commands its steps name and it doesn't hold among what it asks for (flows/asks.ts) — its page then offers to grant them. */
+const asking = async (def: unknown) => (def && typeof def === "object" ? (await import("../flows/asks")).withAskedCommands(def as { nodes?: unknown }) : def);
+
 export async function createFlowAction(def: unknown, parentId: number | null = null) {
-  return run(async () => ({ flow: (await import("../flows/store")).createFlow(def, parentId === null ? null : Number(parentId)) }));
+  return run(async () => ({ flow: (await import("../flows/store")).createFlow(await asking(def), parentId === null ? null : Number(parentId)) }));
 }
 
 export async function saveFlowAction(pageId: number, def: unknown) {
-  return run(async () => ({ flow: (await import("../flows/store")).saveFlow(Number(pageId), def) }));
+  return run(async () => ({ flow: (await import("../flows/store")).saveFlow(Number(pageId), await asking(def)) }));
 }
 
 /** A flow's runs, newest first (the run console). */

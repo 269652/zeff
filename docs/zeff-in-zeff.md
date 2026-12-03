@@ -40,6 +40,8 @@ where it stands.
 - **Behind permissions you grant**, asked when the code first needs it, kept, revocable. Writes and structure changes have sets of
   their own, apart from reading.
 - **What code makes is inert until you switch it on**: flows get no permissions, plugins are written switched off, deletions go to the trash.
+  A flow without permissions only reads: every action that changes something names what it needs, and that is asked in one place
+  before its code runs — the commands of Zeff's apps each by their name ([Studio](extensions/studio.md), *Commands are granted by name*).
 - **Everything is tested and documented** before the next stage starts.
 
 ## Tidied up after stage 5

@@ -143,6 +143,7 @@ export const SERVICE_FLOW_ACTIONS: FlowAction[] = [
     input: [f("slot", "text", { required: true }), f("items", "json", { required: true }), f("keep", "list")],
     output: "{ attached }",
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       if (!ctx.perms.todos) throw new Error("This flow may not change todos — grant it under the flow's permissions (todos).");
       const column = TODO_SLOTS[text(i.slot)];

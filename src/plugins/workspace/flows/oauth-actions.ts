@@ -139,6 +139,7 @@ export const OAUTH_ACTIONS: FlowAction[] = [
     input: [f("connection", "text", { required: true })],
     output: "{ ok }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       if (ctx.dryRun) return { dryRun: true };
       (await import("@/lib/ext/oauth")).oauthDisconnect(text(i.connection).trim());

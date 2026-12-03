@@ -127,6 +127,7 @@ export const EXPLORER_FLOW_ACTIONS: FlowAction[] = [
     input: [f("path", "text", { required: true }), f("text", "text", { required: true }), f("mtime", "number", { help: "The file's time when it was opened (0: not checked)." })],
     output: "{ mtime, size, message }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       mayChange(ctx);
       const p = await allowedPath(i.path);
@@ -153,6 +154,7 @@ export const EXPLORER_FLOW_ACTIONS: FlowAction[] = [
     input: [f("parent", "text", { required: true }), f("name", "text", { required: true }), f("kind", "text", { required: true, help: "folder or file" })],
     output: "{ path }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       mayChange(ctx);
       const parent = await allowedPath(i.parent);
@@ -169,6 +171,7 @@ export const EXPLORER_FLOW_ACTIONS: FlowAction[] = [
     input: [f("path", "text", { required: true }), f("reveal", "boolean")],
     output: "{ message }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       mayChange(ctx);
       const p = await allowedPath(i.path);
@@ -186,6 +189,7 @@ export const EXPLORER_FLOW_ACTIONS: FlowAction[] = [
     input: [f("paths", "json", { required: true })],
     output: "{ message, docIds }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       mayChange(ctx);
       if (!isInstalled("documents")) throw new Error(t("The Documents plugin is not installed (Menu → Plugins)."));
@@ -204,6 +208,7 @@ export const EXPLORER_FLOW_ACTIONS: FlowAction[] = [
     input: [f("path", "text", { required: true })],
     output: "{ message }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       mayChange(ctx);
       if (!isInstalled("documents")) throw new Error(t("The Documents plugin is not installed (Menu → Plugins)."));
@@ -224,6 +229,7 @@ export const EXPLORER_FLOW_ACTIONS: FlowAction[] = [
     input: [f("path", "text", { required: true }), f("mode", "text", { help: "auto or confirm (default)" })],
     output: "{ message }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       mayChange(ctx);
       if (!isInstalled("documents")) throw new Error(t("The Documents plugin is not installed (Menu → Plugins)."));
@@ -244,6 +250,7 @@ export const EXPLORER_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "text", { required: true })],
     output: "{ message }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       mayChange(ctx);
       if (!isInstalled("documents")) throw new Error(t("The Documents plugin is not installed (Menu → Plugins)."));
@@ -261,6 +268,7 @@ export const EXPLORER_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "text", { required: true }), f("mode", "text", { required: true })],
     output: "{ message }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       mayChange(ctx);
       if (!isInstalled("documents")) throw new Error(t("The Documents plugin is not installed (Menu → Plugins)."));

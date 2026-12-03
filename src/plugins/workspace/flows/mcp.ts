@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { Helpers } from "../mcp";
+import type { FlowPermissions } from "./types";
 
 /**
  * The flows over the MCP: the AI (the Workspace assistant, an agent, your own client) reads the catalog of actions, writes flows,
@@ -72,8 +73,9 @@ export function registerFlowTools(server: McpServer, h: Helpers): void {
     async () =>
       h.run(async () => {
         const { declaredCatalog } = await import("./declare");
+        const { needsLine } = await import("./needs");
         const actions = declaredCatalog()
-          .map((a) => `- ${a.name} — ${a.summary} Input: ${a.input.map((f) => `${f.name}${f.required ? "*" : ""} (${f.type}${f.options ? `: ${f.options.join("|")}` : ""})`).join(", ") || "none"}. Gives: ${a.output}.${a.needs?.length ? ` Needs: ${a.needs.join(", ")}.` : ""}`)
+          .map((a) => `- ${a.name} — ${a.summary} Input: ${a.input.map((f) => `${f.name}${f.required ? "*" : ""} (${f.type}${f.options ? `: ${f.options.join("|")}` : ""})`).join(", ") || "none"}. Gives: ${a.output}.${needsLine(a) ? ` ${needsLine(a)}` : ""}`)
           .join("\n");
         const { lookupSources } = await import("../lookups");
         const { flowReference } = await import("./reference");
@@ -141,7 +143,9 @@ export function registerFlowTools(server: McpServer, h: Helpers): void {
         const { checkFlow } = await import("./check");
         const cur = v.page ? s.getFlow(v.page) : s.flowByName(v.name);
         // The AI asks; what is granted stays the user's.
-        const def = normalizeFlow({ ...v, permissions: cur?.permissions ?? {}, requested: v.permissions ?? cur?.requested });
+        const { withAskedCommands } = await import("./asks");
+        // (and the commands its steps name: asked for whether the AI wrote them down or not)
+        const def = normalizeFlow(withAskedCommands({ ...v, permissions: cur?.permissions ?? {}, requested: (v.permissions ?? cur?.requested) as FlowPermissions | undefined }));
         const problems = checkFlow(def);
         if (problems.length) return h.fail(`Not saved — ${problems.join(" · ")}`);
         const saved = cur ? s.saveFlow(cur.pageId, def) : s.createFlow(def, v.parent ?? null);

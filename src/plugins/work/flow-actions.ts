@@ -271,6 +271,7 @@ export const WORK_FLOW_ACTIONS: FlowAction[] = [
     input: [f("run", "number", { required: true }), f("do", "text", { required: true }), f("message", "text"), f("title", "text"), f("name", "text")],
     output: "{ message, url }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       mayChange(ctx);
       need();
@@ -350,6 +351,7 @@ export const WORK_FLOW_ACTIONS: FlowAction[] = [
     input: [f("scope", "text", { required: true }), f("field", "text", { required: true }), f("value", "text")],
     output: "{ message }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       mayChange(ctx);
       need();
@@ -387,6 +389,7 @@ export const WORK_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number"), f("part", "text"), f("name", "text"), f("path", "text"), f("gitlabProject", "text"), f("boards", "text"), f("tickets", "text"), f("instructions", "text"), f("delivery", "text")],
     output: "{ message }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       mayChange(ctx);
       need();
@@ -428,6 +431,7 @@ export const WORK_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true })],
     output: "{}",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       mayChange(ctx);
       need();
@@ -444,6 +448,7 @@ export const WORK_FLOW_ACTIONS: FlowAction[] = [
     input: [f("scope", "text", { required: true }), f("token", "text", { required: true }), f("name", "text", { required: true })],
     output: "{ ref, name, size }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       mayChange(ctx);
       need();
@@ -471,6 +476,7 @@ export const WORK_FLOW_ACTIONS: FlowAction[] = [
     input: [f("scope", "text", { required: true }), f("ref", "text")],
     output: "{}",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       mayChange(ctx);
       need();
@@ -520,6 +526,7 @@ export const WORK_FLOW_ACTIONS: FlowAction[] = [
     input: [],
     output: "{ message }",
     writes: true,
+    needs: ["api"],
     run: async (_i, ctx) => {
       mayChange(ctx);
       need();
@@ -578,6 +585,7 @@ export const WORK_FLOW_ACTIONS: FlowAction[] = [
     input: [f("run", "number", { required: true }), f("branch", "text", { required: true })],
     output: "{ message }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       mayChange(ctx);
       need();
@@ -610,6 +618,7 @@ export const WORK_FLOW_ACTIONS: FlowAction[] = [
     input: [],
     output: "{ ended: [id], message }",
     writes: true,
+    needs: ["api"],
     run: async (_i, ctx) => {
       mayChange(ctx);
       need();
@@ -643,6 +652,7 @@ export const WORK_FLOW_ACTIONS: FlowAction[] = [
     input: [f("do", "text", { required: true })],
     output: "{ message }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       mayChange(ctx);
       need();
@@ -663,6 +673,7 @@ export const WORK_FLOW_ACTIONS: FlowAction[] = [
     input: [f("instruction", "text", { required: true }), f("ticket", "text"), f("repoId", "number"), f("provider", "text"), f("repoPath", "text"), f("branch", "text"), f("workspace", "text", { help: "worktree | branch | checkout" }), f("mode", "text"), f("model", "text"), f("effort", "text"), f("elevated", "boolean"), f("attach", "text", { help: "The pending attachments of this scope (new | run:<id>) go with it." })],
     output: "{ runId }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       mayChange(ctx);
       need();
@@ -689,6 +700,7 @@ export const WORK_FLOW_ACTIONS: FlowAction[] = [
     input: [f("run", "number", { required: true }), f("text", "text"), f("attach", "text")],
     output: "{ runId }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       mayChange(ctx);
       need();
@@ -728,6 +740,7 @@ export const WORK_FLOW_ACTIONS: FlowAction[] = [
     ],
     output: "{ out, code }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       mayChange(ctx);
       need();
@@ -778,6 +791,7 @@ export const WORK_FLOW_ACTIONS: FlowAction[] = [
     input: [f("run", "number", { required: true })],
     output: "{}",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       mayChange(ctx);
       need();
@@ -795,6 +809,7 @@ export const WORK_FLOW_ACTIONS: FlowAction[] = [
     input: [f("todo", "number", { required: true }), f("archived", "boolean")],
     output: "{}",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       mayChange(ctx);
       need();
@@ -812,6 +827,7 @@ export const WORK_FLOW_ACTIONS: FlowAction[] = [
     input: [f("todo", "number", { required: true })],
     output: "{ runs }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       mayChange(ctx);
       need();

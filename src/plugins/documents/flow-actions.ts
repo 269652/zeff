@@ -56,6 +56,7 @@ export const DOCUMENTS_FLOW_ACTIONS: FlowAction[] = [
     input: [f("name", "text", { required: true }), f("base64", "text", { required: true }), f("mime", "text"), f("source", "text"), f("key", "text"), f("conv", "text")],
     output: "{ id, ref, name, fresh }",
     writes: true,
+    needs: ["sync"],
     run: async (i, ctx) => {
       if (!ctx.perms.sync?.length) throw new Error("This flow may not keep files — only a sync (permission sync).");
       const data = Buffer.from(text(i.base64), "base64");
@@ -146,6 +147,7 @@ export const DOCUMENTS_FLOW_ACTIONS: FlowAction[] = [
     input: [f("path", "text", { required: true }), f("dir", "text", { required: true }), f("name", "text", { required: true }), f("maxBytes", "number", { default: 50 * 1024 * 1024 })],
     output: "{ sha256, size, file, fresh }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       ctx.may("api");
       const fs = await import("node:fs");
@@ -176,6 +178,7 @@ export const DOCUMENTS_FLOW_ACTIONS: FlowAction[] = [
     input: [f("dir", "text", { required: true }), f("file", "text", { required: true })],
     output: "{ removed }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       const fs = await import("node:fs");
       const target = await inDataDir(i.dir, i.file);
@@ -193,6 +196,7 @@ export const DOCUMENTS_FLOW_ACTIONS: FlowAction[] = [
     input: [f("token", "text", { required: true }), f("dir", "text", { required: true }), f("name", "text", { required: true }), f("maxBytes", "number", { default: 50 * 1024 * 1024 })],
     output: "{ sha256, size, file, name, fresh }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       const fs = await import("node:fs");
       const path = await import("node:path");
@@ -279,6 +283,7 @@ export const DOCUMENTS_FLOW_ACTIONS: FlowAction[] = [
     input: [],
     output: "{ started }",
     writes: true,
+    needs: ["api"],
     run: async (_i, ctx) => {
       const { isInstalled } = await import("@/plugins/state");
       if (ctx.dryRun || !isInstalled("knowledge")) return { started: false };
@@ -297,6 +302,7 @@ export const DOCUMENTS_FLOW_ACTIONS: FlowAction[] = [
     input: [f("ref", "text", { required: true })],
     output: "{ changed }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       const ref = text(i.ref);
       if (!/^[a-z][a-z0-9-]{0,15}:[\w.-]{1,80}$/.test(ref)) throw new Error("ref: a thing's ref (\"doc:12\").");
@@ -323,6 +329,7 @@ export const DOCUMENTS_FLOW_ACTIONS: FlowAction[] = [
     input: [f("todo", "number", { required: true }), f("refs", "list", { required: true }), f("by", "text", { default: "Zeff" })],
     output: "{ ok }",
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       if (!ctx.perms.todos) throw new Error("This flow may not change todos — grant it under the flow's permissions (todos).");
       const refs = list(i.refs).filter((r) => /^[a-z][a-z0-9-]{0,15}:[\w.-]{1,80}$/.test(r)).slice(0, 30);
@@ -361,6 +368,7 @@ export const DOCUMENTS_FLOW_ACTIONS: FlowAction[] = [
     input: [f("dataType", "text", { required: true })],
     output: "{ ok }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       if (text(i.dataType) !== "documents") throw new Error("dataType: documents.");
       if (!ctx.dryRun) (await import("@/plugins/workspace/document-databases")).refreshDocumentDatabases();
@@ -428,6 +436,7 @@ export const DOCUMENTS_FLOW_ACTIONS: FlowAction[] = [
     input: [f("items", "json", { required: true }), f("source", "text", { required: true }), f("prefix", "text", { required: true }), f("actor", "text"), f("runId", "number")],
     output: "{ added, merged, known }",
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       if (!ctx.perms.todos) throw new Error("This flow may not add todos — grant it under the flow's permissions (todos).");
       const items = (Array.isArray(i.items) ? i.items : []) as { text?: string; kind?: string; owner?: string; ticket?: string; due?: string | null; refs?: string[]; repeat?: { freq?: string; until?: string; start?: string } | null; note?: string }[];
@@ -495,6 +504,7 @@ export const DOCUMENTS_FLOW_ACTIONS: FlowAction[] = [
     input: [f("prefix", "text", { required: true }), f("picks", "json", { required: true })],
     output: "{ changed }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       const prefix = text(i.prefix);
       if (!/^[a-z][a-z0-9-]{0,15}:$/.test(prefix)) throw new Error("prefix: a ref's kind with its colon (\"doc:\").");

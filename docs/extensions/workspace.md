@@ -334,8 +334,8 @@ Flows are what [Studio](studio.md) apps do: a sequence of nodes (an action, set,
 try/catch, a JavaScript script in a sandbox, *ask* you a question, *approve*, *wait*, call another flow, return,
 fail). Actions include web requests and page reading, CSS/regex extraction, AI extract / ask / classify, lookups
 (TMDB, books …), lambdas, reading and writing databases, moving a row along its lifecycle, adding a todo and sending a
-signal. A flow has inputs, permissions (which web domains, which databases it may write, whether it may use the AI or
-send anything), triggers (by hand, a schedule, a row event, a form sent, a transition) and keeps a journal of each
+signal. A flow has inputs, permissions (which web domains, which databases it may write, which commands of Zeff's apps
+it may run — each by its name —, whether it may use the AI or send anything), triggers (by hand, a schedule, a row event, a form sent, a transition) and keeps a journal of each
 run, so a run that waits goes on where it stopped. The runs are a queue that survives Zeff stopping: each step done is kept
 at once (its output in the journal, a sign of life), and a run cut off mid-way (Zeff stopped or crashed, the computer slept) is
 taken up again within a minute of a quiet quarter hour — the steps done read from the journal, not done twice; the actions that

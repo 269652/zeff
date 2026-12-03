@@ -1,7 +1,8 @@
 import { getSqlite } from "@/db";
 import { emitChange } from "@/lib/events";
 import { createPage, getPage, inTemplates } from "../store";
-import { normalizeFlow, type FlowDef } from "./types";
+import { normalizeFlow, type FlowDef, type FlowPermissions } from "./types";
+import { grandfathered } from "./needs";
 import { keepPartVersion } from "../part-versions";
 
 /**
@@ -21,7 +22,46 @@ function db() {
   `);
   // (A run's sign of life — each step done keeps it: a run "running" that hasn't moved for long was cut off, and is taken up again.)
   if (!(d.prepare("pragma table_info(ws_flow_runs)").all() as { name: string }[]).some((c) => c.name === "touched_at")) d.exec("alter table ws_flow_runs add column touched_at text");
+  keepWhatWasOpen(d);
   return d;
+}
+
+const keptIn = new Set<string>();
+
+/**
+ * Once per account, when commands came to be granted by name (needs.ts): the flows that are there keep the commands their steps name of
+ * those every flow could run until then — written into their permissions, where you see them and can take them back. What they could
+ * do, they can still do; a flow made afterwards asks. Marked in the database, so it happens once.
+ */
+function keepWhatWasOpen(d: ReturnType<typeof getSqlite>): void {
+  if (keptIn.has(d.name)) return;
+  keptIn.add(d.name);
+  grandfatherFlows(d);
+}
+
+/** (The step itself, without the memory of having looked: the database's mark decides. Returns how many flows got something.) */
+export function grandfatherFlows(d: ReturnType<typeof getSqlite>): number {
+  d.exec("create table if not exists ws_flow_marks (name text primary key, at text not null)");
+  if (d.prepare("select 1 from ws_flow_marks where name = 'commands-by-name'").get()) return 0;
+  let n = 0;
+  const rows = d.prepare("select page_id, def from ws_flows").all() as { page_id: number; def: string }[];
+  d.transaction(() => {
+    for (const r of rows) {
+      let def: Record<string, unknown>;
+      try {
+        def = JSON.parse(r.def) as Record<string, unknown>;
+      } catch {
+        continue;
+      }
+      const perms = (def.permissions && typeof def.permissions === "object" ? def.permissions : {}) as FlowPermissions;
+      const next = grandfathered(perms, def.nodes);
+      if (!next) continue;
+      d.prepare("update ws_flows set def = ? where page_id = ?").run(JSON.stringify({ ...def, permissions: next }), r.page_id);
+      n++;
+    }
+    d.prepare("insert or ignore into ws_flow_marks (name, at) values ('commands-by-name', ?)").run(new Date().toISOString());
+  })();
+  return n;
 }
 
 export type Flow = FlowDef & { pageId: number; lastRunAt: string | null; nextRunAt: string | null };

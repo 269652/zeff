@@ -96,6 +96,7 @@ export const GITLAB_FLOW_ACTIONS: FlowAction[] = [
     input: [{ name: "items", type: "json", required: true }, { name: "ok", type: "boolean" }, { name: "message", type: "text" }],
     output: "{ ok, message }",
     writes: true,
+    needs: ["sync"],
     run: async (i, ctx) => {
       if (!(ctx.perms.sync ?? []).includes("gitlab")) throw new Error("This flow may not keep GitLab's items — grant “gitlab” under the flow's permissions (sync).");
       if (ctx.dryRun) return { ok: true, message: "dry run" };
@@ -121,6 +122,7 @@ export const GITLAB_FLOW_ACTIONS: FlowAction[] = [
     input: [],
     output: "{ done }",
     writes: true,
+    needs: ["api"],
     run: async (_i, ctx) => {
       if (ctx.dryRun) return { dryRun: true, would: "sync" };
       const r = await (await import("@/lib/sync/registry")).syncAndWait("gitlab");

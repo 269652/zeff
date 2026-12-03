@@ -138,6 +138,7 @@ export const GRAPH_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("op", "text", { required: true, help: "confirm | reject | done | reopen" })],
     output: "{ ok }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const op = text(i.op);
       if (!["confirm", "reject", "done", "reopen"].includes(op)) throw new Error("op: confirm, reject, done or reopen.");
@@ -154,6 +155,7 @@ export const GRAPH_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("by", "text"), f("closeRef", "text"), f("quote", "text"), f("href", "text")],
     output: "{ ok }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const { getSqlite } = await import("@/db");
       const { emitChange } = await import("@/lib/events");
@@ -181,6 +183,7 @@ export const GRAPH_FLOW_ACTIONS: FlowAction[] = [
     input: [f("feedback", "json", { required: true })],
     output: "{ recorded }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const { recordFeedback } = await import("@/lib/learning/ledger");
       const fb = (i.feedback && typeof i.feedback === "object" ? i.feedback : {}) as Record<string, unknown>;

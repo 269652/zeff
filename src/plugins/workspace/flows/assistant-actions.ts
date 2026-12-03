@@ -21,7 +21,7 @@ export const ASSISTANT_ACTIONS: FlowAction[] = [
     input: [f("request", "text", { required: true }), f("page", "number", { help: "The page it is about (“this page” to the assistant)" }), f("label", "text", { help: "What the undo history calls it" })],
     output: "{ reply, changed, undo (the number of what it changed — <changes undo=…/> shows it; null: nothing), steps, failed, made: [{ title, kind, href }] }",
     writes: true,
-    needs: ["ai"],
+    needs: ["assistant", "ai"],
     run: async (i, ctx) => {
       if (!ctx.perms.assistant) throw new Error("This flow may not hand requests to the assistant — grant it under the flow's permissions (assistant).");
       // (the assistant is the AI at work: it costs what the AI costs)

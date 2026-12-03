@@ -9,6 +9,7 @@ import { createRoutine, getRoutine, type RoutineConfig, type Step, type Trigger 
 import { addRow, createPage, getPage, rawRows, setCell, setPageProps, tree, updatePage, updateSchema } from "./store";
 import { pageState, setPageState } from "./widget-bridge";
 import { adoptFlow, createFlow, flowByName, getFlow, listFlows } from "./flows/store";
+import { withAskedCommands } from "./flows/asks";
 import { blockFlowName, type BlockDef } from "./blocks";
 import { blocksFolder, getBlock, saveBlock } from "./block-store";
 
@@ -222,7 +223,8 @@ function blocksOf(items: PackageItem[]): PackageBlock[] {
       .map((f) => {
         const { pageId: _p, lastRunAt: _l, nextRunAt: _n, permissions: _perm, parentId: _pp, title: _t, ...d } = f as typeof f & Record<string, unknown>;
         for (const x of [_p, _l, _n, _perm, _pp, _t]) void x;
-        return { ...d, title: f.title, requested: f.requested ?? f.permissions } as Record<string, unknown>;
+        // (what it asks for: what it was granted here — and the commands its steps name, whatever was written down)
+        return { ...d, title: f.title, requested: withAskedCommands({ nodes: f.nodes, requested: f.requested ?? f.permissions }).requested } as Record<string, unknown>;
       });
     out.push({ def: clean as BlockDef, ...(flows.length ? { flows } : {}) });
   }
@@ -286,7 +288,8 @@ export function exportPackage(rootId: number, opts: { name: string; description?
     if (fl) {
       const { pageId: _p, lastRunAt: _l, nextRunAt: _n, permissions: _perm, ...def } = fl;
       void _p, _l, _n, _perm;
-      item.flow = { ...def, requested: fl.requested ?? fl.permissions };
+      // (what it asks for: what it was granted here — and the commands its steps name, whatever was written down)
+      item.flow = { ...def, requested: withAskedCommands({ nodes: fl.nodes, requested: fl.requested ?? fl.permissions }).requested };
     }
     const rt = getRoutine(id);
     if (rt) item.routine = { kind: rt.kind, triggers: mapTriggers(rt.triggers, f), permissions: rt.permissions, steps: mapSteps(rt.steps, f), ...(rt.provider ? { provider: rt.provider } : {}) };
@@ -428,7 +431,7 @@ export function installPackage(rawPkg: WorkspacePackage, parentId: number | null
     // A flow keeps its name when it is free (the widgets call it by it); taken: the package's page stays a plain page — the flow there is used.
     if (i.flow && typeof i.flow === "object") {
       try {
-        adoptFlow(id, { ...i.flow, permissions: {} });
+        adoptFlow(id, withAskedCommands({ ...i.flow, permissions: {} }));
       } catch {
         /* (a flow of that name is there already) */
       }

@@ -112,6 +112,7 @@ export const DATA_ACTIONS: FlowAction[] = [
     input: [f("key", "text", { required: true }), f("date", "text", { required: true }), f("amount", "number", { required: true }), f("label", "text", { required: true }), f("source", "text", { required: true, options: ["bank", "todo", "hand"] }), f("tx", "text"), f("allocate", "json", { help: "[{ ref, amount }]" })],
     output: "{ paymentId }",
     writes: true,
+    needs: ["money"],
     run: async (i, ctx) => {
       if (!ctx.perms.money) throw new Error("This flow may not book money — grant it under the flow's permissions (money).");
       if (ctx.dryRun) return { paymentId: null, dryRun: true };
@@ -130,6 +131,7 @@ export const DATA_ACTIONS: FlowAction[] = [
     input: [f("paymentId", "number", { required: true }), f("tx", "text", { required: true }), f("label", "text", { required: true })],
     output: "{}",
     writes: true,
+    needs: ["money"],
     run: async (i, ctx) => {
       if (!ctx.perms.money) throw new Error("This flow may not book money — grant it under the flow's permissions (money).");
       if (!ctx.dryRun) (await import("@/lib/money/ledger")).confirmByBank(Number(i.paymentId), String(i.tx), String(i.label));
@@ -144,6 +146,7 @@ export const DATA_ACTIONS: FlowAction[] = [
     input: [f("evidence", "json", { required: true })],
     output: "{ settled: string[] }",
     writes: true,
+    needs: ["money"],
     run: async (i, ctx) => {
       if (!ctx.perms.money) throw new Error("This flow may not book money — grant it under the flow's permissions (money).");
       if (ctx.dryRun) return { settled: [] };
@@ -173,6 +176,7 @@ export const DATA_ACTIONS: FlowAction[] = [
     input: [f("text", "text", { required: true }), f("due", "text"), f("ops", "json"), f("ticket", "text", { help: "A ticket key the todo is on (empty: none)." })],
     output: "{ id, ref, merged, message }",
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       if (!ctx.perms.todos) throw new Error("This flow may not add todos — grant it under the flow's permissions (todos).");
       if (ctx.dryRun) return { id: null, ref: "", merged: false };
@@ -196,6 +200,7 @@ export const DATA_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("note", "text", { required: true })],
     output: "{}",
     writes: true,
+    needs: ["todos"],
     run: async (i, ctx) => {
       if (!ctx.perms.todos) throw new Error("This flow may not mark todos done — grant it under the flow's permissions (todos).");
       if (ctx.dryRun) return {};
@@ -385,6 +390,7 @@ export const DATA_ACTIONS: FlowAction[] = [
     input: [f("plugin", "text", { required: true }), f("key", "text", { required: true }), f("value", "json")],
     output: "{ ok }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const plugin = String(i.plugin ?? "").trim();
       const key = String(i.key ?? "").trim();

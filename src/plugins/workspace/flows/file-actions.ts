@@ -46,6 +46,7 @@ export const FILE_ACTIONS: FlowAction[] = [
     input: [f("url", "text", { required: true })],
     output: "{ src } — /api/workspace/files/…",
     writes: true,
+    needs: ["web"],
     run: async (i, ctx) => {
       const url = await ctx.web(String(i.url ?? ""));
       const r = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(30_000) });
@@ -63,6 +64,7 @@ export const FILE_ACTIONS: FlowAction[] = [
     input: [f("page", "number", { required: true })],
     output: "{ kept, failed }",
     writes: true,
+    needs: ["meta"],
     run: async (i, ctx) => {
       if (!(ctx.perms.meta ?? []).includes("pages")) throw new Error("This flow may not change pages — grant “pages” under the flow's permissions (Zeff's structure).");
       const { getPage, updatePage } = await import("../store");

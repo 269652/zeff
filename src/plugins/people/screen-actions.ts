@@ -119,6 +119,7 @@ export const SCREEN_FLOW_ACTIONS: FlowAction[] = [
     ],
     output: "{ message, draft }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       const tool = String(i.tool ?? "");
       if (ctx.dryRun) return { message: "", draft: "" };
@@ -167,6 +168,7 @@ export const SCREEN_FLOW_ACTIONS: FlowAction[] = [
     ],
     output: "{ gone, href, message }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       if (ctx.dryRun) return { gone: false, href: "", message: "" };
       const { personOfRow, personOp } = await import("./blocks");
@@ -231,6 +233,7 @@ export const SCREEN_FLOW_ACTIONS: FlowAction[] = [
     input: [f("ref", "text", { required: true }), f("op", "text", { required: true })],
     output: "{ ok, error? }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       if (ctx.dryRun) return { ok: true };
       const { decideLoopAction } = await import("@/plugins/loops/server-actions");
@@ -282,6 +285,7 @@ export const SCREEN_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "text", { required: true }), f("action", "text", { required: true }), f("payload", "json"), f("config", "json")],
     output: "the widget's data after it, or {}",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       if (ctx.dryRun) return {};
       const w = await widgetOf(String(i.id ?? ""));
@@ -310,6 +314,7 @@ export const SCREEN_FLOW_ACTIONS: FlowAction[] = [
     input: [f("source", "text", { required: true }), f("item", "text", { required: true }), f("action", "text", { required: true })],
     output: "{ message }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       if (ctx.dryRun) return { message: "" };
       const s = await reviewSourceOf(String(i.source ?? ""));

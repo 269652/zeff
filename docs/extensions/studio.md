@@ -154,10 +154,23 @@ The Studio has no settings page of its own. What a flow may do is set per flow u
 
 - **Beta.** The plugin warns: a flow only reaches what you grant it, but check a flow before you let it run on a
   schedule.
-- **Nothing beyond reading unless granted.** Web addresses, writing databases, making databases, the AI, sending out
-  and non-safe plugin methods must each be granted. When the AI (the Workspace assistant, an agent, an MCP client)
-  writes a flow, it can only *request* permissions; you grant them in the Studio. No prompt can give a flow more
-  than you did.
+- **Nothing beyond reading unless granted.** Web addresses, writing databases, making databases, the AI, sending out,
+  the commands of Zeff's apps and non-safe plugin methods must each be granted. When the AI (the Workspace assistant,
+  an agent, an MCP client) writes a flow, it can only *request* permissions; you grant them in the Studio. No prompt
+  can give a flow more than you did.
+- **Commands are granted by name.** What changes something one of Zeff's apps keeps — a booking of time, a todo's
+  actions, the bank's settings, a code session, a signal — is a *command*. A flow runs one only when it was granted by
+  its name (`commands: ["time.entry-add"]`), by its family (`"time.*"`), or with every command (`api`). The commands a
+  flow's steps name are among what it asks for without anybody writing them down: its page says *This flow asks for …*
+  with the button that grants it, and a package lists them before it is installed. A dry run asks nothing — it says
+  what the command would do.
+- **Asked in one place.** Every action that writes names what it needs (`needs` — always; `mayNeed` — for a part of
+  what it does, such as sending but not drafting). What it always needs is asked before its code runs
+  (`flows/actions.ts` `runAction`, `flows/needs.ts`): a flag the flow holds (`ai`, `send`, `create`, `money`, `todos`,
+  `hints`, `assistant`) or `api` for a command. Needs with a name of their own — a web address, a database, a store, a
+  sign-in, a driver — the action asks itself, with its input. `tests/flow-needs.test.ts` fails when an action that
+  writes names nothing. (Until 2026-12 about fifty commands asked nothing at all; the flows that were there then keep
+  the ones their steps name — written into their permissions once, where you see them and can take them back.)
 - **Scripts are sandboxed**: QuickJS compiled to WebAssembly — no network, no files, no timers, no access to Zeff, a
   memory and a time limit (an endless loop is interrupted). Data goes in and out as JSON.
 - **Lambdas** run in their own Node process: they read only their own folder, write nothing, start nothing; their
@@ -308,6 +321,8 @@ The Studio brings no todo actions. Its server actions are listed under Files; th
 ### Tests
 
 - [tests/workspace-flows.test.ts](../../tests/workspace-flows.test.ts) — engine, permissions, nodes, resume
+- [tests/flow-needs.test.ts](../../tests/flow-needs.test.ts) — every writing action names what it needs; commands granted by
+  name, by family or with `api`; what a flow asks for read off its steps; what existing flows keep
 - [tests/workspace-checkins.test.ts](../../tests/workspace-checkins.test.ts) — the check-in automation (ask nodes)
 - [tests/workspace-lambdas.test.ts](../../tests/workspace-lambdas.test.ts) — lambdas: isolation, fetch rules, secrets
 

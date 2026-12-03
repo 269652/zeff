@@ -35,6 +35,7 @@ export const STORE_ACTIONS: FlowAction[] = [
     input: [f("store", "text", { required: true }), f("rows", "json", { required: true }), f("back", "boolean", { help: "Give the rows back as they are now (an id the table gave a new row in them)" })],
     output: "{ written, rows? }",
     writes: true,
+    needs: ["store"],
     run: async (i, ctx) => {
       const store = allowed(i.store, ctx);
       const rows = Array.isArray(i.rows) ? (i.rows as Record<string, unknown>[]) : i.rows && typeof i.rows === "object" ? [i.rows as Record<string, unknown>] : [];
@@ -50,6 +51,7 @@ export const STORE_ACTIONS: FlowAction[] = [
     input: [f("store", "text", { required: true }), f("where", "json", { required: true })],
     output: "{ deleted }",
     writes: true,
+    needs: ["store"],
     run: async (i, ctx) => {
       const store = allowed(i.store, ctx);
       if (ctx.dryRun) return { deleted: 0, dryRun: true };
@@ -76,6 +78,7 @@ export const STORE_ACTIONS: FlowAction[] = [
     input: [f("statements", "json", { required: true })],
     output: "{ changes, lastId }",
     writes: true,
+    needs: ["store"],
     run: async (i, ctx) => {
       const list = (Array.isArray(i.statements) ? i.statements : []) as { sql?: unknown; params?: unknown }[];
       if (ctx.dryRun) return { changes: [], lastId: [], dryRun: list.length };

@@ -21,6 +21,7 @@ export const CONNECTOR_ACTIONS: FlowAction[] = [
     input: [f("from", "text", { help: "Also read this range: its first day, YYYY-MM-DD" }), f("to", "text", { help: "… and the day after its last" }), f("background", "boolean", { help: "By itself: not when the automation Chrome isn't running" }), f("by", "text", { help: "What started it (env.trigger.kind): \"schedule\" counts as by itself" })],
     output: "{ ok, message }",
     writes: true,
+    needs: ["sync"],
     run: async (i, ctx) => {
       if (!(ctx.perms.sync ?? []).includes("gcalendar")) throw new Error("This flow may not read Google Calendar into Zeff — grant “gcalendar” under the flow's permissions (sync).");
       if (ctx.dryRun) return { ok: true, message: "dry run: Google Calendar not read" };
@@ -44,6 +45,7 @@ CONNECTOR_ACTIONS.push({
   input: [f("name", "text", { required: true }), f("event", "json")],
   output: "what the driver returns",
   writes: true,
+  needs: ["driver"],
   run: async (i, ctx) => {
     const name = String(i.name ?? "").trim();
     if (!(ctx.perms.driver ?? []).includes(name)) throw new Error(`This flow may not run the driver “${name}” — grant it under the flow's permissions (driver).`);
@@ -70,6 +72,7 @@ CONNECTOR_ACTIONS.push(
     input: [f("source", "text", { required: true }), f("messages", "json", { required: true })],
     output: "{ added, total, what }",
     writes: true,
+    needs: ["sync"],
     run: async (i, ctx) => {
       const source = String(i.source ?? "").trim();
       if (!(ctx.perms.sync ?? []).includes(source)) throw new Error(`This flow may not keep messages of ${source} — grant “${source}” under the flow's permissions (sync).`);
@@ -111,6 +114,7 @@ CONNECTOR_ACTIONS.push(
     input: [f("service", "text", { required: true }), f("message", "text"), f("ok", "boolean"), f("url", "text"), f("label", "text")],
     output: "{ shown }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       const service = String(i.service ?? "").trim();
       if (!/^[a-z][a-z0-9-]{0,39}$/.test(service)) throw new Error("Which service? (its id)");
@@ -135,6 +139,7 @@ CONNECTOR_ACTIONS.push(
     input: [],
     output: "{ ok }",
     writes: true,
+    needs: ["api"],
     run: async (_i, ctx) => {
       if (ctx.dryRun) return { ok: true };
       await (await import("@/plugins/workspace/pipeline")).runPipelinesAfterSync().catch((e) => console.error("[workspace] the pipelines failed", e));
@@ -156,6 +161,7 @@ extensionPoint<FlowAction[]>("workspace.flowActions").contribute("core:connector
     input: [f("source", "text", { required: true, options: ["whatsapp", "signal", "outlook-mail", "gmail", "imap-mail"] }), f("background", "boolean", { help: "By itself: not when what it reads isn't running" }), f("by", "text", { help: "What started it (env.trigger.kind): \"schedule\" counts as by itself" })],
     output: "{ ok, message }",
     writes: true,
+    needs: ["sync"],
     run: async (i, ctx) => {
       const { CONNECTOR_STEPS, MAIL_PLUGINS, runConnectorSync, runMailConnectorSync } = await import("@/lib/sync/registry");
       const source = String(i.source ?? "").trim() as (typeof CONNECTOR_STEPS)[number];

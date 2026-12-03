@@ -60,6 +60,7 @@ export const CALENDAR_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number"), f("calendarId", "number"), f("title", "text", { required: true }), f("start", "text", { required: true }), f("end", "text", { required: true }), f("allDay", "boolean"), f("location", "text"), f("description", "text"), f("recurrence", "json"), f("occurrence", "text"), f("scope", "text"), f("attendees", "list")],
     output: "{ ok, message }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       need(ctx);
       if (ctx.dryRun) return { ok: true, message: "(dry run)" };
@@ -89,6 +90,7 @@ export const CALENDAR_FLOW_ACTIONS: FlowAction[] = [
     input: [f("calendarId", "number"), f("title", "text", { required: true }), f("allDay", "boolean"), f("location", "text"), f("description", "text"), f("times", "json", { required: true })],
     output: "{ ok, message }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       need(ctx);
       if (ctx.dryRun) return { ok: true, message: "(dry run)" };
@@ -105,6 +107,7 @@ export const CALENDAR_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("occurrence", "text"), f("scope", "text")],
     output: "{ ok, message }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       need(ctx);
       if (ctx.dryRun) return { ok: true, message: "(dry run)" };
@@ -121,6 +124,7 @@ export const CALENDAR_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("response", "text", { required: true })],
     output: "{ ok, message }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       need(ctx);
       if (ctx.dryRun) return { ok: true, message: "(dry run)" };
@@ -135,6 +139,7 @@ export const CALENDAR_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("verdict", "text", { required: true, options: ["accepted", "dismissed"] })],
     output: "{ ok, message }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       need(ctx);
       if (ctx.dryRun) return { ok: true, message: "(dry run)" };
@@ -149,6 +154,7 @@ export const CALENDAR_FLOW_ACTIONS: FlowAction[] = [
     input: [f("todo", "number", { required: true }), f("index", "number", { required: true }), f("title", "text", { required: true })],
     output: "{ ok, message }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       need(ctx);
       if (ctx.dryRun) return { ok: true, message: "(dry run)" };
@@ -163,6 +169,7 @@ export const CALENDAR_FLOW_ACTIONS: FlowAction[] = [
     input: [f("todo", "number", { required: true }), f("index", "number", { required: true }), f("start", "text", { required: true }), f("end", "text", { required: true })],
     output: "{ ok, message }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       need(ctx);
       if (ctx.dryRun) return { ok: true, message: "(dry run)" };
@@ -181,6 +188,7 @@ export const CALENDAR_FLOW_ACTIONS: FlowAction[] = [
     input: [f("op", "text", { required: true, options: ["update", "create", "delete", "todos-days"] }), f("id", "number"), f("name", "text"), f("color", "text"), f("visible", "boolean"), f("busy", "boolean"), f("book", "boolean"), f("todos", "boolean"), f("days", "number")],
     output: "{ ok, message }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       need(ctx);
       if (ctx.dryRun) return { ok: true, message: "(dry run)" };
@@ -201,6 +209,7 @@ export const CALENDAR_FLOW_ACTIONS: FlowAction[] = [
     input: [f("items", "json", { required: true })],
     output: "{ added }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       need(ctx);
       if (ctx.dryRun) return { added: 0 };
@@ -221,6 +230,7 @@ export const CALENDAR_FLOW_ACTIONS: FlowAction[] = [
     input: [f("items", "json", { required: true }), f("source", "text", { required: true })],
     output: "{ dismissed }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       need(ctx);
       if (ctx.dryRun) return { dismissed: 0 };
@@ -244,6 +254,7 @@ export const CALENDAR_FLOW_ACTIONS: FlowAction[] = [
     input: [f("items", "json", { required: true })],
     output: "{ changed }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       need(ctx);
       if (ctx.dryRun) return { changed: 0 };
@@ -266,6 +277,7 @@ export const CALENDAR_FLOW_ACTIONS: FlowAction[] = [
     input: [f("kind", "text", { required: true, options: ["calendar", "mail", "note", "doc"] }), f("picks", "json", { required: true })],
     output: "{ changed }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       need(ctx);
       if (ctx.dryRun) return { changed: 0 };

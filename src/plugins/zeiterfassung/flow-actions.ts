@@ -85,6 +85,7 @@ export const TIME_FLOW_ACTIONS: FlowAction[] = [
     input: [f("kind", "text", { required: true }), f("id", "number", { required: true })],
     output: "{ ok }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       if (text(i.kind) === "project") (await import("@/lib/projects")).deleteProject(Number(i.id));
       else (await import("@/lib/jobs")).deleteJob(Number(i.id));
@@ -99,6 +100,7 @@ export const TIME_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("from", "text"), f("to", "text"), f("hours", "text"), f("fillUp", "boolean"), f("description", "text"), f("type", "text")],
     output: "{ ok, message }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const { t } = await import("@/lib/i18n/server");
       const { formatHours } = await import("@/lib/format");
@@ -127,6 +129,7 @@ export const TIME_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number"), f("number", "text"), f("name", "text"), f("customer", "text"), f("description", "text"), f("defaultTags", "text"), f("active", "boolean"), f("full", "boolean")],
     output: "{ ok, message, id }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const { t } = await import("@/lib/i18n/server");
       const { createJob, updateJob } = await import("@/lib/jobs");
@@ -154,6 +157,7 @@ export const TIME_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number"), f("title", "text"), f("description", "text"), f("customer", "text"), f("jobNumber", "text"), f("startDate", "text"), f("endDate", "text"), f("defaultTags", "text"), f("active", "boolean"), f("full", "boolean")],
     output: "{ ok, message, id }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const { t } = await import("@/lib/i18n/server");
       const { createProject, updateProject } = await import("@/lib/projects");
@@ -195,6 +199,7 @@ export const TIME_FLOW_ACTIONS: FlowAction[] = [
     input: [f("what", "text", { required: true }), f("mon", "text"), f("tue", "text"), f("wed", "text"), f("thu", "text"), f("fri", "text"), f("sat", "text"), f("sun", "text"), f("text", "text"), f("jobNumber", "text"), f("comment", "text"), f("punch", "text"), f("vacation", "text"), f("sick", "text"), f("holiday", "text"), f("other", "text")],
     output: "{ ok, message }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const { t } = await import("@/lib/i18n/server");
       const sch = await import("@/lib/schedule");
@@ -238,6 +243,7 @@ export const TIME_FLOW_ACTIONS: FlowAction[] = [
     input: [f("dates", "text", { required: true })],
     output: "{ ok, message }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const { t } = await import("@/lib/i18n/server");
       const { formatHours } = await import("@/lib/format");
@@ -259,6 +265,7 @@ export const TIME_FLOW_ACTIONS: FlowAction[] = [
     input: [f("dates", "text", { required: true })],
     output: "{ ok, message }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const { t } = await import("@/lib/i18n/server");
       const { formatHours } = await import("@/lib/format");
@@ -277,6 +284,7 @@ export const TIME_FLOW_ACTIONS: FlowAction[] = [
     input: [f("delete", "number"), f("startDate", "text"), f("endDate", "text"), f("type", "text"), f("hours", "text"), f("note", "text"), f("repeatUntil", "text")],
     output: "{ ok, message }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const { t } = await import("@/lib/i18n/server");
       const sch = await import("@/lib/schedule");
@@ -319,6 +327,7 @@ export const TIME_FLOW_ACTIONS: FlowAction[] = [
     input: [f("date", "date", { required: true }), f("state", "text")],
     output: "{ ok, message, created }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const { bookFromState } = await import("./day-data");
       const raw = text(i.state).trim();
@@ -334,6 +343,7 @@ export const TIME_FLOW_ACTIONS: FlowAction[] = [
     input: [f("created", "text", { required: true })],
     output: "{ ok, message }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const { undoFromText } = await import("./day-data");
       return { ok: true, ...(await undoFromText(text(i.created))) };
@@ -360,6 +370,7 @@ export const TIME_FLOW_ACTIONS: FlowAction[] = [
     input: [f("what", "text", { required: true }), f("op", "text", { required: true }), f("index", "number"), f("apply", "boolean"), f("jobNumber", "text"), f("description", "text"), f("type", "text"), f("f1", "text"), f("v1", "text"), f("f2", "text"), f("v2", "text"), f("f3", "text"), f("v3", "text"), f("template", "text"), f("tags", "text"), f("match", "text"), f("group", "boolean"), f("value", "text"), f("label", "text"), f("color", "text"), f("key", "text"), f("name", "text"), f("id", "number"), f("mode", "text")],
     output: "{ ok, message }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const { ruleOp } = await import("./rules-data");
       return { ok: true, ...ruleOp(i) };
@@ -374,6 +385,7 @@ export const TIME_FLOW_ACTIONS: FlowAction[] = [
     input: [f("op", "text", { required: true }), f("id", "number"), f("date", "text"), f("bookOn", "text"), f("hours", "text"), f("description", "text"), f("ticket", "text"), f("type", "text"), f("tags", "text"), f("comment", "text"), f("start", "text"), f("isGroup", "text"), f("spanId", "text"), f("mode", "text"), f("ids", "text"), f("dates", "text"), f("text", "text"), f("state", "text"), f("contextId", "number"), f("ctxKind", "text"), f("ctxTitle", "text"), f("ctxAuthor", "text"), f("ctxBody", "text"), f("ctxLink", "text"), f("ctxLinks", "text"), f("ctxDate", "text"), f("ctxTicket", "text"), f("token", "text"), f("name", "text"), f("mime", "text"), f("fileId", "number"), f("dir", "text"), f("url", "text"), f("ticket", "text")],
     output: "{ ok, message }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const { entryOp } = await import("./entry-ops");
       return { ok: true, ...(await entryOp(i)) };
@@ -388,6 +400,7 @@ export const TIME_FLOW_ACTIONS: FlowAction[] = [
     input: [f("date", "date", { required: true }), f("hours", "text", { required: true }), f("description", "text"), f("bookOn", "text"), f("ticket", "text"), f("type", "text"), f("tags", "text"), f("comment", "text"), f("start", "text"), f("isGroup", "text"), f("separate", "text"), f("reportedBy", "text"), f("ctxKind", "text"), f("ctxTitle", "text"), f("ctxAuthor", "text"), f("ctxBody", "text"), f("ctxLink", "text"), f("ctxDate", "text"), f("ctxTicket", "text")],
     output: "{ ok, message, error, id }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const { errorMessage } = await import("@/lib/errors");
       const { t } = await import("@/lib/i18n/server");
@@ -454,6 +467,7 @@ export const TIME_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("hours", "text", { required: true })],
     output: "{ ok, message, error }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const { errorMessage } = await import("@/lib/errors");
       const { t } = await import("@/lib/i18n/server");
@@ -490,6 +504,7 @@ export const TIME_FLOW_ACTIONS: FlowAction[] = [
     input: [f("plugin", "text", { required: true }), f("op", "text", { required: true }), f("week", "text"), f("month", "text"), f("date", "text"), f("id", "text"), f("key", "text")],
     output: "{ ok, message }",
     writes: true,
+    needs: ["api"],
     run: async (i, ctx) => {
       if (ctx.dryRun) return { ok: true, message: "" };
       const { runSlot, SLOT_RUN_INPUTS } = await import("./time-slots");
@@ -517,6 +532,7 @@ export const TIME_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true })],
     output: "{ ok, error }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const { errorMessage } = await import("@/lib/errors");
       try {
@@ -537,6 +553,7 @@ export const TIME_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("accept", "boolean"), f("hours", "text"), f("description", "text")],
     output: "{ ok, message, error }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const { errorMessage } = await import("@/lib/errors");
       const { t } = await import("@/lib/i18n/server");
@@ -571,6 +588,7 @@ export const TIME_FLOW_ACTIONS: FlowAction[] = [
     input: [f("ticket", "text", { required: true }), f("todoIds", "list"), f("hours", "text"), f("description", "text"), f("skip", "boolean")],
     output: "{ ok, message, error }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const { errorMessage } = await import("@/lib/errors");
       const { t } = await import("@/lib/i18n/server");

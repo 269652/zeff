@@ -34,6 +34,7 @@ export const AI_FLOW_ACTIONS: FlowAction[] = [
     input: [],
     output: "{ derived }",
     writes: true,
+    needs: ["api"],
     run: async () => ({ derived: (await import("./graph")).deriveLinks() }),
   },
   {
@@ -44,6 +45,7 @@ export const AI_FLOW_ACTIONS: FlowAction[] = [
     input: [f("claims", "json"), f("links", "json"), f("marks", "json")],
     output: "{ claims, links }",
     writes: true,
+    needs: ["api"],
     run: async (i) => {
       const { saveExtracted } = await import("./extract");
       return saveExtracted({ claims: (Array.isArray(i.claims) ? i.claims : []) as never[], links: (Array.isArray(i.links) ? i.links : []) as never[], marks: obj(i.marks) as Record<string, string> });
@@ -66,6 +68,7 @@ export const AI_FLOW_ACTIONS: FlowAction[] = [
     input: [f("id", "number", { required: true }), f("answer", "json", { required: true }), f("count", "number")],
     output: "{ summary }",
     writes: true,
+    needs: ["api"],
     run: async (i) => ({ summary: (await import("./compile")).keepCompiled(Number(i.id), obj(i.answer), Number(i.count) || 0) }),
   },
   {
@@ -104,6 +107,7 @@ export const AI_FLOW_ACTIONS: FlowAction[] = [
     input: [f("ids", "list", { required: true }), f("answer", "json", { required: true })],
     output: "{ changed }",
     writes: true,
+    needs: ["api"],
     run: async (i) => ({ changed: (await import("./classify")).applyClassified(nums(i.ids), obj(i.answer) as never) }),
   },
   {
@@ -114,6 +118,7 @@ export const AI_FLOW_ACTIONS: FlowAction[] = [
     input: [],
     output: "{ ok }",
     writes: true,
+    needs: ["api"],
     run: async () => {
       await (await import("./normalize")).maintainPeople();
       return { ok: true };
@@ -139,6 +144,7 @@ export const AI_FLOW_ACTIONS: FlowAction[] = [
     input: [f("answer", "json", { required: true }), f("chatNames", "list"), f("addresses", "list")],
     output: "{ aliases, created, merged, relations }",
     writes: true,
+    needs: ["api"],
     run: async (i) => (await import("./normalize")).applyNormalized(obj(i.answer) as never, { chatNames: (Array.isArray(i.chatNames) ? i.chatNames : []).map(String), addresses: (Array.isArray(i.addresses) ? i.addresses : []).map(String) }),
   },
   {
@@ -149,6 +155,7 @@ export const AI_FLOW_ACTIONS: FlowAction[] = [
     input: [],
     output: "{ ok }",
     writes: true,
+    needs: ["api"],
     run: async () => {
       await (await import("./normalize")).afterExtraction().catch((e) => console.error("[people] after the extraction:", e));
       return { ok: true };
@@ -162,6 +169,7 @@ export const AI_FLOW_ACTIONS: FlowAction[] = [
     input: [],
     output: "{ ok }",
     writes: true,
+    needs: ["api"],
     run: async () => {
       await (await import("./dates")).datesAfterBriefing().catch((e) => console.error("[people] dates after the briefing:", e));
       const { onlyThroughPort } = await import("@/plugins/state");

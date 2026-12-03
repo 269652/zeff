@@ -7,6 +7,7 @@
  */
 
 import { metaOf } from "@/lib/widgets/bridge";
+import { COMMAND_GRANT } from "./needs";
 
 export const FIELD_TYPES = ["text", "number", "boolean", "json", "list", "date", "url", "db", "row"] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
@@ -100,8 +101,13 @@ export type FlowPermissions = {
   ai?: boolean;
   /** May send things out of Zeff (mail, messages). */
   send?: boolean;
-  /** May call plugin methods that aren't marked safe for automations. */
+  /** May run every command of Zeff's apps, and call plugin methods that aren't marked safe for automations. */
   api?: boolean;
+  /**
+   * The commands of Zeff's apps it may run — what changes something they keep (a booking of time, the bank's settings, a code session):
+   * each by its name ("time.entry-add") or a whole family ("time.*"). The fine-grained form of api (needs.ts).
+   */
+  commands?: string[];
   /** The sources it may read into Zeff — a connector's driver ("gcalendar": Google Calendar into Zeff's calendars). */
   sync?: string[];
   /** The plugins' stores it may read and write ("<plugin>.<store>": contributes.stores). */
@@ -308,6 +314,7 @@ function normalizePermissions(raw: unknown): FlowPermissions {
     ...(o.ai === true ? { ai: true } : {}),
     ...(o.send === true ? { send: true } : {}),
     ...(o.api === true ? { api: true } : {}),
+    ...(Array.isArray(o.commands) && o.commands.map(str).some((x) => COMMAND_GRANT.test(x)) ? { commands: [...new Set(o.commands.map(str).filter((x) => COMMAND_GRANT.test(x)))].sort().slice(0, 300) } : {}),
     ...(o.money === true ? { money: true } : {}),
     ...(o.todos === true ? { todos: true } : {}),
     ...(o.hints === true ? { hints: true } : {}),

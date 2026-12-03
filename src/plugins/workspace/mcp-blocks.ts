@@ -7,6 +7,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { blockFlowName, blockSignature, BLOCK_PARAM_TYPES } from "./blocks";
 import { findPage, off, type Helpers } from "./mcp";
+import type { FlowPermissions } from "./flows/types";
 
 const node = z.record(z.string(), z.unknown());
 
@@ -97,6 +98,8 @@ export function registerBlockTools(server: McpServer, h: Helpers): void {
         const fs = await import("./flows/store");
         const { normalizeFlow } = await import("./flows/types");
         const { checkFlow } = await import("./flows/check");
+        // (the commands a flow's steps name are asked for whether the AI wrote them down or not)
+        const { withAskedCommands } = await import("./flows/asks");
         const flows = [];
         for (const raw of rawFlows ?? []) {
           const short = String(raw.name ?? "").trim().toLowerCase().replace(new RegExp(`^${blockFlowName(r.block.name, "").replace(/\./g, "\\.")}`), "");
@@ -105,7 +108,7 @@ export function registerBlockTools(server: McpServer, h: Helpers): void {
           let def;
           try {
             // The AI asks; what is granted stays the user's.
-            def = normalizeFlow({ ...raw, name, permissions: cur?.permissions ?? {}, requested: raw.permissions ?? cur?.requested });
+            def = normalizeFlow(withAskedCommands({ ...raw, name, permissions: cur?.permissions ?? {}, requested: (raw.permissions ?? cur?.requested) as FlowPermissions | undefined }));
           } catch (e) {
             return h.fail(`Not saved — flow “${short}”: ${(e as Error).message}`);
           }
