@@ -20,6 +20,8 @@ export type MailInput = {
   fromEmail: string | null;
   subject: string;
   preview: string;
+  /** Its whole text, where the preview cuts it (the review reads an answer to a case of yours whole). */
+  body?: string;
   receivedAt: string | null;
   unread: boolean;
   /** The list shows attachments on it (Outlook, Gmail). */
@@ -53,6 +55,9 @@ export function updateMailSettings(patch: Partial<MailSettings>): void {
     ...(patch.lastOk !== undefined ? { mailLastOk: patch.lastOk } : {}),
   });
 }
+
+/** How much of a mail's text is kept (beyond the preview's 1000 characters). */
+export const MAIL_BODY_CHARS = 12000;
 
 /** A mail's key: its conversation, and what it says (a new mail in it — another preview — is another row). */
 export const keyOf = (m: MailInput) =>
@@ -95,7 +100,7 @@ export function saveMails(list: MailInput[]): { added: number; total: number } {
       }
       if (known) {
         tx.update(emails)
-          .set({ unread: m.unread, syncedAt: now, ...(m.mirror && m.folder ? { folder: m.folder } : {}), ...attachmentFields(m), ...(m.full ? { preview: m.preview.slice(0, 1000) } : {}), ...(m.group !== undefined ? { isGroup: m.group, toMe: !!m.toMe } : {}) })
+          .set({ unread: m.unread, syncedAt: now, ...(m.mirror && m.folder ? { folder: m.folder } : {}), ...attachmentFields(m), ...(m.full ? { preview: m.preview.slice(0, 1000) } : {}), ...(m.body ? { body: m.body.slice(0, MAIL_BODY_CHARS) } : {}), ...(m.group !== undefined ? { isGroup: m.group, toMe: !!m.toMe } : {}) })
           .where(sql`${emails.key} = ${key}`)
           .run();
         continue;
@@ -109,6 +114,7 @@ export function saveMails(list: MailInput[]): { added: number; total: number } {
           fromEmail: m.fromEmail,
           subject: m.subject.slice(0, 500),
           preview: m.preview.slice(0, 1000),
+          body: m.body ? m.body.slice(0, MAIL_BODY_CHARS) : null,
           receivedAt: m.receivedAt ?? now,
           unread: m.unread,
           syncedAt: now,

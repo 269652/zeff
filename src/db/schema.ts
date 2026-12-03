@@ -344,6 +344,8 @@ export const emails = sqliteTable(
     hasAttachments: integer("has_attachments", { mode: "boolean" }),
     /** How the driver finds the message again to fetch its attachments (Gmail: msg-f:<id>; Outlook: the item id). */
     attachRef: text("attach_ref"),
+    /** The message's whole text, where the preview cuts it and its source reads it (null: the preview is all there is). */
+    body: text("body"),
   },
   (t) => [index("emails_received_idx").on(t.receivedAt), index("emails_conv_idx").on(t.convId)],
 );

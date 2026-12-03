@@ -1,6 +1,7 @@
 import { and, eq, gt, like, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { cleanOps, cleanPlan, dueDay, isTodoKind, todoRef, type TodoOp, type TodoPath, type TodoUserNote } from "./shared";
+import { ME_SENDER } from "@/lib/mail/shared";
 import { sameCase, sameOp, similarText, wordOverlap } from "./similar";
 
 const { todos, todoEvents, workRuns, todoTime, todoLinks, entrySuggestions, calendarEvents } = schema;
@@ -18,6 +19,8 @@ export type MergeCandidate = {
   ticket: string;
   text: string;
   kind?: string;
+  /** Whose turn it is: "me", or "other" (waited for). */
+  owner?: string;
   ops?: unknown[];
   refs?: string[];
   mailRefs?: string[];
@@ -63,9 +66,25 @@ export function infoAt(refs: string[], fallback: string): string {
 const union = (a: string[], b: string[] = [], cap = 40) => [...new Set([...a, ...b])].slice(-cap);
 
 /**
+ * Whether what a repeat brings rests on a message to you that came after what the todo was waiting from (`had`
+ * without what the repeat brings itself - the review may have noted the new message on the todo already).
+ */
+function answerCame(had: string[], brought: string[], created: string): boolean {
+  const since = infoAt(had.filter((r) => !brought.includes(r)), created);
+  return brought
+    .filter((r) => r.startsWith("mail:"))
+    .some((r) => {
+      const m = getDb().select({ at: schema.emails.receivedAt, from: schema.emails.fromName }).from(schema.emails).where(eq(schema.emails.key, r.slice(5))).get();
+      return !!m && m.from !== ME_SENDER && m.at > since;
+    });
+}
+
+/**
  * A todo takes in what a repeat of it brings, and is touched: it counts as new to you again
  * (updated, `merged_at`, un-deferred), and its history gets a "merged" record saying what came
- * and from where. The oldest todo keeps its id, its text, its owner - the repeat only adds. False: it isn't open.
+ * and from where. The oldest todo keeps its id, its text, its owner - the repeat only adds. Two things
+ * replace what it said: newer information about the same case, and the answer a waiting todo waited
+ * for - then it is yours, with the new text and deadline. False: it isn't open.
  */
 export function absorb(survivorId: number, c: MergeCandidate): boolean {
   const db = getDb();
@@ -80,7 +99,8 @@ export function absorb(survivorId: number, c: MergeCandidate): boolean {
   // The newer information about the same case replaces what the older said.
   const survivorAt = infoAt([...parse<string[]>(row.refs, []), ...parse<string[]>(row.mailRefs, [])], row.createdAt);
   const newer = infoAt([...(c.refs ?? []), ...(c.mailRefs ?? [])], c.at ?? now) >= survivorAt;
-  const replaces = newer && !!c.text.trim() && sameCase(c.text, row.text) && c.text.trim() !== row.text.trim();
+  const answered = row.owner === "other" && c.owner === "me" && !!c.text.trim() && answerCame([...parse<string[]>(row.refs, []), ...parse<string[]>(row.mailRefs, [])], [...(c.refs ?? []), ...(c.mailRefs ?? [])], row.createdAt);
+  const replaces = answered || (newer && !!c.text.trim() && sameCase(c.text, row.text) && c.text.trim() !== row.text.trim());
   const newOps = cleanOps(c.ops, ticket);
   const ops: TodoOp[] = replaces && newOps.length ? [] : [...had];
   for (const o of newOps) if (!ops.some((x) => sameOp(x, o))) ops.push(o);
@@ -94,7 +114,7 @@ export function absorb(survivorId: number, c: MergeCandidate): boolean {
   const notes = parse<TodoUserNote[]>(row.userNotes, []);
   for (const n of c.userNotes ?? []) if (!notes.some((x) => x.text === n.text)) notes.push(n);
   const text = c.text.trim();
-  if (replaces) notes.push({ at: now, text: `Replaced by newer information: ${row.text}`.slice(0, 600), by: "Zeff" });
+  if (replaces) notes.push({ at: now, text: `${answered ? "The answer came. It was waiting" : "Replaced by newer information"}: ${row.text}`.slice(0, 600), by: "Zeff" });
   else if (text && wordOverlap(text, row.text) < 0.85 && !notes.some((x) => x.text.includes(text.slice(0, 120)))) notes.push({ at: now, text: `Merged duplicate: ${text}`.slice(0, 600), by: "Zeff" });
   const noDraft = !row.draft?.trim();
   db.update(todos)
@@ -108,6 +128,8 @@ export function absorb(survivorId: number, c: MergeCandidate): boolean {
       userNotes: JSON.stringify(notes),
       // A placeholder kind gives way to a real one; the owner, text and source stay the oldest's.
       ...(row.kind === "other" && isTodoKind(c.kind) && c.kind !== "other" ? { kind: c.kind } : {}),
+      // The answer is there: yours to do now, and no longer taken for done because the waiting is.
+      ...(answered ? { owner: "me" as const, workerDone: null, ...(isTodoKind(c.kind) ? { kind: c.kind } : {}) } : {}),
       ...(noDraft && c.draft?.trim() ? { draft: c.draft.trim().slice(0, 8000), channel: c.channel === "jira" || c.channel === "teams" || c.channel === "gitlab" ? c.channel : row.channel, target: c.target?.trim() || row.target } : {}),
       ...(!row.knowledge && c.knowledge ? { knowledge: c.knowledge } : {}),
       ...(!row.flaggedAt && c.flaggedAt ? { flaggedAt: c.flaggedAt } : {}),
@@ -157,6 +179,7 @@ export function mergeInto(survivorId: number, loserId: number, actor: string | n
     ticket: loser.ticket,
     text: loser.text,
     kind: loser.kind,
+    owner: loser.owner,
     ops: parse<unknown[]>(loser.ops, []),
     refs: parse<string[]>(loser.refs, []),
     mailRefs: parse<string[]>(loser.mailRefs, []),

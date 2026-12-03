@@ -56,6 +56,7 @@ export async function runImapSend(op: Send, o: { conv?: string | null; refs?: st
       fromEmail: null,
       subject: op.subject || "(ohne Betreff)",
       preview: op.body.slice(0, 1000),
+      ...(op.body.length > 1000 ? { body: op.body } : {}),
       receivedAt: new Date().toISOString(),
       unread: false,
       hasAttachments: !!o.attachments?.length,

@@ -133,6 +133,7 @@ function toInput(m: Msg, folder: string, o: { attach: boolean; text?: string }):
     fromEmail: mine ? null : from.email,
     subject: flat(header(m, "subject")),
     preview: full ? o.text!.slice(0, 1000) : flat(unescapeHtml(m.snippet ?? "")),
+    ...(full && o.text!.length > 1000 ? { body: o.text } : {}),
     receivedAt: m.internalDate ? new Date(Number(m.internalDate)).toISOString() : null,
     unread: mine ? false : !!m.labelIds?.includes("UNREAD"),
     ...(full ? { full: true } : {}),
@@ -215,7 +216,7 @@ export async function readGmail(o: { days: number; maxPages?: number; folder?: s
         // Seen in the lists already: its full text, if read now.
         if (input.full) {
           const i = messages.findIndex((x) => x.id === ref);
-          messages[i] = { ...messages[i], preview: input.preview, full: true };
+          messages[i] = { ...messages[i], preview: input.preview, ...(input.body ? { body: input.body } : {}), full: true };
         }
       } else {
         messages.push(input);

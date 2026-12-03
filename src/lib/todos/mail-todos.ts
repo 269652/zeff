@@ -169,9 +169,25 @@ export function notForReview(m: { fromEmail: string | null; subject: string; pre
   return gitlab && /\/-\/(merge_requests|issues)\/\d+/.test(m.preview);
 }
 
-/** A mail as the review's prompt lists it — a must-do one marked. */
-export function mailLine(m: { key: string; receivedAt: string; folder: string; fromName: string | null; fromEmail: string | null; subject: string; preview: string }): string {
-  return `- ${mustDo(m) ? "⚠ PFLICHT " : ""}[mail:${m.key}] ${m.receivedAt.slice(0, 16).replace("T", " ")} (${m.folder}) ${m.fromName ?? m.fromEmail ?? "?"}: „${plain(m.subject, 200)}“ — ${plain(m.preview, 400)}`;
+/** How much of a mail the review reads where it answers a case of yours (else its first 400 characters). */
+const WHOLE_CHARS = 4000;
+/** Where a reply starts quoting the mail before it (Outlook's blocks; ">" lines are left out already). */
+const QUOTED = /\n[ \t]*(?:-{2,} ?(?:Ursprüngliche Nachricht|Original Message) ?-{2,}|(?:Von|From): [^\n]+\n[ \t]*(?:Gesendet|Sent): )/;
+
+/** A mail's own words, whole: what it quotes left out — not of a forwarded one, whose quoted part is what it is about. */
+function ownText(m: { subject: string; preview: string; body?: string | null }): string {
+  const text = (m.body ?? m.preview).replace(/\r\n?/g, "\n");
+  const at = /^\s*(wg|fw|fwd):/i.test(m.subject) ? -1 : text.search(QUOTED);
+  return (at > 40 ? text.slice(0, at) : text).replace(/\n+/g, " ");
+}
+
+/** Told when a mail is there whole, and when a todo waits for the other side. */
+const WHOLE_NOTE = "Antworten in meinen Unterhaltungen stehen mit ihrem ganzen Text da, nicht nur den ersten Zeilen: lies bis zum Ende — Fristen und verlangte Unterlagen stehen oft weiter unten.";
+const WAIT_NOTE = "Steht bei einem offenen Todo „ICH WARTE“, wartet es auf die andere Seite. Ist die Antwort da und verlangt etwas von mir (eine Rückfrage, Unterlagen, eine Ablehnung, auf die ich reagieren muss), nenn das Todo unter updates (done: true) und unter followUps, was ich jetzt tun muss — ein Satz, Verb zuerst, mit der Frist aus der Mail als due.";
+
+/** A mail as the review's prompt lists it — a must-do one marked; `whole`: its whole text, not its first lines. */
+export function mailLine(m: { key: string; receivedAt: string; folder: string; fromName: string | null; fromEmail: string | null; subject: string; preview: string; body?: string | null; convId?: string }, whole = false): string {
+  return `- ${mustDo(m) ? "⚠ PFLICHT " : ""}[mail:${m.key}] ${m.receivedAt.slice(0, 16).replace("T", " ")} (${m.folder}) ${m.fromName ?? m.fromEmail ?? "?"}: „${plain(m.subject, 200)}“ — ${whole ? plain(ownText(m), WHOLE_CHARS) : plain(m.preview, 400)}`;
 }
 
 /**
@@ -222,12 +238,19 @@ export function mailReviewPrompt(v: {
   current?: (typeof emails.$inferSelect)[];
   /** My notes on open todos newer than this (ISO) are shown with them — what I noted since the last review. */
   notesSince?: string;
+  /** Conversations whose mails are listed with their whole text. */
+  whole?: Set<string>;
 }): string {
   const dormant = v.dormant ?? [];
+  const isWhole = (m: { convId?: string }) => !!m.convId && !!v.whole?.has(m.convId);
   return [
     (v.instructions ?? promptText("mail-todos", INSTRUCTIONS)) + (v.mails.some((m) => m.folder === "Signal") ? `
 
-${promptText("mail-signal", SIGNAL_NOTE)}` : "") + extraBlock("mailtodos"),
+${promptText("mail-signal", SIGNAL_NOTE)}` : "") + (v.mails.some(isWhole) ? `
+
+${WHOLE_NOTE}` : "") + (v.open.slice(0, 60).some((t) => t.owner === "other") ? `
+
+${WAIT_NOTE}` : "") + extraBlock("mailtodos"),
     "",
     `Heute ist ${new Date().toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} (${isoDate(new Date())}).`,
     "",
@@ -238,13 +261,13 @@ ${promptText("mail-signal", SIGNAL_NOTE)}` : "") + extraBlock("mailtodos"),
     ...v.open.slice(0, 60).map((t) => {
       const next = t.planned[0]?.steps.map((s) => `„${plain(s.text, 80)}“`).join(" → ");
       const noted = v.notesSince ? newNotes(t, v.notesSince) : [];
-      return `- [${t.id}]${t.ticket ? ` ${t.ticket}` : ""}: ${plain(t.text, 160)}${t.due ? ` (fällig ${t.due})` : ""}${next ? ` — danach geplant: ${next}` : ""}${noted.map((n) => ` — MEINE NEUE NOTIZ (${n.at.slice(0, 16).replace("T", " ")}): „${plain(n.text, 300)}“`).join("")}`;
+      return `- [${t.id}]${t.ticket ? ` ${t.ticket}` : ""}: ${plain(t.text, 160)}${t.due ? ` (fällig ${t.due})` : ""}${t.owner === "other" ? " — ICH WARTE" : ""}${next ? ` — danach geplant: ${next}` : ""}${noted.map((n) => ` — MEINE NEUE NOTIZ (${n.at.slice(0, 16).replace("T", " ")}): „${plain(n.text, 300)}“`).join("")}`;
     }),
     "",
     ...(v.verdicts.dropped.length ? ["# Was ich verworfen habe (letzte 60 Tage)", ...v.verdicts.dropped, ""] : []),
     ...(v.verdicts.done.length ? ["# Was ich erledigt habe (letzte 60 Tage)", ...v.verdicts.done, ""] : []),
     "# Mails",
-    ...(v.mails.length ? v.mails.map(mailLine) : ["(keine neuen)"]),
+    ...(v.mails.length ? v.mails.map((m) => mailLine(m, isWhole(m))) : ["(keine neuen)"]),
     ...(dormant.length
       ? [
           "",
@@ -365,7 +388,9 @@ export function reviewMailsForTodos(runId: number | null = null): Promise<MailTo
     if (!mails.length && !dormant.length && !noted.size) return { ok: true, reviewed: theirs.length, added: 0, batches: 0 };
 
     const ticketLines = tickets.map((k) => `- ${k}${getJiraTicket(k)?.summary ? ` — ${plain(getJiraTicket(k)!.summary, 120)}` : ""}`);
-    const line = mailLine;
+    // Read whole: conversations you wrote in, and those an open todo rests on (an answer's deadline stands further down).
+    const whole = new Set([...mineIn, ...listTodos({ status: "open" }).flatMap((t) => t.refs.filter((r) => r.startsWith("mail:")).map((r) => r.slice(5).replace(/\|[^|]*$/, "")))]);
+    const line = (m: (typeof mails)[number]) => mailLine(m, whole.has(m.convId));
     const limit = promptRoom(BATCH_CHARS);
     const batches: (typeof mails)[] = mails.length ? batchByChars(mails, (m) => line(m).length + 1, limit) : [[]];
 
@@ -393,6 +418,7 @@ export function reviewMailsForTodos(runId: number | null = null): Promise<MailTo
         dormant: batch === batches[0] ? dormant : [],
         current,
         notesSince,
+        whole,
       });
       const answer = await runAi<Answer>(prompt, SCHEMA, { task: "mail-todos", timeoutMs: 10 * 60000, maxBudgetUsd: 1 }).catch((e) => {
         console.error("[mail-todos]", errorMessage(e));

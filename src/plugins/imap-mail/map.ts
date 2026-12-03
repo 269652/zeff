@@ -64,8 +64,8 @@ export const htmlText = (html: string): string =>
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'");
 
-/** A message's text as kept: the quoted part of a reply ("> …" lines) left out, blank runs closed, at most 1000 characters. */
-export function previewOf(p: Pick<ParsedMail, "text" | "html">): string {
+/** A message's text: the quoted part of a reply ("> …" lines) left out, blank runs closed. */
+function textOf(p: Pick<ParsedMail, "text" | "html">): string {
   const raw = p.text?.trim() ? p.text : typeof p.html === "string" ? htmlText(p.html) : "";
   return raw
     .replace(/\r\n?/g, "\n")
@@ -74,9 +74,11 @@ export function previewOf(p: Pick<ParsedMail, "text" | "html">): string {
     .map((l) => l.replace(/[ \t ]+/g, " ").trimEnd())
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
-    .trim()
-    .slice(0, 1000);
+    .trim();
 }
+
+/** What is kept as its preview: at most 1000 characters. */
+export const previewOf = (p: Pick<ParsedMail, "text" | "html">): string => textOf(p).slice(0, 1000);
 
 const iso = (v: Date | string | null | undefined): string | null => {
   const d = v ? new Date(v) : null;
@@ -91,6 +93,7 @@ export function toMailInput(p: ParsedMail, m: ImapMeta): MailInput {
   const address = sender.address?.trim() || null;
   const mine = m.sent || (!!address && !!m.me && address.toLowerCase() === m.me.trim().toLowerCase());
   const flags = new Set([...m.flags].map((f) => f.toLowerCase()));
+  const text = textOf(p);
   return {
     id,
     full: true,
@@ -99,7 +102,8 @@ export function toMailInput(p: ParsedMail, m: ImapMeta): MailInput {
     from: mine ? ME_SENDER : sender.name?.trim() || address || "",
     fromEmail: mine ? null : address,
     subject: p.subject?.trim() || "(ohne Betreff)",
-    preview: previewOf(p),
+    preview: text.slice(0, 1000),
+    ...(text.length > 1000 ? { body: text } : {}),
     receivedAt: iso(p.date) ?? iso(m.internalDate),
     unread: !mine && !flags.has("\\seen"),
     hasAttachments: m.hasAttachments,
