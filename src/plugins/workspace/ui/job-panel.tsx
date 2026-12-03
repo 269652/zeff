@@ -533,7 +533,8 @@ function ReportText({ text }: { text: string }) {
 function TestLinks({ rowId, text }: { rowId: number; text: string }) {
   const t = useT();
   const links = testLinks(text);
-  // Does each page answer now? Asked when shown and every half minute while the tab is looked at.
+  // Does each page answer now? Asked when shown, every 10 seconds while the tab is looked at, and at once when you come back to it —
+  // a server that stopped turns its link red again.
   const [states, setStates] = useState<Record<string, { ok: boolean; status: number | null }>>({});
   const [again, setAgain] = useState(0);
   useEffect(() => {
@@ -541,13 +542,16 @@ function TestLinks({ rowId, text }: { rowId: number; text: string }) {
     const ask = async () => {
       if (document.visibilityState === "hidden") return;
       const r = await checkTestLinksAction(rowId);
-      if (!gone && r.ok) setStates(r.states);
+      // (no answer about them: nothing stays green from before)
+      if (!gone) setStates(r.ok ? r.states : {});
     };
     void ask();
-    const every = setInterval(ask, 30000);
+    const every = setInterval(ask, 10000);
+    document.addEventListener("visibilitychange", ask);
     return () => {
       gone = true;
       clearInterval(every);
+      document.removeEventListener("visibilitychange", ask);
     };
   }, [rowId, text, again]);
   if (!links.length) return null;
@@ -558,11 +562,13 @@ function TestLinks({ rowId, text }: { rowId: number; text: string }) {
       <ul className="space-y-1">
         {links.map((l) => (
           <li key={l.href} className="text-xs [overflow-wrap:anywhere]">
-            <a href={l.href} target="_blank" rel="noreferrer" draggable={false} className="font-medium text-indigo-600 underline decoration-indigo-300 hover:decoration-indigo-600 dark:text-indigo-400" title={l.href}>
-              {l.label} ↗
-            </a>
-            <div className={`text-[11px] font-medium ${!states[l.href] ? "text-zinc-400" : states[l.href].ok ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400"}`} role="status" data-link-state={states[l.href] ? (states[l.href].ok ? "up" : "down") : "checking"}>
-              {!states[l.href] ? t("checking …") : states[l.href].ok ? `✓ ${t("loads")}` : states[l.href].status ? `✕ ${t("answers with error {status}", { status: states[l.href].status! })}` : `✕ ${t("not reachable — is it started?")}`}
+            <div className="flex items-start gap-2">
+              <a href={l.href} target="_blank" rel="noreferrer" draggable={false} className="min-w-0 font-medium text-indigo-600 underline decoration-indigo-300 hover:decoration-indigo-600 dark:text-indigo-400" title={l.href}>
+                {l.label} ↗
+              </a>
+              <div className={`ml-auto shrink-0 text-right text-[11px] font-medium ${!states[l.href] ? "text-zinc-400" : states[l.href].ok ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400"}`} role="status" data-link-state={states[l.href] ? (states[l.href].ok ? "up" : "down") : "checking"}>
+                {!states[l.href] ? t("checking …") : states[l.href].ok ? `✓ ${t("loads")}` : states[l.href].status ? `✕ ${t("answers with error {status}", { status: states[l.href].status! })}` : `✕ ${t("not reachable — is it started?")}`}
+              </div>
             </div>
             {l.note && <div className="text-[11px] text-zinc-500">{l.note}</div>}
           </li>
@@ -598,6 +604,7 @@ function TeamReports({ rowId, team, toReview, activity, waiting }: { rowId: numb
   return (
     <div className="space-y-1" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
       {team.note && <div className="rounded-md bg-amber-50 p-1.5 text-xs text-amber-900 ring-1 ring-amber-300 dark:bg-amber-950/40 dark:text-amber-200 dark:ring-amber-800">⚠ {team.note}</div>}
+      {team.howto && team.reports.some((r) => r.now) && <div className="text-[11px] font-medium text-amber-700 dark:text-amber-400">⏳ {t("Being checked again — the links and test instructions may be outdated until it is done.")}</div>}
       {team.howto && <TestLinks rowId={rowId} text={team.howto} />}
       <ul className="space-y-1">
         {team.reports.map((r) =>

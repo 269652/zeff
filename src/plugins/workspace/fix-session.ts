@@ -11,7 +11,7 @@ import { getPage } from "./store";
 import type { JobDeps } from "./jobs";
 
 export type FixKind = "test-links" | "job-failed";
-export type Fix = { run: number; status: "working" | "done" | "failed"; said: string | null };
+export type Fix = { run: number; status: "working" | "done" | "failed"; said: string | null; queued?: boolean };
 
 /** What is wrong, as the worker is told — null: nothing to fix. */
 const KINDS: Record<FixKind, (rowId: number) => Promise<{ title: string; problem: string[] } | null>> = {
@@ -83,7 +83,7 @@ export async function fixState(rowId: number, kind: FixKind, deps?: JobDeps): Pr
       d.closeTodo(f.todo_id);
     }
   }
-  return { run: f.run_id, status: said !== null ? (live || run?.status === "done" ? "done" : "failed") : live ? "working" : "failed", said };
+  return { run: f.run_id, status: said !== null ? (live || run?.status === "done" ? "done" : "failed") : live ? "working" : "failed", said, ...(said === null && run?.status === "queued" ? { queued: true } : {}) };
 }
 
 export async function startFix(rowId: number, kind: FixKind, deps?: JobDeps): Promise<Fix> {

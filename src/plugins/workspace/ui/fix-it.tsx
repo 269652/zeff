@@ -54,7 +54,7 @@ export function FixIt({ rowId, kind, onCheck }: { rowId: number; kind: FixKind; 
       {working ? (
         <span className="inline-flex items-center gap-1.5 text-indigo-700 dark:text-indigo-400" role="status">
           <span className="zeff-spinner zeff-spinner-sweep inline-block size-2.5 rounded-full border-2 border-current border-t-transparent" aria-hidden />
-          {t("W-{run} is fixing it …", { run: fix.run })}
+          {fix.queued ? t("W-{run} is waiting for a free worker — it hasn't started yet.", { run: fix.run }) : t("W-{run} is fixing it …", { run: fix.run })}
         </span>
       ) : (
         <button type="button" className="btn btn-sm" disabled={busy} aria-busy={busy || undefined} onClick={() => void start()}>
