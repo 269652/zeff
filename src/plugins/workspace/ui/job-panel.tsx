@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import { TodoBlock } from "@/components/todos/TodoBlock";
 import { answerJobAction, answerJobWorkerAction, approvePlanAction, proposeJobDeliveryAction, restartStageAction, replanJobAction, runJobDeliveryAction, setCellAction } from "../actions";
 import type { JobPanel as JobPanelData } from "../jobs";
+import { Markdown } from "@/components/Markdown";
+import { testLinks } from "../test-links";
 import { latestLine } from "../worker-activity";
 import { ActivityList } from "./activity-list";
 import { WS_CHANGED } from "./ChatPanel";
@@ -487,6 +489,66 @@ export function WorkerBadge({ worker }: { worker: { provider: string; model?: st
   );
 }
 
+/**
+ * A report to read and use: its Markdown (links to click), its text to select — the board's card around it isn't dragged while the
+ * mouse is on it —, a command or other code copied by a click, and the whole of it by its button.
+ */
+function ReportText({ text }: { text: string }) {
+  const t = useT();
+  const copy = (value: string) =>
+    void navigator.clipboard.writeText(value).then(
+      () => toast(t("Copied."), { tone: "ok" }),
+      () => toast(t("That didn't work."), { tone: "error" }),
+    );
+  const held = useRef<HTMLElement | null>(null);
+  const drag = (on: boolean, from?: HTMLElement) => {
+    if (!on) held.current = from?.closest<HTMLElement>('[draggable="true"]') ?? null;
+    if (held.current) held.current.draggable = on;
+  };
+  // (closed or gone while the mouse is on it: the card is draggable again)
+  useEffect(() => () => void (held.current && (held.current.draggable = true)), []);
+  return (
+    <div className="mt-1 cursor-text select-text" onPointerEnter={(e) => drag(false, e.currentTarget)} onPointerLeave={() => drag(true)}>
+      <div className="flex justify-end">
+        <button type="button" className="btn btn-sm" onClick={() => copy(text)}>
+          ⧉ {t("Copy")}
+        </button>
+      </div>
+      <div
+        className="max-h-72 overflow-auto [overflow-wrap:anywhere] [&_code]:cursor-copy"
+        onClick={(e) => {
+          const code = (e.target as HTMLElement).closest("code, pre");
+          if (code && !window.getSelection()?.toString()) copy(code.textContent ?? "");
+        }}
+      >
+        <Markdown text={text} className="!text-xs" />
+      </div>
+    </div>
+  );
+}
+
+/** The places to test it, taken from the how-to-test text: each link by its name, with what its line says about it — always in view. */
+function TestLinks({ text }: { text: string }) {
+  const t = useT();
+  const links = testLinks(text);
+  if (!links.length) return null;
+  return (
+    <div className="rounded-md bg-emerald-50 p-1.5 ring-1 ring-emerald-200 dark:bg-emerald-950/30 dark:ring-emerald-900" data-test-links>
+      <div className="mb-1 text-xs font-semibold">🔗 {t("Test it here")}</div>
+      <ul className="space-y-1">
+        {links.map((l) => (
+          <li key={l.href} className="text-xs [overflow-wrap:anywhere]">
+            <a href={l.href} target="_blank" rel="noreferrer" draggable={false} className="font-medium text-indigo-600 underline decoration-indigo-300 hover:decoration-indigo-600 dark:text-indigo-400" title={l.href}>
+              {l.label} ↗
+            </a>
+            {l.note && <div className="text-[11px] text-zinc-500">{l.note}</div>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** A team's reports on the card: each checker's (its verdict; the one at work now), why it came to you as it is, and how you test it yourself. */
 function TeamReports({ team, toReview, activity, waiting }: { team: NonNullable<JobPanelData["team"]>; toReview: boolean; /** What the checker at work does right now, and whether it only waits. */ activity?: JobPanelData["activity"]; waiting?: boolean }) {
   const t = useT();
@@ -502,12 +564,13 @@ function TeamReports({ team, toReview, activity, waiting }: { team: NonNullable<
           <ActivityList steps={steps} />
         </div>
       )}
-      {open === key && (text || !steps?.length) && <div className="mt-1 max-h-72 overflow-auto font-mono text-[11px] whitespace-pre-wrap [overflow-wrap:anywhere]">{text || t("Nothing yet …")}</div>}
+      {open === key && (text || !steps?.length) && <ReportText text={text || t("Nothing yet …")} />}
     </li>
   );
   return (
     <div className="space-y-1" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
       {team.note && <div className="rounded-md bg-amber-50 p-1.5 text-xs text-amber-900 ring-1 ring-amber-300 dark:bg-amber-950/40 dark:text-amber-200 dark:ring-amber-800">⚠ {team.note}</div>}
+      {team.howto && <TestLinks text={team.howto} />}
       <ul className="space-y-1">
         {team.reports.map((r) =>
           item(

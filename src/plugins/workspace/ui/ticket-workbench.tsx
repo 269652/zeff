@@ -1,5 +1,6 @@
 "use client";
 
+import { AcList } from "./ac-list";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fullScreen } from "@/lib/full-screen";
@@ -64,14 +65,7 @@ export function TicketWorkbench({ rowId }: { rowId: number }) {
           <NextStep wb={wb} panel={panel} rowId={rowId} onChanged={() => window.dispatchEvent(new Event(WS_CHANGED))} />
           {wb.criteria.length > 0 && (
             <Box title={`✅ ${t("Acceptance criteria")}`} count={wb.criteria.length}>
-              <ol className="space-y-1 text-sm">
-                {wb.criteria.map((c, i) => (
-                  <li key={i} className="flex gap-2">
-                    <span className="mt-0.5 shrink-0 text-xs font-semibold text-zinc-400">AC{i + 1}</span>
-                    <span className="[overflow-wrap:anywhere]">{c}</span>
-                  </li>
-                ))}
-              </ol>
+              <AcList criteria={wb.criteria} checks={wb.checks} />
             </Box>
           )}
           {wb.description && <Description text={wb.description} />}

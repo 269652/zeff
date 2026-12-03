@@ -1,4 +1,5 @@
 import { getSqlite } from "@/db";
+import { acChecks } from "./ac-checks";
 import { earlierResults } from "./earlier-results";
 import { cellText } from "./model";
 import { getDatabase, getPage } from "./store";
@@ -26,6 +27,8 @@ export type Workbench = {
   stages: WorkStage[];
   description: string | null;
   criteria: string[];
+  /** What the last checker found per criterion (null: not checked), who it was and the run that checked — none yet: null. */
+  checks: { by_name: string; run: number | null; by: ({ ok: boolean; note: string } | null)[] } | null;
   booked: number;
   /** How many time bookings those minutes are. */
   bookings: number;
@@ -113,6 +116,7 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
   // ---- where it stands: its agent board's columns (from Ready to Fertig), the one it is in now
   const jobs = await import("./jobs");
   let stages: WorkStage[] = [];
+  let checked: { name: string; report: string } | null = null;
   let jobInfo: Workbench["job"] = null;
   if (jobRow && jobDb) {
     const state = jobs.stateOf(jobRow.id) ?? "Eingang";
@@ -127,6 +131,9 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
     } catch {
       // none
     }
+    // (the last checker's report counts once its verdict for this round is there)
+    const last = (jobDb.schema.agents?.team ?? []).slice(1).at(-1);
+    if (last && verdicts[last.id]) checked = { name: last.name, report: String(jobRow.props[jobs.reportProp(last.id)] ?? "") };
     const byName = Object.fromEntries((jobDb.schema.agents?.team ?? []).map((a) => [a.name, verdicts[a.id]]));
     stages = names.map((name, i) => ({ name, state: now < 0 ? "next" : i < now ? "done" : i === now ? "now" : "next", ...(byName[name] ? { verdict: byName[name] } : {}), ...(i === now && state === "Rückfrage" ? { asking: true } : {}) }));
   }
@@ -238,6 +245,13 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
   const times = items.filter((x) => x.kind === "time");
   const booked = times.reduce((s, x) => s + (Number(/^(\d+)/.exec(x.title)?.[1]) || 0), 0);
   const description = ticket?.description?.trim() || null;
+  const criteria = description ? acceptanceCriteria(description) : [];
+  let checks: Workbench["checks"] = null;
+  if (checked && criteria.length) {
+    const found = acChecks(checked.report);
+    const run = key ? q<{ id: number }>("select r.id from work_runs r join todos t on t.id = r.todo_id where r.ticket = ? and t.text like ? and r.status = 'done' order by r.id desc limit 1", key, `${checked.name}: %`)[0]?.id : undefined;
+    if (found.size) checks = { by_name: checked.name, run: run ?? null, by: criteria.map((_, i) => found.get(i + 1) ?? null) };
+  }
   return {
     key,
     title: srcRow?.title ?? jobRow?.title ?? "",
@@ -246,7 +260,8 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
     boards,
     stages,
     description,
-    criteria: description ? acceptanceCriteria(description) : [],
+    criteria,
+    checks,
     booked,
     bookings: times.length,
     timeline: items.slice(0, 400),
