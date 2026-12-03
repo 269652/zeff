@@ -36,3 +36,13 @@ test("a dead test link is handed to a code session once, and its report is kept"
   assert.deepEqual(await f.fixState(id, "test-links", deps), { run: first.run, status: "done", said: "Storybook gestartet." });
   await assert.rejects(f.startFix(id, "job-failed", deps), /nothing to fix/);
 });
+
+test("a report from before is marked old while a new round runs or is to come", async () => {
+  const { oldReport } = await import("@/plugins/workspace/jobs");
+  const gates = ["Code Review", "QA"];
+  assert.equal(oldReport("Code Review", gates, "QA"), true);
+  assert.equal(oldReport("QA", gates, "Code Review"), false);
+  assert.equal(oldReport("QA", gates, "QA"), true);
+  assert.equal(oldReport("In Arbeit", gates, "Code Review"), true);
+  assert.equal(oldReport("Zur Prüfung", gates, "QA"), false);
+});

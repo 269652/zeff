@@ -41,6 +41,18 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
   const [note, setNote] = useState("");
   const [noteOpen, setNoteOpen] = useState(false);
   // A permission answered here: hidden at once (the session takes a moment to let go of it — the next look would show it again), the board read again shortly after.
+  // What a worker that isn't at work waits for, said where it says that it waits.
+  const waitsFor = panel.permission
+    ? t("Waiting for your permission: {what}", { what: panel.permission.title.slice(0, 80) })
+    : panel.question
+      ? t("Waiting for your answer to its question")
+      : panel.waiting?.length
+        ? t("Waiting for you: {what}", { what: panel.waiting[0].slice(0, 80) })
+        : panel.said
+          ? t("Waiting for your reply")
+          : panel.worker?.status === "queued"
+            ? t("Waiting for a free worker")
+            : t("Turn finished — Zeff takes the next step by itself");
   const askKey = panel.permission ? `${panel.permission.title}|${panel.permission.detail ?? ""}` : "";
   const [answeredAsk, setAnsweredAsk] = useState<string | null>(null);
   // (once the session has let go of it, the same question asked again later shows again)
@@ -188,7 +200,7 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
         <div className="min-w-0 overflow-hidden rounded-md bg-indigo-50 p-2 text-sm ring-1 ring-indigo-200 dark:bg-indigo-950/40 dark:ring-indigo-900">
           <button type="button" className="flex w-full min-w-0 items-center gap-1 text-left text-xs font-semibold text-indigo-800 dark:text-indigo-300" aria-expanded={showActivity} onClick={() => setShowActivity((v) => !v)}>
             <span aria-hidden>{showActivity ? "▾" : "▸"}</span>
-            <span className="shrink-0">{panel.worker?.busy === false ? `⏸ ${t("Waiting")}` : `⚙ ${panel.state && panel.state !== "In Arbeit" ? `${panel.state} …` : t("Working …")}`}</span>
+            <span className="shrink-0">{panel.worker?.busy === false ? `⏸ ${waitsFor}` : `⚙ ${panel.state && panel.state !== "In Arbeit" ? `${panel.state} …` : t("Working …")}`}</span>
             {panel.activity.length > 0 && <span className="ml-1 min-w-0 truncate font-normal text-indigo-700/80 dark:text-indigo-400/80">{latestLine(panel.activity)}</span>}
           </button>
           {showActivity && (
@@ -372,7 +384,7 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
       )}
 
       {panel.state === "Fehlgeschlagen" && <FixIt rowId={rowId} kind="job-failed" />}
-      {panel.team && <TeamReports rowId={rowId} team={panel.team} toReview={panel.state === "Zur Prüfung"} activity={working ? panel.activity : undefined} waiting={panel.worker?.busy === false} />}
+      {panel.team && <TeamReports rowId={rowId} team={panel.team} toReview={panel.state === "Zur Prüfung"} activity={working ? panel.activity : undefined} waiting={panel.worker?.busy === false ? waitsFor : undefined} />}
       {panel.recheck && (
         <div className="flex flex-wrap items-center gap-1.5" {...stop}>
           <button
@@ -584,7 +596,7 @@ function TestLinks({ rowId, text }: { rowId: number; text: string }) {
 }
 
 /** A team's reports on the card: each checker's (its verdict; the one at work now), why it came to you as it is, and how you test it yourself. */
-function TeamReports({ rowId, team, toReview, activity, waiting }: { rowId: number; team: NonNullable<JobPanelData["team"]>; toReview: boolean; /** What the checker at work does right now, and whether it only waits. */ activity?: JobPanelData["activity"]; waiting?: boolean }) {
+function TeamReports({ rowId, team, toReview, activity, waiting }: { rowId: number; team: NonNullable<JobPanelData["team"]>; toReview: boolean; /** What the checker at work does right now, and whether it only waits. */ activity?: JobPanelData["activity"]; waiting?: string }) {
   const t = useT();
   const [open, setOpen] = useState<string | null>(null);
   const item = (key: string, head: React.ReactNode, text: string, tone: string, steps?: JobPanelData["activity"]) => (
@@ -604,7 +616,7 @@ function TeamReports({ rowId, team, toReview, activity, waiting }: { rowId: numb
   return (
     <div className="space-y-1" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
       {team.note && <div className="rounded-md bg-amber-50 p-1.5 text-xs text-amber-900 ring-1 ring-amber-300 dark:bg-amber-950/40 dark:text-amber-200 dark:ring-amber-800">⚠ {team.note}</div>}
-      {team.howto && team.reports.some((r) => r.now) && <div className="text-[11px] font-medium text-amber-700 dark:text-amber-400">⏳ {t("Being checked again — the links and test instructions may be outdated until it is done.")}</div>}
+      {team.howto && team.reports.some((r) => r.now || r.stale) && <div className="text-[11px] font-medium text-amber-700 dark:text-amber-400">⏳ {t("Being checked again — the links and test instructions may be outdated until it is done.")}</div>}
       {team.howto && <TestLinks rowId={rowId} text={team.howto} />}
       <ul className="space-y-1">
         {team.reports.map((r) =>
@@ -614,15 +626,19 @@ function TeamReports({ rowId, team, toReview, activity, waiting }: { rowId: numb
               <span className="shrink-0">{r.name}</span>
               {r.now && !!activity?.length && <span className="min-w-0 truncate font-normal text-indigo-700/80 dark:text-indigo-400/80">{latestLine(activity)}</span>}
               {r.now ? (
-                <span className="ml-auto shrink-0 font-normal text-zinc-500">{waiting ? `⏸ ${t("Waiting")}` : t("checking …")}</span>
+                <span className="ml-auto shrink-0 font-normal text-zinc-500">{waiting ? `⏸ ${waiting}` : r.stale ? `⏳ ${t("new report being written …")}` : t("checking …")}</span>
+              ) : r.stale ? (
+                <span className="ml-auto shrink-0 font-normal text-zinc-500">{t("outdated — to be checked again")}</span>
               ) : r.verdict === "pass" ? (
                 <span className="ml-auto shrink-0 text-emerald-700 dark:text-emerald-400">✓ {t("approved")}</span>
               ) : r.verdict === "changes" ? (
                 <span className="ml-auto shrink-0 text-rose-700 dark:text-rose-400">✗ {t("changes needed")}</span>
               ) : null}
             </>,
-            r.text,
-            r.now ? "bg-indigo-50 ring-indigo-200 dark:bg-indigo-950/40 dark:ring-indigo-900" : r.verdict === "changes" ? "bg-rose-50 ring-rose-200 dark:bg-rose-950/30 dark:ring-rose-900" : "bg-zinc-50 ring-zinc-200 dark:bg-zinc-900/60 dark:ring-zinc-800",
+            r.stale && r.text ? `> ⏳ ${t("Outdated: this is the report of the previous round.")}
+
+${r.text}` : r.text,
+            r.now ? "bg-indigo-50 ring-indigo-200 dark:bg-indigo-950/40 dark:ring-indigo-900" : r.stale ? "bg-zinc-50 opacity-60 ring-zinc-200 dark:bg-zinc-900/60 dark:ring-zinc-800" : r.verdict === "changes" ? "bg-rose-50 ring-rose-200 dark:bg-rose-950/30 dark:ring-rose-900" : "bg-zinc-50 ring-zinc-200 dark:bg-zinc-900/60 dark:ring-zinc-800",
             r.now ? activity : undefined,
           ),
         )}

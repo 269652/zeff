@@ -239,13 +239,24 @@ export type JobPanel = {
   /** A team at it: what each checker reported (and decided), how you test it yourself, the rounds sent back, why it came to you as it is. */
   /** It is with a checker (in its column, or asking you from there): its name — the card offers to check anew. */
   recheck?: string;
-  team?: { reports: { name: string; text: string; verdict?: "pass" | "changes"; now: boolean }[]; howto?: string; rounds?: number; note?: string };
+  team?: { reports: { name: string; text: string; verdict?: "pass" | "changes"; now: boolean; /** From an earlier round: a new one is being written, or still to come. */ stale?: boolean }[]; howto?: string; rounds?: number; note?: string };
   question?: string;
   ticket?: string;
   todos?: import("@/lib/items/shared").ExtraTodo[];
   links?: JobLinks;
   delivery?: { todoId: number; ref: string; text: string; /** It carries a push / merge (not just any todo of the ticket). */ delivers: boolean; /** Its actions in order (`at`: their place on the todo — the one to run). */ ops: { at: number; type: string; label: string }[]; status: "open" | "done" | "dismissed"; note: string | null };
 };
+
+/**
+ * Whether a checker's report on a card is an earlier round's: the job is at that checker again (or at one before it), or back with
+ * planning or the implementer — every report there is gets written anew.
+ */
+export function oldReport(state: string | null, gates: string[], name: string): boolean {
+  if (!state) return false;
+  if (["Eingang", "Planung", "Plan prüfen", "Ready", "In Arbeit"].includes(state)) return true;
+  const at = gates.indexOf(state);
+  return at >= 0 && gates.indexOf(name) >= at;
+}
 
 const SHOWS_WORK: JobState[] = ["In Arbeit", "Rückfrage", "Zur Prüfung", "Fertig"];
 
@@ -319,7 +330,7 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
       const verdicts = verdictsOf(r.cells[JOB.verdicts]);
       const reports = gates.flatMap((g) => {
         const text = String(r.cells[reportProp(g.id)] ?? "").trim();
-        return text || state === g.name ? [{ name: g.name, text, ...(verdicts[g.id] ? { verdict: verdicts[g.id] } : {}), now: state === g.name }] : [];
+        return text || state === g.name ? [{ name: g.name, text, ...(verdicts[g.id] ? { verdict: verdicts[g.id] } : {}), now: state === g.name, ...(text && oldReport(state, gates.map((x) => x.name), g.name) ? { stale: true } : {}) }] : [];
       });
       const howto = String(r.cells[JOB.howto] ?? "").trim();
       const rounds = Number(r.cells[JOB.rounds]) || 0;
