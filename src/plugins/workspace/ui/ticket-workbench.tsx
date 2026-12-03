@@ -1,6 +1,7 @@
 "use client";
 
 import { AcList } from "./ac-list";
+import { JobChat } from "./job-chat-box";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fullScreen } from "@/lib/full-screen";
@@ -63,6 +64,7 @@ export function TicketWorkbench({ rowId }: { rowId: number }) {
       <div className="grid gap-4 lg:grid-cols-12">
         <div className="min-w-0 space-y-4 lg:col-span-8">
           <NextStep wb={wb} panel={panel} rowId={rowId} onChanged={() => window.dispatchEvent(new Event(WS_CHANGED))} />
+          {wb.job && <JobChat rowId={wb.job.rowId} />}
           {wb.criteria.length > 0 && (
             <Box title={`✅ ${t("Acceptance criteria")}`} count={wb.criteria.length}>
               <AcList criteria={wb.criteria} checks={wb.checks} />

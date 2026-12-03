@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import { TodoBlock } from "@/components/todos/TodoBlock";
-import { answerJobAction, answerJobWorkerAction, approvePlanAction, proposeJobDeliveryAction, restartStageAction, replanJobAction, runJobDeliveryAction, setCellAction } from "../actions";
+import { checkTestLinksAction, answerJobAction, answerJobWorkerAction, approvePlanAction, proposeJobDeliveryAction, restartStageAction, replanJobAction, runJobDeliveryAction, setCellAction } from "../actions";
 import type { JobPanel as JobPanelData } from "../jobs";
 import { Markdown } from "@/components/Markdown";
 import { testLinks } from "../test-links";
@@ -370,7 +370,7 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
         </div>
       )}
 
-      {panel.team && <TeamReports team={panel.team} toReview={panel.state === "Zur Prüfung"} activity={working ? panel.activity : undefined} waiting={panel.worker?.busy === false} />}
+      {panel.team && <TeamReports rowId={rowId} team={panel.team} toReview={panel.state === "Zur Prüfung"} activity={working ? panel.activity : undefined} waiting={panel.worker?.busy === false} />}
       {panel.recheck && (
         <div className="flex flex-wrap items-center gap-1.5" {...stop}>
           <button
@@ -528,9 +528,25 @@ function ReportText({ text }: { text: string }) {
 }
 
 /** The places to test it, taken from the how-to-test text: each link by its name, with what its line says about it — always in view. */
-function TestLinks({ text }: { text: string }) {
+function TestLinks({ rowId, text }: { rowId: number; text: string }) {
   const t = useT();
   const links = testLinks(text);
+  // Does each page answer now? Asked when shown and every half minute while the tab is looked at.
+  const [states, setStates] = useState<Record<string, { ok: boolean; status: number | null }>>({});
+  useEffect(() => {
+    let gone = false;
+    const ask = async () => {
+      if (document.visibilityState === "hidden") return;
+      const r = await checkTestLinksAction(rowId);
+      if (!gone && r.ok) setStates(r.states);
+    };
+    void ask();
+    const every = setInterval(ask, 30000);
+    return () => {
+      gone = true;
+      clearInterval(every);
+    };
+  }, [rowId, text]);
   if (!links.length) return null;
   return (
     <div className="rounded-md bg-emerald-50 p-1.5 ring-1 ring-emerald-200 dark:bg-emerald-950/30 dark:ring-emerald-900" data-test-links>
@@ -541,6 +557,9 @@ function TestLinks({ text }: { text: string }) {
             <a href={l.href} target="_blank" rel="noreferrer" draggable={false} className="font-medium text-indigo-600 underline decoration-indigo-300 hover:decoration-indigo-600 dark:text-indigo-400" title={l.href}>
               {l.label} ↗
             </a>
+            <div className={`text-[11px] font-medium ${!states[l.href] ? "text-zinc-400" : states[l.href].ok ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400"}`} role="status" data-link-state={states[l.href] ? (states[l.href].ok ? "up" : "down") : "checking"}>
+              {!states[l.href] ? t("checking …") : states[l.href].ok ? `✓ ${t("loads")}` : states[l.href].status ? `✕ ${t("answers with error {status}", { status: states[l.href].status! })}` : `✕ ${t("not reachable — is it started?")}`}
+            </div>
             {l.note && <div className="text-[11px] text-zinc-500">{l.note}</div>}
           </li>
         ))}
@@ -550,7 +569,7 @@ function TestLinks({ text }: { text: string }) {
 }
 
 /** A team's reports on the card: each checker's (its verdict; the one at work now), why it came to you as it is, and how you test it yourself. */
-function TeamReports({ team, toReview, activity, waiting }: { team: NonNullable<JobPanelData["team"]>; toReview: boolean; /** What the checker at work does right now, and whether it only waits. */ activity?: JobPanelData["activity"]; waiting?: boolean }) {
+function TeamReports({ rowId, team, toReview, activity, waiting }: { rowId: number; team: NonNullable<JobPanelData["team"]>; toReview: boolean; /** What the checker at work does right now, and whether it only waits. */ activity?: JobPanelData["activity"]; waiting?: boolean }) {
   const t = useT();
   const [open, setOpen] = useState<string | null>(null);
   const item = (key: string, head: React.ReactNode, text: string, tone: string, steps?: JobPanelData["activity"]) => (
@@ -570,7 +589,7 @@ function TeamReports({ team, toReview, activity, waiting }: { team: NonNullable<
   return (
     <div className="space-y-1" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
       {team.note && <div className="rounded-md bg-amber-50 p-1.5 text-xs text-amber-900 ring-1 ring-amber-300 dark:bg-amber-950/40 dark:text-amber-200 dark:ring-amber-800">⚠ {team.note}</div>}
-      {team.howto && <TestLinks text={team.howto} />}
+      {team.howto && <TestLinks rowId={rowId} text={team.howto} />}
       <ul className="space-y-1">
         {team.reports.map((r) =>
           item(

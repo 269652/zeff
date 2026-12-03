@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { skipsChecks } from "./job-chat";
 import { getSqlite } from "@/db";
 import { addEarlierResult, earlierResults, packEarlierResults } from "./earlier-results";
 import { quietly } from "./events";
@@ -490,6 +491,8 @@ export type JobDeps = {
 };
 
 let override: JobDeps | undefined;
+/** The worker system the jobs use (a test's, else the real one). */
+export const jobDeps = async (): Promise<JobDeps> => override ?? (await realDeps());
 /** Tests: the worker system replaced (none: the real one). */
 export function useJobDeps(deps: JobDeps | undefined): void {
   override = deps;
@@ -544,7 +547,7 @@ const runOf = (text: unknown): number | null => {
 };
 
 /** The ticket a job was sent from (its link): the key, and what the source row says — for the worker. */
-async function linkedTicket(rowId: number): Promise<{ key: string; lines: string[] }> {
+export async function linkedTicket(rowId: number): Promise<{ key: string; lines: string[] }> {
   const { linkOf } = await import("./links");
   const { rowKey } = await import("./collections");
   const { docToMarkdown } = await import("./doc");
@@ -627,7 +630,7 @@ async function keepEarlierResult(rowId: number): Promise<void> {
 }
 
 /** A job given to a worker — by your click. Waiting (or failed) jobs only; the job goes "In Arbeit", the worker's ref on it. */
-export async function dispatchJob(rowId: number, deps?: JobDeps, opts: { extra?: string; answering?: boolean; /** A team's checker sent it back (from its column). */ back?: boolean } = {}): Promise<{ run: number; todo: number }> {
+export async function dispatchJob(rowId: number, deps?: JobDeps, opts: { extra?: string; answering?: boolean; /** A team's checker sent it back (from its column). */ back?: boolean; /** Your instruction from the job's chat: taken whatever column it rests in, never planned first. */ chat?: boolean } = {}): Promise<{ run: number; todo: number }> {
   const row = getPage(rowId);
   const db = row?.dbId ? getDatabase(row.dbId) : null;
   if (!row || !db?.schema.jobs) throw new Error("This isn't a job of a jobs database.");
@@ -640,12 +643,12 @@ export async function dispatchJob(rowId: number, deps?: JobDeps, opts: { extra?:
     const state = stateOf(rowId);
     const unplanned = state === "Planung" && !liveRun(row.props[JOB.run], (deps ?? override)?.run ?? (await import("@/lib/work/store")).getRun);
     const sentBack = !!opts.back && (!!gateOf(row.dbId!, state) || state === "Rückfrage");
-    if (state && !STARTABLE.includes(state) && !unplanned && !sentBack && !(opts.answering && state === "Rückfrage")) throw new Error(`The job is “${state}” — only waiting or failed jobs are started.`);
+    if (state && !STARTABLE.includes(state) && !unplanned && !sentBack && !(opts.answering && state === "Rückfrage") && !(opts.chat && !liveRun(row.props[JOB.run], (deps ?? override)?.run ?? (await import("@/lib/work/store")).getRun))) throw new Error(`The job is “${state}” — only waiting or failed jobs are started.`);
     const d = deps ?? (await realDeps());
     await keepEarlierResult(rowId);
     // The planning step: no plan yet — the agent plans first (nothing changed, the plan into the row); with a plan (approved): the work.
     // (a round sent back by a checker is work, never planning — a job from before the planning step has no plan)
-    const planning = !!db.schema.agents?.planning && !String(row.props[JOB.plan] ?? "").trim() && !opts.answering && !opts.back;
+    const planning = !!db.schema.agents?.planning && !String(row.props[JOB.plan] ?? "").trim() && !opts.answering && !opts.back && !opts.chat;
     // (the planning instruction last: a note on the plan above it is about the plan — it never makes the planner implement)
     const team = teamOf(row.dbId!);
     const implementer = team && !planning ? team[0] : null;
@@ -739,7 +742,7 @@ async function stageInstruction(rowId: number, gate: TeamAgent, gates: TeamAgent
     "- Setz im selben Aufruf das Feld „Urteil“ auf genau „FREIGEGEBEN“ (es kann weiter), „ÄNDERUNGEN NÖTIG“ oder „BLOCKIERT“.",
     "- „ÄNDERUNGEN NÖTIG“ nur, wenn der Umsetzer am Code etwas ändern kann. Findest du keinen Fehler, kannst aber nicht zu Ende prüfen (Umgebung geht nicht, Zugang fehlt, Entscheidung oder Antwort anderer steht aus): „BLOCKIERT“ — dann geht die Karte als Rückfrage an den Nutzer. Beginne den Bericht dafür mit dem Abschnitt „### Was ich von dir brauche“. Eine Behauptung aus einem früheren Lauf (etwas sei nicht erreichbar) prüfst du selbst nach, bevor du sie berichtest.",
     ...(last
-      ? [`- Du bist der Letzte vor dem Nutzer: Schreib außerdem ins Feld „Testanleitung“, wie er es lokal selbst testen kann. Beginne mit „## Hier testen“: je Zeile ein Link zu genau der Seite, die er prüfen soll, als „- [sprechender Name](vollständige URL) — was er dort prüft“. Darunter — Befehle zum Starten, die Deeplinks direkt zur Stelle (vollständige URLs als Markdown-Links, aus dem Bericht des Umsetzers übernommen und geprüft), die Schritte je Akzeptanzkriterium (was er sieht, wenn es stimmt), jeden Befehl in Backticks, und ist die Änderung auch in der Anwendung selbst zu sehen (etwa TYPO3: Backend und Seite), die Links dorthin samt dem, was dafür vorher nötig ist (Branch auschecken, Setup, Testdatensatz) — oder warum es sie nicht gibt, Testdaten und Zugänge (nur wo sie liegen, nie Passwörter).`]
+      ? [`- Du bist der Letzte vor dem Nutzer: Schreib außerdem ins Feld „Testanleitung“, wie er es lokal selbst testen kann. Beginne mit „## Hier testen“: je Zeile ein Link zu genau der Seite, die er prüfen soll, als „- [sprechender Name](vollständige URL) — was er dort prüft“. Darunter — Befehle zum Starten, die Deeplinks direkt zur Stelle (vollständige URLs als Markdown-Links, aus dem Bericht des Umsetzers übernommen und geprüft), die Schritte je Akzeptanzkriterium (was er sieht, wenn es stimmt), jeden Befehl in Backticks, und ist die Änderung auch in der Anwendung selbst zu sehen (etwa TYPO3: Backend und Seite), die Links dorthin samt dem, was dafür vorher nötig ist (Branch auschecken, Setup, Testdatensatz) — oder warum es sie nicht gibt. Bei Inhalten (CMS wie TYPO3): leg lokal eine Testseite mit dem Element und Beispielinhalt an (oder nimm die vorhandene) und verlinke die Seite selbst und den Datensatz im Backend, nicht nur Storybook, Testdaten und Zugänge (nur wo sie liegen, nie Passwörter).`]
       : []),
     "- Den Status der Zeile änderst du nicht — Zeff bringt die Karte weiter, wenn du fertig bist.",
     "- Prüfst du Akzeptanzkriterien: Schreib direkt nach der Prüfung jedes einzelnen eine eigene kurze Zeile in deine Antwort, „AC<n> ✅ wie geprüft“ oder „AC<n> ❌ was fehlt“ (n in der Reihenfolge des Tickets), und führ sie im Bericht unter „## Akzeptanzkriterien“ als „n. ✅/❌ …“. Zeff hakt sie danach ab und verlinkt die Zeile im Log.",
@@ -1096,7 +1099,15 @@ export async function settleJobs(deps?: JobDeps): Promise<number> {
         if (!has && text) setCell(r.id, JOB.result, text);
         // A team: its first checker takes it now (its column starts it — afterJobChange); the delivery waits until all approved.
         const firstGate = gatesOf(dbId)[0];
-        if (firstGate) {
+        // (an instruction from the chat with the checks left out: straight back to you — and said so, the old verdicts gone)
+        const unchecked = !!firstGate && skipsChecks(r.id, runId!);
+        if (unchecked) {
+          setCell(r.id, JOB.implRun, `W-${runId}`);
+          setCell(r.id, JOB.stage, null);
+          setCell(r.id, JOB.verdicts, null);
+          setCell(r.id, JOB.verdict, "⚠ Changed from the chat — not checked by Code Review or QA");
+        }
+        if (firstGate && !unchecked) {
           setCell(r.id, JOB.implRun, `W-${runId}`);
           setState(r.id, firstGate.name);
           jobLog(r.id, `→ ${firstGate.name} (worker W-${runId} implemented)`);

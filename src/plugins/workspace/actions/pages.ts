@@ -57,6 +57,29 @@ export async function proposeJobDeliveryAction(rowId: number) {
   });
 }
 
+/** A message in a job's chat: a question, or an instruction for its worker (job-chat.ts). */
+export async function sendJobChatAction(rowId: number, v: { text: string; mode: "ask" | "work"; skip?: boolean }) {
+  return run(async () => {
+    await (await import("../job-chat")).sendJobChat(Number(rowId), { text: String(v?.text ?? ""), mode: v?.mode === "work" ? "work" : "ask", skip: !!v?.skip });
+    return {};
+  });
+}
+
+export async function jobChatAction(rowId: number) {
+  return run(async () => ({ chat: await (await import("../job-chat")).jobChat(Number(rowId)) }));
+}
+
+/** Whether the pages a job's how-to-test text links to answer now — only those links are asked for. */
+export async function checkTestLinksAction(rowId: number) {
+  return run(async () => {
+    const jobs = await import("../jobs");
+    const { testLinks } = await import("../test-links");
+    const { checkLink } = await import("../link-check");
+    const links = testLinks(String(store.getPage(Number(rowId))?.props[jobs.JOB.howto] ?? "")).slice(0, 12);
+    return { states: Object.fromEntries(await Promise.all(links.map(async (l) => [l.href, await checkLink(l.href)] as const))) };
+  });
+}
+
 /** The delivery proposed under a job, run now: push the branch, open the merge request (the todo's actions). */
 export async function runJobDeliveryAction(rowId: number, only?: number[]) {
   return run(async () => {

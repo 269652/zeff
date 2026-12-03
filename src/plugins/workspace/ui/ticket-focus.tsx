@@ -8,6 +8,7 @@ import { toast } from "@/components/Toaster";
 import { bookTicketTimeAction, saveTicketFocusAction, ticketFocusAction } from "../actions";
 import type { Workbench } from "../ticket-workbench";
 import { AcList } from "./ac-list";
+import { JobChat } from "./job-chat-box";
 import { WS_CHANGED } from "./ChatPanel";
 import { NextStep, StageRail, Timeline, useWorkbench } from "./ticket-workbench";
 
@@ -172,6 +173,7 @@ export function TicketFocus({ rowId, back }: { rowId: number; back: string }) {
       <div className="mt-6 grid gap-6 lg:grid-cols-12">
         <main className="min-w-0 space-y-6 lg:col-span-8">
           <NextStep wb={wb} panel={panel} rowId={rowId} onChanged={() => window.dispatchEvent(new Event(WS_CHANGED))} />
+          {wb.job && <JobChat rowId={wb.job.rowId} />}
           {wb.criteria.length > 0 && <Criteria criteria={wb.criteria} checks={wb.checks} />}
           {wb.description && <Section title={`📄 ${t("Description")}`}>
             <div className="max-w-prose text-[15px] leading-relaxed whitespace-pre-wrap text-zinc-800 [overflow-wrap:anywhere] dark:text-zinc-200">{wb.description}</div>
