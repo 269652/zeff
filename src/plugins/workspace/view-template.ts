@@ -24,6 +24,7 @@ import { ANY_TAG_ATTRS, cardScope, CARD_TAGS, checkAttr, FILTERS as CARD_FILTERS
 import { noLabels, TITLE, type Labels, type Property, type Row } from "./model";
 import { localDay } from "@/lib/dates";
 import { blockFlowName, blockSignature, paramValue, type BlockDef } from "./blocks";
+import { tagsSection } from "./view-reference";
 
 export type { VNode, TplError };
 
@@ -91,7 +92,7 @@ export const VIEW_TAGS: Record<string, TagDef> = {
   // inline=true: the list of entries drawn where it stands (a menu at the top of a page's own side column), not beside the view.
   nav: T({ title: "text", inline: { oneOf: ["true", "false"] } }),
   entry: T({ id: "text", label: "text", icon: "text", row: "text", state: "text", value: "text", href: "url", n: "text", group: "text" }, true),
-  row: T({ /** true: set in like a line under the one above (pl-4). */ indent: { oneOf: ["true", "false"] }, fill: { oneOf: ["true", "false"] }, tip: "text", gap: "int", align: { oneOf: ["start", "center", "end", "baseline"] }, wrap: { oneOf: ["true", "false"] }, justify: { oneOf: ["start", "between", "end"] } }),
+  row: T({ /** true: set in like a line under the one above (pl-4). */ indent: { oneOf: ["true", "false"] }, fill: { oneOf: ["true", "false"] }, tip: "text", gap: "int", align: { oneOf: ["start", "center", "end", "baseline"] }, wrap: { oneOf: ["true", "false"] }, justify: { oneOf: ["start", "center", "between", "end"] } }),
   // masonry=true: the cells flow down columns, each in the shortest (cards of different heights).
   grid: T({ cols: "int", gap: "int", min: "int", /** Fixed columns, e.g. "3rem repeat(7,minmax(0,1fr)) 4.5rem" (a calendar: every row lines up); minw: the least width in px, narrower scrolls sideways. */ tracks: "text", minw: "int", masonry: { oneOf: ["true", "false"] }, /** true: the columns stay as many when there are fewer cells (two cards in a grid of four take two quarters, not the whole width) */ keep: { oneOf: ["true", "false"] } }),
   col: T({ /** The text size of what is in it: xs | sm. */ size: { oneOf: ["xs", "sm"] }, gap: "int", fill: { oneOf: ["true", "false"] }, width: "int", tip: "text", align: { oneOf: ["start", "center", "end"] }, max: "text", /** bottom: stays at the pane's bottom (a reply box). */ dock: { oneOf: ["bottom"] }, /** At most this % of the screen's height, scrolling in itself. */ scroll: "int", /** Opened at its end (a chat). */ end: { oneOf: ["true", "false"] } }),
@@ -133,7 +134,7 @@ export const VIEW_TAGS: Record<string, TagDef> = {
   // Enter or leaving it saves — through the action attributes, where $value stands for what was typed —, Escape keeps it as it was.
   edit: T({ value: "text", text: "text", type: { oneOf: ["text", "number", "date", "time"] }, label: "text", tip: "text", placeholder: "text", min: "num", max: "num", step: "num", width: "int", run: "text", with: "text", emit: "text", done: "text", into: "text", then: "text", action: "text", state: "text" }, true),
   // tint="#hex": a badge tinted in any colour (an entry type's), its words in a darker shade of it — else color= one of the named ones.
-  badge: T({ color: "color", tint: "paint" }),
+  badge: T({ color: "color", tint: "paint", tip: "text" }),
   printonly: T({}),
   noprint: T({}),
   // sort=true: a click on a column's head sorts by it (again: the other way); sorted="2:desc" how it starts.
@@ -208,7 +209,7 @@ export const VIEW_TAGS: Record<string, TagDef> = {
   // The view drawn again every so many seconds (1 – 3600): now and what is worked out of it go on (a stopwatch, a countdown).
   tick: T({ every: "num" }, true),
   selected: T({ empty: "text" }),
-  button: T({ action: "text", label: "text", icon: "text", request: "text", row: "text", prop: "text", value: "text", values: "text", state: "text", href: "url", confirm: "text", /** item / item-bad: a line of a menu (item-bad: red — deleting). */ variant: { oneOf: ["primary", "plain", "quiet", "danger", "link", "send", "inline", "item", "item-bad", "chip"] }, /** variant=chip: its colour (a week booked: good, one with hours missing: bad) */ tone: { oneOf: ["plain", "good", "warn", "bad"] }, /** A second, smaller line under the label (an option and what it means). */ sub: "text", print: { oneOf: ["true", "false"] }, tip: "text", disabled: { oneOf: ["true", "false"] }, wide: { oneOf: ["true", "false"] }, /** md: a plain, primary or danger button at the size of a page's controls (else small) */ size: { oneOf: ["sm", "md"] }, keys: "text", emit: "text", run: "text", do: "text", fill: "text", undo: "text", with: "text", into: "text", done: "text", then: "text", transition: "text", note: { oneOf: ["true", "false"] }, score: "text", correct: "text", total: "text", feedback: "text", finished: { oneOf: ["true", "false"] }, chat: "text", key: "text", text: "text", title: "text" }, true),
+  button: T({ action: "text", label: "text", icon: "text", request: "text", row: "text", prop: "text", value: "text", values: "text", state: "text", href: "url", confirm: "text", /** item / item-bad: a line of a menu (item-bad: red — deleting). */ variant: { oneOf: ["primary", "plain", "quiet", "danger", "link", "send", "inline", "item", "item-bad", "chip"] }, /** variant=chip: its colour (a week booked: good, one with hours missing: bad) */ tone: { oneOf: ["plain", "good", "warn", "bad"] }, /** A second, smaller line under the label (an option and what it means). */ sub: "text", print: { oneOf: ["true", "false"] }, tip: "text", disabled: { oneOf: ["true", "false"] }, wide: { oneOf: ["true", "false"] }, /** md: a plain, primary or danger button at the size of a page's controls (else small) */ size: { oneOf: ["sm", "md"] }, keys: "text", /** Buttons sharing a name wait for each other while one of them asks the server (the grades of one card). */ lock: "text", emit: "text", run: "text", do: "text", fill: "text", undo: "text", with: "text", into: "text", done: "text", then: "text", transition: "text", note: { oneOf: ["true", "false"] }, score: "text", correct: "text", total: "text", feedback: "text", finished: { oneOf: ["true", "false"] }, chat: "text", key: "text", text: "text", title: "text" }, true),
   // A flow's output loaded into data.<name> — again whenever what it is called with changes (flows/).
   data: T({ name: "text", flow: "text", lambda: "text", compute: "text", do: "text", with: "text", when: "text", /** In ms (up to 3000). */ debounce: "num", /** In s. */ every: "num", /** Inputs (a typed search) whose change keeps the answer on screen while the new one loads. */ hold: "text", /** Other values of an input to load ahead, quietly: "scope=done|worker". */ preload: "text", reload: { oneOf: ["true", "false"] } }, true),
   // A row's lifecycle: its transitions as buttons (only those it can take now enabled) and its way so far.
@@ -274,7 +275,7 @@ export const VIEW_TAGS: Record<string, TagDef> = {
   /** A small rounded label. With label=: how something stands or a short reference — tone=run|plain|muted|off|done|bad|warn, dot=pulse|still|space|none, mono, bold,
    *  tag (a smaller label in it), caret (▾), shape=round|tag|bare, width (px at most); href= a link, state=/value= sets the view's state, disabled.
    *  With content instead of label=: a rounded button or label around it — look=due|filter|ghost|shortcut|primary|retry|hide, on=true (picked), tone=bad|warn|plain|off, and the action attributes. */
-  pill: T({ label: "text", tone: { oneOf: ["run", "plain", "muted", "off", "done", "bad", "warn"] }, dot: { oneOf: ["pulse", "still", "space", "none"] }, mono: { oneOf: ["true", "false"] }, bold: { oneOf: ["true", "false"] }, tag: "text", caret: { oneOf: ["true", "false"] }, shape: { oneOf: ["round", "tag", "bare"] }, width: "int", look: { oneOf: ["due", "filter", "ghost", "shortcut", "primary", "retry", "hide", "area", "run", "open"] }, glyph: "text", on: { oneOf: ["true", "false"] }, disabled: { oneOf: ["true", "false"] }, tip: "text", action: "text", run: "text", with: "text", emit: "text", into: "text", state: "text", value: "text", href: "url", then: "text", confirm: "text", do: "text", done: "text" }),
+  pill: T({ label: "text", /** violet, emerald: with look=area, its icon in that colour. */ tone: { oneOf: ["run", "plain", "muted", "off", "done", "bad", "warn", "violet", "emerald"] }, dot: { oneOf: ["pulse", "still", "space", "none"] }, mono: { oneOf: ["true", "false"] }, bold: { oneOf: ["true", "false"] }, tag: "text", caret: { oneOf: ["true", "false"] }, shape: { oneOf: ["round", "tag", "bare"] }, width: "int", look: { oneOf: ["due", "filter", "ghost", "shortcut", "primary", "retry", "hide", "area", "run", "open"] }, glyph: "text", on: { oneOf: ["true", "false"] }, disabled: { oneOf: ["true", "false"] }, tip: "text", action: "text", run: "text", with: "text", emit: "text", into: "text", state: "text", value: "text", href: "url", then: "text", confirm: "text", do: "text", done: "text" }),
   /** A small turning circle: something is under way. */
   spinner: T({}, true),
   /** The kit's loader, a block's size (what a part shows while its data loads — {{#if data.x_loading}}<loading/>{{/if}}); label= its word. */
@@ -1969,10 +1970,11 @@ export function parseView(src: string): ReturnType<typeof parseTemplate> {
 }
 
 /**
- * A view drawn: its nodes, what went wrong (by line), and the state after it (the defaults its <state>, <tabs>, <select> set).
+ * A view drawn: its nodes, what went wrong (by line), what is drawn but not as written (`warnings`: an attribute its tag doesn't
+ * take — card-template.ts attrWarnings), and the state after it (the defaults its <state>, <tabs>, <select> set).
  * `parts`/`actions`: what the app adds.
  */
-export function renderView(src: string, data: ViewData, opts: { parts?: PartMeta[]; actions?: ActionMeta[]; /** null: not read yet. */ blocks?: BlockDef[] | null } = {}): { nodes: VNode[]; errors: TplError[]; state: Record<string, string> } {
+export function renderView(src: string, data: ViewData, opts: { parts?: PartMeta[]; actions?: ActionMeta[]; /** null: not read yet. */ blocks?: BlockDef[] | null } = {}): { nodes: VNode[]; errors: TplError[]; warnings: TplError[]; state: Record<string, string> } {
   const parsed = parseView(src);
   const ctx: Ctx = {
     data,
@@ -2005,7 +2007,7 @@ export function renderView(src: string, data: ViewData, opts: { parts?: PartMeta
   fill(nodes);
   const seen = new Set<string>();
   const errors = [...parsed.errors, ...ctx.errors].filter((e) => (seen.has(`${e.line}:${e.message}`) ? false : (seen.add(`${e.line}:${e.message}`), true)));
-  return { nodes, errors, state: ctx.state };
+  return { nodes, errors, warnings: parsed.warnings, state: ctx.state };
 }
 
 export type ViewNavEntry = { id: string; label: string; icon: string; n: number; group?: string; row?: number; state?: string; value?: string; href?: string };
@@ -2030,7 +2032,7 @@ export function navOf(nodes: VNode[]): { title: string; entries: ViewNavEntry[] 
 
 /** The language as the editor's help and the AI read it: tags, filters, actions, names — and this view's parts and actions. */
 export function viewReference(parts: PartMeta[] = [], actions: ActionMeta[] = [], blocks: BlockDef[] = []): string {
-  return [
+  const told = [
     "VIEW TEMPLATE LANGUAGE — tags from this list only, {{ value | filter }}, {{#if …}}…{{#else}}…{{/if}}, {{#each …}}…{{/each}}, {{! a comment }}. No HTML, no script.",
     "",
     "NAMES: rows (the view's rows — a collection), a row's properties by name ([Name with spaces]) inside a row (a list's item, {{#each rows}}, <selected>), title, id, text (what the row's page says — its first lines; show it with <text pre=true>), state.<name> (the view's state), app.<path> (the app's data), db.title, now, this (the current item), outputs.<name> (what a widget published for the whole of Zeff — a number, a text, a list, a table: {{ outputs.total | euro }}, <datatable source=\"outputs.results\">; a name with spaces or dashes: outputs.monthly_total or [outputs.Monthly total]).",
@@ -2093,6 +2095,10 @@ export function viewReference(parts: PartMeta[] = [], actions: ActionMeta[] = []
     '<toolbar><search bind="q" placeholder="Search"/><grow/></toolbar>',
     '<split side=right width=352><list source="rows | search(state.q)" select=true page=20 empty="Nothing yet: add the first entry."><row><b>{{ title }}</b><grow/></row></list><selected empty="Pick an entry"><header title="{{ title }}"><button action="open" label="Open"/></header></selected></split>',
   ].join("\n");
+  // The tags themselves — all of them by name, and how those the paragraphs leave out are written (view-reference.ts) — before
+  // the full example, which stays the reference's end.
+  const at = told.lastIndexOf("\nFULL EXAMPLE:\n");
+  return `${told.slice(0, at)}\n${tagsSection(VIEW_TAGS, told)}\n${told.slice(at)}`;
 }
 
 /** How a block of your own is made — what the AI reads before workspace_save_block. */

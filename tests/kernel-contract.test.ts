@@ -98,6 +98,14 @@ test("flows: the step kinds", async () => {
   same("flow nodes", NODE_KINDS, KERNEL_CONTRACT.flowNodes);
 });
 
+test("flows: what a flow can ask for, and the events it can wait for", async () => {
+  const { PERMISSION_NOTES } = await import("@/plugins/workspace/flows/reference");
+  const { EVENTS } = await import("@/plugins/workspace/flows/types");
+  // (PERMISSION_NOTES has one entry per field of FlowPermissions — the compiler sees to that.)
+  same("flow permissions", Object.keys(PERMISSION_NOTES), KERNEL_CONTRACT.flowPermissions);
+  same("flow events", EVENTS, KERNEL_CONTRACT.flowEvents);
+});
+
 test("views: the elements of the view language", async () => {
   const { VIEW_TAGS } = await import("@/plugins/workspace/view-template");
   same("view elements", Object.keys(VIEW_TAGS), KERNEL_CONTRACT.viewElements);

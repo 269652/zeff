@@ -62,7 +62,7 @@ export function checkFlow(def: FlowDef): string[] {
       if (n.flow !== def.name && !flowByName(n.flow)) out.push(`${where}: there is no flow “${n.flow}”`);
       exprsIn(n.input, where);
     } else if (n.kind === "if") exprsIn(`{{${n.when}}}`, where);
-    else if (n.kind === "switch") exprsIn(`{{${n.on}}}`, where);
+    else if (n.kind === "switch") exprsIn(`{{${n.on.trim().replace(/^\{\{([\s\S]*)\}\}$/, "$1")}}}`, where);
     else if (n.kind === "foreach") exprsIn(`{{${n.items.replace(/^\{\{([\s\S]*)\}\}$/, "$1")}}}`, where);
     else if (n.kind === "set") exprsIn(n.vars, where);
     else if (n.kind === "script") exprsIn(n.input ?? {}, where);

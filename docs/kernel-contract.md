@@ -25,15 +25,17 @@ update, `appsBlockingKernel(version)` (in `package-life.ts`) names the installed
 
 ## What it covers
 
-| Surface | Source of truth in the code | Count (2026-11-13) |
+| Surface | Source of truth in the code | Count (2026-12-03) |
 | --- | --- | --- |
-| Extension points | `extensionPoint<…>("name")` anywhere in `src/` | 24 |
-| What a manifest may contribute | the `contributes` schema in `lib/ext/manifest.ts` | 28 |
+| Extension points | `extensionPoint<…>("name")` anywhere in `src/` | 34 |
+| What a manifest may contribute | the `contributes` schema in `lib/ext/manifest.ts` | 37 |
 | `zeff.*` in server functions and Notebook cells | `accessFor` in `plugins/notebook/zeff-access.ts` | 16 |
 | `zeff.*` in widgets | `CALL_METHODS` in `lib/widgets/bridge.ts` | 25 |
-| Meta operations (structure) | `META_OPS` in `plugins/workspace/meta.ts` | 17 |
-| Flow steps | `NODE_KINDS` in `plugins/workspace/flows/types.ts` | 14 |
-| View-language elements | `VIEW_TAGS` in `plugins/workspace/view-template.ts` | 109 |
+| Meta operations (structure) | `META_OPS` in `plugins/workspace/meta.ts` | 18 |
+| Flow steps | `NODE_KINDS` in `plugins/workspace/flows/types.ts` | 18 |
+| What a flow can ask for (permissions) | `FlowPermissions`, told in `PERMISSION_NOTES` (`plugins/workspace/flows/reference.ts`) | 22 |
+| Events a flow can wait for | `EVENTS` in `plugins/workspace/flows/types.ts` | 10 |
+| View-language elements | `VIEW_TAGS` in `plugins/workspace/view-template.ts` | 171 |
 | Formula functions | `FORMULA_FUNCTIONS` in `plugins/workspace/formula.ts` | 43 |
 
 ## How a plugin reaches each extension point
@@ -42,10 +44,10 @@ Every extension point says in `contract.ts` how an external plugin reaches it:
 
 | Form | How a plugin reaches the point | Points |
 | --- | --- | --- |
-| **stored** (13) | From its manifest, with no TypeScript ([the manifest](plugins/manifest.md)). | `fieldTypes`, `flowActions`, `lookups`, `sources`, `workspacePackages`; since stage 0 also `formulaFunctions` (a formula), and `metrics`, `rowBadges`, `tabMenus`, `widgets`, `pageNav`, `reviewSources`, `reviewLinks` (each answered by a plugin function) |
-| **covered** (5) | It already gets what it needs another way; the point is how built-in TypeScript does the same. | `items.collections` and `workspace.templates` (a package's databases and pages), `workspace.pageApps` (a package's pages with their views and blocks), `proposals.sources` (`reviewSources`), `workspace.appNav` (the view's own `<nav>`) |
-| **kernel** (3) | TypeScript on purpose, because it is part of the kernel. A plugin uses its lambdas or functions instead. | `api.methods`, `notebook.kernelLanguages`, `correlations.series` (the daily series, `src/lib/series`: built-ins add theirs, a plugin reads them through `series.read`) |
-| **owner** (2) | The point of one built-in plugin's own domain. It gets its stored form when that plugin is rebuilt as a package. | `documents.texts`, `questions.views` |
+| **stored** (16) | From its manifest, with no TypeScript ([the manifest](plugins/manifest.md)). | `fieldTypes`, `flowActions`, `lookups`, `sources`, `workspacePackages`; since stage 0 also `formulaFunctions` (a formula), and `metrics`, `rowBadges`, `tabMenus`, `widgets`, `pageNav`, `reviewSources`, `reviewLinks` (each answered by a plugin function); later `lambdas`, `appViews` and `docGenerators` |
+| **covered** (9) | It already gets what it needs another way; the point is how built-in TypeScript does the same. | `items.collections` and `workspace.templates` (a package's databases and pages), `workspace.pageApps` (a package's pages with their views and blocks), `proposals.sources` (`reviewSources`), `workspace.appNav` (the view's own `<nav>`), `core.scheduledTasks` (`schedules`), `refs.cards` (`<hover>`), `workspace.dbToggles` and `workspace.dbForms` (a view's own `<toggle>` and `<dialog>`) |
+| **kernel** (4) | TypeScript on purpose, because it is part of the kernel. A plugin uses its lambdas or functions instead. | `api.methods`, `notebook.kernelLanguages`, `correlations.series` (the daily series, `src/lib/series`: built-ins add theirs, a plugin reads them through `series.read`), `core.notificationItems` (the launcher's notifications: a plugin reaches you through its hooks) |
+| **owner** (5) | The point of one built-in plugin's own domain. It gets its stored form when that plugin is rebuilt as a package. | `documents.texts`, `documents.reviewers`, `questions.views`, `zeiterfassung.slots`, `todos.actions` |
 | **todo** (0) | Still TypeScript only. | none |
 
 The test fails when a point has no form. A new extension point must say how a plugin reaches it.
@@ -62,8 +64,10 @@ behind. An external plugin contributes as `ext:<id>`.
 - **The filters of the view language** (`| date`, `| map(…)`, `| fromjson` …). They are spread over several tables in
   `view-template.ts` and `card-template.ts`, and there is no single list to check. Exporting one list is a small change to
   `view-template.ts`, and it waits until that file isn't being edited elsewhere.
-- **Flow triggers and the built-in flow actions.** The actions come through `workspace.flowActions`, and the triggers are a type with no
-  list.
+- **The built-in flow actions.** They come through `workspace.flowActions`; their names are not listed here yet. (The events a
+  trigger waits for and the permissions a flow asks for are covered since 2026-12-03.)
 - **Driver capabilities** (`zeff.mail.*` and the like, in [the kernel and the rest](zeff-kernel.md#the-line)). They don't exist yet.
   Each one joins the contract when it is built.
-- **The attributes** of view elements and **the arguments** of calls. Today the contract checks names, not shapes.
+- **The attributes** of view elements and **the arguments** of calls. The contract checks names, not shapes. (An attribute a tag
+  doesn't take is no longer dropped in silence, though: it is named with its line when a view is written —
+  [what whoever builds is told](zeff-in-zeff.md#what-whoever-builds-is-told).)

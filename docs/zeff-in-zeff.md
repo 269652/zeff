@@ -81,3 +81,31 @@ would work better, and the assistant changes the smallest thing that does it: wh
 itself must change — a [mod](mods.md#for-your-case-point-say-try-keep-or-undo). A mod comes as a card under the answer to switch on and try,
 is for the account you are in, and *Undo* takes back everything the answer changed (pages, part versions, functions, blocks, mods). A mod
 an update of Zeff held back is adapted with one click. Tested in `tests/mods.test.ts`.
+
+## What whoever builds is told
+
+A part built on the fly is only as good as what its author — most of the time the AI — knows about the kit, and what it hears back
+when it gets something wrong. Both come from the code now, not from a text kept beside it:
+
+- **The references are made from the code.** The view language's reference (`workspace_view_template_docs`, the editor's help) ends
+  with every tag by name and — for each tag its paragraphs don't show — how it is written and what it is for
+  (`view-reference.ts`: `tagsSection`, read off `VIEW_TAGS`; the notes in `TAG_NOTES`). Asked for some tags
+  (`tags: ["button", "segmented"]`) the tool gives just those, each with every attribute it takes. The flow reference
+  (`workspace_flow_docs`) lists every kind of step, every permission a flow can ask for and every event a trigger can wait for
+  (`flows/reference.ts`: `NODE_NOTES` and `PERMISSION_NOTES` have one entry per kind and per permission, or the code doesn't
+  compile). A tag, a step or a permission added to Zeff is in what the AI reads from that moment on.
+- **An attribute a tag doesn't take is said, with its line.** It used to be dropped in silence — the view looked almost right and
+  nobody knew why not quite. Now: `line 2: <button> has no attribute “lok” — it is ignored. Did you mean “lock”? <button> takes: …`,
+  and for a value written out that doesn't fit: `<grid cols="many">: “cols” takes a whole number (0–999)`. These are **warnings**:
+  the view is drawn and saved all the same (a view you have keeps working), and they are told to whoever wrote it — the tools that
+  save a view or a block answer with them ("DRAWN, BUT NOT AS WRITTEN — put it right"), the editor's AI step fixes them in its
+  second go, the code editor lists them in amber under the errors. A value worked out (`{{ … }}`) is not checked this way: what the
+  data holds is not the template's mistake. (`card-template.ts`: `attrWarnings`; `parseTemplate` and `renderView` return `warnings`
+  beside `errors`.)
+- **A package's view check draws the view.** `{ "check": "view", "db": "i2" }` in a package's `tests` used to parse the template;
+  it now draws it on the database's rows as the install made them (`view-check.ts`) — so a property that doesn't exist, a filter
+  there is none of and an ignored attribute fail the check with their line, before you open the page.
+
+Found by the new check in views that shipped, and put right in the kit: a button's `lock` (documented and drawn, never let
+through), a pill's `tone=violet|emerald`, `<row justify=center>`, a picture's `alt`, `tip` on a badge, a chip and a link. A flow's
+`switch` takes its expression in `{{ }}` as well as bare, as `foreach` and `if` do. Tested in `tests/view-reference.test.ts`.

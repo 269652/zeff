@@ -1,7 +1,7 @@
 import type { WorkspacePackage } from "./packages";
 import { getInstalled, readSnaps, type TestResult } from "./package-registry";
 import { getPage, rawRows } from "./store";
-import { parseView } from "./view-template";
+import { checkViewTemplate, troubleLines } from "./view-check";
 
 /** The checks that ship with a package (its `tests`), run on what an install or update made. Server only. */
 
@@ -37,8 +37,13 @@ export async function runPackageTests(id: string, pkg?: WorkspacePackage): Promi
             r = { ok: false, detail: "no view with a template found" };
             break;
           }
-          const bad = views.flatMap((v) => parseView(v.template!).errors.map((e) => `${v.name}, line ${e.line}: ${e.message}`));
-          r = bad.length ? { ok: false, detail: bad.slice(0, 3).join(" | ") } : { ok: true, detail: `${views.length} view(s) hold together` };
+          // Drawn on the database's rows as it stands after the install — what doesn't parse, a property or a filter there is
+          // none of, and what a tag was given and doesn't take (drawn, but not as written): each fails the check, by its line.
+          const bad = views.flatMap((v) => {
+            const c = checkViewTemplate(inst.map[t.db], v.template!);
+            return troubleLines([...c.errors, ...c.warnings], 3).map((l) => `${v.name}, ${l}`);
+          });
+          r = bad.length ? { ok: false, detail: bad.slice(0, 3).join(" | ") } : { ok: true, detail: `${views.length} view(s) drawn on ${rawRows(inst.map[t.db]).length} row(s): they hold together` };
           break;
         }
         case "flow": {

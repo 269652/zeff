@@ -12,15 +12,15 @@ import { parseView, renderView, type TplError } from "./view-template";
 
 const NAME_ERR = /^(block “[^”]+”, line \d+: )?(There is no (property )?“|<[a-z]+>: there is no property|<rating prop=)/;
 
-export function checkBlock(raw: unknown, opts: { dbId?: number } = {}): { block: BlockDef; errors: TplError[]; flowsUsed: string[] } {
+export function checkBlock(raw: unknown, opts: { dbId?: number } = {}): { block: BlockDef; errors: TplError[]; /** What its tags were given and don't take: kept all the same, and said. */ warnings: TplError[]; flowsUsed: string[] } {
   let block: BlockDef;
   try {
     block = normalizeBlock(raw);
   } catch (e) {
-    return { block: { name: "", description: "", params: [], template: "" }, errors: [{ line: 0, message: (e as Error).message }], flowsUsed: [] };
+    return { block: { name: "", description: "", params: [], template: "" }, errors: [{ line: 0, message: (e as Error).message }], warnings: [], flowsUsed: [] };
   }
   const parsed = parseView(block.template || " ");
-  if (parsed.errors.length) return { block, errors: parsed.errors, flowsUsed: [] };
+  if (parsed.errors.length) return { block, errors: parsed.errors, warnings: parsed.warnings, flowsUsed: [] };
   const blocks = [...listBlocks().filter((b) => b.name !== block.name), block];
   const use =
     block.example?.includes(`"${block.name}"`) && block.example.includes("<use")
@@ -55,5 +55,5 @@ export function checkBlock(raw: unknown, opts: { dbId?: number } = {}): { block:
   });
   // Its own flows it calls (@name, as block.<name>.<flow> after the drawing): said back, so the caller sees what must exist.
   const flowsUsed = [...block.template.matchAll(/\b(?:run|flow)="@([\w-]+)"/g)].map((m) => m[1].toLowerCase());
-  return { block, errors, flowsUsed: [...new Set(flowsUsed)] };
+  return { block, errors, warnings: parsed.warnings, flowsUsed: [...new Set(flowsUsed)] };
 }

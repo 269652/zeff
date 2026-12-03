@@ -1032,7 +1032,7 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
       case "badge":
         if (!a.tint) return undefined;
         return (
-          <span key={key} className="badge badge-type" style={{ "--type-color": paint(a.tint) } as CSSProperties}>
+          <span key={key} className="badge badge-type" style={{ "--type-color": paint(a.tint) } as CSSProperties} title={a.tip || undefined}>
             {kids(n.c)}
           </span>
         );

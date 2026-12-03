@@ -77,19 +77,23 @@ export async function viewTemplateAiAction(v: { dbId: number; app: string; curre
         extra,
       ].join("\n");
     const { runAi } = await import("@/lib/ai");
-    const check = (template: string) =>
-      renderView(template, { rows, props: schema.properties, titleName: schema.titleName, state: {}, app: {}, db: { id: db.page.id, title: db.page.title }, current }, { parts: meta.parts, actions: meta.actions, blocks }).errors;
+    // What is wrong (errors: it can't be kept so) and what is drawn but not as written (an attribute its tag doesn't take): both
+    // are told back once — only the errors count as "errors left".
+    const check = (template: string) => {
+      const c = renderView(template, { rows, props: schema.properties, titleName: schema.titleName, state: {}, app: {}, db: { id: db.page.id, title: db.page.title }, current }, { parts: meta.parts, actions: meta.actions, blocks });
+      return { errors: c.errors, all: [...c.errors, ...c.warnings] };
+    };
     let r = (await runAi<{ template: string; note: string }>(prompt(), SCHEMA, { task: "view-template" })).output;
-    let errors = check(r.template ?? "");
-    if (errors.length) {
-      const again = (await runAi<{ template: string; note: string }>(prompt(`\nDEINE LETZTE VORLAGE HATTE FEHLER — behebe sie:\n${errors.map((e) => `Zeile ${e.line}: ${e.message}`).join("\n")}\n\n${r.template}`), SCHEMA, { task: "view-template" })).output;
-      const errs = check(again.template ?? "");
-      if (errs.length <= errors.length) {
+    let found = check(r.template ?? "");
+    if (found.all.length) {
+      const again = (await runAi<{ template: string; note: string }>(prompt(`\nDEINE LETZTE VORLAGE HATTE FEHLER — behebe sie:\n${found.all.map((e) => `Zeile ${e.line}: ${e.message}`).join("\n")}\n\n${r.template}`), SCHEMA, { task: "view-template" })).output;
+      const next = check(again.template ?? "");
+      if (next.errors.length <= found.errors.length && next.all.length <= found.all.length) {
         r = again;
-        errors = errs;
+        found = next;
       }
     }
-    return { ok: true, template: String(r.template ?? "").trim(), note: String(r.note ?? ""), errors };
+    return { ok: true, template: String(r.template ?? "").trim(), note: String(r.note ?? ""), errors: found.errors };
   } catch (e) {
     return { ok: false, error: errorMessage(e) };
   }

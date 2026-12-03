@@ -192,7 +192,8 @@ async function runNode(n: FlowNode, ctx: Ctx, prefix: string, depth: number, ext
       return runNodes(yes ? n.then : n.else, ctx, prefix, depth + 1, extra);
     }
     case "switch": {
-      const v = text(evalExpr(n.on, scope()));
+      // (on: an expression — written bare or, as everywhere else, inside {{ }}.)
+      const v = text(evalExpr(n.on.trim().replace(/^\{\{([\s\S]*)\}\}$/, "$1"), scope()));
       const hit = n.cases.find((c) => c.value === v);
       logNode(ctx, n, key, depth, { status: "ok", ms: 0, output: { value: v, case: hit ? hit.value : "default" } });
       return runNodes(hit ? hit.nodes : n.default, ctx, prefix, depth + 1, extra);

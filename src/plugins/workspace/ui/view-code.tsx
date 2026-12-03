@@ -2,13 +2,13 @@
 
 import { confirmAction } from "@/components/confirm";
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import type { View } from "../model";
 import type { ViewAppMeta } from "../view-apps";
 import { viewTemplateAiAction, type ViewChatTurn } from "../view-template-actions";
-import { viewReference, type TplError } from "../view-template";
+import { parseView, viewReference, type TplError } from "../view-template";
 import { ViewBuilder } from "./view-builder";
 import { useBlockDefs } from "./use-blocks";
 import { templateToTree, treeToTemplate } from "../view-tree";
@@ -32,6 +32,8 @@ export function ViewCode({ view, dbId, meta, draft, setDraft, errors, onSave, on
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<"code" | "visual">("visual");
   const changed = draft !== (view.template ?? meta.defaultTemplate(t));
+  // (What a tag was given and doesn't take: drawn all the same, said under the errors — it doesn't keep the view from being saved.)
+  const warnings = useMemo(() => parseView(draft).warnings, [draft]);
 
   const send = async () => {
     const request = ask.trim();
@@ -117,6 +119,15 @@ export function ViewCode({ view, dbId, meta, draft, setDraft, errors, onSave, on
             </ul>
           ) : (
             <p className="text-xs text-zinc-500">{t("No errors — the view below shows it as it is now. Ctrl+S saves.")}</p>
+          )}
+          {warnings.length > 0 && (
+            <ul className="space-y-0.5 text-xs text-amber-700 dark:text-amber-400" aria-label={t("Ignored in this view")}>
+              {warnings.slice(0, 8).map((e, i) => (
+                <li key={i}>
+                  {t("Line {n}", { n: e.line })}: {e.message}
+                </li>
+              ))}
+            </ul>
           )}
           {help && <pre tabIndex={0} className="max-h-80 overflow-auto rounded-lg bg-zinc-50 p-3 text-[11px] leading-4 whitespace-pre-wrap text-zinc-600 dark:bg-zinc-900 dark:text-zinc-300">{viewReference(meta.parts, meta.actions, blocks ?? [])}</pre>}
         </div>

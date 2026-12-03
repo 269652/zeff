@@ -130,6 +130,7 @@ export function registerBlockTools(server: McpServer, h: Helpers): void {
             flows.length ? `Its flows: ${flows.map((f) => f.def.name).join(", ")}.` : "",
             asks.length ? `Permissions only asked for (${asks.join("; ")}) — the user grants them in the Studio (the flow's page); until then those nodes fail.` : "",
             absent.length ? `Its template calls flows it hasn't got yet: ${absent.map((f) => `@${f}`).join(", ")} — give them in flows.` : "",
+            r.warnings.length ? `DRAWN, BUT NOT AS WRITTEN — put it right: ${r.warnings.slice(0, 12).map((e) => `line ${e.line}: ${e.message}`).join(" · ")}` : "",
             dbId ? "" : "Checked without a database: names of fields are checked where it is used (name `database` to check them now).",
           ]
             .filter(Boolean)

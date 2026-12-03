@@ -12,8 +12,7 @@ import { applyOps, type DbOp, type PropIn, type ViewIn } from "./schema-ops";
 import { cellText, isComputed, PROP_TYPES, ROLLUP_FNS, VIEW_TYPES, type DbSchema } from "./model";
 import * as store from "./store";
 import { findPage, off, type Helpers } from "./mcp";
-import { renderView } from "./view-template";
-import { listBlocks } from "./block-store";
+import { checkViewTemplate, troubleLines } from "./view-check";
 import { mayRead } from "@/lib/boundaries";
 import { labelResolver } from "./sensitivity";
 
@@ -246,13 +245,16 @@ export function registerWorkspaceDbTools(server: McpServer, h: Helpers): void {
     "workspace_view_template_docs",
     {
       title: "The view template language",
-      description: "How a database view of its own design is written (add_view with template): tags, filters, buttons, names. Read it before writing one.",
-      inputSchema: z.object({}),
+      description:
+        "How a database view of its own design is written (add_view with template): tags, filters, buttons, names. Read it before writing one. With `tags` (names: [\"button\", \"segmented\"]) instead: just those tags, each with every attribute it takes — for when a view was saved with an attribute its tag ignored.",
+      inputSchema: z.object({ tags: z.array(z.string().max(40)).max(40).optional() }),
       annotations: { readOnlyHint: true, idempotentHint: true },
     },
-    guard(async () => h.ok(`${(await import("./view-template")).viewReference([], [], (await import("./block-store")).listBlocks())}
-
-${(await import("./lookups")).lookupReference()}`)),
+    guard(async ({ tags }: { tags?: string[] }) => {
+      const { VIEW_TAGS, viewReference } = await import("./view-template");
+      if (tags?.length) return h.ok((await import("./view-reference")).tagsReference(VIEW_TAGS, tags));
+      return h.ok(`${viewReference([], [], (await import("./block-store")).listBlocks())}\n\n${(await import("./lookups")).lookupReference()}`);
+    }),
   );
 
   server.registerTool(
@@ -342,16 +344,15 @@ ${v.template}`) : h.fail(`No version ${id}.`);
       const touched = new Set(
         operations.flatMap((o) => ((o.op === "add_view" || o.op === "update_view") && "template" in o && o.template ? [o.op === "update_view" ? o.view : undefined, o.name].filter((s): s is string => !!s).map((s) => s.toLowerCase()) : [])),
       );
-      if (touched.size) {
-        const rows = store.rowsOf(p.id)?.rows ?? [];
-        const blocks = listBlocks();
-        for (const v of schema.views.filter((x) => x.template && (touched.has(x.name.toLowerCase()) || touched.has(x.id)))) {
-          const errs = renderView(v.template!, { rows, props: schema.properties, titleName: schema.titleName, state: {}, app: {}, data: {}, db: { id: p.id, title: p.title } }, { blocks }).errors;
-          if (errs.length) return h.fail(`Not saved — the view “${v.name}”: ${errs.slice(0, 12).map((e) => `line ${e.line}: ${e.message}`).join("; ")}`);
-        }
+      // (What a tag was given and doesn't take — an attribute not on its list: saved, and said, so it is put right next.)
+      const ignored: string[] = [];
+      for (const v of touched.size ? schema.views.filter((x) => x.template && (touched.has(x.name.toLowerCase()) || touched.has(x.id))) : []) {
+        const c = checkViewTemplate(p.id, v.template!, schema);
+        if (c.errors.length) return h.fail(`Not saved — the view “${v.name}”: ${troubleLines(c.errors).join("; ")}`);
+        ignored.push(...troubleLines(c.warnings).map((w) => `the view “${v.name}”, ${w}`));
       }
       const saved = store.saveSchema(p.id, schema);
-      return h.ok(`Saved: ${notes.join("; ")}.\n\n${describeSchema(p, saved)}`);
+      return h.ok(`Saved: ${notes.join("; ")}.${ignored.length ? `\n\nDRAWN, BUT NOT AS WRITTEN — put it right:\n- ${ignored.join("\n- ")}` : ""}\n\n${describeSchema(p, saved)}`);
     }),
   );
 

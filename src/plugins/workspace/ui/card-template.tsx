@@ -97,7 +97,7 @@ function drawNode(n: VNode, key: number | string, ext?: DrawExt): ReactNode {
         <div
           key={key}
           className={`flex items-center gap-x-1.5 ${n.a.indent === "true" ? "pl-4" : ""}`}
-          style={{ flexWrap: n.a.wrap === "false" ? "nowrap" : "wrap", alignItems: n.a.align === "start" ? "flex-start" : n.a.align === "end" ? "flex-end" : n.a.align === "baseline" ? "baseline" : "center", justifyContent: n.a.justify === "between" ? "space-between" : n.a.justify === "end" ? "flex-end" : undefined, ...gap(n.a) }}
+          style={{ flexWrap: n.a.wrap === "false" ? "nowrap" : "wrap", alignItems: n.a.align === "start" ? "flex-start" : n.a.align === "end" ? "flex-end" : n.a.align === "baseline" ? "baseline" : "center", justifyContent: n.a.justify === "between" ? "space-between" : n.a.justify === "end" ? "flex-end" : n.a.justify === "center" ? "center" : undefined, ...gap(n.a) }}
         >
           {kids}
         </div>
@@ -129,10 +129,16 @@ function drawNode(n: VNode, key: number | string, ext?: DrawExt): ReactNode {
         </div>
       );
     case "chip":
-      return <Tag key={key} option={{ id: textOf(n.c), name: textOf(n.c), color: (n.a.color as never) ?? "gray" }} />;
+      return n.a.tip ? (
+        <span key={key} title={n.a.tip}>
+          <Tag option={{ id: textOf(n.c), name: textOf(n.c), color: (n.a.color as never) ?? "gray" }} />
+        </span>
+      ) : (
+        <Tag key={key} option={{ id: textOf(n.c), name: textOf(n.c), color: (n.a.color as never) ?? "gray" }} />
+      );
     case "badge":
       return (
-        <span key={key} className="ws-tag" data-color={n.a.color ?? "gray"} style={{ borderRadius: 999 }}>
+        <span key={key} className="ws-tag" data-color={n.a.color ?? "gray"} style={{ borderRadius: 999 }} title={n.a.tip || undefined}>
           {/* (Its content in a line of its own: the tag lays out as a flex box, which drops the spaces between words and tags.) */}
           <span>{kids}</span>
         </span>
@@ -152,13 +158,13 @@ function drawNode(n: VNode, key: number | string, ext?: DrawExt): ReactNode {
       const src = safeUrl(n.a.src ?? "");
       if (!src) return null;
       // eslint-disable-next-line @next/next/no-img-element -- a picture named by the template: from anywhere, no loader
-      return <img key={key} src={src} alt="" loading="lazy" referrerPolicy="no-referrer" className={`w-full ${n.a.round ? "rounded-full" : "rounded-md"}`} style={{ height: n.a.h ? `${Math.min(400, Number(n.a.h))}px` : undefined, objectFit: n.a.fit === "contain" ? "contain" : "cover" }} onError={(e) => (e.currentTarget.style.display = "none")} />;
+      return <img key={key} src={src} alt={n.a.alt ?? ""} loading="lazy" referrerPolicy="no-referrer" className={`w-full ${n.a.round ? "rounded-full" : "rounded-md"}`} style={{ height: n.a.h ? `${Math.min(400, Number(n.a.h))}px` : undefined, objectFit: n.a.fit === "contain" ? "contain" : "cover" }} onError={(e) => (e.currentTarget.style.display = "none")} />;
     }
     case "a": {
       const href = safeUrl(n.a.href ?? "");
       return href ? (
         // (The web in a new tab; Zeff's own pages, a call, a mail in place.)
-        <a key={key} href={href} {...(/^https?:/i.test(href) ? { target: "_blank", rel: "noreferrer noopener" } : {})} className="text-indigo-600 hover:underline dark:text-indigo-400" onClick={(e) => e.stopPropagation()}>
+        <a key={key} href={href} {...(/^https?:/i.test(href) ? { target: "_blank", rel: "noreferrer noopener" } : {})} className="text-indigo-600 hover:underline dark:text-indigo-400" title={n.a.tip || undefined} onClick={(e) => e.stopPropagation()}>
           {kids}
         </a>
       ) : (

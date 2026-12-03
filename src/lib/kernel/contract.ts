@@ -47,6 +47,10 @@ export const KERNEL_CONTRACT = {
     "core.scheduledTasks": { form: "covered", by: "schedules" },
     "correlations.series": { form: "kernel", via: "lambdas" },
     "documents.texts": { form: "owner", owner: "documents" },
+    // Documents a plugin provides to a todo's plan (the newest its sync stored: the payslips, say).
+    "documents.generators": { form: "stored", manifest: "docGenerators" },
+    // Readers of new documents (Finances' claim check): each makes todos of what a letter asks for — the Documents plugin's own round.
+    "documents.reviewers": { form: "owner", owner: "documents" },
     // A plugin's lists are its package's databases — every Workspace database is a collection already.
     "items.collections": { form: "covered", by: "workspacePackages" },
     "notebook.kernelLanguages": { form: "kernel", via: "functions" },
@@ -64,6 +68,10 @@ export const KERNEL_CONTRACT = {
     "shell.tabMenus": { form: "stored", manifest: "tabMenus" },
     // An app view's sidebar: the view's own <nav> (the fallback when no TypeScript provider is there).
     "workspace.appNav": { form: "covered", by: "view:nav" },
+    // A switch or a small form another built-in puts into a database's view bar ("In Meine Lage" on a Jira board): a plugin's own view
+    // carries its switches and dialogs itself.
+    "workspace.dbToggles": { form: "covered", by: "view:toggle" },
+    "workspace.dbForms": { form: "covered", by: "view:dialog" },
     "workspace.fieldTypes": { form: "stored", manifest: "fieldTypes" },
     "workspace.flowActions": { form: "stored", manifest: "flowActions" },
     "workspace.formulaFunctions": { form: "stored", manifest: "formulaFunctions" },
@@ -83,7 +91,7 @@ export const KERNEL_CONTRACT = {
   },
 
   /** What a plugin's manifest may bring (`contributes` in zeff-plugin.json, lib/ext/manifest.ts). */
-  manifestContributes: ["aiTasks", "apps", "appViews", "chats", "compute", "fieldTypes", "flowActions", "formulaFunctions", "functions", "hooks", "knowledgeDocs", "lambdas", "language", "locales", "lookups", "metrics", "oauth", "pageNav", "personFormulas", "reviewLinks", "reviewSources", "rowBadges", "schedules", "seriesProviders", "services", "settings", "sources", "stores", "tabMenus", "tools", "widgets", "workCommands", "workPanels", "workerMcpServers", "workerRules", "workspacePackages"],
+  manifestContributes: ["aiTasks", "apps", "appViews", "chats", "compute", "docGenerators", "fieldTypes", "flowActions", "formulaFunctions", "functions", "hooks", "knowledgeDocs", "lambdas", "language", "locales", "lookups", "metrics", "oauth", "pageNav", "personFormulas", "reviewLinks", "reviewSources", "rowBadges", "schedules", "seriesProviders", "services", "settings", "sources", "stores", "tabMenus", "tools", "widgets", "workCommands", "workPanels", "workerMcpServers", "workerRules", "workspacePackages"],
 
   /** What a server function or a Notebook cell may ask Zeff for (`zeff.*` in Python and Node.js; notebook/zeff-access.ts). */
   functionCalls: ["add_row", "ai", "api", "call", "database", "databases", "delete_row", "meta", "metric", "metrics", "output", "outputs", "publish", "table", "tables", "update_row"],
@@ -99,15 +107,23 @@ export const KERNEL_CONTRACT = {
 
   /** The elements of the view language (workspace/view-template.ts). */
   viewElements: [
-    "a", "ask", "avatar", "b", "badge", "bar", "board", "box", "button", "calendar", "callout", "cards", "case", "chart", "chat", "check", "chip", "clamp",
-    "code", "codewidget", "col", "column", "copy", "cover", "data", "datatable", "def", "dialog", "divider", "dossier", "dot", "drag", "drop",
-    "empty", "entry", "facets", "field", "fill", "form", "gallery", "gauge", "girocode", "graph", "grid", "groups", "grow", "header", "heading", "hover", "hovercard", "heatmap",
-    "hr", "i", "img", "input", "know", "kv", "let", "list", "logo", "lookup", "markdown", "media", "menu", "mono", "muted", "nav", "noprint", "on", "otherwise",
-    "pair", "pane", "panes", "part", "pivot", "printonly", "progress", "qr", "quickadd", "quote", "rating", "ref", "reftext", "row", "rowtimeline", "schedule", "search", "section",
-    "select", "selected", "setting", "settings", "slider", "slot", "small", "sources", "sparkline", "speak", "split", "state", "step", "steps", "stories", "strike", "subview", "suggested",
-    "switch", "tab", "table", "tabs", "tabset", "text", "theme", "tick", "tile", "timeline", "todomark", "toggle", "toolbar", "transitions", "truncate",
-    "upload", "use", "visible", "widget",
+    "a", "actioncard", "ask", "avatar", "b", "badge", "bar", "board", "box", "bubble", "button", "calendar", "callout", "caption", "card", "cardaction", "cards", "cardtools", "case",
+    "chart", "chat", "check", "checklist", "checkrow", "chip", "clamp", "code", "codewidget", "col", "column", "copy", "copytext", "cover", "data", "datatable", "datepick", "def",
+    "dialog", "diff", "divider", "dock", "dossier", "dot", "drag", "drop", "edit", "empty", "entry", "facets", "field", "fill", "fold", "form", "frame", "gallery", "gauge", "girocode",
+    "graph", "grid", "groups", "grow", "header", "heading", "heatmap", "hover", "hoverbar", "hovercard", "hr", "i", "iconbtn", "img", "ink", "input", "inset", "item", "know", "kv",
+    "let", "line", "list", "listrow", "loading", "logo", "lookup", "markdown", "media", "menu", "mono", "muted", "nav", "noprint", "on", "optgroup", "option", "otherwise", "pair",
+    "pane", "panes", "part", "pill", "pivot", "popover", "printonly", "progress", "qr", "quickadd", "quote", "rating", "ref", "reftext", "row", "rows", "rowtimeline", "sbody", "scell",
+    "schedule", "scroller", "search", "searchfield", "section", "segmented", "select", "selected", "setting", "settings", "sfoot", "shead", "sheet", "sidebar", "sidebarframe", "slider",
+    "slot", "small", "sources", "sparkline", "speak", "spinner", "split", "splitbutton", "srow", "state", "step", "steps", "stick", "stories", "strike", "subview", "suggested",
+    "switch", "tab", "table", "tabs", "tabset", "terminal", "text", "theme", "tick", "tile", "timeline", "todomark", "toggle", "token", "toolbar", "transitions", "truncate",
+    "upload", "use", "visible", "vrule", "widget", "workflow",
   ],
+
+  /** What a flow can ask for (`permissions`, a package's `requested`; workspace/flows/types.ts FlowPermissions — told in flows/reference.ts). */
+  flowPermissions: ["ai", "api", "create", "driver", "fs", "hints", "maxSteps", "meta", "money", "oauth", "pref", "runTimeoutMs", "secret", "send", "sql", "sqlMaxRows", "sqlWrite", "store", "sync", "todos", "web", "write"],
+
+  /** What a flow's event trigger can wait for (workspace/flows/types.ts EVENTS). */
+  flowEvents: ["form.submitted", "ledger.changed", "page.added", "page.changed", "page.removed", "row.added", "row.changed", "row.removed", "signal", "transition"],
 
   /** The functions of formulas (views, formula fields; workspace/formula.ts). Plugins add more through `workspace.formulaFunctions`. */
   formulaFunctions: [

@@ -11,15 +11,6 @@ import type { Helpers } from "../mcp";
 
 const node = z.record(z.string(), z.unknown());
 
-function flowReference(): string {
-  return [
-    "FLOWS — what an app does on the server. A flow: { name (lowercase, dots: movie.enrich), title, description, inputs: [{ name, type: text|number|boolean|json|list|date|url|db|row, required, default, label }], nodes: [...], output (an expression; none: the last node's output), triggers: [{ kind: manual } | { kind: schedule, everyMinutes (+ from: '08:00', to: '22:00' — only in those hours) | at: '07:30', days: [0..6] (0 Sunday) } | { kind: event, event: row.added|row.changed|row.removed|signal|transition|form.submitted, db, field, equals, name }], permissions (asked for: web: ['api.example.com' | '*'], write: [dbId] | 'all', ai: true, send: true, api: true, maxSteps), lookup: { label, what, fields: { name: what it is }, slow } (makes it a lookup source 'flow.<name>': called with input.mode 'search' (input.query, input.language) → hits [{ id, title, subtitle, image }]; mode 'details' (input.id) → the fields) }.",
-    "NODES (each has an id; its output is steps.<id> for the nodes after it): { kind: action, action, input: { … } , retry, onError: continue } · { kind: set, vars: { name: value } } (vars.name) · { kind: if, when, then: [], else: [] } · { kind: switch, on, cases: [{ value, nodes }], default: [] } · { kind: foreach, items, as, nodes, max } (item, index; its output: each round's last output) · { kind: parallel, branches: [[…], […]] } · { kind: try, nodes, catch } (error.message) · { kind: script, code, input } (JavaScript in a sandbox: input, steps, vars, item there as data; `return` the output; log(...)) · { kind: ask, title, text, fields: [{ name, kind: scale|number|choice|yesno|text, label, min, max, options, required }], expiresMinutes } (asks the user — a card on every page of Zeff; waits for the answer; output { <field>: answer, at }; unanswered it lapses, a newer one replaces it: a check-in) · { kind: approve, title, text, options } (waits for the user; output { choice, note }) · { kind: wait, minutes | until } · { kind: call, flow, input } (another flow) · { kind: return, value } · { kind: fail, message }.",
-    "EXPRESSIONS in any text: {{ input.q }}, {{ steps.search.hits[0].id }}, {{ steps.list.rows | pluck('title') | join(', ') }}, {{ row.Status }} (the row a button or an event is about), {{ secrets.TMDB_KEY }} (keys the user set; never logged), {{ env.today }}, {{ env.local }} (now, local: 2026-11-08T14:00 — for a date field with its time), {{ env.hour }}; a text that is only {{ … }} keeps the value's kind (a list stays a list). Conditions: steps.r.count > 3 and not vars.done. Filters: json, parse, text, trim, upper, lower, number, round(2), default('x'), first, last, count, join(', '), split(','), lines, slice(0, 5), pluck('f'), where('f', v), sort('f', 'desc'), unique, keys, values, sum('f'), urlencode, date, truncate(80), replace('a', 'b'), stripHtml.",
-    "In a view: <button run=\"name\" with=\"q={{ state.q }}\" into=\"result\"/>, <data name=\"x\" flow=\"name\" with=\"…\"/> (workspace_view_template_docs).",
-  ].join("\n");
-}
-
 export function registerFlowTools(server: McpServer, h: Helpers): void {
   // Questions to the user from an agent's run: asked on every page of Zeff; the tool waits for the answer and gives it back.
   const field = z.object({ name: z.string(), kind: z.enum(["scale", "number", "choice", "yesno", "text"]), label: z.string().optional(), min: z.number().optional(), max: z.number().optional(), options: z.array(z.string()).optional(), required: z.boolean().optional() });
@@ -85,6 +76,7 @@ export function registerFlowTools(server: McpServer, h: Helpers): void {
           .map((a) => `- ${a.name} — ${a.summary} Input: ${a.input.map((f) => `${f.name}${f.required ? "*" : ""} (${f.type}${f.options ? `: ${f.options.join("|")}` : ""})`).join(", ") || "none"}. Gives: ${a.output}.${a.needs?.length ? ` Needs: ${a.needs.join(", ")}.` : ""}`)
           .join("\n");
         const { lookupSources } = await import("../lookups");
+        const { flowReference } = await import("./reference");
         return h.ok(`${flowReference()}\n\nACTIONS:\n${actions}\n\nLOOKUP SOURCES (lookup.search source=): ${lookupSources().map((s) => s.id).join(", ") || "none"}`);
       }),
   );

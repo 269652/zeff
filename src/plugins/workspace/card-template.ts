@@ -46,7 +46,7 @@ export type AttrKind = "int" | "url" | "color" | "paint" | "num" | "text" | "lis
 /** On any tag: phone="hide" (not on a phone) or phone="only" (only there) — drawn in a box that takes no room (ui/card-template.tsx). */
 export const ANY_TAG_ATTRS: Record<string, AttrKind> = { phone: { oneOf: ["hide", "only"] } };
 export const CARD_TAGS: Record<string, TagDef> = {
-  row: { attrs: { gap: "int", align: { oneOf: ["start", "center", "end", "baseline"] }, wrap: { oneOf: ["true", "false"] }, justify: { oneOf: ["start", "between", "end"] } } },
+  row: { attrs: { gap: "int", align: { oneOf: ["start", "center", "end", "baseline"] }, wrap: { oneOf: ["true", "false"] }, justify: { oneOf: ["start", "center", "between", "end"] } } },
   col: { attrs: { gap: "int" } },
   grow: { void: true, attrs: {} },
   hr: { void: true, attrs: {} },
@@ -56,11 +56,11 @@ export const CARD_TAGS: Record<string, TagDef> = {
   muted: { attrs: {} },
   code: { attrs: {} },
   clamp: { attrs: { lines: "int" } },
-  chip: { attrs: { color: "color" } },
-  badge: { attrs: { color: "color" } },
+  chip: { attrs: { color: "color", tip: "text" } },
+  badge: { attrs: { color: "color", tip: "text" } },
   bar: { void: true, attrs: { value: "num", max: "num", color: "color" } },
-  img: { void: true, attrs: { src: "url", h: "int", fit: { oneOf: ["cover", "contain"] }, round: { oneOf: ["true"] } } },
-  a: { attrs: { href: "url" } },
+  img: { void: true, attrs: { src: "url", /** What the picture shows, for who cannot see it (none: it is decoration). */ alt: "text", h: "int", fit: { oneOf: ["cover", "contain"] }, round: { oneOf: ["true"] } } },
+  a: { attrs: { href: "url", tip: "text" } },
 };
 
 function readMustache(src: string, i: number): { inner: string; end: number } | null {
@@ -142,9 +142,71 @@ function parseAttrs(s: string): [string, string][] {
   return out;
 }
 
-/** A template's tree (and what is wrong with it) — of a card's tags, or (`tags`) of another set: a view's. */
-export function parseTemplate(src: string, tags: Record<string, TagDef> = CARD_TAGS): { nodes: TNode[]; errors: TplError[] } {
+/** What an attribute of this kind takes, in words (for what is said about a value it doesn't take). */
+function kindWords(kind: AttrKind): string {
+  if (kind === "int") return "a whole number (0–999)";
+  if (kind === "num") return "a number";
+  if (kind === "color") return `one of ${(COLORS as readonly string[]).join(", ")}`;
+  if (kind === "paint") return `a colour: ${(COLORS as readonly string[]).join(", ")}, or #rrggbb`;
+  if (kind === "url") return "an address (https://…, mailto:…, or a page of Zeff: /…)";
+  if (kind === "code") return "at most 300 000 characters";
+  if (kind === "text" || kind === "list") return "a text";
+  return `one of ${kind.oneOf.join(", ")}`;
+}
+
+/** The name on the list that was most likely meant (a letter or two off, or the same without its dashes) — "" none. */
+function nearest(name: string, list: string[]): string {
+  const dist = (a: string, b: string) => {
+    const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      let prev = row[0];
+      row[0] = i;
+      for (let j = 1; j <= b.length; j++) {
+        const cur = row[j];
+        row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+        prev = cur;
+      }
+    }
+    return row[b.length];
+  };
+  const plain = (s: string) => s.replace(/[-_]/g, "");
+  let best = "";
+  let bestD = name.length <= 3 ? 2 : 3;
+  for (const x of list) {
+    const d = plain(x) === plain(name) ? 0 : dist(name, x);
+    if (d < bestD) [best, bestD] = [x, d];
+  }
+  return best;
+}
+
+/**
+ * What a tag was given and doesn't take — said, never fatal (the tag is drawn without it): an attribute not on its list (a typo,
+ * one of another tag), or a value written out that isn't of the attribute's kind. A value worked out ({{ … }}) is checked when
+ * it is drawn, and dropped silently when it doesn't fit — what the data holds is not the template's mistake.
+ */
+export function attrWarnings(tag: string, attrs: [string, string][], def: TagDef, line: number): TplError[] {
+  const out: TplError[] = [];
+  for (const [k, raw] of attrs) {
+    const kind = def.attrs[k] ?? ANY_TAG_ATTRS[k];
+    if (!kind) {
+      const takes = [...Object.keys(def.attrs), ...Object.keys(ANY_TAG_ATTRS)];
+      const meant = nearest(k, takes);
+      out.push({ line, message: `<${tag}> has no attribute “${k}” — it is ignored.${meant ? ` Did you mean “${meant}”?` : ""} <${tag}> takes: ${takes.join(", ") || "none"}.` });
+    } else if (kind !== "list" && !raw.includes("{{") && checkAttr(kind, raw) === null) {
+      out.push({ line, message: `<${tag} ${k}="${raw.length > 40 ? `${raw.slice(0, 40)}…` : raw}">: “${k}” takes ${kindWords(kind)} — it is ignored.` });
+    }
+  }
+  return out;
+}
+
+/**
+ * A template's tree and what is wrong with it — of a card's tags, or (`tags`) of another set: a view's. `errors`: what keeps it
+ * from being drawn as written (a tag that doesn't exist, one never closed). `warnings`: what is drawn all the same but not as
+ * written (attrWarnings) — to be told to whoever wrote it.
+ */
+export function parseTemplate(src: string, tags: Record<string, TagDef> = CARD_TAGS): { nodes: TNode[]; errors: TplError[]; warnings: TplError[] } {
   const errors: TplError[] = [];
+  const warnings: TplError[] = [];
   const lineAt = (i: number) => src.slice(0, i).split("\n").length;
   const toks: Tok[] = [];
   let text = "";
@@ -261,6 +323,7 @@ export function parseTemplate(src: string, tags: Record<string, TagDef> = CARD_T
         continue;
       }
       const node: TNode = { k: "tag", name: t.name, attrs: t.attrs, kids: [], line };
+      warnings.push(...attrWarnings(t.name, t.attrs, def, line));
       add(node);
       if (t.k === "open" && !def.void) stack.push({ kind: "tag", name: t.name, at: t.at, list: node.kids, node });
     } else {
@@ -274,7 +337,7 @@ export function parseTemplate(src: string, tags: Record<string, TagDef> = CARD_T
     }
   }
   for (const f of stack.slice(1)) errors.push({ line: lineAt(f.at), message: f.kind === "tag" ? `<${f.name}> is never closed.` : `{{#${f.kind}}} is never closed with {{/${f.kind}}}.` });
-  return { nodes: root.list, errors };
+  return { nodes: root.list, errors, warnings };
 }
 
 // ---------------------------------------------------------------------------
