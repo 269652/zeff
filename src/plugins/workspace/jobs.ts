@@ -1,7 +1,8 @@
-import { jobModel } from "./job-model";
+import { chosenFor, jobAuto, jobModel } from "./job-model";
 import { copilotModelName } from "@/lib/ai/shared";
 import fs from "node:fs";
 import { skipsChecks } from "./job-chat";
+import { forgetChecked, keepChecked, roundNote } from "./checker-rounds";
 import { getSqlite } from "@/db";
 import { addEarlierResult, earlierResults, packEarlierResults } from "./earlier-results";
 import { quietly } from "./events";
@@ -225,7 +226,7 @@ function liveDeliveryTodo(open: import("@/lib/todos/shared").TodoView[], ticket:
 export type JobPanel = {
   state?: string;
   /** The worker on it: its AI (copilot, claude …) and model, and whether it is at it now. */
-  worker?: { provider: string; model: string | null; status: string; run: number; /** At work right now (not waiting for you, not left open). */ busy?: boolean; /** Its live session's mode now, and the ones it has (Copilot: agent, plan, autopilot) — switched on the card. */ mode?: string; modes?: { id: string; name: string }[]; /** The models to choose from, and the one chosen for this job ("": the settings'). */ models?: { value: string; label: string }[]; chosen?: string };
+  worker?: { provider: string; model: string | null; status: string; run: number; /** At work right now (not waiting for you, not left open). */ busy?: boolean; /** Its live session's mode now, and the ones it has (Copilot: agent, plan, autopilot) — switched on the card. */ mode?: string; modes?: { id: string; name: string }[]; /** The models to choose from, and the one chosen for this job ("": the settings'). */ models?: { value: string; label: string }[]; chosen?: string; /** Acts without asking (else asks first). */ auto?: boolean };
   /** What its worker waits for from you right now: a permission (a command, an edit it may run) or a question in its session — open it to answer. */
   waiting?: string[];
   /** A Copilot session asking a permission: what, and the answers it offers — answered right on the card. */
@@ -259,11 +260,6 @@ export function oldReport(state: string | null | undefined, gates: string[], nam
   const at = gates.indexOf(state);
   return at >= 0 && gates.indexOf(name) >= at;
 }
-
-const modelFor = (rowId: number) => {
-  const model = jobModel(rowId);
-  return model ? { model } : {};
-};
 
 const SHOWS_WORK: JobState[] = ["In Arbeit", "Rückfrage", "Zur Prüfung", "Fertig"];
 
@@ -319,7 +315,7 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
         if (cv && panel.worker && cv.modes?.length) {
           const short = (id: string) => id.split("#").pop()!.toLowerCase();
           const modes = cv.modes.filter((m) => short(m.id) !== "plan").map((m) => ({ id: m.id, name: short(m.id) === "autopilot" ? t("Auto — no permission prompts") : short(m.id) === "agent" ? t("Asks before it acts") : m.name }));
-          panel.worker = { ...panel.worker, mode: cv.mode, modes };
+          panel.worker = { ...panel.worker, mode: cv.mode, modes, auto: short(cv.mode) === "autopilot" };
         }
         // (the model it runs on now — switched on the card, the run's own record still names the one it started with)
         if (cv && panel.worker && cv.model) panel.worker = { ...panel.worker, model: cv.model, models: cv.models };
@@ -331,7 +327,7 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
     }
     if (panel.worker?.provider === "copilot") {
       const models = panel.worker.models ?? (await (await import("@/plugins/copilot-cli/cli")).copilotModels()).map((m) => ({ value: m, label: copilotModelName(m) }));
-      if (models.length) panel.worker = { ...panel.worker, models, chosen: jobModel(r.id) ?? "" };
+      if (models.length) panel.worker = { ...panel.worker, models, chosen: jobModel(r.id) ?? "", auto: panel.worker.auto ?? jobAuto(r.id) ?? (!!rowDb && !!getDatabase(rowDb)?.schema.agents?.autopilot) };
     }
     // A team: the checkers' reports (each as it stands — the one at it now marked), the test guide, the rounds.
     const gates = rowDb ? gatesOf(rowDb) : [];
@@ -666,7 +662,8 @@ export async function dispatchJob(rowId: number, deps?: JobDeps, opts: { extra?:
     // (Checked under the claim: the one who was first has moved the job on by now.)
     const state = stateOf(rowId);
     const unplanned = state === "Planung" && !liveRun(row.props[JOB.run], (deps ?? override)?.run ?? (await import("@/lib/work/store")).getRun);
-    const sentBack = !!opts.back && (!!gateOf(row.dbId!, state) || state === "Rückfrage");
+    // (or moved into "In Arbeit" by you after a checker's findings, no one at work: the implementer takes them — findingsToImplementer)
+    const sentBack = !!opts.back && (!!gateOf(row.dbId!, state) || state === "Rückfrage" || (state === "In Arbeit" && !liveRun(row.props[JOB.run], (deps ?? override)?.run ?? (await import("@/lib/work/store")).getRun)));
     if (state && !STARTABLE.includes(state) && !unplanned && !sentBack && !(opts.answering && state === "Rückfrage") && !(opts.chat && !liveRun(row.props[JOB.run], (deps ?? override)?.run ?? (await import("@/lib/work/store")).getRun))) throw new Error(`The job is “${state}” — only waiting or failed jobs are started.`);
     const d = deps ?? (await realDeps());
     await keepEarlierResult(rowId);
@@ -691,7 +688,7 @@ export async function dispatchJob(rowId: number, deps?: JobDeps, opts: { extra?:
       ? `${instruction}\n\n### Wo du weitermachst\nDu arbeitest im Ordner der letzten Runde (${folder}) auf ihrem Branch ${earlierRun!.branch}. Dort ist die bisherige Arbeit — auch was noch nicht committet ist. Bleib auf diesem Branch, leg keinen neuen an und wechsle ihn nicht; schau dir zuerst mit git status und git diff an, was schon da ist.`
       : instruction;
     const todo = goOn ? { id: goOn.todoId } : d.addTodo({ ticket: (await linkedTicket(rowId)).key, text: row.title });
-    const run = d.dispatch(todo.id, { instruction: told, ...(goOn ? { continueRun: earlierId! } : {}), ...(folder ? { folder } : {}), ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(planning ? { readOnly: true } : {}), ...(implementer?.provider && !goOn ? { provider: implementer.provider } : {}), ...modelFor(rowId) });
+    const run = d.dispatch(todo.id, { instruction: told, ...(goOn ? { continueRun: earlierId! } : {}), ...(folder ? { folder } : {}), ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(planning ? { readOnly: true } : {}), ...(implementer?.provider && !goOn ? { provider: implementer.provider } : {}), ...chosenFor(rowId) });
     setCell(rowId, JOB.run, `W-${run.id}`);
     setCell(rowId, JOB.question, null);
     if (implementer) {
@@ -702,6 +699,7 @@ export async function dispatchJob(rowId: number, deps?: JobDeps, opts: { extra?:
       if (!sentBack && !opts.answering) {
         setCell(rowId, JOB.rounds, null);
         setCell(rowId, JOB.verdicts, null);
+        forgetChecked(rowId);
       }
     }
     setState(rowId, planning ? "Planung" : "In Arbeit");
@@ -800,9 +798,12 @@ export async function dispatchStage(rowId: number, deps?: JobDeps, opts: { extra
     const folder = impl?.repo && impl.cwd && fs.existsSync(/*turbopackIgnore: true*/ impl.cwd) && !/[\\/]work[\\/]scratch[\\/]?$/i.test(impl.cwd) ? impl.cwd : undefined;
     // (its report of an earlier round stays shown until it writes the new one — only the verdict starts over)
     setCell(rowId, JOB.verdict, null);
-    const instruction = [await stageInstruction(rowId, g.gate, g.gates, impl?.branch ?? null), opts.extra].filter(Boolean).join("\n\n");
+    // (the exact commit it checks — and in a later round what changed since its last check: it checks its findings and those, not all anew)
+    const round = roundNote(rowId, g.gate.id, g.gate.name, folder);
+    const instruction = [await stageInstruction(rowId, g.gate, g.gates, impl?.branch ?? null), round.text, opts.extra].filter(Boolean).join("\n\n");
     const todo = d.addTodo({ ticket: (await linkedTicket(rowId)).key, text: `${g.gate.name}: ${row.title}`.slice(0, 300) });
-    const run = d.dispatch(todo.id, { instruction, readOnly: true, setup: true, ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(folder ? { folder } : {}), ...(g.gate.provider ? { provider: g.gate.provider } : {}), ...modelFor(rowId) });
+    const run = d.dispatch(todo.id, { instruction, readOnly: true, setup: true, ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(folder ? { folder } : {}), ...(g.gate.provider ? { provider: g.gate.provider } : {}), ...chosenFor(rowId) });
+    if (round.sha) keepChecked(rowId, g.gate.id, round.sha, run.id);
     setCell(rowId, JOB.run, `W-${run.id}`);
     setCell(rowId, JOB.stage, g.gate.name);
     setCell(rowId, JOB.question, null);
@@ -1111,6 +1112,13 @@ export async function settleJobs(deps?: JobDeps): Promise<number> {
         n++;
         continue;
       }
+      // A checker's run that ended outside its column (you moved the card to "In Arbeit" while it finished): it implemented nothing —
+      // its findings go to the implementer, never is the checker taken for the implementer (and the checkers run again on unchanged work).
+      if (state === "In Arbeit" && checkersRun(dbId, r.cells, runId!)) {
+        d.closeTodo(run.todoId);
+        if (await findingsToImplementer(r.id, d)) n++;
+        continue;
+      }
       const has = String(r.cells[JOB.result] ?? "").trim();
       if (run.status === "done") {
         let text = run.summary ?? "";
@@ -1360,6 +1368,33 @@ async function sendBack(rowId: number, d: JobDeps, gateName: string, report: str
   }
 }
 
+/** Whether the run a team's job names is a checker's (not its implementer's): a team, the implementer known, another run. */
+function checkersRun(dbId: number, cells: Record<string, unknown>, runId: number | null): boolean {
+  const implId = runOf(cells[JOB.implRun]);
+  return !!runId && !!implId && runId !== implId && gatesOf(dbId).length > 0;
+}
+
+/**
+ * You moved a checked job back into "In Arbeit": the implementer goes on (in its session, on its branch) with what the checkers asked
+ * for — the reports of those that asked for changes (none: of all that reported). A round by you: the rounds start over.
+ */
+async function findingsToImplementer(rowId: number, deps?: JobDeps): Promise<boolean> {
+  const row = getPage(rowId);
+  if (!row?.dbId) return false;
+  const d = deps ?? (await realDeps());
+  const verdicts = verdictsOf(row.props[JOB.verdicts]);
+  const reported = gatesOf(row.dbId)
+    .map((g) => ({ g, text: String(row.props[reportProp(g.id)] ?? "").trim() }))
+    .filter((x) => x.text && !x.text.startsWith("⚠"));
+  const asked = reported.filter((x) => verdicts[x.g.id] === "changes");
+  const take = asked.length ? asked : reported;
+  if (!take.length) jobLog(rowId, "moved into In Arbeit by you — no checker's report to hand on: the implementer goes on with the job");
+  const names = take.map((x) => x.g.name).join(" und ") || "den Prüfern";
+  const report = take.length === 1 ? take[0].text : take.map((x) => `#### ${x.g.name}\n${x.text}`).join("\n\n");
+  setCell(rowId, JOB.stage, null);
+  return sendBack(rowId, d, names, report, ["Der Nutzer hat die Karte selbst zurück in „In Arbeit“ gezogen: Er will, dass du diese Befunde jetzt abarbeitest."], true);
+}
+
 /** The delivery proposed for a job in review once more (a job checked before it was proposed, or the todo gone): its todo is named in the row. */
 export async function proposeJobDelivery(rowId: number, deps?: JobDeps): Promise<{ todoId: number; text: string } | null> {
   const d = deps ?? (await realDeps());
@@ -1531,6 +1566,19 @@ export function afterJobChange(rowId: number, propId: string): void {
         const getRun = override?.run ?? (await import("@/lib/work/store")).getRun;
         if (liveRun(getPage(rowId)?.props[JOB.run], getRun) || !gateOf(row.dbId!, stateOf(rowId))) return;
         await dispatchStage(rowId);
+      })().catch((e) => (e instanceof JobBusy ? undefined : failJob(rowId, (e as Error).message || String(e), e)));
+    }, 0);
+    return;
+  }
+  // Moved into "In Arbeit" by you after a checker asked for changes (no one at work, the row names the checker's run): the implementer
+  // goes on with the findings. (Zeff's own moves into "In Arbeit" name the implementer's run, or one at work: nothing to do.)
+  if (state === "In Arbeit" && checkersRun(row.dbId!, row.props, runOf(row.props[JOB.run]))) {
+    setTimeout(() => {
+      void (async () => {
+        const getRun = override?.run ?? (await import("@/lib/work/store")).getRun;
+        const now = getPage(rowId);
+        if (!now || stateOf(rowId) !== "In Arbeit" || liveRun(now.props[JOB.run], getRun) || !checkersRun(now.dbId!, now.props, runOf(now.props[JOB.run]))) return;
+        await findingsToImplementer(rowId);
       })().catch((e) => (e instanceof JobBusy ? undefined : failJob(rowId, (e as Error).message || String(e), e)));
     }, 0);
     return;

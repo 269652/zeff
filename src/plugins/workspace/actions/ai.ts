@@ -261,6 +261,25 @@ export async function setJobModelAction(rowId: number, runId: number, model: str
   });
 }
 
+/** The job's permissions chosen on its card: kept for every later worker of the job, the one at work switched at once. */
+export async function setJobAutoAction(rowId: number, runId: number, auto: boolean) {
+  return run(async () => {
+    (await import("../job-model")).keepJobAuto(Number(rowId), !!auto);
+    const view = (await import("@/plugins/copilot-cli/live-state")).liveView(Number(runId));
+    const mode = view?.modes.find((m) => m.id.split("#").pop()!.toLowerCase() === (auto ? "autopilot" : "agent"));
+    let now = false;
+    if (mode) {
+      try {
+        await (await import("@/lib/work/live-actions")).liveDo(Number(runId), { do: "mode", mode: mode.id });
+        now = true;
+      } catch {
+        // (it ended meanwhile: the next worker takes the choice)
+      }
+    }
+    return { now };
+  });
+}
+
 /** A job's plan approved — the agent works it off. */
 export async function approvePlanAction(rowId: number) {
   return run(async () => {

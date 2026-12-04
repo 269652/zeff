@@ -656,6 +656,101 @@ test("a team: the code review asks for changes and asks you something — your a
   }
 });
 
+test("a team: you move the card back into 'In Arbeit' after the review asked for changes — the implementer takes the findings; the review's run is never taken for an implementation", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const { JOB, reportProp } = j;
+  const dbId = j.createJobsDatabase(null, "Team-Zurück");
+  w.updateSchema(dbId, { ...w.getDatabase(dbId)!.schema, agents: { parallel: 1, perDay: 20, team: j.DEFAULT_TEAM } });
+  j.ensureJobStates(dbId);
+  const f = fakeDeps();
+  j.useJobDeps(f.deps);
+  const runOfRow = (id: number) => Number(/^W-(\d+)$/.exec(String(w.getPage(id)!.props[JOB.run]))![1]);
+  const tick = async (until: () => boolean) => {
+    for (let i = 0; i < 50 && !until(); i++) await new Promise((r) => setTimeout(r, 10));
+  };
+  try {
+    const id = j.addJob(dbId, { title: "Akkordeon", instruction: "Baue es." });
+    const impl = await j.dispatchJob(id, f.deps);
+    f.runs.get(impl.run)!.status = "done";
+    await j.settleJobs(f.deps);
+    // (the tests before may still start their checkers: only this board's workers are counted)
+    const ours = () => f.calls.instructions.filter((x) => x.includes("Team-Zurück"));
+    await tick(() => ours().length === 2);
+    const review = runOfRow(id);
+    w.setCell(id, reportProp("review"), "- Kopfzeile fehlt im Akkordeon");
+    w.setCell(id, JOB.verdict, "ÄNDERUNGEN NÖTIG");
+    // (moved while the review's session still winds up)
+    j.moveJob(id, "In Arbeit");
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(ours().length, 2, "nothing starts while the review is still at it");
+    f.runs.get(review)!.status = "done";
+    await j.settleJobs(f.deps);
+    assert.equal(j.stateOf(id), "In Arbeit", "not on to the review — the implementer works the findings");
+    assert.equal(ours().length, 3);
+    const told = ours().at(-1)!;
+    assert.match(told, /Befunde aus „Code Review“/);
+    assert.match(told, /Kopfzeile fehlt im Akkordeon/);
+    assert.match(told, /selbst zurück in „In Arbeit“/);
+    assert.equal(w.getPage(id)!.props[JOB.implRun], `W-${runOfRow(id)}`, "the new run is the implementer's");
+    assert.equal(w.getPage(id)!.props[JOB.rounds], "1", "a round by you: the rounds start over");
+
+    // to you after the last round — moved back by hand once the review had ended: the same
+    f.runs.get(runOfRow(id))!.status = "done";
+    await j.settleJobs(f.deps);
+    await tick(() => ours().length === 4);
+    assert.equal(j.stateOf(id), "Code Review");
+    w.setCell(id, JOB.rounds, "3");
+    w.setCell(id, reportProp("review"), "- Abstand stimmt nicht");
+    w.setCell(id, JOB.verdict, "ÄNDERUNGEN NÖTIG");
+    f.runs.get(runOfRow(id))!.status = "done";
+    await j.settleJobs(f.deps);
+    assert.equal(j.stateOf(id), "Zur Prüfung");
+    j.moveJob(id, "In Arbeit");
+    await tick(() => ours().length >= 5);
+    assert.equal(j.stateOf(id), "In Arbeit");
+    assert.match(ours().at(-1)!, /Abstand stimmt nicht/);
+    assert.equal(ours().length, 5);
+  } finally {
+    j.useJobDeps(undefined);
+  }
+});
+
+test("a checker's later round: told the exact commit, and what changed since the commit it checked last", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const c = await import("@/plugins/workspace/checker-rounds");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-rounds-"));
+  const git = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: dir, stdio: "pipe" });
+  git("init", "-q");
+  fs.writeFileSync(path.join(dir, "a.txt"), "1");
+  git("add", ".");
+  git("commit", "-qm", "erster Stand");
+  const first = c.roundNote(9001, "review", "Code Review", dir);
+  assert.match(first.text, /Du prüfst Commit [0-9a-f]{8} \(„erster Stand“\)/);
+  assert.doesNotMatch(first.text, /Seit deiner letzten Prüfung/);
+  c.keepChecked(9001, "review", first.sha!, 1);
+  fs.writeFileSync(path.join(dir, "tabs.ts"), "x");
+  git("add", ".");
+  git("commit", "-qm", "Befund behoben");
+  const later = c.roundNote(9001, "review", "Code Review", dir);
+  assert.match(later.text, /Seit deiner letzten Prüfung/);
+  assert.match(later.text, /Befund behoben/);
+  assert.match(later.text, /tabs\.ts/);
+  assert.match(later.text, /Prüf zuerst jeden Befund/);
+  // fixed but not committed: HEAD as checked — the change still counts as new
+  c.keepChecked(9001, "review", later.sha!, 2);
+  fs.writeFileSync(path.join(dir, "tabs.ts"), "y");
+  const uncommitted = c.roundNote(9001, "review", "Code Review", dir);
+  assert.match(uncommitted.text, /Nicht committete Änderungen — sie zählen als seit deiner letzten Prüfung geändert/);
+  assert.match(uncommitted.text, /tabs\.ts/);
+  c.forgetChecked(9001);
+  assert.doesNotMatch(c.roundNote(9001, "review", "Code Review", dir).text, /Seit deiner letzten Prüfung/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test("a team: the review has sent the work back as often as it may and now asks you something — your answer still sends it to 'In Arbeit' (the rounds start over), not to you as it is", async () => {
   const w = await import("@/plugins/workspace/store");
   const j = await import("@/plugins/workspace/jobs");

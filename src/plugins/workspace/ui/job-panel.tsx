@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import { TodoBlock } from "@/components/todos/TodoBlock";
-import { checkTestLinksAction, answerJobAction, answerJobWorkerAction, setJobModelAction, approvePlanAction, proposeJobDeliveryAction, restartStageAction, replanJobAction, runJobDeliveryAction, setCellAction } from "../actions";
+import { checkTestLinksAction, answerJobAction, answerJobWorkerAction, setJobModelAction, setJobAutoAction, approvePlanAction, proposeJobDeliveryAction, restartStageAction, replanJobAction, runJobDeliveryAction, setCellAction } from "../actions";
 import type { JobPanel as JobPanelData } from "../jobs";
 import { Markdown } from "@/components/Markdown";
 import { testLinks } from "../test-links";
@@ -153,33 +153,31 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
       {panel.worker && (
         <div className="flex flex-wrap items-center gap-1.5">
           <WorkerBadge worker={panel.worker} />
-          {panel.worker.modes && panel.worker.modes.length > 1 && (
-            <select
-              className="input w-auto py-0.5 text-xs"
-              value={panel.worker.mode ?? ""}
-              disabled={busy}
-              aria-label={t("The agent's mode")}
-              title={t("How the agent works: asks before it acts, only plans, or acts without asking (autopilot)")}
-              onChange={(e) => {
-                const mode = e.target.value;
-                void act(async () => {
-                  const r = await answerJobWorkerAction(panel.worker!.run, { mode });
-                  if (r.ok) setTimeout(changed, 1500);
-                  return r.ok ? { ok: true as const } : r;
-                }, t("Mode switched."));
-              }}
-            >
-              {panel.worker.modes.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-          )}
           {panel.worker.models && (
-            <div className="basis-full">
+            <div className="flex basis-full items-center gap-1.5">
               <select
-                className="input w-auto max-w-full py-0.5 text-xs"
+                className="input min-w-0 flex-1 py-0.5 text-xs"
+                value={panel.worker.auto ? "auto" : "ask"}
+                disabled={busy}
+                aria-label={t("The agent's mode")}
+                title={t("Whether this job's workers ask before they act: the one at work is switched at once, every later one starts that way")}
+                onChange={(e) => {
+                  const auto = e.target.value === "auto";
+                  void act(
+                    async () => {
+                      const r = await setJobAutoAction(rowId, panel.worker!.run, auto);
+                      if (r.ok) setTimeout(changed, 1500);
+                      return r;
+                    },
+                    (r) => (r.now ? t("Mode switched.") : t("Saved — the next worker of this job starts that way.")),
+                  );
+                }}
+              >
+                <option value="auto">{t("Auto — no permission prompts")}</option>
+                <option value="ask">{t("Asks before it acts")}</option>
+              </select>
+              <select
+                className="input min-w-0 flex-1 py-0.5 text-xs"
                 value={panel.worker.chosen ?? ""}
                 disabled={busy}
                 aria-label={t("The agent's model")}

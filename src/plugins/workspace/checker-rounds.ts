@@ -1,0 +1,80 @@
+import { execFileSync } from "node:child_process";
+import { getSqlite } from "@/db";
+
+/**
+ * A checker's rounds on one job: which commit each checker (Code Review, QA …) was given to check. A later round is told the exact commit
+ * it checks now and what changed since its last check — so it checks its findings and the changed parts again, not the whole ticket anew.
+ */
+
+function table() {
+  const db = getSqlite();
+  db.exec("create table if not exists ws_checked (row_id integer not null, gate text not null, sha text not null, run integer, primary key (row_id, gate))");
+  return db;
+}
+
+const git = (cwd: string, args: string[]): string | null => {
+  try {
+    return execFileSync("git", args, { cwd, encoding: "utf8", timeout: 15000, stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).trim();
+  } catch {
+    return null;
+  }
+};
+
+/** The commit a folder is at (null: no git folder). */
+export const headOf = (folder: string): string | null => git(folder, ["rev-parse", "HEAD"]);
+
+/** The commit the gate's checker was last given on this job (null: none yet). */
+export function lastChecked(rowId: number, gate: string): string | null {
+  return (table().prepare("select sha from ws_checked where row_id = ? and gate = ?").get(rowId, gate) as { sha: string } | undefined)?.sha ?? null;
+}
+
+export function keepChecked(rowId: number, gate: string, sha: string, run: number | null): void {
+  table().prepare("insert into ws_checked (row_id, gate, sha, run) values (?, ?, ?, ?) on conflict(row_id, gate) do update set sha = excluded.sha, run = excluded.run").run(rowId, gate, sha, run);
+}
+
+/** A job started afresh: its checkers' rounds start over. */
+export function forgetChecked(rowId: number): void {
+  table().prepare("delete from ws_checked where row_id = ?").run(rowId);
+}
+
+const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}\n… (gekürzt)` : s);
+
+/**
+ * What a checker is told about the state it checks: the exact commit (and uncommitted changes, if any) — and in a later round, what changed
+ * since the commit it checked last, with the rule to check its findings and the changed parts only. Empty: no git folder.
+ */
+export function roundNote(rowId: number, gate: string, gateName: string, folder: string | undefined): { text: string; sha: string | null } {
+  if (!folder) return { text: "", sha: null };
+  const sha = headOf(folder);
+  if (!sha) return { text: "", sha: null };
+  const short = sha.slice(0, 8);
+  const subject = git(folder, ["log", "-1", "--format=%s"]) ?? "";
+  const dirty = git(folder, ["status", "--porcelain", "--untracked-files=no"]);
+  const lines = [
+    "### Welchen Stand du prüfst",
+    `Du prüfst Commit ${short} („${subject}“) — das ist HEAD in deinem Ordner. Prüfe genau diesen Stand; such dir keinen anderen Commit und keinen anderen Branch.${dirty ? " Dazu kommen noch nicht committete Änderungen (git status zeigt sie) — sie gehören zum Stand." : ""}`,
+  ];
+  const before = lastChecked(rowId, gate);
+  if (before && before !== sha) {
+    const known = git(folder, ["cat-file", "-e", `${before}^{commit}`]) !== null;
+    const log = known ? git(folder, ["log", "--oneline", `${before}..${sha}`]) : null;
+    const stat = known ? git(folder, ["diff", "--stat", `${before}..${sha}`]) : null;
+    lines.push(
+      "",
+      `### Seit deiner letzten Prüfung (${before.slice(0, 8)})`,
+      `Du hast diesen Auftrag schon einmal als „${gateName}“ geprüft. Dein Bericht von damals steht im Feld „Bericht: ${gateName}“ der Zeile${known ? "" : " (der damalige Commit ist in diesem Ordner nicht mehr da — vergleiche anhand deines Berichts)"}.`,
+      ...(log ? ["Neue Commits seitdem:", "```", cut(log, 1500), "```"] : []),
+      ...(stat ? ["Geänderte Dateien seitdem:", "```", cut(stat, 2500), "```"] : []),
+      "So gehst du in dieser Runde vor:",
+      "- Prüf zuerst jeden Befund aus deinem letzten Bericht: behoben, teilweise oder nicht — mit Datei und Zeile.",
+      "- Prüf dann nur, was sich seitdem geändert hat (die Dateien oben) und was davon abhängt. Was du letztes Mal geprüft hast und was sich nicht geändert hat, gilt weiter — prüf es nicht noch einmal und schreib es mit „unverändert, in Runde davor geprüft“ in den Bericht.",
+      "- Die Umgebung (DDEV, Storybook, Tests) hast du letztes Mal schon zum Laufen gebracht: nimm dieselben Befehle, statt neu zu suchen.",
+    );
+  } else if (before === sha) {
+    lines.push("", `Du hast genau diesen Commit schon einmal geprüft (dein Bericht steht im Feld „Bericht: ${gateName}“). Prüf nur, was dein letzter Bericht offen ließ oder was in der Rückfrage geklärt wurde, und übernimm den Rest.`);
+  }
+  // (fixes not committed: HEAD unchanged — they count as changed since the last check, else they would go unchecked)
+  const open = before && dirty ? git(folder, ["diff", "--stat", "HEAD"]) : null;
+  if (open) lines.push("Nicht committete Änderungen — sie zählen als seit deiner letzten Prüfung geändert, prüf sie wie neue Commits:", "```", cut(open, 2500), "```");
+  return { text: lines.join("\n"), sha };
+}
