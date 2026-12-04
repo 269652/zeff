@@ -62,7 +62,7 @@ export function roundNote(rowId: number, gate: string, gateName: string, folder:
     lines.push(
       "",
       `### Seit deiner letzten Prüfung (${before.slice(0, 8)})`,
-      `Du hast diesen Auftrag schon einmal als „${gateName}“ geprüft. Dein Bericht von damals steht im Feld „Bericht: ${gateName}“ der Zeile${known ? "" : " (der damalige Commit ist in diesem Ordner nicht mehr da — vergleiche anhand deines Berichts)"}.`,
+      `Du hast diesen Auftrag schon einmal als „${gateName}“ geprüft. Dein Bericht von damals steht oben unter „Dein eigener Bericht aus der letzten Runde“${known ? "" : " (der damalige Commit ist in diesem Ordner nicht mehr da — vergleiche anhand deines Berichts)"}. Steht dort keiner, prüf alles.`,
       ...(log ? ["Neue Commits seitdem:", "```", cut(log, 1500), "```"] : []),
       ...(stat ? ["Geänderte Dateien seitdem:", "```", cut(stat, 2500), "```"] : []),
       "So gehst du in dieser Runde vor:",
@@ -71,7 +71,7 @@ export function roundNote(rowId: number, gate: string, gateName: string, folder:
       "- Die Umgebung (DDEV, Storybook, Tests) hast du letztes Mal schon zum Laufen gebracht: nimm dieselben Befehle, statt neu zu suchen.",
     );
   } else if (before === sha) {
-    lines.push("", `Du hast genau diesen Commit schon einmal geprüft (dein Bericht steht im Feld „Bericht: ${gateName}“). Prüf nur, was dein letzter Bericht offen ließ oder was in der Rückfrage geklärt wurde, und übernimm den Rest.`);
+    lines.push("", "Du hast genau diesen Commit schon einmal geprüft (dein Bericht steht oben unter „Dein eigener Bericht aus der letzten Runde“). Prüf nur, was dein letzter Bericht offen ließ oder was in der Rückfrage geklärt wurde, und übernimm den Rest. Steht dort kein Bericht, prüf alles.");
   }
   // (fixes not committed: HEAD unchanged — they count as changed since the last check, else they would go unchecked)
   const open = before && dirty ? git(folder, ["diff", "--stat", "HEAD"]) : null;

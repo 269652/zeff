@@ -149,7 +149,7 @@ function environmentLines(dir: string, main: string | null): string[] {
   return out;
 }
 
-const RUNNERS = /^(?:ddev\s+exec\s+)?(?:npm|pnpm|yarn|npx|composer|php|phpunit|vendor[\\/]bin[\\/]\S+|pytest|python3?|go|cargo|make|mvn|gradle|dotnet|bundle|rake)(?:\s|$)|^ddev\s+(?:start|restart|exec|composer|npm|launch)(?:\s|$)|^docker\s+(?:compose|exec|run)\s/;
+const BUILDS = /^(?:ddev\s+exec\s+)?(?:npm|pnpm|yarn|npx|composer|php|phpunit|vendor[\\/]bin[\\/]\S+|pytest|python3?|go|cargo|make|mvn|gradle|dotnet|bundle|rake)(?:\s|$)|^ddev\s+(?:start|restart|exec|composer|npm|launch)(?:\s|$)|^docker\s+(?:compose|exec|run)\s/;
 /** A look around, not how something is run here. */
 const LOOKING = /--help\b|--version\b|\s-v$|^ddev\s+exec\s+['"]?(?:pwd|ls|cat|sed|grep|test|head|tail|find|which|sh)\b|\slist(?:\s+--raw)?$/i;
 const SECRET = /token|passw|secret|api[-_]?key|authorization|bearer/i;
@@ -180,7 +180,7 @@ export function commandsIn(log: string): string[] {
     const quotes = (q: string) => cmd.split(q).length % 2 === 1;
     // (a "\n" in it: a piece of a text a command was given, not a command)
     if (cmd.length > 220 || cmd.includes("$") || cmd.includes("\\n") || !quotes("'") || !quotes('"')) continue;
-    if (!RUNNERS.test(cmd) || LOOKING.test(cmd) || SECRET.test(cmd)) continue;
+    if (!BUILDS.test(cmd) || LOOKING.test(cmd) || SECRET.test(cmd)) continue;
     if (!out.includes(cmd)) out.push(cmd);
   }
   return out;
