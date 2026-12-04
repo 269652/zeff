@@ -247,6 +247,7 @@ export async function saveRepoAction(_prev: ActionState, fd: FormData): Promise<
         tickets: (str(fd, "tickets") ?? "").split(/[\s,;]+/),
         instructions: str(fd, "instructions") ?? "",
         delivery: str(fd, "delivery") === "direct" ? "direct" : "mr",
+        ...(fd.has("sshKey") ? { sshKey: str(fd, "sshKey") ?? "" } : {}),
       },
       id || undefined,
     );

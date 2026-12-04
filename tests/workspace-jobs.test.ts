@@ -731,7 +731,14 @@ test("a checker's later round: told the exact commit, and what changed since the
   const first = c.roundNote(9001, "review", "Code Review", dir);
   assert.match(first.text, /Du prüfst Commit [0-9a-f]{8} \(„erster Stand“\)/);
   assert.doesNotMatch(first.text, /Seit deiner letzten Prüfung/);
-  c.keepChecked(9001, "review", first.sha!, 1);
+  // given to a run that never gave its verdict: nothing counts as checked
+  c.givenToCheck(9001, "review", first.sha!, 1);
+  assert.doesNotMatch(c.roundNote(9001, "review", "Code Review", dir).text, /Seit deiner letzten Prüfung/);
+  c.checkedBy(9001, "review", 7);
+  assert.equal(c.lastChecked(9001, "review"), null);
+  // its verdict given: now it counts
+  c.checkedBy(9001, "review", 1);
+  assert.equal(c.lastChecked(9001, "review"), first.sha);
   fs.writeFileSync(path.join(dir, "tabs.ts"), "x");
   git("add", ".");
   git("commit", "-qm", "Befund behoben");

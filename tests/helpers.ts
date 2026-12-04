@@ -10,6 +10,8 @@ export function setupTempData(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-test-"));
   process.env.DATABASE_PATH = path.join(dir, "zeff.db");
   process.env.ZEFF_TEAMS_SYNC = "off";
+  // No test ever reaches the real Jira (lib/jira/port-ops.ts refuses every session): a test once posted to a real ticket.
+  process.env.ZEFF_JIRA_OFF = "1";
   // (The calendar inbox is a file beside the data, not in the database: the tests' own — else they read this computer's appointments.)
   process.env.ZEFF_CALENDAR_INBOX = path.join(dir, "calendar-inbox.json");
   // No test ever starts a real AI CLI: one that sets none gets a stand-in that fails loudly. A test's own fake (in tests/ or

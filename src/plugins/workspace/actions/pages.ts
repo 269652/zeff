@@ -99,7 +99,17 @@ export async function runJobDeliveryAction(rowId: number, only?: number[]) {
     const todoId = panel?.delivery?.todoId;
     if (!todoId) throw new Error(t("No delivery is proposed for this job."));
     const { runTodoOpsNow } = await import("@/lib/ops");
-    const r = await runTodoOpsNow(Number(todoId), { only: Array.isArray(only) ? only.map(Number).filter(Number.isInteger) : undefined });
+    const picked = Array.isArray(only) ? only.map(Number).filter(Number.isInteger) : undefined;
+    // (the report for the ticket written anew as it runs: the merge request is there by now, the newest screenshots)
+    const { getTodo, setTodoOps } = await import("@/lib/todos/store");
+    const todo = getTodo(Number(todoId));
+    const at = todo?.ops.findIndex((o, i) => o.type === "jira-report" && (!picked || picked.includes(i))) ?? -1;
+    if (todo && at >= 0) {
+      const old = todo.ops[at] as Extract<(typeof todo.ops)[number], { type: "jira-report" }>;
+      const fresh = await (await import("../job-shots")).jobReportOp(row.id, old.ticket);
+      if (fresh) setTodoOps(todo.id, todo.ops.map((o, i) => (i === at ? { ...fresh, to: old.to } : o)), undefined, true);
+    }
+    const r = await runTodoOpsNow(Number(todoId), { only: picked });
     return { done: r.done };
   });
 }

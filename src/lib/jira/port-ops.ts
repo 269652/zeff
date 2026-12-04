@@ -17,6 +17,11 @@ export type PortOp =
  * Whether the plugin does the changes now: it is on and its driver is there — and no token is set in Zeff Secrets (with one, Zeff talks to
  * Jira's REST API itself: lib/jira/connection.ts).
  */
+/** Jira switched off for this process (the tests: no test may ever reach the real Jira). */
+function jiraOff(): void {
+  if (process.env.ZEFF_JIRA_OFF === "1") throw new Error("Jira is switched off here (ZEFF_JIRA_OFF).");
+}
+
 export async function jiraPortOn(): Promise<boolean> {
   if (!getPlugin("jira-ext")?.enabled) return false;
   if ((await import("./connection")).jiraRestOn()) return false;
@@ -29,6 +34,7 @@ export async function jiraPortOn(): Promise<boolean> {
  * `plain`: the short wording a board\'s suggestions use. The tickets as Jira has them now are kept (upserted).
  */
 export async function runJiraPortOps(ops: PortOp[], opts: { plain?: boolean } = {}): Promise<string[]> {
+  jiraOff();
   const { invokeLambda } = await import("@/plugins/workspace/lambdas/run");
   const r = await invokeLambda("jira.driver", { tool: "ops", ops, plain: opts.plain === true, reread: true }, { asDriver: true });
   if (!r.ok) throw new Error(r.error);
@@ -57,6 +63,7 @@ export type PortCall =
 export type PortCallResult = { ok: boolean; commentId?: string | null; state?: "posted" | "edited" | "reposted"; error?: string };
 
 export async function runJiraPortCalls(calls: PortCall[]): Promise<PortCallResult[]> {
+  jiraOff();
   if (!calls.length) return [];
   const { invokeLambda } = await import("@/plugins/workspace/lambdas/run");
   const r = await invokeLambda("jira.driver", { tool: "calls", calls }, { asDriver: true });
@@ -67,6 +74,7 @@ export async function runJiraPortCalls(calls: PortCall[]): Promise<PortCallResul
 
 /** A reading the plugin does in one session (a tool of its driver: boards …); what it answers. */
 export async function runJiraPortTool(tool: string, event: Record<string, unknown>): Promise<unknown> {
+  jiraOff();
   const { invokeLambda } = await import("@/plugins/workspace/lambdas/run");
   const r = await invokeLambda("jira.driver", { tool, ...event }, { asDriver: true });
   if (!r.ok) throw new Error(r.error);
@@ -79,6 +87,7 @@ export async function runJiraPortTool(tool: string, event: Record<string, unknow
  * `call(tool, args)` as the MCP client gives it — resultToPayload reads the answer.
  */
 export async function runJiraSession<T>(label: string, body: (call: (tool: string, args: Record<string, unknown>) => Promise<unknown>) => Promise<T>, timeoutMs = 150000): Promise<T> {
+  jiraOff();
   // A token in Zeff Secrets: Jira's REST API, answered as the MCP server's tools (lib/jira/rest.ts) — no program started.
   const rest = (await import("./connection")).jiraRestClient();
   if (rest) {

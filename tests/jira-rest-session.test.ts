@@ -3,6 +3,8 @@ import test from "node:test";
 import { setupTempData } from "./helpers";
 
 setupTempData();
+// (this file talks to a stand-in Jira of its own — a fake MCP server or a mocked fetch — never the real one)
+process.env.ZEFF_JIRA_OFF = "0";
 
 test("a token in Zeff Secrets: Jira's sessions and its sign-in check go over the REST API (mocked fetch)", async (t) => {
   const seen: { url: string; auth?: string }[] = [];

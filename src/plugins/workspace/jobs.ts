@@ -2,7 +2,8 @@ import { chosenFor, jobAuto, jobModel } from "./job-model";
 import { copilotModelName } from "@/lib/ai/shared";
 import fs from "node:fs";
 import { skipsChecks } from "./job-chat";
-import { forgetChecked, keepChecked, roundNote } from "./checker-rounds";
+import { checkedBy, forgetChecked, givenToCheck, roundNote } from "./checker-rounds";
+import { newShotsDir, shotsInstruction } from "./job-shots";
 import { getSqlite } from "@/db";
 import { addEarlierResult, earlierResults, packEarlierResults } from "./earlier-results";
 import { quietly } from "./events";
@@ -49,7 +50,7 @@ export function teamOf(dbId: number): TeamAgent[] | null {
   return team && team.length ? team : null;
 }
 /** The checkers of a team: every agent after the first, each with its column. */
-const gatesOf = (dbId: number): TeamAgent[] => (teamOf(dbId) ?? []).slice(1);
+export const gatesOf = (dbId: number): TeamAgent[] => (teamOf(dbId) ?? []).slice(1);
 /** The checker whose column a job is in (none: it isn't in one). */
 function gateOf(dbId: number, state: string | undefined): { gate: TeamAgent; at: number; gates: TeamAgent[] } | null {
   const gates = gatesOf(dbId);
@@ -247,7 +248,9 @@ export type JobPanel = {
   ticket?: string;
   todos?: import("@/lib/items/shared").ExtraTodo[];
   links?: JobLinks;
-  delivery?: { todoId: number; ref: string; text: string; /** It carries a push / merge (not just any todo of the ticket). */ delivers: boolean; /** Its actions in order (`at`: their place on the todo — the one to run). */ ops: { at: number; type: string; label: string }[]; status: "open" | "done" | "dismissed"; note: string | null };
+  /** The report for the Jira ticket (job-shots.ts): the QA's screenshots, whether the merge request is merged (then it may go), and when it went. */
+  jira?: { ticket: string; url: string | null; shots: string[]; merged: boolean; reported: { at: string; status: "waiting" | "sent" | "failed"; done: string; error: string | null } | null };
+  delivery?: { todoId: number; ref: string; text: string; /** It carries a push / merge (not just any todo of the ticket). */ delivers: boolean; /** Its actions in order (`at`: their place on the todo — the one to run). */ ops: { at: number; type: string; label: string; /** The branch the step is for. */ branch?: string }[]; status: "open" | "done" | "dismissed"; note: string | null; /** The branch the job's work is on now. */ current?: string };
 };
 
 /**
@@ -350,6 +353,15 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
     // (with a team the branch is the implementer's — a checker only looks at it)
     const implId = gates.length ? runOf(r.cells[JOB.implRun]) : null;
     const workRun = (implId ? getRun(implId) : undefined) ?? run;
+    // (a delivery todo may carry the steps of several branches — an earlier one, and the one the work went on on: each step says its branch,
+    // and which is the job's branch now)
+    if (panel.delivery) {
+      const branchOf = (at: number) => {
+        const o = todo?.ops[at];
+        return o?.type === "git-push" ? o.branch : o?.type === "gitlab-open-mr" ? o.source : o?.type === "gitlab-merge" || o?.type === "git-merge-main" ? ((o as { branch?: string; source?: string }).branch ?? (o as { source?: string }).source ?? null) : null;
+      };
+      panel.delivery = { ...panel.delivery, ops: panel.delivery.ops.map((o) => ({ ...o, branch: branchOf(o.at) ?? undefined })), ...(workRun?.branch ? { current: workRun.branch } : {}) };
+    }
     if (workRun && state && (SHOWS_WORK.includes(state) || (rowDb && gateOf(rowDb, state)))) {
       const run = workRun;
       const ticket = run.ticket?.trim().toUpperCase();
@@ -373,6 +385,13 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
         mrs: mrs.filter((m) => !project || m.project === project),
       });
       if (links.branch || links.mr) panel.links = links;
+      // (to the Jira ticket: once the work is checked — its screenshots, and whether the merge request is merged)
+      if (ticket && (state === "Zur Prüfung" || state === "Fertig")) {
+        const { latestShots, jiraReportState } = await import("./job-shots");
+        const path = await import("node:path");
+        const { getJiraTicket } = await import("@/lib/jira/store");
+        panel.jira = { ticket, url: getJiraTicket(ticket)?.url ?? null, shots: latestShots(r.id).map((p) => path.basename(p)), merged: /merged/i.test(links.mr?.state ?? ""), reported: await jiraReportState(ticket) };
+      }
     }
     if (panel.question || panel.delivery || panel.todos || panel.links || panel.plan !== undefined || panel.planSteps || panel.activity || panel.team || panel.recheck || panel.worker || panel.waiting || panel.permission || panel.said) out[r.id] = panel;
   }
@@ -800,10 +819,12 @@ export async function dispatchStage(rowId: number, deps?: JobDeps, opts: { extra
     setCell(rowId, JOB.verdict, null);
     // (the exact commit it checks — and in a later round what changed since its last check: it checks its findings and those, not all anew)
     const round = roundNote(rowId, g.gate.id, g.gate.name, folder);
-    const instruction = [await stageInstruction(rowId, g.gate, g.gates, impl?.branch ?? null), round.text, opts.extra].filter(Boolean).join("\n\n");
+    // (the last checker — QA — keeps screenshots of its test run: they go to the Jira ticket with the delivery, job-shots.ts)
+    const shots = folder && g.at === g.gates.length - 1 ? shotsInstruction(newShotsDir(rowId)) : "";
+    const instruction = [await stageInstruction(rowId, g.gate, g.gates, impl?.branch ?? null), round.text, shots, opts.extra].filter(Boolean).join("\n\n");
     const todo = d.addTodo({ ticket: (await linkedTicket(rowId)).key, text: `${g.gate.name}: ${row.title}`.slice(0, 300) });
     const run = d.dispatch(todo.id, { instruction, readOnly: true, setup: true, ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(folder ? { folder } : {}), ...(g.gate.provider ? { provider: g.gate.provider } : {}), ...chosenFor(rowId) });
-    if (round.sha) keepChecked(rowId, g.gate.id, round.sha, run.id);
+    if (round.sha) givenToCheck(rowId, g.gate.id, round.sha, run.id);
     setCell(rowId, JOB.run, `W-${run.id}`);
     setCell(rowId, JOB.stage, g.gate.name);
     setCell(rowId, JOB.question, null);
@@ -1276,6 +1297,10 @@ async function toHumanReview(rowId: number, d: JobDeps, note?: string): Promise<
       setCell(rowId, JOB.delivery, `T-${p.todoId}`);
       jobLog(rowId, `delivery proposed: T-${p.todoId} — ${p.text}`);
     }
+    // (checked by all — not sent to you as it is: the report for the ticket, with QA's screenshots, as a step of the delivery)
+    const todoId = p?.todoId ?? (/^T-(d+)$/.exec(String(getPage(rowId)?.props[JOB.delivery] ?? ""))?.[1] ? Number(/^T-(d+)$/.exec(String(getPage(rowId)?.props[JOB.delivery]))![1]) : null);
+    const ticket = (await linkedTicket(rowId)).key?.trim().toUpperCase();
+    if (!note && todoId && ticket && (await (await import("./job-shots")).offerJiraReport(rowId, todoId, ticket))) jobLog(rowId, `report for ${ticket} put on the delivery (T-${todoId})`);
   } catch (e) {
     jobLog(rowId, "the delivery couldn't be proposed", e);
   }
@@ -1320,7 +1345,11 @@ async function settleStage(rowId: number, dbId: number, g: { gate: TeamAgent; at
     jobLog(rowId, `→ Rückfrage (${g.gate.name} is blocked, W-${runId})`);
     return true;
   }
-  if (verdict) setCell(rowId, JOB.verdicts, JSON.stringify({ ...verdictsOf(row.props[JOB.verdicts]), [g.gate.id]: verdict }));
+  if (verdict) {
+    setCell(rowId, JOB.verdicts, JSON.stringify({ ...verdictsOf(row.props[JOB.verdicts]), [g.gate.id]: verdict }));
+    // (only now does the commit it was given count as checked — a run that failed or was stopped checked nothing)
+    if (runId) checkedBy(rowId, g.gate.id, runId);
+  }
   if (verdict === "pass") {
     const next = g.gates[g.at + 1];
     if (next) {

@@ -176,6 +176,8 @@ export function keepJiraRead(read: { myTickets: NormalizedTicket[]; boardTickets
 
 /** How a read went, as the Sync menu says it — and what the databases do with it (the boards' databases, Meine Lage, the pipelines). */
 export async function jiraStepOutcome(r: SyncResult): Promise<{ ok: boolean; message: string }> {
+  // (a sync by the Jira plugin's reader sends Zeff's waiting writes too — one flush at a time, the built-in's has done it already)
+  await (await import("./outbox")).flushJiraOutbox().catch((e) => console.error("[jira] sending the outbox failed", e));
   const unread = r.unreadBoards ? ` ${t("{n} board(s) couldn't be read to the end — nothing deactivated, next sync tries again.", { n: r.unreadBoards })}` : "";
   const done = t("{total} tickets — {mine} yours ({inserted} new, {updated} updated).", { total: r.total, mine: r.mine, inserted: r.inserted, updated: r.updated });
   const { isInstalled } = await import("@/plugins/state");
@@ -201,6 +203,8 @@ export type SyncResult = UpsertResult & { fetched: number; titlesAdded: number; 
  */
 export async function syncFromJira(): Promise<SyncResult> {
   const { clearAttention, raiseLogin } = await import("@/lib/attention");
+  // Zeff's own writes first (comments, attachments, moves waiting in the outbox) — the read after them sees them on Jira.
+  await (await import("./outbox")).flushJiraOutbox().catch((e) => console.error("[jira] sending the outbox failed", e));
   try {
     const r = await readFromJira();
     clearAttention("login:jira");
