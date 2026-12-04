@@ -62,9 +62,115 @@ async function promiseSuggestions(zeff, db, dir, caseOf) {
     .filter((s) => s.dir === dir);
 }
 
+/** "1.373,82", "1373.82", "350 €" → a number; empty or none: null. */
+const amountOf = (v) => {
+  const s = String(v ?? "").replace(/[\s€]/g, "").replace(/\.(?=\d{3}(?!\d))/g, "").replace(",", ".");
+  const n = s ? Number(s) : NaN;
+  return Number.isFinite(n) && n >= 0 ? round2(n) : null;
+};
+
+/**
+ * Whether a debt is a private loan: you owe a person and no agency collects it. A creditor link that points nowhere (a contact since
+ * removed): the contact of the debt's name decides.
+ */
+function privateRule(people) {
+  const byId = new Map(people.map((p) => [p.id, p.kind]));
+  const byName = new Map(people.map((p) => [String(p.name).trim().toLowerCase(), p.kind]));
+  return (r) => !firstId(r.cells[DEBT.collector]) && (byId.get(firstId(r.cells[DEBT.creditor])) ?? byName.get(String(r.title ?? "").trim().toLowerCase())) === "person";
+}
+
+/**
+ * What you can pay one creditor a month (state.dir = pay): the attachable amount — yours to enter, as the creditor or the court named it —
+ * less the instalments you already pay the others. How it grows as those end (and shrinks when ones agreed for later start), and by when
+ * the creditor is paid with it. Without interest.
+ */
+function capacity(debts, event, v) {
+  const month = (i) => {
+    const [y, m] = v.today.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1 + i, 15)).toISOString().slice(0, 7);
+  };
+  const monthName = (ym) => new Date(ym + "-15T12:00:00").toLocaleDateString(v.lang || undefined, { month: "long", year: "numeric" });
+  const euro = (n) => n.toLocaleString(v.lang || undefined, { style: "currency", currency: "EUR" });
+  const to = debts.find((d) => String(d.id) === String(event.to ?? "")) ?? null;
+  const ref = (d) => (d.label ? `Az. ${d.label}` : "");
+  const first = (d) => d.plan.payments[0].date.slice(0, 7);
+  const last = (d) => d.plan.end.slice(0, 7);
+  const rate = (d) => Math.max(...d.plan.payments.map((p) => p.amount));
+  const sum = (list) => round2(list.reduce((a, d) => a + rate(d), 0));
+  const others = debts.filter((d) => d !== to);
+  const planned = others.filter((d) => d.plan.kind === "plan" && d.plan.payments.length);
+  // (as the instalments "running now" are counted: started, or starting next month)
+  const running = planned.filter((d) => first(d) <= month(1) && last(d) >= month(0)).sort((a, b) => last(a).localeCompare(last(b)));
+  const later = planned.filter((d) => first(d) > month(1)).sort((a, b) => first(a).localeCompare(first(b)));
+  const deducted = sum(running);
+  const attachable = amountOf(event.attachable);
+  const free = attachable === null ? null : Math.max(0, round2(attachable - deducted));
+  const own = amountOf(event.offer);
+  const offer = own ?? (free === null ? null : Math.floor(free));
+  // (a toggle switched off gives "", not "false")
+  const stepup = String(event.stepup ?? "true") === "true";
+  const ready = !!to && attachable !== null;
+
+  // Month by month from the next one until it is paid: a step wherever what it gets changes.
+  const steps = [];
+  let paidBy = null;
+  let months = null;
+  if (ready) {
+    let left = to.open;
+    let ended = [];
+    let begun = [];
+    for (let i = 1; i <= 600 && left > 0.004; i++) {
+      const m = month(i);
+      const e = stepup ? running.filter((d) => last(d) < m) : [];
+      const b = stepup ? later.filter((d) => first(d) <= m && last(d) >= m) : [];
+      const pays = Math.max(0, round2(offer + sum(e) - sum(b)));
+      if (!steps.length || steps[steps.length - 1].amount !== pays) {
+        const names = (now, before) => now.filter((d) => !before.includes(d)).map((d) => d.creditor).join(", ");
+        // (one that was begun and is over again frees its instalment too)
+        steps.push({ from: monthName(m), amount: pays, ended: [names(e, ended), names(begun, b)].filter(Boolean).join(", "), begins: names(b, begun) });
+      }
+      ended = e;
+      begun = b;
+      left = round2(left - pays);
+      if (left <= 0.004) {
+        paidBy = monthName(m);
+        months = i;
+      }
+    }
+  }
+
+  const waiting = others.filter((d) => d.plan.kind !== "plan").map((d) => ({ who: d.creditor, ref: ref(d), open: d.open }));
+  const rows = running.map((d) => ({ who: d.creditor, ref: ref(d), rate: rate(d), until: monthName(last(d)) }));
+  const afterwards = later.map((d) => ({ who: d.creditor, ref: ref(d), rate: rate(d), from: monthName(first(d)) }));
+  return {
+    ready,
+    picked: !!to,
+    targets: [["", v.t("— choose —")], ...debts.map((d) => [String(d.id), [d.creditor, ref(d), euro(d.open)].filter(Boolean).join(" · ")])],
+    to: to ? { who: to.creditor, ref: ref(to), open: to.open } : null,
+    attachable,
+    basis: String(event.basis ?? "").slice(0, 300),
+    deducted,
+    free,
+    offer,
+    over: ready && offer > free ? round2(offer - free) : 0,
+    under: ready && free - offer >= 1 ? round2(free - offer) : 0,
+    rows,
+    // (no due day: the plan only assumes it starts next month — not something to claim to a creditor unchecked)
+    unsure: running.filter((d) => d.plan.estimatedStart).map((d) => d.creditor).join(", "),
+    later: afterwards,
+    hasLater: afterwards.length > 0,
+    waiting,
+    hasWaiting: waiting.length > 0,
+    steps,
+    grows: steps.length > 1,
+    paidBy,
+    months,
+  };
+}
+
 /**
  * What the debts view's template reads as app.*: the overview worked out as the built-in's server does (debtPlans, the income, the fixed costs, the
- * contacts) and shaped by the built-in's own debtsAppData (bundled) — the same figures, lists and words. event: { dir: owe | owed, withFixed }.
+ * contacts) and shaped by the built-in's own debtsAppData (bundled) — the same figures, lists and words. event: { dir: owe | owed | pay, withFixed, noPrivate; pay: to, attachable, offer, basis, stepup }.
  */
 export async function handler(event, context) {
   const zeff = context.zeff;
@@ -73,7 +179,13 @@ export async function handler(event, context) {
   const today = new Date().toLocaleDateString("sv-SE");
   const { debts: db } = await zeff.call("zeff.places", {});
   const rows = db ? (await zeff.call("db.cells", { db })).rows : [];
-  const wanted = rows.filter((r) => (num(r.cells[DEBT.open]) ?? 0) > 0 && (r.cells[DEBT.dir] === "owed" ? "owed" : "owe") === dir);
+  const { people } = await zeff.call("people.list", {});
+  const isPrivate = privateRule(people);
+  const noPrivate = String(event?.noPrivate) === "true";
+  const open = rows.filter((r) => (num(r.cells[DEBT.open]) ?? 0) > 0 && (r.cells[DEBT.dir] === "owed" ? "owed" : "owe") === dir);
+  const wanted = noPrivate ? open.filter((r) => !isPrivate(r)) : open;
+  const out = noPrivate ? open.filter(isPrivate) : [];
+  const hidden = out.length ? { count: out.length, open: round2(out.reduce((a, r) => a + num(r.cells[DEBT.open]), 0)) } : null;
 
   // The cases (their summaries) and what was paid on them, your own debts' last payment.
   const caseOf = new Map((await all(zeff, "finances-ext.cases")).map((r) => [r.id, caseFromRow(r)]));
@@ -134,14 +246,15 @@ export async function handler(event, context) {
   debts.sort((a, b) => (a.plan.payments[0]?.date ?? "9999").localeCompare(b.plan.payments[0]?.date ?? "9999"));
   const summary = summarize(debts.map((d) => ({ id: d.id, ...d.plan })), today);
 
-  const { people } = await zeff.call("people.list", {});
   const income = await monthlyIncome(zeff, today);
   const fixed = await fixedCosts(zeff);
   const suggestions = await promiseSuggestions(zeff, db, dir, caseOf);
   const overview = { dir, debts, summary, income, fixed, contacts: people.map((p) => ({ id: p.id, name: p.name, kind: p.kind })), suggestions };
-  const withFixed = event?.withFixed !== false && event?.withFixed !== "false";
+  // (the toggle switched off gives "", not "false")
+  const withFixed = String(event?.withFixed ?? "true") === "true";
   const app = debtsAppData(overview, { t, withFixed, today, locale: undefined });
-  return { ...app, ...extras(overview, app, { t, withFixed, today }) };
+  const pay = event?.dir === "pay" ? capacity(debts, event, { today, t, lang: context.language }) : null;
+  return { ...app, ...extras(overview, app, { t, withFixed, today }), hidden, pay };
 }
 
 /**
@@ -167,7 +280,7 @@ function extras(o, app, v) {
   });
   const debts = app.debts.map((x) => {
     const d = byId.get(x.id);
-    return { ...x, due: d?.nextDue ?? "", dueText: d?.nextDue ? new Date(d.nextDue + "T12:00:00").toLocaleDateString() : "", day: d?.day ?? "", payment: d?.payment ?? null };
+    return { ...x, creditorId: d?.creditorId ?? "", due: d?.nextDue ?? "", dueText: d?.nextDue ? new Date(d.nextDue + "T12:00:00").toLocaleDateString() : "", day: d?.day ?? "", payment: d?.payment ?? null };
   });
   return { debts, balance, monthlyRows, suggestions: o.suggestions.map((s) => ({ ...s, dueText: s.due ? new Date(s.due + "T12:00:00").toLocaleDateString() : "" })) };
 }
