@@ -96,12 +96,16 @@ export const JIRA_ACTIONS = [
     },
     clean: (o, c) =>
       str(o.summary) && str(o.body)
-        ? { type: "jira-create", ticket: ticketKey(o.ticket, c.ticket), summary: str(o.summary).slice(0, 250), issueType: str(o.issueType) || str(o.issue_type) || "Task", body: str(o.body).slice(0, 20000), ...(str(o.assignee) ? { assignee: str(o.assignee) } : {}) }
+        ? {
+            type: "jira-create",
+            // (a ticket asked for in a chat may have no source ticket: its project alone)
+            ticket: /^[A-Z][A-Z0-9]+$/i.test(str(o.ticket)) && !/^[A-Z][A-Z0-9]+-\d+$/i.test(c.ticket) ? str(o.ticket).toUpperCase() : ticketKey(o.ticket, c.ticket),
+            summary: str(o.summary).slice(0, 250), issueType: str(o.issueType) || str(o.issue_type) || "Task", body: str(o.body).slice(0, 20000), ...(str(o.assignee) ? { assignee: str(o.assignee) } : {}) }
         : null,
     title: (op, t = EN) => t("Create ticket: {summary}", { summary: op.summary }),
     note: (op, t = EN) => ({
       heading: t("Create Jira ticket ({project}, {type})", { project: op.ticket.split("-")[0], type: op.issueType }),
-      detail: t("“{summary}” — linked to {ticket}", { summary: op.summary, ticket: op.ticket }),
+      detail: op.ticket.includes("-") ? t("“{summary}” — linked to {ticket}", { summary: op.summary, ticket: op.ticket }) : `“${op.summary}”`,
       body: op.body,
     }),
   }),

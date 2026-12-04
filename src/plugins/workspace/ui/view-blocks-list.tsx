@@ -428,8 +428,9 @@ export function listBlock(n: Node, key: string | number, kids0: Kids, env: Block
         <li key={key} id={a.id || undefined} className={`group relative flex scroll-mt-24 items-start gap-3 rounded-lg px-3 py-2.5 transition-colors target:bg-amber-50 max-sm:flex-wrap max-sm:gap-y-1 dark:target:bg-amber-950/40 ${ROW_TONE[a.tone ?? "plain"] ?? ROW_TONE.plain}`} title={a.tip || undefined}>
           <span className="relative mt-px flex size-[18px] shrink-0">
             <TodoCheck
-              className={`peer size-[18px] shrink-0 cursor-pointer appearance-none rounded-full border-[1.5px] bg-white transition hover:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500/40 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 dark:bg-zinc-900 ${suggest ? "border-zinc-400 checked:border-zinc-400 checked:bg-zinc-400" : "border-zinc-300 checked:border-indigo-600 checked:bg-indigo-600 dark:border-zinc-600"}`}
+              className={`peer size-[18px] shrink-0 cursor-pointer appearance-none rounded-full border-[1.5px] bg-white transition hover:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500/40 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 dark:bg-zinc-900 ${suggest ? "border-zinc-400 checked:border-zinc-400 checked:bg-zinc-400 data-[confirmed=true]:checked:border-emerald-600 data-[confirmed=true]:checked:bg-emerald-600" :"border-zinc-300 checked:border-indigo-600 checked:bg-indigo-600 dark:border-zinc-600"}`}
               checked={a.checked === "true"}
+              suggested={suggest && a.checked === "true"}
               disabled={a.disabled === "true"}
               title={a.checktip || undefined}
               label={a.label ?? ""}

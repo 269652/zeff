@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import { TodoBlock } from "@/components/todos/TodoBlock";
-import { checkTestLinksAction, answerJobAction, answerJobWorkerAction, setJobModelAction, setJobAutoAction, approvePlanAction, proposeJobDeliveryAction, restartStageAction, replanJobAction, runJobDeliveryAction, setCellAction } from "../actions";
+import { jobRequestAction, checkTestLinksAction, answerJobAction, answerJobWorkerAction, setJobModelAction, setJobAutoAction, approvePlanAction, proposeJobDeliveryAction, restartStageAction, replanJobAction, runJobDeliveryAction, setCellAction } from "../actions";
 import type { JobPanel as JobPanelData } from "../jobs";
 import { Markdown } from "@/components/Markdown";
 import { testLinks } from "../test-links";
@@ -18,6 +18,44 @@ import { WS_CHANGED } from "./ChatPanel";
  * as links, the ticket's todos (the agent writes and ticks them; you add more), and — in review — the delivery Zeff proposes (push,
  * merge request) folded in.
  */
+/**
+ * New requests on the job's ticket (a comment asking for more, read by the AI): what it asks — and the buttons to send the job back into
+ * implementation with exactly that (the ticket back into progress too), or to leave the job as it is.
+ */
+function NewRequest({ r }: { r: NonNullable<JobPanelData["requests"]>[number] }) {
+  const t = useT();
+  const [doing, setDoing] = useState<"take" | "drop" | null>(null);
+  const [gone, setGone] = useState(false);
+  const [open, setOpen] = useState(false);
+  if (gone) return null;
+  const decide = async (take: boolean) => {
+    setDoing(take ? "take" : "drop");
+    const res = await jobRequestAction(r.todoId, take);
+    setDoing(null);
+    if (!res.ok) return toast(res.error ?? t("That didn't work."), { tone: "error" });
+    setGone(true);
+    if (take) toast(res.done?.join(" · ") || t("Back into implementation."), { tone: "ok" });
+    window.dispatchEvent(new Event(WS_CHANGED));
+  };
+  return (
+    <div className="rounded-md bg-amber-50 p-2 text-sm ring-1 ring-amber-300 dark:bg-amber-950/40 dark:ring-amber-800">
+      <div className="font-medium [overflow-wrap:anywhere] text-amber-900 dark:text-amber-200">📝 {r.text}</div>
+      <button type="button" className="mt-0.5 cursor-pointer text-xs text-amber-800 underline dark:text-amber-300" onClick={() => setOpen((v) => !v)}>
+        {open ? t("Hide what the agent is told") : t("What the agent is told")}
+      </button>
+      {open && <Markdown text={r.instruction} className="mt-1 !text-xs" />}
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        <button type="button" disabled={!!doing} onClick={() => void decide(true)} className="cursor-pointer rounded bg-amber-600 px-2 py-0.5 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-60">
+          {doing === "take" ? t("Sending it back …") : t("Back into implementation with these")}
+        </button>
+        <button type="button" disabled={!!doing} onClick={() => void decide(false)} className="cursor-pointer rounded px-2 py-0.5 text-xs text-amber-900 ring-1 ring-amber-300 hover:bg-amber-100 disabled:opacity-60 dark:text-amber-200 dark:ring-amber-800 dark:hover:bg-amber-900/40">
+          {doing === "drop" ? "…" : t("Not needed")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** `todosShown`: the card has its own todos chip (it has a ticket key) — this panel doesn't show them twice. */
 export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; panel: JobPanelData; todosShown?: boolean }) {
   const t = useT();
@@ -141,6 +179,7 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
   const link = "inline-flex max-w-full items-center gap-1 truncate rounded bg-zinc-100 px-1.5 py-0.5 text-xs text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700";
   return (
     <div className="mt-1.5 space-y-1.5" {...stop}>
+      {panel.requests?.map((r) => <NewRequest key={r.todoId} r={r} />)}
       {panel.question && panel.question === answeredQuestion && busy && <div className="text-xs text-zinc-500">{t("Sending your answer …")}</div>}
       {panel.question && panel.question !== answeredQuestion && (
         <div className="rounded-md bg-amber-50 p-2 text-sm ring-1 ring-amber-300 dark:bg-amber-950/40 dark:ring-amber-800">

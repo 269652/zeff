@@ -88,6 +88,11 @@ export const KERNEL_CONTRACT = {
     // A plugin's templates are its packages (offered under New → templates).
     "workspace.templates": { form: "covered", by: "workspacePackages" },
     "workspace.widgets": { form: "stored", manifest: "widgets" },
+    // The worker programs' MCP servers (Claude Code, Copilot CLI …: how each lists, adds, signs in) — Work's MCP popover; a plugin's own
+    // server for the workers is its manifest's workerMcpServers.
+    "work.mcpHosts": { form: "owner", owner: "work" },
+    // What is written on a ticket where it lives (its tracker's plugin): the links a worker follows, the new requests on an agent job.
+    "work.ticketTexts": { form: "owner", owner: "work" },
   },
 
   /** What a plugin's manifest may bring (`contributes` in zeff-plugin.json, lib/ext/manifest.ts). */

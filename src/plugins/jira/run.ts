@@ -78,8 +78,10 @@ async function jiraOp(call: Call, op: JiraOp): Promise<string> {
     // The type as asked, else as this Jira names it (a German one: Aufgabe, Fehler), the source
     // ticket's, the ones the project has — till one is taken.
     const project = op.ticket.split("-")[0];
+    // (no source ticket — only its project, a ticket asked for in a chat: not linked, nothing taken over)
+    const linkTo = op.ticket.includes("-") ? op.ticket : null;
     // Its source ticket's labels and components: they put a ticket on its board (PROJ: "Relaunch" or "Support").
-    const source = resultToPayload(await call("jira_get_issue", { issue_key: op.ticket, fields: "labels,components" })) as { labels?: unknown; components?: unknown };
+    const source = linkTo ? (resultToPayload(await call("jira_get_issue", { issue_key: linkTo, fields: "labels,components" })) as { labels?: unknown; components?: unknown }) : {};
     const names = (v: unknown) => (Array.isArray(v) ? v.map((x) => (typeof x === "string" ? x : String((x as { name?: string })?.name ?? ""))).filter(Boolean) : []);
     const labels = names(source.labels);
     const components = names(source.components);
@@ -116,13 +118,22 @@ async function jiraOp(call: Call, op: JiraOp): Promise<string> {
       }
     }
     let linked = "";
-    try {
-      await call("jira_create_issue_link", { link_type: "Relates", inward_issue_key: key, outward_issue_key: op.ticket });
-      linked = ` ${t("(linked to {ticket})", { ticket: op.ticket })}`;
-    } catch {
-      linked = ` ${t("(linking to {ticket} didn't work — please set it in Jira)", { ticket: op.ticket })}`;
-    }
-    const url = getJiraTicket(op.ticket)?.url?.replace(/\/browse\/.*$/, `/browse/${key}`);
+    if (linkTo)
+      try {
+        await call("jira_create_issue_link", { link_type: "Relates", inward_issue_key: key, outward_issue_key: linkTo });
+        linked = ` ${t("(linked to {ticket})", { ticket: linkTo })}`;
+      } catch {
+        linked = ` ${t("(linking to {ticket} didn't work — please set it in Jira)", { ticket: linkTo })}`;
+      }
+    const sibling =
+      linkTo ??
+      getDb()
+        .select({ key: schema.jiraTickets.key })
+        .from(schema.jiraTickets)
+        .where(sql`${schema.jiraTickets.key} like ${`${project}-%`} and ${schema.jiraTickets.url} is not null`)
+        .limit(1)
+        .get()?.key;
+    const url = sibling ? getJiraTicket(sibling)?.url?.replace(/\/browse\/.*$/, `/browse/${key}`) : undefined;
     return `${t("Ticket {key} created", { key })}${assigned}${labels.length ? ` ${t("(labels: {labels})", { labels: labels.join(", ") })}` : ""}${linked}${url ? `: ${url}` : ""}`;
   }
   await call("jira_add_comment", { issue_key: op.ticket, body: op.body });

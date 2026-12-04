@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { setupTempData } from "./helpers";
+
+/**
+ * The MCP servers of a project's workers: each program's list read without its secrets, the servers a project needs, and what a worker
+ * is told — the links on its ticket each server reads (Jochen's Figma design in a comment), whatever program it runs with.
+ */
+setupTempData();
+
+test("Claude's and Copilot's lists: names, kinds, how each stands — never a command line or a key", async () => {
+  const { parseClaudeList } = await import("@/plugins/claude-cli/mcp");
+  const { parseCopilotList } = await import("@/plugins/copilot-cli/mcp");
+  const claude = parseClaudeList(
+    [
+      "Checking MCP server health…",
+      "",
+      "claude.ai Atlassian MCP: https://mcp.atlassian.com/v1/mcp - ! Needs authentication",
+      "figma: https://mcp.figma.com/mcp (HTTP) - ✔ Connected",
+      "secret: npx -y thing --token abc123 - ✗ Failed to connect",
+    ].join("\n"),
+  );
+  assert.deepEqual(
+    claude.map((s) => [s.name, s.kind, s.status]),
+    [
+      ["claude.ai Atlassian MCP", "connector", "needs-auth"],
+      ["figma", "http", "connected"],
+      ["secret", "stdio", "failed"],
+    ],
+  );
+  assert.ok(!JSON.stringify(claude).includes("abc123"), "the command line stays out");
+  const copilot = parseCopilotList(JSON.stringify({ mcpServers: { figma: { type: "http", url: "https://x", source: "user", enabled: true }, gh: { type: "http", source: "builtin", enabled: false, headers: { Authorization: "Bearer s3cret" } } } }));
+  assert.deepEqual(
+    copilot.map((s) => [s.name, s.scope, s.status, !!s.can.remove]),
+    [
+      ["figma", "user", "unchecked", true],
+      ["gh", "builtin", "disabled", false],
+    ],
+  );
+  assert.ok(!JSON.stringify(copilot).includes("s3cret"));
+});
+
+test("a worker is told the servers its project needs and the links on its ticket each reads — for any program, any tracker", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-mcp-repo-"));
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  const { saveRepo } = await import("@/lib/repos");
+  const repo = saveRepo({ name: "bmg", path: dir, gitlabProject: null, boards: [], tickets: ["BMG-567"], instructions: "", delivery: "mr" });
+  await import("@/plugins/contributions");
+  const { mcpHostsPoint, ticketTextsPoint } = await import("@/plugins/work/mcp-point");
+  // A tracker of its own (not Jira) and a program of its own: what they contribute is all it takes.
+  ticketTextsPoint.contribute("core:test-tracker", (key) =>
+    key === "BMG-567"
+      ? [
+          { what: "Beschreibung", text: "Tabs wie besprochen." },
+          { what: "Kommentar", by: "Jochen Zeitler", at: "2026-12-04T10:37:39Z", text: "Design: [https://www.figma.com/design/MaS00/BMG?node-id=4918-51697|https://www.figma.com/design/MaS00/BMG?node-id=4918-51697] und nochmal https://www.figma.com/design/MaS00/BMG?node-id=4918-51697." },
+        ]
+      : [],
+  );
+  let has = [{ name: "figma", kind: "http", scope: "user", status: "unchecked" as const, can: {} }];
+  mcpHostsPoint.contribute("core:test-program", { id: "testprog", name: "Test", available: () => true, list: async () => has });
+  const { projectToolsNote, setMcpNeed, mcpNeeds } = await import("@/plugins/work/mcp-tools");
+
+  // Not needed, but the program has it and the presets know its links: told, with the link once and who wrote it.
+  let note = await projectToolsNote({ repo: repo.path, ticket: "BMG-567", provider: "testprog" });
+  assert.match(note, /### Werkzeuge \(MCP\)/);
+  assert.match(note, /\*\*figma\*\* — Figma-Links/);
+  assert.equal(note.match(/node-id=4918-51697/g)?.length, 1, "each link once");
+  assert.match(note, /Kommentar von Jochen Zeitler \(4\.12\.2026\): https:\/\/www\.figma\.com\/design\/MaS00\/BMG\?node-id=4918-51697$/m);
+
+  // Needed by the project (a server of your own, with your instruction) but the program doesn't have it: said so.
+  setMcpNeed(repo.id, "storybook", { hint: "Prüf jede Komponente in Storybook.", links: null });
+  assert.deepEqual(mcpNeeds(repo.id).map((n) => n.name), ["storybook"]);
+  note = await projectToolsNote({ repo: repo.path, ticket: "BMG-567", provider: "testprog" });
+  assert.match(note, /\*\*storybook\*\* — ⚠ bei dir nicht eingerichtet — Prüf jede Komponente/);
+
+  // Nothing on the ticket for it and not needed: not a word.
+  has = [{ name: "sentry", kind: "http", scope: "user", status: "unchecked", can: {} }];
+  setMcpNeed(repo.id, "storybook", null);
+  assert.equal(await projectToolsNote({ repo: repo.path, ticket: "BMG-567", provider: "testprog" }), "");
+  // A link pattern that isn't one: refused when it is set, not when a worker starts.
+  assert.throws(() => setMcpNeed(repo.id, "x", { hint: "", links: "figma(" }));
+  fs.rmSync(dir, { recursive: true, force: true });
+});

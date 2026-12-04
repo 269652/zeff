@@ -303,6 +303,35 @@ export async function ticketWorkbenchAction(rowId: number) {
   });
 }
 
+/**
+ * New requests on a job's ticket (comment-triage.ts): taken — its todo's actions run (the job back into implementation, the ticket back into
+ * progress); the todo done, its comment with it — or not needed (dismissed: the comment marked done all the same).
+ */
+export async function jobRequestAction(todoId: number, take: boolean) {
+  return run(async () => {
+    const { getTodo, setTodoStatus } = await import("@/lib/todos/store");
+    const todo = getTodo(Number(todoId));
+    if (!todo || todo.status !== "open") throw new Error(t("That request is settled already."));
+    if (!take) {
+      setTodoStatus(todo.id, "dismissed", t("Not needed — the job stays as it is."));
+      return { done: [] as string[] };
+    }
+    // (only its own: a todo the gate found already about it may carry other buttons)
+    const only = todo.ops.flatMap((o, i) => (o.type === "job-rework" || o.type === "jira-transition" ? [i] : []));
+    const r = await (await import("@/lib/ops")).runTodoOpsNow(todo.id, { only });
+    if (todo.ops.length > only.length && getTodo(todo.id)?.status === "open") setTodoStatus(todo.id, "done", t("Back into implementation with the new requests."));
+    return { done: r.done };
+  });
+}
+
+/** A comment on the ticket (its timeline) marked done — resolved — or open again: an open one is what someone still waits for. */
+export async function setCommentDoneAction(commentId: string, ticket: string, done: boolean) {
+  return run(async () => {
+    (await import("@/lib/resolved")).setJiraCommentResolved(String(commentId), String(ticket), !!done);
+    return { done: !!done };
+  });
+}
+
 /** A ticket's notes and ticked acceptance criteria from its focus view (ticket-focus.ts) — read, and saved. */
 export async function ticketFocusAction(ticket: string) {
   return run(async () => ({ focus: (await import("../ticket-focus")).getTicketFocus(String(ticket)) }));

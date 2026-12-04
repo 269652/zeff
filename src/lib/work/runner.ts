@@ -543,10 +543,12 @@ async function start(id: number): Promise<void> {
     const chat = isChatTodo(todo);
     // What Zeff knows already about the folders and from earlier runs, so this one needn't find it out (a session going on knows it).
     const known = !resume && !chat && codeLike(mode) && r.repo ? await knownAbout({ cwd, repo: r.repo, ticket: r.ticket, runId: id }).catch((e) => (console.error(`[work] ${workRef(id)}: what is known`, e), "")) : "";
+    // The MCP servers the project works with, and the links on the ticket each reads (a Figma design in a comment): told to every program's worker.
+    const tools = !resume && !chat && r.repo ? await (await import("@/plugins/work/mcp-tools")).projectToolsNote({ repo: r.repo, ticket: r.ticket, provider: r.provider }).catch((e) => (console.error(`[work] ${workRef(id)}: its tools`, e), "")) : "";
     // Its rules and tools: the plain chat's, or a plugin's kind of chat (registered from the plugins' server modules).
     if (chat) await import("@/plugins/contributions");
     const profile = chat ? await chatProfileFor(todo, llmPreamble()) : null;
-    const prompt = resume && so ? r.prompt : chat ? r.prompt : `${r.prompt}\n\n${known ? `${known}\n\n` : ""}${task}${sessionTodoNote(todo)}${so && !so.conversation ? tail : ""}`;
+    const prompt = resume && so ? r.prompt : chat ? r.prompt : `${r.prompt}\n\n${known ? `${known}\n\n` : ""}${tools ? `${tools}\n\n` : ""}${task}${sessionTodoNote(todo)}${so && !so.conversation ? tail : ""}`;
     updateRun(id, { cwd, branch, base, baseSha, prompt });
 
     const driver = so ? liveDriverFor(r.provider) : undefined;

@@ -12,6 +12,7 @@ import { DEFAULT_BADGE, type BadgeConfig } from "@/lib/todos/badge";
 import { TodoBadgePill } from "./TodoBadgePill";
 import { LookDot } from "./BadgeLookProvider";
 import { SyncMenu } from "./SyncMenu";
+import { McpMenu } from "./McpMenu";
 import { PluginUpdates } from "./ext/PluginUpdates";
 import { BackupMenu } from "./BackupMenu";
 import { Search } from "./Search";
@@ -442,6 +443,7 @@ export function SiteHeader({
               {backupMenu && <BackupMenu />}
               <PluginUpdates />
               <SyncMenu />
+              <McpMenu />
             </div>
           )}
         </div>

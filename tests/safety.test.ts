@@ -63,7 +63,8 @@ for (const [tool, allowed] of Object.entries(WRITES))
 test("a todo's actions are run only from a click (or a worker you started)", () => {
   // todos/engine.ts: the flow action behind the todo screen's Run button (a flow with the permission api — your click).
   // workspace/actions/pages.ts: runJobDeliveryAction, the job card's "run the delivery" button.
-  assert.deepEqual(using("runTodoOpsNow("), ["src/lib/ops.ts", "src/plugins/todos/engine.ts", "src/plugins/workspace/actions/pages.ts"]);
+  // workspace/actions/ai.ts: jobRequestAction, the job card's "implement the new requests" button.
+  assert.deepEqual(using("runTodoOpsNow("), ["src/lib/ops.ts", "src/plugins/todos/engine.ts", "src/plugins/workspace/actions/ai.ts", "src/plugins/workspace/actions/pages.ts"]);
   assert.deepEqual(using("runTodoOps("), ["src/lib/ops.ts", "src/lib/work/runner.ts"]);
   assert.deepEqual(using("RUNNERS"), ["src/lib/ops.ts", "src/plugins/actions/run.ts"]);
 });

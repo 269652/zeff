@@ -3,6 +3,8 @@ import "./actions/server";
 import "./backup/server";
 import "./calendar/server";
 import "./cases/server";
+import "./claude-cli/server";
+import "./copilot-cli/server";
 import "./correlations/server";
 import "./documents/server";
 import "./entities/server";

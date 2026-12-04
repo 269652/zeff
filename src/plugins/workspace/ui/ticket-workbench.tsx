@@ -7,7 +7,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fullScreen } from "@/lib/full-screen";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { moveJobAction, sendRowAction, ticketWorkbenchAction } from "../actions";
+import { moveJobAction, sendRowAction, setCommentDoneAction, ticketWorkbenchAction } from "../actions";
+import { Markdown } from "@/components/Markdown";
 import type { JobPanel as JobPanelData } from "../jobs";
 import type { TimelineItem, TimelineKind, Workbench } from "../ticket-workbench";
 import { WS_CHANGED } from "./ChatPanel";
@@ -374,6 +375,31 @@ export function Timeline({ items, booked, bookings, tall = false }: { items: Tim
   );
 }
 
+/** A comment's mark: open (someone still waits for it) or done — a click switches it. */
+function CommentDone({ c }: { c: NonNullable<TimelineItem["comment"]> }) {
+  const t = useT();
+  const [done, setDone] = useState(c.resolved);
+  const [busy, setBusy] = useState(false);
+  const flip = async () => {
+    setBusy(true);
+    const r = await setCommentDoneAction(c.id, c.ticket, !done);
+    setBusy(false);
+    if (r.ok) setDone(!done);
+    else toast(r.error ?? t("That didn't work."), { tone: "error" });
+  };
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => void flip()}
+      className={`cursor-pointer rounded px-1 font-medium disabled:opacity-50 ${done ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" : "bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300"}`}
+      title={done ? t("Marked done — click: open again") : t("Open: someone still waits for it — click when it is done")}
+    >
+      {done ? `✓ ${t("done")}` : `● ${t("open")}`}
+    </button>
+  );
+}
+
 function Item({ x }: { x: TimelineItem }) {
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -409,14 +435,15 @@ function Item({ x }: { x: TimelineItem }) {
             {t("open")} ↗
           </a>
         )}
+        {x.comment && <CommentDone c={x.comment} />}
       </div>
       {x.body && (
         <div
-          className={`mt-1 rounded-md bg-zinc-50 px-2 py-1.5 text-xs whitespace-pre-wrap text-zinc-700 [overflow-wrap:anywhere] dark:bg-zinc-900 dark:text-zinc-300 ${long ? "cursor-pointer" : ""} ${open ? "" : "line-clamp-3"}`}
+          className={`mt-1 rounded-md bg-zinc-50 px-2 py-1.5 text-xs ${x.markdown ? "" : "whitespace-pre-wrap"} text-zinc-700 [overflow-wrap:anywhere] dark:bg-zinc-900 dark:text-zinc-300 ${long ? "cursor-pointer" : ""} ${open ? "" : "line-clamp-3"}`}
           onClick={() => long && setOpen((v) => !v)}
           title={long ? (open ? t("Shorter") : t("All of it")) : undefined}
         >
-          {x.body}
+          {x.markdown ? <Markdown text={x.body} className="!text-xs !leading-snug" /> : x.body}
         </div>
       )}
       {x.files && x.files.length > 0 && (

@@ -52,6 +52,8 @@ export async function syncTeams({ background = false } = {}): Promise<{ ok: bool
     }
     const { added, total } = saveTeamsMessages(data.messages ?? []);
     clearAttention("login:teams");
+    // What the new ones ask of you: todos (the Teams plugin's review) — in the background.
+    if (added) void import("@/plugins/teams/todo-review").then((m) => m.reviewTeamsForTodos()).catch((e) => console.error("[teams-todos]", e));
     return record(true, t("{added} new · {total} in all", { added, total }));
   } catch (e) {
     const message = errorMessage(e).slice(0, 300);

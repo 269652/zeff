@@ -20,6 +20,7 @@ export function JobCard({ panel, todosShown = false }: { panel: JobPanelData; /*
   const yours: { icon: string; label: string; title?: string; tone?: "red" }[] = [];
   if (panel.state === "Fehlgeschlagen") yours.push({ icon: "✖", label: t("Failed"), tone: "red" });
   if (panel.question) yours.push({ icon: "❓", label: t("Question"), title: panel.question });
+  if (panel.requests?.length) yours.push({ icon: "📝", label: t("New requests"), title: panel.requests.map((r) => r.text).join(String.fromCharCode(10)) });
   if (panel.permission) yours.push({ icon: "🔐", label: t("Permission"), title: panel.permission.title });
   else if (panel.waiting?.length) yours.push({ icon: "🔐", label: t("Waits for you"), title: panel.waiting.join("\n") });
   if (panel.said && !panel.question) yours.push({ icon: "💬", label: t("Reply"), title: panel.said.slice(0, 400) });

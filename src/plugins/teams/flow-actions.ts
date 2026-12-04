@@ -40,6 +40,8 @@ export const TEAMS_FLOW_ACTIONS: FlowAction[] = [
       }
       const { added, total } = store.saveTeamsMessages(Array.isArray(i.messages) ? (i.messages as never[]) : []);
       clearAttention("login:teams");
+      // What the new ones ask of you: todos (a ticket asked for: its draft on it) — in the background.
+      if (added) void import("./todo-review").then((m) => m.reviewTeamsForTodos()).catch((e) => console.error("[teams-todos]", e));
       return note(true, t("{added} new · {total} in all", { added, total }));
     },
   },

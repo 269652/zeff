@@ -9,6 +9,8 @@ declare module "@/lib/todos/shared" {
   interface TodoOpMap {
   /** The todo handed to a worker (Code tab) with this instruction. */
   "work-instruct": { instruction: string };
+  /** An agent job back into implementation with new requests (a comment on its ticket asked for more): its next round, checked again. */
+  "job-rework": { row: number; ticket: string; instruction: string; by?: string };
   // Delivery (Zeff makes these after an implementation; not in the AI's dictionary):
   "git-push": { repo: string; branch: string; remote: string; target: string; title?: string; description?: string };
   "git-merge-main": { repo: string; branch: string; target: string };
@@ -34,6 +36,16 @@ export const WORK_ACTIONS = [
     clean: (o) => (str(o.instruction) ? { type: "work-instruct", instruction: str(o.instruction).slice(0, 4000) } : null),
     title: (op, t = EN) => t("To Copilot: {instruction}", { instruction: `${op.instruction.slice(0, 60)}${op.instruction.length > 60 ? "…" : ""}` }),
     note: (op, t = EN) => ({ heading: t("Hand to Copilot (Code tab)"), detail: null, body: op.instruction }),
+  }),
+  action({
+    type: "job-rework",
+    plugin: "work",
+    label: "Back into implementation",
+    verb: "Implement",
+    // (Zeff makes it, from a new comment on a job's ticket — comment-triage.ts; not in the AI's dictionary: it doesn't know the job)
+    clean: (o) => (Number.isInteger(Number(o.row)) && str(o.ticket) && str(o.instruction) ? { type: "job-rework", row: Number(o.row), ticket: str(o.ticket), instruction: str(o.instruction).slice(0, 6000), by: str(o.by) || undefined } : null),
+    title: (op, t = EN) => t("Back into implementation with the new requests{by}", { by: op.by ? ` (${op.by})` : "" }),
+    note: (op, t = EN) => ({ heading: t("The agent job implements the new requests"), detail: t("{ticket}: its next round — checked again", { ticket: op.ticket }), body: op.instruction }),
   }),
   action({
     type: "git-push",

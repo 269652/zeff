@@ -146,6 +146,13 @@ export async function runGitMergeMain(op: Extract<TodoOp, { type: "git-merge-mai
       };
 }
 
+/** An agent job back into implementation with the new requests — as your instruction in its chat (a round of work, checked again by its team). */
+export async function runJobRework(op: Extract<TodoOp, { type: "job-rework" }>): Promise<ActionResult> {
+  const { sendJobChat } = await import("@/plugins/workspace/job-chat");
+  await sendJobChat(op.row, { text: op.instruction, mode: "work" });
+  return { what: t("{ticket}: back into implementation with the new requests — its team checks the round again.", { ticket: op.ticket }) };
+}
+
 /** The todo handed to a worker with the instruction — a run on the Code tab (its report comes back on the todo). */
 export async function runWorkInstruct(op: Extract<TodoOp, { type: "work-instruct" }>, ctx: ActionContext): Promise<ActionResult> {
   const { dispatchTodo } = await import("@/lib/work/runner");

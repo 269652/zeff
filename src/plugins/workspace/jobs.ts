@@ -250,6 +250,8 @@ export type JobPanel = {
   links?: JobLinks;
   /** The report for the Jira ticket (job-shots.ts): the QA's screenshots, whether the merge request is merged (then it may go), and when it went. */
   jira?: { ticket: string; url: string | null; shots: string[]; merged: boolean; reported: { at: string; status: "waiting" | "sent" | "failed"; done: string; error: string | null } | null };
+  /** New requests on its ticket (a comment asking for more, comment-triage.ts): offered as a todo whose actions send it back into implementation. */
+  requests?: { todoId: number; text: string; by: string | null; instruction: string }[];
   delivery?: { todoId: number; ref: string; text: string; /** It carries a push / merge (not just any todo of the ticket). */ delivers: boolean; /** Its actions in order (`at`: their place on the todo — the one to run). */ ops: { at: number; type: string; label: string; /** The branch the step is for. */ branch?: string }[]; status: "open" | "done" | "dismissed"; note: string | null; /** The branch the job's work is on now. */ current?: string };
 };
 
@@ -393,7 +395,10 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
         panel.jira = { ticket, url: getJiraTicket(ticket)?.url ?? null, shots: latestShots(r.id).map((p) => path.basename(p)), merged: /merged/i.test(links.mr?.state ?? ""), reported: await jiraReportState(ticket) };
       }
     }
-    if (panel.question || panel.delivery || panel.todos || panel.links || panel.plan !== undefined || panel.planSteps || panel.activity || panel.team || panel.recheck || panel.worker || panel.waiting || panel.permission || panel.said) out[r.id] = panel;
+    // (a comment on its ticket asking for more: offered — the job back into implementation)
+    const requests = await (await import("./comment-triage")).jobRequests(r.id);
+    if (requests.length) panel.requests = requests;
+    if (panel.requests || panel.question || panel.delivery || panel.todos || panel.links || panel.plan !== undefined || panel.planSteps || panel.activity || panel.team || panel.recheck || panel.worker || panel.waiting || panel.permission || panel.said) out[r.id] = panel;
   }
   return out;
 }
@@ -1195,6 +1200,8 @@ export async function settleJobs(deps?: JobDeps): Promise<number> {
       n++;
     }
   }
+  // New comments on the resting jobs' tickets read (the AI's, in the background — not with test deps): what asks for more is offered.
+  if (!deps) void import("./comment-triage").then((m) => m.triageNewRequests()).catch((e) => console.error("[jobs] new requests", e));
   return n;
 }
 

@@ -1,4 +1,5 @@
 import { getSqlite } from "@/db";
+import { jiraToMarkdown } from "@/lib/jira/rest";
 import { acChecks } from "./ac-checks";
 import { earlierResults } from "./earlier-results";
 import { cellText } from "./model";
@@ -13,7 +14,7 @@ import { getDatabase, getPage } from "./store";
  */
 
 export type TimelineKind = "comment" | "status" | "scope" | "agent" | "review" | "code" | "mr" | "todo" | "time" | "field";
-export type TimelineItem = { id: string; at: string; kind: TimelineKind; title: string; body?: string; by?: string; url?: string; verdict?: "pass" | "changes"; /** Code changed: its files with + / −. */ files?: { path: string; delta: string }[] };
+export type TimelineItem = { id: string; at: string; kind: TimelineKind; title: string; body?: string; by?: string; url?: string; verdict?: "pass" | "changes"; /** Code changed: its files with + / −. */ files?: { path: string; delta: string }[]; /** A Jira comment: its id and ticket, and whether it is marked done (resolved) in Zeff. */ comment?: { id: string; ticket: string; resolved: boolean }; /** Its body is Markdown (shown formatted). */ markdown?: boolean };
 export type WorkStage = { name: string; state: "done" | "now" | "next"; verdict?: "pass" | "changes"; asking?: boolean };
 export type Workbench = {
   key: string | null;
@@ -105,6 +106,30 @@ function filesOf(git: string | null): { path: string; delta: string }[] {
 const JOB_NOISE = /^(Worker|Stufe|Umsetzung \(Worker\)|Runden|Urteile|Plan-Schritte|Auslieferung|Ausgelöst von|Status)$/;
 const SRC_FIELDS = /^(Status|Priority|Type|Assignee|Sprint|title|text)$/i;
 
+/** A long link's words: its host and the start of its path ("figma.com/design/MaS00sSI…/BMG-Relaunch"). */
+function shortUrl(u: string): string {
+  try {
+    const x = new URL(u);
+    const p = x.pathname.split("/").filter(Boolean).map((s) => (s.length > 14 ? `${s.slice(0, 10)}…` : s));
+    return [x.hostname.replace(/^www\./, ""), ...p.slice(0, 3)].join("/");
+  } catch {
+    return u;
+  }
+}
+
+/**
+ * A Jira comment as Markdown for the timeline: Jira's wiki marks (bold, lists, code, quotes, [text|url]) converted, a bare [https://…] a link,
+ * a mention [~name] as @name, an attached picture (!name.png|thumbnail!) named — and Windows line ends gone.
+ */
+export function jiraForDisplay(body: string): string {
+  const s = body
+    .replace(/\r\n?/g, "\n")
+    .replace(/\[~(?:accountid:)?([^\]\s]+)\]/g, "@$1")
+    .replace(/!([^!\n|]+\.(?:png|jpe?g|gif|webp|svg))(?:\|[^!\n]*)?!/gi, "🖼 $1")
+    .replace(/\[(https?:\/\/[^\]|\s]+)\](?!\()/g, (_, u: string) => `[${shortUrl(u)}](${u})`);
+  return jiraToMarkdown(s);
+}
+
 export async function ticketWorkbench(rowId: number): Promise<Workbench> {
   const { src, job } = rowsOf(rowId);
   const srcRow = src ? getPage(src) : null;
@@ -143,8 +168,11 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
   const items: TimelineItem[] = [];
   const push = (x: TimelineItem) => x.at && items.push(x);
   if (key) {
-    for (const c of q<{ id: string; author: string | null; at: string; body: string }>("select id, author, at, body from jira_comments where ticket = ?", key))
-      push({ id: `jc${c.id}`, at: c.at, kind: "comment", title: "Kommentar in Jira", by: c.author ?? undefined, body: c.body.slice(0, 1500), ...(ticket?.url ? { url: ticket.url } : {}) });
+    const jcs = q<{ id: string; author: string | null; at: string; body: string }>("select id, author, at, body from jira_comments where ticket = ?", key);
+    // (each with whether it is done: an open one is what someone still waits for)
+    const done = (await import("@/lib/resolved")).resolvedCommentIds(jcs.map((c) => c.id));
+    for (const c of jcs)
+      push({ id: `jc${c.id}`, at: c.at, kind: "comment", title: "Kommentar in Jira", by: c.author ?? undefined, body: jiraForDisplay(c.body).slice(0, 3000), markdown: true, ...(ticket?.url ? { url: ticket.url } : {}), comment: { id: c.id, ticket: key, resolved: done.has(c.id) } });
     for (const g of q<{ key: string; kind: string; title: string; body: string | null; author: string | null; state: string | null; created_at: string | null; updated_at: string | null; url: string | null; ref: string | null; branch: string | null }>(
       "select key, kind, title, body, author, state, created_at, updated_at, url, ref, branch from gitlab_items where kind in ('mr','comment') and (upper(title) like ? or upper(coalesce(branch,'')) like ? or upper(coalesce(body,'')) like ?) limit 80",
       `%${key}%`,

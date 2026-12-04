@@ -11,7 +11,7 @@ import { runCalendarEntry } from "../calendar/run";
 import { runWhatsappMessage } from "../whatsapp/run";
 import { runSignalMessage } from "../signal/run";
 import { runTeamsMessage } from "../teams/run";
-import { runGitCommit, runGitMergeMain, runGitPush, runWorkInstruct } from "../work/run";
+import { runGitCommit, runGitMergeMain, runGitPush, runJobRework, runWorkInstruct } from "../work/run";
 import { runZeffDo } from "./zeff-run";
 import { runDebtUpdate } from "../finances/run-debt-update";
 import type { ActionContext, ActionResult } from "./run-types";
@@ -29,6 +29,7 @@ export const RUNNERS: Partial<Record<TodoOp["type"], Runner>> = {
   "git-commit-branch": r<"git-commit-branch">(runGitCommit),
   "git-merge-main": r<"git-merge-main">(runGitMergeMain),
   "work-instruct": r<"work-instruct">(runWorkInstruct),
+  "job-rework": r<"job-rework">(runJobRework),
   "keep-note": r<"keep-note">(runKeepNote),
   "todo-promote": r<"todo-promote">(runTodoPromote),
   "whatsapp-message": r<"whatsapp-message">(runWhatsappMessage),

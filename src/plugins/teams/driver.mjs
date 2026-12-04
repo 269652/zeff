@@ -115,7 +115,9 @@ async function readTeams({ pmSince, chatSince = 0 }) {
 
   // …with their messages. One transaction, kept busy: it closes as soon as nothing is pending.
   const rc = await open(dbName("replychain-manager"));
-  const chains = rc.transaction("replychains", "readonly").objectStore("replychains");
+  // (Teams keeps its messages in a newer store now and then — “replychains-2” since Dec 2026, the old one left empty: the newest that holds any)
+  const rcName = await (async () => { const names = [...rc.objectStoreNames].filter((n) => /^replychains(-\d+)?$/.test(n)).sort((a, b) => Number(b.split("-")[1] || 1) - Number(a.split("-")[1] || 1)); for (const n of names) if ((await req(rc.transaction(n, "readonly").objectStore(n).count())) > 0) return n; return names[0] || "replychains"; })();
+  const chains = rc.transaction(rcName, "readonly").objectStore(rcName);
   let unresolved = 0;
   for (const i of feed) {
     const chainId = i.sourceReplyChainId || i.sourceMessageId;
@@ -287,7 +289,9 @@ async function findSent({ name, convId, probe }) {
   }
   if (!conv) return null;
   const rc = await open(dbs.find((n) => n && n.split(":")[1] === "replychain-manager"));
-  const list = (await req(rc.transaction("replychains", "readonly").objectStore("replychains").getAll(IDBKeyRange.bound([conv, ""], [conv, "\uffff"])))) || [];
+  // (Teams keeps its messages in a newer store now and then — “replychains-2” since Dec 2026, the old one left empty: the newest that holds any)
+  const rcName = await (async () => { const names = [...rc.objectStoreNames].filter((n) => /^replychains(-\d+)?$/.test(n)).sort((a, b) => Number(b.split("-")[1] || 1) - Number(a.split("-")[1] || 1)); for (const n of names) if ((await req(rc.transaction(n, "readonly").objectStore(n).count())) > 0) return n; return names[0] || "replychains"; })();
+  const list = (await req(rc.transaction(rcName, "readonly").objectStore(rcName).getAll(IDBKeyRange.bound([conv, ""], [conv, "\uffff"])))) || [];
   rc.close();
   const want = String(probe || "").replace(/\s+/g, " ").trim();
   const mine = list
