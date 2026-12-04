@@ -431,6 +431,7 @@ function RecheckComments({ ticket, open }: { ticket: string; open: number }) {
   const [busy, setBusy] = useState(false);
   const go = async () => {
     setBusy(true);
+    toast(t("Reading the comments on {ticket} …", { ticket }));
     const r = await recheckCommentsAction(ticket);
     setBusy(false);
     if (!r.ok) return toast(r.error ?? t("That didn't work."), { tone: "error" });
@@ -464,19 +465,24 @@ function CommentDone({ c }: { c: NonNullable<TimelineItem["comment"]> }) {
   const t = useT();
   const [done, setDone] = useState(c.resolved);
   const [busy, setBusy] = useState(false);
+  // At once: switched — back if the server says no.
   const flip = async () => {
+    const to = !done;
+    setDone(to);
     setBusy(true);
-    const r = await setCommentDoneAction(c.id, c.ticket, !done);
+    const r = await setCommentDoneAction(c.id, c.ticket, to);
     setBusy(false);
-    if (r.ok) setDone(!done);
-    else toast(r.error ?? t("That didn't work."), { tone: "error" });
+    if (!r.ok) {
+      setDone(!to);
+      toast(r.error ?? t("That didn't work."), { tone: "error" });
+    }
   };
   return (
     <button
       type="button"
       disabled={busy}
       onClick={() => void flip()}
-      className={`cursor-pointer rounded px-1 font-medium disabled:opacity-50 ${done ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" : "bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300"}`}
+      className={`cursor-pointer rounded px-1 font-medium disabled:cursor-wait ${done ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" : "bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300"}`}
       title={done ? t("Marked done — click: open again") : t("Open: someone still waits for it — click when it is done")}
     >
       {done ? `✓ ${t("done")}` : `● ${t("open")}`}

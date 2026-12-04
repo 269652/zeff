@@ -100,7 +100,10 @@ async function send(e: OutboxEntry, keep: (step: Step, line: string, commentId?:
       "Jira",
       async (call) => {
         if (files.length && !had.has("attached")) {
-          await call("jira_update_issue", { issue_key: e.ticket, fields: "{}", attachments: JSON.stringify(files) });
+          const r = resultToPayload(await call("jira_update_issue", { issue_key: e.ticket, fields: "{}", attachments: JSON.stringify(files) })) as { attachment_results?: { success?: unknown[] } } | null;
+          // (not attached: no comment with pictures that aren't there — it waits with the reason)
+          const n = r?.attachment_results?.success?.length ?? 0;
+          if (n < files.length) throw new Error(`Jira hat ${n} von ${files.length} Screenshot(s) angenommen — der Kommentar wartet.`);
           keep("attached", `${files.length} Datei(en) an ${e.ticket} angehängt`);
         }
         if (!had.has("posted")) keep("posted", `Kommentar auf ${e.ticket} gepostet`, commentIdOf(resultToPayload(await call("jira_add_comment", { issue_key: e.ticket, body: e.body }))));

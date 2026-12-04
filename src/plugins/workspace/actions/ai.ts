@@ -318,9 +318,30 @@ export async function jobRequestAction(todoId: number, take: boolean) {
     }
     // (only its own: a todo the gate found already about it may carry other buttons)
     const only = todo.ops.flatMap((o, i) => (o.type === "job-rework" || o.type === "jira-transition" ? [i] : []));
-    const r = await (await import("@/lib/ops")).runTodoOpsNow(todo.id, { only });
-    if (todo.ops.length > only.length && getTodo(todo.id)?.status === "open") setTodoStatus(todo.id, "done", t("Back into implementation with the new requests."));
-    return { done: r.done };
+    // At once: the job shows "In Arbeit" now — the round (its worker starting, Jira's status) follows in the background.
+    const jobs = await import("../jobs");
+    const before = new Map<number, string | undefined>();
+    for (const o of todo.ops) if (o.type === "job-rework") {
+      before.set(o.row, jobs.stateOf(o.row));
+      jobs.setState(o.row, "In Arbeit");
+      jobs.jobLog(o.row, "→ In Arbeit: zurück in die Umsetzung mit den neuen Wünschen");
+    }
+    const ops = await import("@/lib/ops");
+    const started = ops.runTodoOpsNow(todo.id, { only });
+    void started
+      .then(() => {
+        if (todo.ops.length > only.length && getTodo(todo.id)?.status === "open") setTodoStatus(todo.id, "done", t("Back into implementation with the new requests."));
+      })
+      .catch((e) => {
+        console.error(`[jobs] back into implementation ${todo.ref}`, e);
+        for (const o of todo.ops) if (o.type === "job-rework") {
+          // (back where it was, unless the round moved it on already)
+          const was = before.get(o.row);
+          if (was && jobs.stateOf(o.row) === "In Arbeit") jobs.setState(o.row, was);
+          jobs.jobLog(o.row, `⚠ Zurück in die Umsetzung ging nicht: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      });
+    return { done: [] as string[] };
   });
 }
 

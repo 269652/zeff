@@ -132,6 +132,11 @@ export async function runTodoOps(
  * Jira comment: no worker, no queue (only AI work goes through Work). Done when they are the todo
  * (a reply, a message); what's next (a delivery step) as a todo of its own. One at a time per todo.
  */
+/** Whether a todo's actions are running right now (runTodoOpsNow) — taken already: not offered again while they do. */
+export function todoOpsRunning(todoId: number): boolean {
+  return !!(globalThis as { __zeffOpsNow?: Set<string> }).__zeffOpsNow?.has(`${currentAccountId()}:${todoId}`);
+}
+
 export async function runTodoOpsNow(todoId: number, opts: { only?: number[] } = {}): Promise<{ done: string[]; settled: boolean }> {
   const store = await import("@/lib/todos/store");
   const { opsSettle, todoRef } = await import("@/lib/todos/shared");

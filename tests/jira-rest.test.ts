@@ -144,4 +144,6 @@ test("Markdown ↔ Jira markup round trip of the common marks", () => {
   const jira = markdownToJira(md);
   assert.equal(jira, "h2. Title\n*bold* and _it_ and {{c}}\n* a\n** b\n# one\n[l|https://x.test]\n{code:js}\nx = 1\n{code}");
   assert.equal(jiraToMarkdown(jira), md);
+  // A screenshot by its attachment's name: Jira's inline picture — not the Markdown left as it is.
+  assert.equal(markdownToJira("Tabs mobil:\n![](01-tabs-mobil.png)\n![x](https://x.test/a.png)"), "Tabs mobil:\n!01-tabs-mobil.png!\n!https://x.test/a.png!");
 });

@@ -88,6 +88,8 @@ export function markdownToJira(s: string): string {
   const keep = (x: string) => `\u0000${blocks.push(x) - 1}\u0000`;
   let t = s.replace(/```([\w+-]*)\n([\s\S]*?)\n?```/g, (_, lang, body) => keep(`{code${lang ? `:${lang}` : ""}}\n${body}\n{code}`));
   t = t.replace(/`([^`\n]+)`/g, (_, c) => keep(`{{${c}}}`));
+  // a picture (![](01-tabs.png) — an attachment by its name, or a web address): Jira's !name!, shown inline
+  t = t.replace(/!\[[^\]\n]*\]\(([^)\s]+)\)/g, (_, src) => keep(`!${src}!`));
   t = t.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (_, label, url) => keep(`[${label}|${url}]`));
   t = t
     .split("\n")

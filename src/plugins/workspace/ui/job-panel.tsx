@@ -28,13 +28,17 @@ function NewRequest({ r }: { r: NonNullable<JobPanelData["requests"]>[number] })
   const [gone, setGone] = useState(false);
   const [open, setOpen] = useState(false);
   if (gone) return null;
+  // At once: gone from here, said so — back if the server says no.
   const decide = async (take: boolean) => {
     setDoing(take ? "take" : "drop");
+    setGone(true);
+    if (take) toast(t("Back into implementation — the job is “In Arbeit”."), { tone: "ok" });
     const res = await jobRequestAction(r.todoId, take);
     setDoing(null);
-    if (!res.ok) return toast(res.error ?? t("That didn't work."), { tone: "error" });
-    setGone(true);
-    if (take) toast(res.done?.join(" · ") || t("Back into implementation."), { tone: "ok" });
+    if (!res.ok) {
+      setGone(false);
+      return toast(res.error ?? t("That didn't work."), { tone: "error" });
+    }
     window.dispatchEvent(new Event(WS_CHANGED));
   };
   return (

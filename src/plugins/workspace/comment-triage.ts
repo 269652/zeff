@@ -204,7 +204,9 @@ export async function jobRequests(rowId: number): Promise<{ todoId: number; text
   const ids = (table().prepare("select distinct todo_id from ws_comment_triage where row_id = ? and todo_id is not null").all(rowId) as { todo_id: number }[]).map((r) => r.todo_id);
   if (!ids.length) return [];
   const { getTodo } = await import("@/lib/todos/store");
+  const { todoOpsRunning } = await import("@/lib/ops");
   return ids.flatMap((id) => {
+    if (todoOpsRunning(id)) return [];
     const td = getTodo(id);
     const op = td?.status === "open" ? td.ops.find((o): o is Extract<typeof o, { type: "job-rework" }> => o.type === "job-rework" && o.row === rowId) : undefined;
     return td && op ? [{ todoId: td.id, text: td.text, by: op.by ?? null, instruction: op.instruction }] : [];
