@@ -247,3 +247,21 @@ export function switchBranch(cwd: string, branch: string): string {
   git(cwd, ["-c", `core.hooksPath=${noHooksFor(cwd)}`, "switch", "--quiet", branch], 120000);
   return tryGit(cwd, ["symbolic-ref", "--short", "-q", "HEAD"]) || branch;
 }
+
+/** The folder a branch is checked out in — the repo itself or one of its worktrees; null: none (or not a repo). */
+export function branchFolder(repo: string, branch: string): string | null {
+  let dir: string | null = null;
+  for (const line of tryGit(repo, ["worktree", "list", "--porcelain"]).split("\n")) {
+    if (line.startsWith("worktree ")) dir = line.slice(9).trim();
+    else if (line.trim() === `branch refs/heads/${branch}`) return dir;
+  }
+  return null;
+}
+
+/** What is changed in a folder but not committed — git's tracked files only ("M path/file.ts"); a new file nobody added doesn't count. */
+export function uncommittedFiles(folder: string): string[] {
+  return tryGit(folder, ["status", "--porcelain", "--untracked-files=no"])
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+}

@@ -86,6 +86,54 @@ export async function startFixAction(rowId: number, kind: import("../fix-session
 }
 
 /** A job's preconditions as lights (the MCP servers its worker needs, Zeff's Jira connection) — none: it has no run yet. */
+/**
+ * The comment of the delivery's report step, as you wrote it (posted so — the screenshots stay attached); `body` null: Zeff's draft again
+ * (written anew from the merge request, QA's report and the newest screenshots).
+ */
+export async function setJobReportDraftAction(rowId: number, body: string | null) {
+  return run(async () => {
+    const row = store.getPage(Number(rowId));
+    if (!row) throw new Error(t("No such row."));
+    const panel = (await (await import("../jobs")).jobPanels([{ id: row.id, cells: row.props }]))[row.id];
+    const todoId = panel?.delivery?.todoId;
+    const { getTodo, setTodoOps } = await import("@/lib/todos/store");
+    const todo = todoId ? getTodo(todoId) : undefined;
+    const at = todo?.status === "open" ? todo.ops.findIndex((o) => o.type === "jira-report") : -1;
+    if (!todo || at < 0) throw new Error(t("This job has no report for its ticket waiting."));
+    const old = todo.ops[at] as Extract<(typeof todo.ops)[number], { type: "jira-report" }>;
+    const text = typeof body === "string" ? body.trim().slice(0, 12000) : "";
+    const next = text ? { ...old, body: text, edited: true } : { ...((await (await import("../job-shots")).jobReportOp(row.id, old.ticket)) ?? old), to: old.to };
+    setTodoOps(todo.id, todo.ops.map((o, i) => (i === at ? next : o)), undefined, true);
+    return { body: next.body, edited: !!(next as { edited?: boolean }).edited };
+  });
+}
+
+/**
+ * The job's branch has changes not committed: its agent cleans up — commits what belongs to the work, drops leftovers — and comes straight
+ * back to you (no Code Review, no QA: nothing new is built). The card shows "In Arbeit" at once; the round starts in the background.
+ */
+export async function cleanupJobAction(rowId: number) {
+  return run(async () => {
+    const id = Number(rowId);
+    const jobs = await import("../jobs");
+    const was = jobs.stateOf(id);
+    jobs.setState(id, "In Arbeit");
+    jobs.jobLog(id, "→ In Arbeit: aufräumen (nicht committete Änderungen) — ohne Code Review und QA");
+    const text = [
+      "Räum den Arbeitsstand auf deinem Branch auf — es geht nur darum, nichts Neues umzusetzen:",
+      "- `git status` zeigt Änderungen, die nicht committet sind. Schau sie dir mit `git diff` an.",
+      "- Gehört eine Änderung zur Umsetzung des Tickets: committe sie auf deinem Branch, mit einer Commit-Nachricht nach dem Schema des Projekts.",
+      "- Ist sie ein Rest (Debug-Ausgaben, temporäre Dateien, versehentlich formatierte fremde Dateien): verwirf sie.",
+      "- Am Ende muss `git status --porcelain --untracked-files=no` leer sein. Nicht pushen. Schreib ins Ergebnis kurz, was du committet und was du verworfen hast.",
+    ].join("\n");
+    void (await import("../job-chat")).sendJobChat(id, { text, mode: "work", skip: true }).catch((e) => {
+      if (was && jobs.stateOf(id) === "In Arbeit") jobs.setState(id, was);
+      jobs.jobLog(id, `⚠ Aufräumen ging nicht: ${e instanceof Error ? e.message : String(e)}`);
+    });
+    return { started: true };
+  });
+}
+
 /** `check`: each tool connected to now (slower), not the last check's word. */
 export async function jobToolsAction(rowId: number, check = false) {
   return run(async () => ({ tools: await (await import("../job-tools")).jobToolLights(Number(rowId), !!check) }));
@@ -110,7 +158,8 @@ export async function runJobDeliveryAction(rowId: number, only?: number[]) {
     const { getTodo, setTodoOps } = await import("@/lib/todos/store");
     const todo = getTodo(Number(todoId));
     const at = todo?.ops.findIndex((o, i) => o.type === "jira-report" && (!picked || picked.includes(i))) ?? -1;
-    if (todo && at >= 0) {
+    // (your own text is posted as you wrote it)
+    if (todo && at >= 0 && !(todo.ops[at] as { edited?: boolean }).edited) {
       const old = todo.ops[at] as Extract<(typeof todo.ops)[number], { type: "jira-report" }>;
       const fresh = await (await import("../job-shots")).jobReportOp(row.id, old.ticket);
       if (fresh) setTodoOps(todo.id, todo.ops.map((o, i) => (i === at ? { ...fresh, to: old.to } : o)), undefined, true);

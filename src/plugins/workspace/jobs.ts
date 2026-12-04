@@ -249,7 +249,9 @@ export type JobPanel = {
   todos?: import("@/lib/items/shared").ExtraTodo[];
   links?: JobLinks;
   /** The report for the Jira ticket (job-shots.ts): the QA's screenshots, whether the merge request is merged (then it may go), and when it went. */
-  jira?: { ticket: string; url: string | null; shots: string[]; merged: boolean; reported: { at: string; status: "waiting" | "sent" | "failed"; done: string; error: string | null } | null };
+  jira?: { ticket: string; url: string | null; shots: string[]; merged: boolean; reported: { at: string; status: "waiting" | "sent" | "failed"; done: string; error: string | null } | null; /** The comment the delivery's report step posts (its text as it stands; `edited`: yours — posted as you wrote it). */ draft?: { body: string; edited: boolean } };
+  /** Changed files not committed where the job's branch is checked out — its push is held until they are (the agent can clean up). */
+  uncommitted?: string[];
   /** New requests on its ticket (a comment asking for more, comment-triage.ts): offered as a todo whose actions send it back into implementation. */
   requests?: { todoId: number; text: string; by: string | null; instruction: string }[];
   delivery?: { todoId: number; ref: string; text: string; /** It carries a push / merge (not just any todo of the ticket). */ delivers: boolean; /** Its actions in order (`at`: their place on the todo — the one to run). */ ops: { at: number; type: string; label: string; /** The branch the step is for. */ branch?: string }[]; status: "open" | "done" | "dismissed"; note: string | null; /** The branch the job's work is on now. */ current?: string };
@@ -392,13 +394,19 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
         const { latestShots, jiraReportState } = await import("./job-shots");
         const path = await import("node:path");
         const { getJiraTicket } = await import("@/lib/jira/store");
-        panel.jira = { ticket, url: getJiraTicket(ticket)?.url ?? null, shots: latestShots(r.id).map((p) => path.basename(p)), merged: /merged/i.test(links.mr?.state ?? ""), reported: await jiraReportState(ticket) };
+        const report = todo?.status === "open" ? todo.ops.find((o): o is Extract<typeof o, { type: "jira-report" }> => o.type === "jira-report") : undefined;
+        panel.jira = { ticket, url: getJiraTicket(ticket)?.url ?? null, shots: latestShots(r.id).map((p) => path.basename(p)), merged: /merged/i.test(links.mr?.state ?? ""), reported: await jiraReportState(ticket), ...(report ? { draft: { body: report.body, edited: !!report.edited } } : {}) };
+      }
+      // (what isn't committed where its branch is: not delivered — the push waits, the card says so)
+      if ((state === "Zur Prüfung" || state === "Fertig") && run.cwd && fs.existsSync(/*turbopackIgnore: true*/ run.cwd) && todo?.status === "open") {
+        const dirty = (await import("@/lib/work/git")).uncommittedFiles(run.cwd);
+        if (dirty.length) panel.uncommitted = dirty.slice(0, 20);
       }
     }
     // (a comment on its ticket asking for more: offered — the job back into implementation)
     const requests = await (await import("./comment-triage")).jobRequests(r.id);
     if (requests.length) panel.requests = requests;
-    if (panel.requests || panel.question || panel.delivery || panel.todos || panel.links || panel.plan !== undefined || panel.planSteps || panel.activity || panel.team || panel.recheck || panel.worker || panel.waiting || panel.permission || panel.said) out[r.id] = panel;
+    if (panel.requests || panel.uncommitted || panel.question || panel.delivery || panel.todos || panel.links || panel.plan !== undefined || panel.planSteps || panel.activity || panel.team || panel.recheck || panel.worker || panel.waiting || panel.permission || panel.said) out[r.id] = panel;
   }
   return out;
 }

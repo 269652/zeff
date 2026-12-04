@@ -29,6 +29,20 @@ const gitAsync = (cwd: string, args: string[], timeout = 180000) =>
 
 /** The branch pushed — the merge request as the next step (with a GitLab project). */
 export async function runGitPush(op: Extract<TodoOp, { type: "git-push" }>, ctx?: ActionContext): Promise<ActionResult> {
+      // A feature branch goes out only with everything committed: what is left uncommitted where it is checked out would be missing.
+      if (op.remote !== op.target) {
+        const { branchFolder, uncommittedFiles } = await import("@/lib/work/git");
+        const folder = branchFolder(op.repo, op.branch);
+        const dirty = folder ? uncommittedFiles(folder) : [];
+        if (dirty.length)
+          throw new Error(
+            t("Not pushed: {n} changed file(s) not committed on {branch} ({files}) — commit them first (or let the agent clean up).", {
+              n: dirty.length,
+              branch: op.branch,
+              files: dirty.slice(0, 3).map((l) => l.replace(/^\S+\s+/, "")).join(", "),
+            }),
+          );
+      }
       await gitAsync(op.repo, [
         "push",
         "-u",

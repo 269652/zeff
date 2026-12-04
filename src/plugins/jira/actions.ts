@@ -8,7 +8,7 @@ declare module "@/lib/todos/shared" {
   "jira-assign": { ticket: string; assignee: string };
   "jira-comment": { ticket: string; body: string };
   /** A report on the ticket: files attached (screenshots of a test run — their full paths), the comment that shows them, the ticket moved on (`to`). */
-  "jira-report": { ticket: string; body: string; files: string[]; to?: string };
+  "jira-report": { ticket: string; body: string; files: string[]; to?: string; /** You wrote the comment (edited the draft): posted as it is, not written anew when it runs. */ edited?: boolean };
   /** A new ticket (in the project of `ticket`, linked to it): its title, type and description (Markdown — Jira's markup when it's created). */
   "jira-create": { ticket: string; summary: string; issueType: string; body: string; /** Who works on it (Jira user name), set when it is created. */ assignee?: string };
   }
@@ -23,7 +23,7 @@ export const JIRA_ACTIONS = [
     comms: true,
     // (not offered to an AI: Zeff puts it on a job's delivery after its QA, with that run's screenshots)
     clean: (o, c) =>
-      str(o.body) ? { type: "jira-report", ticket: ticketKey(o.ticket, c.ticket), body: str(o.body).slice(0, 12000), files: Array.isArray(o.files) ? (o.files as unknown[]).map(String).filter(Boolean).slice(0, 12) : [], to: str(o.to) || undefined } : null,
+      str(o.body) ? { type: "jira-report", ticket: ticketKey(o.ticket, c.ticket), body: str(o.body).slice(0, 12000), files: Array.isArray(o.files) ? (o.files as unknown[]).map(String).filter(Boolean).slice(0, 12) : [], to: str(o.to) || undefined, ...(o.edited === true ? { edited: true } : {}) } : null,
     title: (op, t = EN) => (op.to ? t("Jira: comment + {n} screenshot(s) → {to}", { n: op.files.length, to: op.to }) : t("Jira: comment + {n} screenshot(s)", { n: op.files.length })),
     note: (op, t = EN) => ({ heading: t("Report on {ticket}", { ticket: op.ticket }), detail: op.to ? `→ ${op.to}` : null, body: op.body }),
   }),

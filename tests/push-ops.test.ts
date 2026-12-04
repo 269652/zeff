@@ -203,3 +203,17 @@ test("a pushed branch becomes a context entry of the todo, on the remote — not
   assert.equal(markBranchOnRemote(repo, "origin/feature/TZ-2-context"), true);
   assert.equal(getDb().select().from(schema.gitlabItems).where(eq(schema.gitlabItems.key, key)).get()?.state, null);
 });
+
+test("a feature branch with changes not committed isn't pushed — said which, and pushed once they are", async () => {
+  const repo = repoWithBranch("feature/PU-9-dirty");
+  const { runGitPush } = await import("@/plugins/work/run");
+  fs.writeFileSync(path.join(repo, "b.txt"), "b changed, not committed");
+  const op = { type: "git-push" as const, repo, branch: "feature/PU-9-dirty", remote: "feature/PU-9-dirty", target: "main" };
+  await assert.rejects(runGitPush(op), /Not pushed: 1 changed file\(s\) not committed on feature\/PU-9-dirty \(b\.txt\)/);
+  assert.equal(git(repo, "ls-remote", "origin", "feature/PU-9-dirty"), "", "nothing on the remote");
+  // (a new file nobody added doesn't hold it)
+  fs.writeFileSync(path.join(repo, "scratch.log"), "x");
+  git(repo, "commit", "-qam", "the rest");
+  await runGitPush(op);
+  assert.ok(git(repo, "ls-remote", "origin", "feature/PU-9-dirty"));
+});

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import { TodoBlock } from "@/components/todos/TodoBlock";
-import { jobRequestAction, checkTestLinksAction, answerJobAction, answerJobWorkerAction, setJobModelAction, setJobAutoAction, approvePlanAction, proposeJobDeliveryAction, restartStageAction, replanJobAction, runJobDeliveryAction, setCellAction } from "../actions";
+import { jobRequestAction, checkTestLinksAction, answerJobAction, answerJobWorkerAction, setJobModelAction, setJobAutoAction, approvePlanAction, proposeJobDeliveryAction, restartStageAction, replanJobAction, runJobDeliveryAction, setCellAction, cleanupJobAction, setJobReportDraftAction } from "../actions";
 import type { JobPanel as JobPanelData } from "../jobs";
 import { Markdown } from "@/components/Markdown";
 import { testLinks } from "../test-links";
@@ -210,10 +210,11 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
       {panel.worker && (
         <div className="flex flex-wrap items-center gap-1.5">
           <WorkerBadge worker={panel.worker} />
+          {/* (one line: the agent, its mode, its model) */}
           {panel.worker.models && (
-            <div className="flex basis-full items-center gap-1.5">
+            <>
               <select
-                className="input min-w-0 flex-1 py-0.5 text-xs"
+                className="input w-auto min-w-0 flex-1 py-0.5 text-xs"
                 value={panel.worker.auto ? "auto" : "ask"}
                 disabled={busy}
                 aria-label={t("The agent's mode")}
@@ -230,11 +231,11 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
                   );
                 }}
               >
-                <option value="auto">{t("Auto — no permission prompts")}</option>
-                <option value="ask">{t("Asks before it acts")}</option>
+                <option value="auto">{t("Auto")}</option>
+                <option value="ask">{t("Asks first")}</option>
               </select>
               <select
-                className="input min-w-0 flex-1 py-0.5 text-xs"
+                className="input w-auto min-w-0 flex-1 py-0.5 text-xs"
                 value={panel.worker.chosen ?? ""}
                 disabled={busy}
                 aria-label={t("The agent's model")}
@@ -251,14 +252,14 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
                   );
                 }}
               >
-                <option value="">{t("Model: as in the settings")}</option>
+                <option value="">{t("Model: default")}</option>
                 {panel.worker.models.map((m) => (
                   <option key={m.value} value={m.value}>
                     {m.label}
                   </option>
                 ))}
               </select>
-            </div>
+            </>
           )}
         </div>
       )}
@@ -533,6 +534,8 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
         </div>
       )}
 
+      {panel.uncommitted && panel.uncommitted.length > 0 && <Uncommitted rowId={rowId} files={panel.uncommitted} />}
+
       {d && shown && (
         <div>
           <button
@@ -552,8 +555,9 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
               ) : d.status === "dismissed" ? (
                 <div className="text-zinc-400">{t("Dismissed.")}</div>
               ) : (
-                <DeliverySteps d={d} jira={panel.jira} busy={busy} running={running} onRun={(at) => void deliver(at)} />
+                <DeliverySteps d={d} jira={panel.jira} busy={busy} running={running} held={!!panel.uncommitted?.length} onRun={(at) => void deliver(at)} />
               )}
+              {panel.jira && d.status === "open" && <JiraShots rowId={rowId} jira={panel.jira} />}
               {(delivered.length > 0 || panel.links?.branch?.url || panel.links?.mr || panel.jira?.url) && (
                 <div className="space-y-0.5 border-t border-indigo-100 pt-1.5 dark:border-indigo-900">
                   <div className="flex flex-wrap items-center gap-1">
@@ -778,7 +782,7 @@ const RUNNING: Record<string, string> = { "git-push": "Pushing … (the repo's g
  * The delivery's steps as buttons, one group per branch (an earlier branch's apart, marked; the job's branch now first) — the report for
  * the Jira ticket last, ready once the merge request is merged. The step at work turns and says what it does.
  */
-function DeliverySteps({ d, jira, busy, running, onRun }: { d: NonNullable<JobPanelData["delivery"]>; jira?: JobPanelData["jira"]; busy: boolean; running: number | null; onRun: (at: number) => void }) {
+function DeliverySteps({ d, jira, busy, running, held = false, onRun }: { d: NonNullable<JobPanelData["delivery"]>; jira?: JobPanelData["jira"]; busy: boolean; running: number | null; /** Changes not committed: no push until they are. */ held?: boolean; onRun: (at: number) => void }) {
   const t = useT();
   const groups = new Map<string, typeof d.ops>();
   for (const o of d.ops) {
@@ -809,7 +813,7 @@ function DeliverySteps({ d, jira, busy, running, onRun }: { d: NonNullable<JobPa
               {ops.map((o) => {
                 const waitsForMerge = o.type === "jira-report" && !jira?.merged;
                 const primary = o.at === next;
-                const blocked = o.type === "git-push" && d.ops.some((x) => x.at < o.at && x.type === "git-merge-main");
+                const blocked = o.type === "git-push" && (held || d.ops.some((x) => x.at < o.at && x.type === "git-merge-main"));
                 return (
                   <button
                     key={o.at}
@@ -817,7 +821,7 @@ function DeliverySteps({ d, jira, busy, running, onRun }: { d: NonNullable<JobPa
                     className={`btn btn-sm ${primary ? "btn-primary" : ""}`}
                     disabled={busy || blocked}
                     aria-busy={running === o.at || undefined}
-                    title={waitsForMerge ? t("Usually once the merge request is merged: {what}", { what: o.label }) : o.label}
+                    title={blocked && held ? t("Not everything is committed — clean up first") : waitsForMerge ? t("Usually once the merge request is merged: {what}", { what: o.label }) : o.label}
                     onClick={() => onRun(o.at)}
                   >
                     {running === o.at ? (
@@ -837,6 +841,133 @@ function DeliverySteps({ d, jira, busy, running, onRun }: { d: NonNullable<JobPa
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * Changes on the job's branch that aren't committed: the push waits. "Clean up" sends its agent once more — it commits what belongs to the
+ * work, drops leftovers, and comes straight back (no Code Review, no QA). At once: the card says it is at it.
+ */
+function Uncommitted({ rowId, files }: { rowId: number; files: string[] }) {
+  const t = useT();
+  const [sent, setSent] = useState(false);
+  const go = async () => {
+    setSent(true);
+    toast(t("The agent cleans up — straight back to you, without Code Review and QA."), { tone: "ok" });
+    const r = await cleanupJobAction(rowId);
+    if (!r.ok) {
+      setSent(false);
+      return toast(r.error ?? t("That didn't work."), { tone: "error" });
+    }
+    window.dispatchEvent(new Event(WS_CHANGED));
+  };
+  return (
+    <div className="rounded-md bg-amber-50 p-2 text-xs ring-1 ring-amber-300 dark:bg-amber-950/40 dark:ring-amber-800">
+      <div className="font-medium text-amber-900 dark:text-amber-200">⚠ {t("{n} changed file(s) not committed — no push until they are", { n: files.length })}</div>
+      <ul className="mt-0.5 list-inside list-disc text-amber-800 dark:text-amber-300">
+        {files.slice(0, 6).map((f) => (
+          <li key={f} className="truncate font-mono" title={f}>
+            {f}
+          </li>
+        ))}
+        {files.length > 6 && <li>… {t("{n} more", { n: files.length - 6 })}</li>}
+      </ul>
+      <button type="button" disabled={sent} onClick={() => void go()} className="mt-1.5 cursor-pointer rounded bg-amber-600 px-2 py-0.5 font-medium text-white hover:bg-amber-700 disabled:cursor-wait disabled:opacity-60">
+        {sent ? t("The agent is cleaning up …") : `🧹 ${t("Clean up with the agent (skips Code Review and QA)")}`}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The report for the Jira ticket before it goes: QA's screenshots (a click opens one big) and the comment — edit it here; your text is
+ * posted as you wrote it ("Zeff's draft" writes it anew).
+ */
+function JiraShots({ rowId, jira }: { rowId: number; jira: NonNullable<JobPanelData["jira"]> }) {
+  const t = useT();
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(jira.draft?.body ?? "");
+  const [draft, setDraft] = useState(jira.draft);
+  const [big, setBig] = useState<string | null>(null);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the server's draft taken over while you don't edit it
+    if (!editing) setDraft(jira.draft);
+  }, [jira.draft, editing]);
+  const src = (name: string) => `/api/workspace/job-shots/${rowId}/${encodeURIComponent(name)}`;
+  const save = async (body: string | null) => {
+    const before = draft;
+    // At once: shown as saved — back if the server says no.
+    if (body !== null) setDraft({ body, edited: true });
+    setEditing(false);
+    const r = await setJobReportDraftAction(rowId, body);
+    if (!r.ok) {
+      setDraft(before);
+      return toast(r.error ?? t("That didn't work."), { tone: "error" });
+    }
+    setDraft({ body: r.body, edited: r.edited });
+    toast(body === null ? t("Zeff's draft again.") : t("Saved — posted as you wrote it."), { tone: "ok" });
+  };
+  return (
+    <div className="space-y-1.5 border-t border-indigo-100 pt-1.5 dark:border-indigo-900">
+      {jira.shots.length > 0 && (
+        <div>
+          <div className="mb-1 font-medium text-zinc-600 dark:text-zinc-300">📷 {t("Screenshots of the test run ({n})", { n: jira.shots.length })}</div>
+          <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
+            {jira.shots.map((s) => (
+              <button key={s} type="button" onClick={() => setBig(s)} className="group cursor-zoom-in overflow-hidden rounded ring-1 ring-zinc-200 hover:ring-indigo-400 dark:ring-zinc-700" title={s}>
+                {/* eslint-disable-next-line @next/next/no-img-element -- a local screenshot, served as it is */}
+                <img src={src(s)} alt={s} loading="lazy" className="aspect-video w-full bg-zinc-50 object-cover object-top dark:bg-zinc-900" />
+                <div className="truncate px-1 py-0.5 text-[10px] text-zinc-500">{s}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {big && (
+        <div role="dialog" aria-label={big} className="fixed inset-0 z-50 flex cursor-zoom-out items-center justify-center bg-black/70 p-4" onClick={() => setBig(null)}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- a local screenshot, served as it is */}
+          <img src={src(big)} alt={big} className="max-h-full max-w-full rounded shadow-2xl" />
+          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded bg-black/60 px-2 py-0.5 text-xs text-white">{big}</div>
+        </div>
+      )}
+      {draft && (
+        <div>
+          <div className="mb-1 flex items-center gap-2">
+            <span className="font-medium text-zinc-600 dark:text-zinc-300">💬 {t("The comment for {ticket}", { ticket: jira.ticket })}</span>
+            {draft.edited && <span className="rounded bg-indigo-50 px-1 text-[10px] text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">{t("your text")}</span>}
+            {!editing && (
+              <button type="button" className="ml-auto cursor-pointer text-indigo-700 hover:underline dark:text-indigo-300" onClick={() => { setText(draft.body); setEditing(true); }}>
+                ✎ {t("Edit")}
+              </button>
+            )}
+          </div>
+          {editing ? (
+            <div>
+              <textarea className="input w-full font-mono text-xs" rows={Math.min(18, Math.max(6, text.split("\n").length + 1))} value={text} onChange={(e) => setText(e.target.value)} aria-label={t("The comment")} />
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                <button type="button" className="btn btn-primary btn-sm" disabled={!text.trim()} onClick={() => void save(text)}>
+                  {t("Save")}
+                </button>
+                <button type="button" className="btn btn-sm" onClick={() => setEditing(false)}>
+                  {t("Cancel")}
+                </button>
+                {draft.edited && (
+                  <button type="button" className="btn btn-sm" onClick={() => void save(null)} title={t("Written anew from the merge request, QA's report and the newest screenshots")}>
+                    ↺ {t("Zeff's draft")}
+                  </button>
+                )}
+                <span className="text-[11px] text-zinc-500">{t("A screenshot shows where its line ![](name.png) is.")}</span>
+              </div>
+            </div>
+          ) : (
+            <div className="max-h-56 overflow-auto rounded bg-zinc-50 p-1.5 dark:bg-zinc-900">
+              <Markdown text={draft.body.replace(/!\[[^\]]*\]\(([^)\s]+)\)/g, "📷 $1")} className="!text-xs" />
+            </div>
+          )}
+          {!draft.edited && <div className="mt-0.5 text-[11px] text-zinc-500">{t("Zeff writes it anew when it is posted (with the merge request then).")}</div>}
+        </div>
+      )}
     </div>
   );
 }
