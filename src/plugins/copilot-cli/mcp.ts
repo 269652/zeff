@@ -14,7 +14,10 @@ import { findCopilotCli } from "./cli";
 
 type Listed = { type?: string; source?: string; enabled?: boolean; command?: unknown };
 
-export function parseCopilotList(json: string, needsAuth: ReadonlySet<string> = new Set()): McpEntry[] {
+/** How a server stood the last time Copilot said (its logs): signed in and connected, or wanting a sign-in — and when. */
+export type CopilotMcpState = { status: "connected" | "needs-auth"; at: string };
+
+export function parseCopilotList(json: string, states: ReadonlyMap<string, CopilotMcpState> = new Map()): McpEntry[] {
   let servers: Record<string, Listed> = {};
   try {
     servers = (JSON.parse(json) as { mcpServers?: Record<string, Listed> }).mcpServers ?? {};
@@ -26,27 +29,29 @@ export function parseCopilotList(json: string, needsAuth: ReadonlySet<string> = 
     const own = scope === "user";
     const kind = s.type ?? (s.command ? "stdio" : "http");
     const remote = kind === "http" || kind === "sse";
-    const auth = s.enabled !== false && remote && needsAuth.has(name);
+    const said = s.enabled !== false && remote ? states.get(name) : undefined;
+    const when = said ? said.at.slice(0, 16).replace("T", " ") : "";
     return {
       name,
       kind,
       scope,
-      status: s.enabled === false ? "disabled" : auth ? "needs-auth" : "unchecked",
-      ...(auth ? { note: "Copilot's sessions couldn't use it: it wants you to sign in (in the browser, once)." } : {}),
+      status: s.enabled === false ? "disabled" : (said?.status ?? "unchecked"),
+      ...(said?.status === "needs-auth" ? { note: `Copilot's sessions couldn't use it (${when}): it wants you to sign in (in the browser, once).` } : said ? { note: `signed in (${when} UTC)` } : {}),
       can: { remove: own, enable: s.enabled === false, disable: s.enabled !== false, login: remote && s.enabled !== false },
     };
   });
 }
 
-/** When you last started a sign-in to a server from here: what Copilot logged before it is old news. */
+/** When you last started a sign-in to a server from here: a "wants a sign-in" Copilot logged before it is old news. */
 const signedInAt = (name: string): string => getPref<string>(`copilot-mcp-signin:${name}`, "");
 
 /**
- * The servers Copilot's sessions lately reported as wanting a sign-in (its logs say "reporting the server as needing auth"): its own word,
- * the last 3 days, after your last sign-in from here. Only the server's name and the time are read from a line.
+ * How Copilot's servers stood lately, by its own logs (the last 3 days): "Successfully authenticated with <name>" — connected; "reporting
+ * the server as needing auth" — wants a sign-in (unless you started one since). The newest word counts. Only the server's name and the time
+ * are read from a line.
  */
-export function copilotNeedsAuth(logDir = path.join(os.homedir(), ".copilot", "logs"), now = Date.now()): Set<string> {
-  const out = new Set<string>();
+export function copilotMcpStates(logDir = path.join(os.homedir(), ".copilot", "logs"), now = Date.now()): Map<string, CopilotMcpState> {
+  const out = new Map<string, CopilotMcpState>();
   let files: { f: string; at: number }[] = [];
   try {
     files = fs
@@ -59,6 +64,10 @@ export function copilotNeedsAuth(logDir = path.join(os.homedir(), ".copilot", "l
   } catch {
     return out;
   }
+  const note = (name: string, v: CopilotMcpState) => {
+    const was = out.get(name);
+    if (!was || v.at > was.at) out.set(name, v);
+  };
   for (const { f } of files) {
     let text = "";
     try {
@@ -67,14 +76,22 @@ export function copilotNeedsAuth(logDir = path.join(os.homedir(), ".copilot", "l
       continue;
     }
     for (const line of text.split("\n")) {
-      if (!line.includes("reporting the server as needing auth")) continue;
       const at = line.slice(0, 24);
-      const name = /"server":"([^"]+)"/.exec(line)?.[1];
-      if (name && at > signedInAt(name)) out.add(name);
+      if (line.includes("reporting the server as needing auth")) {
+        const name = /"server":"([^"]+)"/.exec(line)?.[1];
+        if (name && at > signedInAt(name)) note(name, { status: "needs-auth", at });
+      } else {
+        const ok = /Successfully authenticated with (\S+)/.exec(line)?.[1];
+        if (ok) note(ok, { status: "connected", at });
+      }
     }
   }
   return out;
 }
+
+/** The servers that want a sign-in, by Copilot's logs (see copilotMcpStates). */
+export const copilotNeedsAuth = (logDir?: string, now?: number): Set<string> =>
+  new Set([...copilotMcpStates(logDir, now)].filter(([, v]) => v.status === "needs-auth").map(([k]) => k));
 
 const cli = () => {
   const c = findCopilotCli();
@@ -92,7 +109,7 @@ export const COPILOT_MCP_HOST: McpHost = {
   available: () => !!findCopilotCli(),
   signInNote: "A server that wants a sign-in (Figma …): “Sign in” opens a Copilot window that asks for it — confirm in the browser, then close the window.",
   async list(folder) {
-    return parseCopilotList(await run(["mcp", "list", "--json"], folder), copilotNeedsAuth());
+    return parseCopilotList(await run(["mcp", "list", "--json"], folder), copilotMcpStates());
   },
   async login(name, folder) {
     // (Copilot signs in to a server only in its interactive session: `/mcp auth <name>` there, the browser asks you)

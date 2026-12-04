@@ -47,20 +47,27 @@ test("Claude's and Copilot's lists: names, kinds, how each stands — never a co
   const fs = await import("node:fs");
   const os = await import("node:os");
   const path = await import("node:path");
-  const { copilotNeedsAuth } = await import("@/plugins/copilot-cli/mcp");
+  const { copilotNeedsAuth, copilotMcpStates } = await import("@/plugins/copilot-cli/mcp");
   const logs = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-logs-"));
+  const t0 = Date.now() - 60000;
   fs.writeFileSync(
     path.join(logs, "process-1.log"),
-    `${new Date().toISOString()} [WARNING] [rust:mcp_client::session_authorizer] MCP OAuth authorization failed; reporting the server as needing auth {"server":"figma","error":"Browser-based OAuth required"}\n`,
+    `${new Date(t0).toISOString()} [WARNING] [rust:mcp_client::session_authorizer] MCP OAuth authorization failed; reporting the server as needing auth {"server":"figma","error":"Browser-based OAuth required"}\n`,
   );
   const needs = copilotNeedsAuth(logs);
   assert.deepEqual([...needs], ["figma"]);
-  const flagged = parseCopilotList(JSON.stringify({ mcpServers: { figma: { type: "http", source: "user", enabled: true } } }), needs);
+  const flagged = parseCopilotList(JSON.stringify({ mcpServers: { figma: { type: "http", source: "user", enabled: true } } }), copilotMcpStates(logs));
   assert.equal(flagged[0].status, "needs-auth");
   assert.ok(flagged[0].can.login);
+  // Signed in (Copilot's window): its log says so — connected, the older "wants a sign-in" no longer counts.
+  fs.writeFileSync(path.join(logs, "process-2.log"), `${new Date(t0 + 30000).toISOString()} [ERROR] Successfully authenticated with figma\n`);
+  const after = parseCopilotList(JSON.stringify({ mcpServers: { figma: { type: "http", source: "user", enabled: true } } }), copilotMcpStates(logs));
+  assert.equal(after[0].status, "connected");
+  assert.equal(copilotNeedsAuth(logs).size, 0);
   const { setPref } = await import("@/lib/prefs");
+  fs.rmSync(path.join(logs, "process-2.log"));
   setPref("copilot-mcp-signin:figma", new Date(Date.now() + 1000).toISOString());
-  assert.equal(copilotNeedsAuth(logs).size, 0, "signed in since: old news");
+  assert.equal(copilotNeedsAuth(logs).size, 0, "a sign-in started since: old news");
 });
 
 test("a worker is told the servers its project needs and the links on its ticket each reads — for any program, any tracker", async () => {

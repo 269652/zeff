@@ -440,9 +440,9 @@ function RecheckComments({ ticket, open }: { ticket: string; open: number }) {
         ? t("No agent job on {ticket} — nothing to send back.", { ticket })
         : v.offers
           ? t("{n} new request(s) for the agent — on the job: “Back into implementation with these”.", { n: v.offers })
-          : v.open
-            ? t("{n} open comment(s) read — none asks for changes.", { n: v.open })
-            : t("No open comments."),
+          : v.read
+            ? t("{n} comment(s) read — none asks for changes.", { n: v.read })
+            : t("No comments from others since the job started."),
     );
     window.dispatchEvent(new Event(WS_CHANGED));
   };

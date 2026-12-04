@@ -61,13 +61,55 @@ function withLastCheck(now: McpEntry[], last: McpEntry[] | undefined): McpEntry[
   return [...known, ...last.filter((x) => !now.some((s) => s.name === x.name))];
 }
 
-async function viewOf(h: McpHost, folder: string | null, check: boolean): Promise<McpHostView> {
+/**
+ * The servers Zeff itself gives every run of a worker program (not in the program's own settings, so its list doesn't show them): Zeff's own
+ * (todos, the ticket's context, search — Jira's data comes through it), the plugins' — and Jira's, for the runs that write to Jira. Zeff's
+ * own is asked now (its tool list, with the run's kind of key); Jira's stands as Zeff's Jira sync does.
+ */
+export async function zeffGivenServers(): Promise<McpEntry[]> {
+  const out: McpEntry[] = [];
+  const { currentAccountId } = await import("@/db/accounts");
+  const { accountToken } = await import("@/lib/account-tokens");
+  const account = currentAccountId();
+  const base = (process.env.ZEFF_URL || `http://127.0.0.1:${process.env.PORT || 9333}`).replace(/\/$/, "");
+  let zeff: Pick<McpEntry, "status" | "note"> = { status: "unchecked", note: null };
+  try {
+    const res = await fetch(`${base}/api/mcp/${encodeURIComponent(account)}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${accountToken("mcp", account)}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      signal: AbortSignal.timeout(8000),
+    });
+    zeff = res.ok ? { status: "connected", note: "Zeff's own — todos, the ticket's context and comments (Jira's data), search; given to every run" } : { status: res.status === 401 ? "needs-auth" : "failed", note: `Zeff's endpoint answered HTTP ${res.status}` };
+  } catch (e) {
+    zeff = { status: "failed", note: `Zeff's endpoint didn't answer: ${errorMessage(e).slice(0, 120)}` };
+  }
+  out.push({ name: "zeff", kind: "http", scope: "Zeff", ...zeff, can: {} });
+  try {
+    const { extWorkerMcpServers } = await import("@/lib/ext/work");
+    for (const name of Object.keys(extWorkerMcpServers())) out.push({ name, kind: "stdio", scope: "Zeff plugin", status: "unchecked", note: "a plugin's — given to every run", can: {} });
+  } catch {
+    // (no plugins)
+  }
+  const { getJiraSyncConfig } = await import("@/lib/jira/sync");
+  if (!getJiraSyncConfig().configured) out.push({ name: "zeff-jira", kind: "stdio", scope: "Zeff", status: "failed", note: "Zeff's Jira connection isn't set up (Jira tab)", can: {} });
+  else {
+    const all = await (await import("@/lib/sync/source-health")).sourceHealth({ stale: true });
+    const h = all.find((x) => x.key === "jira") ?? all.find((x) => x.key === "flow:jira.sync");
+    const ok = !h || h.state === "ok";
+    out.push({ name: "zeff-jira", kind: "stdio", scope: "Zeff", status: ok ? "connected" : h!.state === "failing" || h!.state === "drift" ? "failed" : "unchecked", note: ok ? "Zeff's Jira connection works — given to the runs that write to Jira" : `Zeff's Jira sync: ${h!.state}`, can: {} });
+  }
+  return out;
+}
+
+async function viewOf(h: McpHost, folder: string | null, check: boolean, given: McpEntry[] = []): Promise<McpHostView> {
   const base = { id: h.id, name: h.name, signInNote: h.signInNote ?? null };
   if (!h.available()) return { ...base, available: false, servers: [], error: null };
   try {
     const servers = await within(h.list(folder, check), check ? 150000 : 20000);
     if (check) checked.set(keyOf(h.id, folder), { at: Date.now(), servers });
-    return { ...base, available: true, servers: check ? servers : withLastCheck(servers, checked.get(keyOf(h.id, folder))?.servers), error: null };
+    const own = check ? servers : withLastCheck(servers, checked.get(keyOf(h.id, folder))?.servers);
+    return { ...base, available: true, servers: [...own, ...given.filter((g) => !own.some((s) => s.name === g.name))], error: null };
   } catch (e) {
     return { ...base, available: true, servers: [], error: errorMessage(e) };
   }
@@ -80,10 +122,11 @@ export async function mcpOverview(repoId: number | null, check: boolean): Promis
   const repos = listRepos().filter((r) => r.ok);
   const repo = repoId == null ? null : (repos.find((r) => r.id === repoId) ?? null);
   const all = await hosts();
+  const given = await zeffGivenServers().catch(() => []);
   return {
     repo: repo ? repoView(repo) : null,
     repos: repos.map((r) => ({ id: r.id, name: r.name })),
-    hosts: await Promise.all(all.map((h) => viewOf(h, repo?.path ?? null, check))),
+    hosts: await Promise.all(all.map((h) => viewOf(h, repo?.path ?? null, check, given))),
     needs: repo ? mcpNeeds(repo.id) : [],
     checkedAt: new Date().toISOString(),
   };
@@ -157,7 +200,11 @@ async function ticketTools(v: { repo: string; ticket: string | null; provider: s
   let has: McpEntry[] = [];
   if (host?.available()) has = await within(host.list(v.repo, false), 20000).catch(() => []);
   const last = host ? checked.get(keyOf(host.id, v.repo))?.servers : undefined;
-  const statusOf = (name: string) => last?.find((s) => s.name === name)?.status ?? has.find((s) => s.name === name)?.status ?? null;
+  // (what the program says now wins — a sign-in since the last check; else that check's word)
+  const statusOf = (name: string) => {
+    const now = has.find((s) => s.name === name)?.status;
+    return now && now !== "unchecked" ? now : (last?.find((s) => s.name === name)?.status ?? now ?? null);
+  };
   // Needed ones, then those it has that the presets know a kind of link for.
   const items: (McpNeed & { needed: boolean })[] = [...needs.map((n) => ({ ...n, needed: true }))];
   for (const s of has) {
