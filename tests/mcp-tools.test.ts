@@ -42,6 +42,25 @@ test("Claude's and Copilot's lists: names, kinds, how each stands — never a co
     ],
   );
   assert.ok(!JSON.stringify(copilot).includes("s3cret"));
+
+  // Copilot's sessions logged that Figma wants a sign-in: shown so, with a sign-in (a window of Copilot's own) — not after you signed in.
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { copilotNeedsAuth } = await import("@/plugins/copilot-cli/mcp");
+  const logs = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-logs-"));
+  fs.writeFileSync(
+    path.join(logs, "process-1.log"),
+    `${new Date().toISOString()} [WARNING] [rust:mcp_client::session_authorizer] MCP OAuth authorization failed; reporting the server as needing auth {"server":"figma","error":"Browser-based OAuth required"}\n`,
+  );
+  const needs = copilotNeedsAuth(logs);
+  assert.deepEqual([...needs], ["figma"]);
+  const flagged = parseCopilotList(JSON.stringify({ mcpServers: { figma: { type: "http", source: "user", enabled: true } } }), needs);
+  assert.equal(flagged[0].status, "needs-auth");
+  assert.ok(flagged[0].can.login);
+  const { setPref } = await import("@/lib/prefs");
+  setPref("copilot-mcp-signin:figma", new Date(Date.now() + 1000).toISOString());
+  assert.equal(copilotNeedsAuth(logs).size, 0, "signed in since: old news");
 });
 
 test("a worker is told the servers its project needs and the links on its ticket each reads — for any program, any tracker", async () => {

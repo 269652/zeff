@@ -1310,8 +1310,16 @@ async function toHumanReview(rowId: number, d: JobDeps, note?: string): Promise<
       jobLog(rowId, `delivery proposed: T-${p.todoId} — ${p.text}`);
     }
     // (checked by all — not sent to you as it is: the report for the ticket, with QA's screenshots, as a step of the delivery)
-    const todoId = p?.todoId ?? (/^T-(d+)$/.exec(String(getPage(rowId)?.props[JOB.delivery] ?? ""))?.[1] ? Number(/^T-(d+)$/.exec(String(getPage(rowId)?.props[JOB.delivery]))![1]) : null);
+    const held = /^T-(\d+)$/.exec(String(getPage(rowId)?.props[JOB.delivery] ?? ""))?.[1];
+    let todoId = p?.todoId ?? (held ? Number(held) : null);
     const ticket = (await linkedTicket(rowId)).key?.trim().toUpperCase();
+    // (sent back for new requests after its delivery was done: this round's report — its new screenshots — gets a todo of its own)
+    const { getTodo } = await import("@/lib/todos/store");
+    if (!note && ticket && todoId && getTodo(todoId)?.status !== "open") {
+      const fresh = d.addTodo({ ticket, text: `Nacharbeit an ${ticket} melden: Bericht mit den Screenshots vom Testlauf` });
+      todoId = fresh.id;
+      setCell(rowId, JOB.delivery, `T-${fresh.id}`);
+    }
     if (!note && todoId && ticket && (await (await import("./job-shots")).offerJiraReport(rowId, todoId, ticket))) jobLog(rowId, `report for ${ticket} put on the delivery (T-${todoId})`);
   } catch (e) {
     jobLog(rowId, "the delivery couldn't be proposed", e);

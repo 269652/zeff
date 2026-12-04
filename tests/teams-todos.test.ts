@@ -64,7 +64,7 @@ test("Christopher asks for tickets from the chat: one todo per ticket, each with
   assert.match(op.body, /Akzeptanzkriterien/);
   assert.match(getTodo(create.id)!.autoOpsWhy ?? "", /Teams-Chat \(Christopher Ressl\)/, "proposed — one click");
   const linked = made.find((t) => /Tabs-Feinschliff/.test(t.text))!;
-  assert.equal(linked.ticket, "BMG-567");
+  assert.equal(linked.ticket, "", "not a ticket of the briefing: the todo stays without one (else the list wouldn't show it) — its draft links it");
   assert.equal((linked.ops[0] as { ticket: string }).ticket, "BMG-567");
   assert.equal(made.find((t) => /Bescheid/.test(t.text))!.ops.length, 0);
 

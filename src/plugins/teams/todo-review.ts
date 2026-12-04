@@ -174,6 +174,7 @@ async function review(opts: { ai?: TeamsReviewAi; me?: string[]; now?: number })
   const store = await import("@/lib/todos/store");
   const { isTodoKind } = await import("@/lib/todos/shared");
   const ai = opts.ai ?? aiOf;
+  const briefing = new Set(((await import("@/lib/runs/store")).lastGoodRun()?.tickets ?? []).map((t) => t.key));
   let added = 0;
   let reviewed = skipped.length;
   for (const batch of batches) {
@@ -209,8 +210,9 @@ async function review(opts: { ai?: TeamsReviewAi; me?: string[]; now?: number })
       const refs = from.map((m) => `teams:${m.key}`);
       if (!textOf || !refs.length) continue;
       const ticket = (td.ticket ?? "").trim().toUpperCase();
+      // (on a ticket of the briefing's only — the todo list shows those and the ones without a ticket; a draft keeps its link to any)
       const todo = store.addRefTodo(
-        { ticket: tickets.known.has(ticket) ? ticket : "", text: textOf, kind: td.kind && isTodoKind(td.kind) ? td.kind : "other", owner: td.owner === "other" ? "other" : "me", refs, runId: null, due: td.due ?? null },
+        { ticket: briefing.has(ticket) ? ticket : "", text: textOf, kind: td.kind && isTodoKind(td.kind) ? td.kind : "other", owner: td.owner === "other" ? "other" : "me", refs, runId: null, due: td.due ?? null },
         { source: "Teams-Durchsicht", prefix: "teams:" },
       );
       if (!todo.outcome) added++;

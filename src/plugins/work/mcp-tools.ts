@@ -147,7 +147,10 @@ const when = (at?: string | null) => (at ? new Date(at).toLocaleDateString("de-D
  * that read a kind of link on the ticket — with that link, where it is (who wrote it, when), what to do with it, and whether the server
  * stood connected at the last check. Its program's servers read quickly (no connecting) — never a reason to hold the worker back.
  */
-export async function projectToolsNote(v: { repo: string; ticket: string | null; provider: string }): Promise<string> {
+/** A tool a ticket's worker needs: the project needs it, or its ticket carries links of its kind — and how it stands with the program. */
+export type TicketTool = McpNeed & { needed: boolean; there: boolean; status: McpEntry["status"] | null; /** The links of its kind on the ticket, each with where it is. */ found: { url: string; where: TicketText }[] };
+
+async function ticketTools(v: { repo: string; ticket: string | null; provider: string }): Promise<TicketTool[]> {
   const repo = listRepos().find((r) => r.path === v.repo);
   const needs = repo ? mcpNeeds(repo.id) : [];
   const host = (await hosts()).find((h) => h.id === v.provider);
@@ -161,16 +164,41 @@ export async function projectToolsNote(v: { repo: string; ticket: string | null;
     const p = presetFor(s.name);
     if (p && !items.some((i) => i.name === s.name)) items.push({ name: s.name, hint: p.hint, links: p.links, needed: false });
   }
-  const lines: string[] = [];
+  const out: TicketTool[] = [];
   for (const i of items) {
     const links = v.ticket && i.links ? await ticketLinks(v.ticket, i.links) : [];
-    // (one it merely has, with nothing on the ticket for it: not worth a word)
+    // (one it merely has, with nothing on the ticket for it: not needed here)
     if (!i.needed && !links.length) continue;
-    const there = has.some((s) => s.name === i.name);
-    const st = statusOf(i.name);
-    const state = !there ? " — ⚠ bei dir nicht eingerichtet" : st === "needs-auth" ? " — ⚠ nicht angemeldet" : st === "failed" ? " — ⚠ zuletzt nicht erreichbar" : st === "disabled" ? " — ⚠ ausgeschaltet" : "";
+    out.push({ ...i, found: links, there: has.some((s) => s.name === i.name), status: statusOf(i.name) });
+  }
+  return out;
+}
+
+/** A precondition of a ticket's work at a glance: green (ready), yellow (not known yet), red (in the way) — and why. */
+export type ToolLight = { name: string; light: "green" | "yellow" | "red"; note: string };
+
+/** The lights for the tools a ticket's worker (`provider`) needs in `repo` — from what was last checked (the MCP menu checks anew). */
+export async function toolLights(v: { repo: string; ticket: string | null; provider: string }): Promise<ToolLight[]> {
+  const host = (await hosts()).find((h) => h.id === v.provider);
+  const who = host?.name ?? v.provider;
+  return (await ticketTools(v)).map((i) => {
+    const why = i.needed ? "the project needs it" : `the ticket links to it (${i.found.length})`;
+    if (!i.there) return { name: i.name, light: "red", note: `not set up for ${who} — ${why}` };
+    if (i.status === "connected") return { name: i.name, light: "green", note: `connected (${who})` };
+    if (i.status === "needs-auth") return { name: i.name, light: "red", note: `not signed in (${who}) — ${why}` };
+    if (i.status === "failed") return { name: i.name, light: "red", note: `not reachable at the last check (${who})` };
+    if (i.status === "disabled") return { name: i.name, light: "red", note: `turned off (${who})` };
+    return { name: i.name, light: "yellow", note: `set up, not checked yet (${who}) — the MCP menu checks it` };
+  });
+}
+
+export async function projectToolsNote(v: { repo: string; ticket: string | null; provider: string }): Promise<string> {
+  const lines: string[] = [];
+  for (const i of await ticketTools(v)) {
+    const st = i.status;
+    const state = !i.there ? " — ⚠ bei dir nicht eingerichtet" : st === "needs-auth" ? " — ⚠ nicht angemeldet" : st === "failed" ? " — ⚠ zuletzt nicht erreichbar" : st === "disabled" ? " — ⚠ ausgeschaltet" : "";
     lines.push(`- **${i.name}**${state}${i.hint ? ` — ${i.hint}` : ""}`);
-    for (const l of links.slice(0, 12)) lines.push(`  - ${l.where.what}${l.where.by ? ` von ${l.where.by}` : ""}${l.where.at ? ` (${when(l.where.at)})` : ""}: ${l.url}`);
+    for (const l of i.found.slice(0, 12)) lines.push(`  - ${l.where.what}${l.where.by ? ` von ${l.where.by}` : ""}${l.where.at ? ` (${when(l.where.at)})` : ""}: ${l.url}`);
   }
   if (!lines.length) return "";
   return [

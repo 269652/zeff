@@ -11,7 +11,7 @@ import { chosenFor } from "./job-model";
 import { getPage } from "./store";
 import type { JobDeps } from "./jobs";
 
-export type FixKind = "test-links" | "job-failed";
+export type FixKind = "test-links" | "job-failed" | "tools";
 export type Fix = { run: number; status: "working" | "done" | "failed"; said: string | null; queued?: boolean };
 
 /** What is wrong, as the worker is told — null: nothing to fix. */
@@ -34,6 +34,33 @@ const KINDS: Record<FixKind, (rowId: number) => Promise<{ title: string; problem
         howto,
         "",
         "Fertig ist es, wenn jede dieser Adressen mit HTTP 200 antwortet — ruf sie zum Schluss selbst auf. Server (z. B. Storybook), die laufen müssen, startest du losgelöst, so dass sie nach deiner Sitzung weiterlaufen (Windows: Start-Process, Ausgabe in eine Logdatei).",
+      ],
+    };
+  },
+  tools: async (rowId) => {
+    const t = await (await import("./job-tools")).jobToolLights(rowId);
+    const bad = t?.lights.filter((l) => l.light !== "green") ?? [];
+    if (!t || !bad.length) return null;
+    const { presetFor } = await import("@/plugins/work/mcp-shared");
+    const cli = t.provider === "copilot" ? "copilot" : "claude";
+    return {
+      title: `Werkzeuge nicht bereit: ${bad.map((l) => l.name).join(", ")}`,
+      problem: [
+        `Der Agent dieses Auftrags arbeitet mit ${cli === "copilot" ? "GitHub Copilot CLI" : "Claude Code"} im Projekt ${t.repo}. Diese Werkzeuge braucht er, sie sind nicht bereit:`,
+        ...bad.map((l) => {
+          const p = l.name === "Jira" ? null : presetFor(l.name);
+          return `- **${l.name}**: ${l.note}${p?.spec.url ? ` (Adresse: ${p.spec.url}, ${p.spec.transport})` : ""}`;
+        }),
+        "",
+        "### So bringst du sie zum Laufen",
+        cli === "copilot"
+          ? "- Copilot: `copilot mcp list --json` und `copilot mcp get <name>` zeigen, was eingerichtet ist; fehlt einer: `copilot mcp add --transport http <name> <url>`; ausgeschaltet: `copilot mcp enable <name>`. Ob er sich verbindet, steht in den neuesten Logs unter ~/.copilot/logs (Zeilen mit dem Servernamen — keine Tokens auslesen oder ausgeben)."
+          : "- Claude Code: `claude mcp list` prüft jeden Server (verbunden, braucht Anmeldung, fehlgeschlagen); `claude mcp get <name>`; fehlt einer: `claude mcp add --transport http --scope user <name> <url>`.",
+        "- Braucht ein Server eine Anmeldung im Browser: die kannst du nicht bestätigen. Starte sie (Claude: `claude mcp login <name>`; Copilot: nur in einem sichtbaren Fenster — öffne eins mit `cmd /c start \"Copilot\" copilot -i \"/mcp auth <name>\"`) und schreib genau, was der Nutzer im Browser bestätigen muss.",
+        "- Ein lokaler Server (z. B. figma-desktop, http://127.0.0.1:3845/mcp) braucht das laufende Programm dazu (Figma Desktop mit eingeschaltetem MCP-Server in den Einstellungen) — prüf, ob die Adresse antwortet, und sag, was fehlt.",
+        "- Jira ist Zeffs eigene Verbindung (Zeffs Jira-Abgleich): prüf, ob Zeff Jira erreicht (Zeff → Sync), und nenn die Ursache. Zugangsdaten liest und änderst du nicht — die trägt der Nutzer selbst ein.",
+        "",
+        "Fertig ist es, wenn die Liste des Programms jeden dieser Server als verbunden zeigt (selbst geprüft) — oder du genau sagst, welcher Schritt beim Nutzer liegt.",
       ],
     };
   },

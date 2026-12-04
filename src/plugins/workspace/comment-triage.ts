@@ -1,6 +1,6 @@
 import { getSqlite } from "@/db";
 import { errorMessage } from "@/lib/errors";
-import { JOB, linkedTicket } from "./jobs";
+import { JOB, linkedTicket, stateOf } from "./jobs";
 import { getDatabase, getPage } from "./store";
 
 /**
@@ -37,14 +37,15 @@ async function myNames(): Promise<string[]> {
 }
 
 /** The agent jobs resting in a column where new requests are offered: row, ticket, since when it exists. */
-async function restingJobs(): Promise<{ rowId: number; dbId: number; ticket: string; since: string; title: string; state: string }[]> {
+export async function restingJobs(): Promise<{ rowId: number; dbId: number; ticket: string; since: string; title: string; state: string }[]> {
   const db = getSqlite();
   const dbs = (db.prepare("select id from ws_pages where kind = 'database' and archived_at is null").all() as { id: number }[]).filter((x) => getDatabase(x.id)?.schema.jobs);
   const out: { rowId: number; dbId: number; ticket: string; since: string; title: string; state: string }[] = [];
   for (const { id: dbId } of dbs)
     for (const r of db.prepare("select id from ws_pages where db_id = ? and archived_at is null and template = 0").all(dbId) as { id: number }[]) {
       const row = getPage(r.id);
-      const state = String(row?.props[JOB.status] ?? "");
+      // (the column by its name: the cell holds the option's id)
+      const state = stateOf(r.id) ?? "";
       if (!row || !RESTING.includes(state)) continue;
       const ticket = (await linkedTicket(r.id)).key;
       if (ticket) out.push({ rowId: r.id, dbId, ticket, since: row.createdAt, title: row.title, state });
@@ -166,6 +167,36 @@ export function triageNewRequests(force = false): Promise<number> {
     return n;
   })();
   return running;
+}
+
+/**
+ * Your "check the comments" on a ticket: its agent jobs' open comments read again now, whatever column they are in — those read before
+ * too, unless one is offered still (its todo open). What came of it, for the button.
+ */
+export async function recheckTicket(ticket: string): Promise<{ jobs: number; read: number; offers: number; open: number }> {
+  const key = ticket.trim().toUpperCase();
+  const db = getSqlite();
+  const jobs: JobRef[] = [];
+  const dbs = (db.prepare("select id from ws_pages where kind = 'database' and archived_at is null").all() as { id: number }[]).filter((x) => getDatabase(x.id)?.schema.jobs);
+  for (const { id: dbId } of dbs)
+    for (const r of db.prepare("select id from ws_pages where db_id = ? and archived_at is null and template = 0").all(dbId) as { id: number }[]) {
+      const row = getPage(r.id);
+      if (row && (await linkedTicket(r.id)).key.toUpperCase() === key) jobs.push({ rowId: r.id, ticket: key, since: row.createdAt, title: row.title });
+    }
+  await import("@/plugins/contributions");
+  const { ticketTextsPoint } = await import("@/plugins/work/mcp-point");
+  const open = (await Promise.all(ticketTextsPoint.list().map((c) => c.impl(key)))).flat().filter((x) => x.ref && !x.resolved).length;
+  if (!jobs.length) return { jobs: 0, read: 0, offers: 0, open };
+  const { getTodo } = await import("@/lib/todos/store");
+  // (read again: what was read before, unless its offer still waits)
+  for (const j of jobs)
+    for (const t of table().prepare("select ref, todo_id from ws_comment_triage where row_id = ?").all(j.rowId) as { ref: string; todo_id: number | null }[])
+      if (!t.todo_id || getTodo(t.todo_id)?.status !== "open") table().prepare("delete from ws_comment_triage where ref = ?").run(t.ref);
+  const me = await myNames();
+  let read = 0;
+  for (const j of jobs) read += await triageJob(j, { me, max: 10 });
+  const offers = (await Promise.all(jobs.map((j) => jobRequests(j.rowId)))).flat().length;
+  return { jobs: jobs.length, read, offers, open };
 }
 
 /** The open offers of new requests on a job: the todos its comments became that would still send it back into implementation. */

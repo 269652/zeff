@@ -7,7 +7,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fullScreen } from "@/lib/full-screen";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { moveJobAction, sendRowAction, setCommentDoneAction, ticketWorkbenchAction } from "../actions";
+import { jobToolsAction, moveJobAction, recheckCommentsAction, sendRowAction, setCommentDoneAction, ticketWorkbenchAction } from "../actions";
+import { FixIt } from "./fix-it";
 import { Markdown } from "@/components/Markdown";
 import type { JobPanel as JobPanelData } from "../jobs";
 import type { TimelineItem, TimelineKind, Workbench } from "../ticket-workbench";
@@ -63,6 +64,7 @@ export function TicketWorkbench({ rowId }: { rowId: number }) {
   return (
     <section className="space-y-4" data-workbench>
       <Header wb={wb} rowId={rowId} />
+      {wb.job && <ToolLights rowId={wb.job.rowId} />}
       {wb.stages.length > 0 && <StageRail stages={wb.stages} working={panel?.worker?.busy ?? false} />}
       <div className="grid gap-4 lg:grid-cols-12">
         <div className="min-w-0 space-y-4 lg:col-span-8">
@@ -325,6 +327,11 @@ export function Timeline({ items, booked, bookings, tall = false }: { items: Tim
       <div className="mb-2 flex items-center gap-2">
         <span className="text-xs font-semibold tracking-wide text-zinc-600 uppercase dark:text-zinc-300">🕘 {t("Timeline")}</span>
         <span className="text-xs text-zinc-400">{shown.length}</span>
+        <span className="flex-1" />
+        {(() => {
+          const ticket = items.find((x) => x.comment)?.comment?.ticket;
+          return ticket ? <RecheckComments ticket={ticket} open={items.filter((x) => x.comment && !x.comment.resolved).length} /> : null;
+        })()}
       </div>
       <div className="mb-3 flex flex-wrap gap-1" role="group" aria-label={t("Show")}>
         {FILTERS.map((x) => {
@@ -372,6 +379,83 @@ export function Timeline({ items, booked, bookings, tall = false }: { items: Tim
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * The preconditions of the job's work as a traffic light: each tool its worker needs (Figma …, by the project or the ticket's links) and
+ * Zeff's Jira connection — green ready, yellow not checked yet, red in the way. Something red: "Fix" has a code session get it running.
+ */
+function ToolLights({ rowId }: { rowId: number }) {
+  const t = useT();
+  const [tools, setTools] = useState<{ provider: string; lights: { name: string; light: "green" | "yellow" | "red"; note: string }[] } | null>(null);
+  const load = useCallback(async () => {
+    const r = await jobToolsAction(rowId);
+    if (r.ok) setTools(r.tools);
+  }, [rowId]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the lights are read when the ticket opens (a CLI each: not with the page)
+    void load();
+  }, [load]);
+  if (!tools?.lights.length) return null;
+  const DOT = { green: "bg-emerald-500", yellow: "bg-amber-400", red: "bg-red-500" };
+  const worst = tools.lights.some((l) => l.light === "red") ? "red" : tools.lights.some((l) => l.light === "yellow") ? "yellow" : "green";
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-white px-3 py-1.5 text-xs ring-1 ring-zinc-200 dark:bg-zinc-950 dark:ring-zinc-800">
+      <span className="flex items-center gap-1.5 font-semibold text-zinc-600 dark:text-zinc-300">
+        <span className={`size-2.5 rounded-full ${DOT[worst]}`} aria-hidden />
+        {worst === "green" ? t("Tools ready") : worst === "yellow" ? t("Tools: not all checked") : t("Tools not ready")}
+      </span>
+      {tools.lights.map((l) => (
+        <span key={l.name} className="flex items-center gap-1 text-zinc-600 dark:text-zinc-400" title={l.note}>
+          <span className={`size-2 rounded-full ${DOT[l.light]}`} aria-hidden />
+          {l.name}
+          {l.light !== "green" && <span className="text-zinc-400">— {l.note}</span>}
+        </span>
+      ))}
+      {worst !== "green" && (
+        <span className="ml-auto">
+          <FixIt rowId={rowId} kind="tools" onCheck={() => void load()} />
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * "Check the comments": the ticket's open comments read by the AI now — one that asks the agent job for changes is offered on the job
+ * (back into implementation with them; the ticket back into progress). Says what came of it.
+ */
+function RecheckComments({ ticket, open }: { ticket: string; open: number }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    const r = await recheckCommentsAction(ticket);
+    setBusy(false);
+    if (!r.ok) return toast(r.error ?? t("That didn't work."), { tone: "error" });
+    const v = r as unknown as { jobs: number; read: number; offers: number; open: number };
+    toast(
+      !v.jobs
+        ? t("No agent job on {ticket} — nothing to send back.", { ticket })
+        : v.offers
+          ? t("{n} new request(s) for the agent — on the job: “Back into implementation with these”.", { n: v.offers })
+          : v.open
+            ? t("{n} open comment(s) read — none asks for changes.", { n: v.open })
+            : t("No open comments."),
+    );
+    window.dispatchEvent(new Event(WS_CHANGED));
+  };
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => void go()}
+      title={t("The AI reads the open comments again: do they ask the agent for changes? Then it offers to send the job back into implementation.")}
+      className="rounded-full border border-zinc-200 px-2 py-0.5 text-xs text-zinc-600 hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800"
+    >
+      {busy ? `… ${t("checking")}` : `🔎 ${t("Check comments")}${open ? ` (${open})` : ""}`}
+    </button>
   );
 }
 

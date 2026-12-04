@@ -332,6 +332,11 @@ export async function setCommentDoneAction(commentId: string, ticket: string, do
   });
 }
 
+/** "Check the comments": a ticket's open comments read again now — whether they ask its agent job for changes (comment-triage.ts). */
+export async function recheckCommentsAction(ticket: string) {
+  return run(async () => (await import("../comment-triage")).recheckTicket(String(ticket)));
+}
+
 /** A ticket's notes and ticked acceptance criteria from its focus view (ticket-focus.ts) — read, and saved. */
 export async function ticketFocusAction(ticket: string) {
   return run(async () => ({ focus: (await import("../ticket-focus")).getTicketFocus(String(ticket)) }));

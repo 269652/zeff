@@ -13,6 +13,8 @@
 }
 
 @theme inline {
+  /* Loading spinners turn calmly (Tailwind's animate-spin as the kit's own: one turn in 1.6 s). */
+  --animate-spin: spin 1.6s linear infinite;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
@@ -562,7 +564,7 @@ html[data-focus] .page:has([data-app-screen]) .zeff-loading-view {
   border-radius: 9999px;
   border: 4px solid color-mix(in srgb, var(--color-indigo-600) 15%, transparent);
   border-top-color: var(--color-indigo-600);
-  animation: zeff-loading-spin 900ms linear infinite;
+  animation: zeff-loading-spin 1.6s linear infinite;
   /* (on the compositor: it keeps turning while the page is busy loading) */
   will-change: transform;
 }
@@ -609,7 +611,7 @@ html[data-focus] .page:has([data-app-screen]) .zeff-loading-view {
   100% { stroke-dasharray: 6 126; stroke-dashoffset: -120; }
 }
 .zeff-spinner-arc {
-  animation: zeff-spinner-arc 1.4s ease-in-out infinite;
+  animation: zeff-spinner-arc 2.4s ease-in-out infinite;
 }
 /* The CSS-only ones (the empty main area, the kit's small spinner): their arc widens to a half and back. */
 @keyframes zeff-spinner-sweep {
@@ -618,10 +620,10 @@ html[data-focus] .page:has([data-app-screen]) .zeff-loading-view {
 }
 .main-body:empty::before {
   color: var(--color-indigo-600);
-  animation: zeff-loading-spin 900ms linear infinite, zeff-spinner-sweep 1.4s ease-in-out infinite;
+  animation: zeff-loading-spin 1.6s linear infinite, zeff-spinner-sweep 2.4s ease-in-out infinite;
 }
 .zeff-spinner-sweep {
-  animation: spin 900ms linear infinite, zeff-spinner-sweep 1.4s ease-in-out infinite;
+  animation: spin 1.6s linear infinite, zeff-spinner-sweep 2.4s ease-in-out infinite;
 }
 @media (prefers-color-scheme: dark) {
   .main-body:empty::before { color: var(--color-indigo-400); }
@@ -666,7 +668,7 @@ button[aria-busy="true"]::before {
   border: 2px solid currentColor;
   border-top-color: transparent;
   border-radius: 9999px;
-  animation: spin 900ms linear infinite, zeff-spinner-sweep 1.4s ease-in-out infinite;
+  animation: spin 1.6s linear infinite, zeff-spinner-sweep 2.4s ease-in-out infinite;
 }
 button[aria-busy="true"].icon-btn::before,
 button[aria-busy="true"]:empty::before {

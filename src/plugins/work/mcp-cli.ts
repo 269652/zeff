@@ -32,6 +32,18 @@ export function runCli(cli: string, args: string[], cwd: string, timeoutMs = 600
  * A sign-in started and left to run: the program opens the browser on this computer and waits for it (at most `timeoutMs`) — the popover
  * checks again afterwards.
  */
+/**
+ * A program that signs in only where you see it (its own interactive session: Copilot's `/mcp auth …`): opened in a window of its own on
+ * this computer, left to you — you close it when the browser said yes. Windows; elsewhere it says how.
+ */
+export function openCliWindow(cli: string, args: string[], cwd: string, title: string): void {
+  if (process.platform !== "win32") throw new Error(`Open a terminal and run: ${[cli, ...args].join(" ")}`);
+  const h = how(cli, args);
+  // (cmd's start: the first quoted argument is the window's title — so the title always has a space and is quoted)
+  const child = spawn(/*turbopackIgnore: true*/ "cmd.exe", ["/c", "start", `${title} `, h.file, ...h.args], { cwd, env: cleanEnv(), stdio: "ignore", detached: true, windowsHide: false });
+  child.unref();
+}
+
 export function startCli(cli: string, args: string[], cwd: string, timeoutMs = 5 * 60000): void {
   const h = how(cli, args);
   const child = spawn(/*turbopackIgnore: true*/ h.file, h.args, { cwd, env: cleanEnv(), stdio: "ignore", windowsHide: true });
