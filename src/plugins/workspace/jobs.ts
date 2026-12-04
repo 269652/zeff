@@ -1309,6 +1309,22 @@ async function toHumanReview(rowId: number, d: JobDeps, note?: string): Promise<
       setCell(rowId, JOB.delivery, `T-${p.todoId}`);
       jobLog(rowId, `delivery proposed: T-${p.todoId} — ${p.text}`);
     }
+    // (what the implementer left uncommitted isn't delivered: said on the card, not found out at the push)
+    const impl = d.run(implId);
+    if (impl?.cwd && fs.existsSync(/*turbopackIgnore: true*/ impl.cwd)) {
+      const { git } = await import("@/lib/work/git");
+      let status = "";
+      try {
+        status = git(impl.cwd, ["status", "--porcelain", "--untracked-files=no"], 20000);
+      } catch {
+        // (not a git folder any more)
+      }
+      const dirty = status.split("\n").filter(Boolean);
+      if (dirty.length) {
+        setCell(rowId, JOB.verdict, `⚠ ${dirty.length} geänderte Datei(en) nicht committet (${dirty.slice(0, 3).map((l) => l.trim().replace(/^\S+\s+/, "")).join(", ")}) — sie werden nicht geliefert. Schick den Job mit „committe deine Änderungen“ zurück oder committe selbst, dann „Propose delivery“.`);
+        jobLog(rowId, `⚠ uncommitted in ${impl.cwd}: ${dirty.join("; ")}`);
+      }
+    }
     // (checked by all — not sent to you as it is: the report for the ticket, with QA's screenshots, as a step of the delivery)
     const held = /^T-(\d+)$/.exec(String(getPage(rowId)?.props[JOB.delivery] ?? ""))?.[1];
     let todoId = p?.todoId ?? (held ? Number(held) : null);

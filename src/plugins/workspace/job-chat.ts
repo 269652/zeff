@@ -39,7 +39,7 @@ export async function sendJobChat(rowId: number, v: { text: string; mode: "ask" 
       "### Anweisung des Nutzers aus dem Chat — nur diese",
       text,
       "",
-      "Diese Runde ist nur für diese Anweisung — das ersetzt die Regel oben, alle offenen Todos abzuarbeiten. Setz sie um, prüf, was du geändert hast, schreib „Ergebnis“ neu (mit „Zum Prüfen“-Links) und beende deine Runde.",
+      "Diese Runde ist nur für diese Anweisung — das ersetzt die Regel oben, alle offenen Todos abzuarbeiten. Setz sie um, prüf, was du geändert hast, committe es auf deinem Branch (nicht pushen — Zeff schlägt die Lieferung vor; Uncommittetes wird nicht geliefert), schreib „Ergebnis“ neu (mit „Zum Prüfen“-Links) und beende deine Runde.",
     ].join("\n");
     const r = await jobs.dispatchJob(rowId, d, { chat: true, extra });
     insert(r.run, r.todo);

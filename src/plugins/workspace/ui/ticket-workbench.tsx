@@ -389,10 +389,14 @@ export function Timeline({ items, booked, bookings, tall = false }: { items: Tim
 function ToolLights({ rowId }: { rowId: number }) {
   const t = useT();
   const [tools, setTools] = useState<{ provider: string; lights: { name: string; light: "green" | "yellow" | "red"; note: string }[] } | null>(null);
-  const load = useCallback(async () => {
-    const r = await jobToolsAction(rowId);
+  const [checking, setChecking] = useState(false);
+  const load = useCallback(async (check = false) => {
+    if (check) setChecking(true);
+    const r = await jobToolsAction(rowId, check);
+    if (check) setChecking(false);
     if (r.ok) setTools(r.tools);
-  }, [rowId]);
+    else if (check) toast(r.error ?? t("That didn't work."), { tone: "error" });
+  }, [rowId, t]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the lights are read when the ticket opens (a CLI each: not with the page)
     void load();
@@ -413,11 +417,18 @@ function ToolLights({ rowId }: { rowId: number }) {
           {l.light !== "green" && <span className="text-zinc-400">— {l.note}</span>}
         </span>
       ))}
-      {worst !== "green" && (
-        <span className="ml-auto">
-          <FixIt rowId={rowId} kind="tools" onCheck={() => void load()} />
-        </span>
-      )}
+      <span className="ml-auto flex items-center gap-1.5">
+        <button
+          type="button"
+          disabled={checking}
+          onClick={() => void load(true)}
+          title={t("Connects to each tool now and shows how it stands")}
+          className="cursor-pointer rounded-full border border-zinc-200 px-2 py-0.5 text-zinc-600 hover:bg-zinc-100 disabled:cursor-wait disabled:opacity-60 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800"
+        >
+          {checking ? `… ${t("checking")}` : `↻ ${t("Check again")}`}
+        </button>
+        {worst !== "green" && <FixIt rowId={rowId} kind="tools" onCheck={() => void load(true)} />}
+      </span>
     </div>
   );
 }

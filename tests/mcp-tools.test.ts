@@ -68,6 +68,10 @@ test("Claude's and Copilot's lists: names, kinds, how each stands — never a co
   fs.rmSync(path.join(logs, "process-2.log"));
   setPref("copilot-mcp-signin:figma", new Date(Date.now() + 1000).toISOString());
   assert.equal(copilotNeedsAuth(logs).size, 0, "a sign-in started since: old news");
+  // A worker's session reached the server (it named itself in Copilot's log): working — "figma", not "figma-desktop".
+  fs.writeFileSync(path.join(logs, "process-3.log"), `${new Date(t0 + 50000).toISOString()} [WARNING] [rust:mcp_transport_engine::client] MCP server advertises list-change capabilities but refused subscriptions/listen; continuing without list-change subscriptions {"server":"Some(Implementation { name: \\"Figma MCP Server\\", title: None, version: \\"1.0.0\\" })"}\n`);
+  const used = parseCopilotList(JSON.stringify({ mcpServers: { figma: { type: "http", source: "user", enabled: true }, "figma-desktop": { type: "http", source: "user", enabled: true } } }), copilotMcpStates(logs));
+  assert.deepEqual(used.map((s) => s.status), ["connected", "unchecked"]);
 });
 
 test("a worker is told the servers its project needs and the links on its ticket each reads — for any program, any tracker", async () => {

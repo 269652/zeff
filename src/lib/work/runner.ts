@@ -32,7 +32,7 @@ import { getJiraSyncConfig } from "@/lib/jira/sync";
 import { endSideWork } from "./actions";
 import { attachmentsDir, attachmentsNote, attachmentsPrompt } from "./attachments";
 import { briefFor, sessionTodoNote, taskFor, workerRules } from "./brief";
-import { knownAbout } from "./known";
+import { knownAbout, mainRepoOf } from "./known";
 import { listRepos, repoForTicket } from "@/lib/repos";
 import { projectBackendForTicket } from "@/lib/code-projects";
 import { addBranchWorktree, addWorktreeAsync, baseForAsync, git, gitSummary, repoRoot, switchBranch } from "./git";
@@ -860,7 +860,10 @@ Die Commits liegen auf ${r.branch} (dem gewählten Branch) - nichts wird von Zef
  * Null: no commits, or no branch/repo to deliver from. `branch`: where the commits will be (the pushed name, or the local one).
  */
 export async function deliveryPlan(r: WorkRun, res?: { summary?: string; entry?: string }): Promise<{ text: string; ops: TodoOp[]; branch: string; /** The branch the commits are on (the worker may have renamed it). */ local: string; direct: boolean } | null> {
-  if (!r.cwd || !r.branch || !r.baseSha || !r.repo) return null;
+  if (!r.cwd || !r.baseSha || !r.repo) return null;
+  // (a round in an earlier run's folder — a job sent back — has no branch of its own: the folder's branch is it)
+  const on = r.branch ?? ((await gitAsync(r.cwd, ["rev-parse", "--abbrev-ref", "HEAD"]).catch(() => "")) || null);
+  if (!on || on === "HEAD") return null;
   // Delivered into the default branch (main) — whatever branch the worker started from.
   const base = (await gitAsync(r.cwd, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).catch(() => "origin/main")).replace(/^origin\//, "") || "main";
   // What there is to deliver: the commits beyond the default branch — also the ones of earlier runs on this branch (a run that went on
@@ -869,11 +872,12 @@ export async function deliveryPlan(r: WorkRun, res?: { summary?: string; entry?:
   const commits = ahead !== "" ? ahead : await gitAsync(r.cwd, ["rev-list", "--count", `${r.baseSha}..HEAD`]).catch(() => "0");
   if (!Number(commits)) return null;
   const todo = getTodo(r.todoId);
-  const repo = listRepos().find((x) => x.path === r.repo);
+  // (its folder may be a worktree of the repo: the repo's settings count)
+  const repo = listRepos().find((x) => x.path === r.repo) ?? listRepos().find((x) => x.path.toLowerCase() === mainRepoOf(r.repo!).toLowerCase());
   // The branch as it is now: a worker may have renamed it to say what the change is (git branch -m) — that name is the one to push.
   const current = await gitAsync(r.cwd, ["rev-parse", "--abbrev-ref", "HEAD"]).catch(() => "");
-  const local = current && current !== "HEAD" ? current : r.branch;
-  const what = res?.entry || r.entryLine || todo?.text || r.branch;
+  const local = current && current !== "HEAD" ? current : on;
+  const what = res?.entry || r.entryLine || todo?.text || on;
   const summary = res?.summary || r.summary || "";
   const title = `${r.ticket}: ${what}`;
   const description = `${summary}\n\nZeff ${workRef(r.id)}${todo ? ` · ${todoRef(todo.id)}` : ""}`;

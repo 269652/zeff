@@ -86,8 +86,9 @@ export async function startFixAction(rowId: number, kind: import("../fix-session
 }
 
 /** A job's preconditions as lights (the MCP servers its worker needs, Zeff's Jira connection) — none: it has no run yet. */
-export async function jobToolsAction(rowId: number) {
-  return run(async () => ({ tools: await (await import("../job-tools")).jobToolLights(Number(rowId)) }));
+/** `check`: each tool connected to now (slower), not the last check's word. */
+export async function jobToolsAction(rowId: number, check = false) {
+  return run(async () => ({ tools: await (await import("../job-tools")).jobToolLights(Number(rowId), !!check) }));
 }
 
 export async function fixStateAction(rowId: number, kind: import("../fix-session").FixKind) {

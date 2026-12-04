@@ -193,12 +193,14 @@ const when = (at?: string | null) => (at ? new Date(at).toLocaleDateString("de-D
 /** A tool a ticket's worker needs: the project needs it, or its ticket carries links of its kind — and how it stands with the program. */
 export type TicketTool = McpNeed & { needed: boolean; there: boolean; status: McpEntry["status"] | null; /** The links of its kind on the ticket, each with where it is. */ found: { url: string; where: TicketText }[] };
 
-async function ticketTools(v: { repo: string; ticket: string | null; provider: string }): Promise<TicketTool[]> {
+async function ticketTools(v: { repo: string; ticket: string | null; provider: string; check?: boolean }): Promise<TicketTool[]> {
   const repo = listRepos().find((r) => r.path === v.repo);
   const needs = repo ? mcpNeeds(repo.id) : [];
   const host = (await hosts()).find((h) => h.id === v.provider);
   let has: McpEntry[] = [];
-  if (host?.available()) has = await within(host.list(v.repo, false), 20000).catch(() => []);
+  if (host?.available()) has = await within(host.list(v.repo, !!v.check), v.check ? 150000 : 20000).catch(() => []);
+  // (checked now: kept as the last check — the MCP menu shows it too)
+  if (host && v.check && has.length) checked.set(keyOf(host.id, v.repo), { at: Date.now(), servers: has });
   const last = host ? checked.get(keyOf(host.id, v.repo))?.servers : undefined;
   // (what the program says now wins — a sign-in since the last check; else that check's word)
   const statusOf = (name: string) => {
@@ -225,7 +227,7 @@ async function ticketTools(v: { repo: string; ticket: string | null; provider: s
 export type ToolLight = { name: string; light: "green" | "yellow" | "red"; note: string };
 
 /** The lights for the tools a ticket's worker (`provider`) needs in `repo` — from what was last checked (the MCP menu checks anew). */
-export async function toolLights(v: { repo: string; ticket: string | null; provider: string }): Promise<ToolLight[]> {
+export async function toolLights(v: { repo: string; ticket: string | null; provider: string; check?: boolean }): Promise<ToolLight[]> {
   const host = (await hosts()).find((h) => h.id === v.provider);
   const who = host?.name ?? v.provider;
   return (await ticketTools(v)).map((i) => {
@@ -235,7 +237,7 @@ export async function toolLights(v: { repo: string; ticket: string | null; provi
     if (i.status === "needs-auth") return { name: i.name, light: "red", note: `not signed in (${who}) — ${why}` };
     if (i.status === "failed") return { name: i.name, light: "red", note: `not reachable at the last check (${who})` };
     if (i.status === "disabled") return { name: i.name, light: "red", note: `turned off (${who})` };
-    return { name: i.name, light: "yellow", note: `set up, not checked yet (${who}) — the MCP menu checks it` };
+    return { name: i.name, light: "yellow", note: `set up, not checked yet (${who}) — “Check again” connects to it` };
   });
 }
 

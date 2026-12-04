@@ -17,6 +17,15 @@ type Listed = { type?: string; source?: string; enabled?: boolean; command?: unk
 /** How a server stood the last time Copilot said (its logs): signed in and connected, or wanting a sign-in — and when. */
 export type CopilotMcpState = { status: "connected" | "needs-auth"; at: string };
 
+const newest = (a?: CopilotMcpState, b?: CopilotMcpState) => (!a ? b : !b ? a : b.at > a.at ? b : a);
+/** The newest answer of a server whose own name begins with this one's ("figma" → "Figma MCP Server"; not "figma-desktop"). */
+function answered(states: ReadonlyMap<string, CopilotMcpState>, name: string): CopilotMcpState | undefined {
+  const n = name.toLowerCase();
+  let best: CopilotMcpState | undefined;
+  for (const [k, v] of states) if (k.startsWith("impl:") && (k.slice(5) === n || k.slice(5).startsWith(`${n} `))) best = newest(best, v);
+  return best;
+}
+
 export function parseCopilotList(json: string, states: ReadonlyMap<string, CopilotMcpState> = new Map()): McpEntry[] {
   let servers: Record<string, Listed> = {};
   try {
@@ -29,14 +38,14 @@ export function parseCopilotList(json: string, states: ReadonlyMap<string, Copil
     const own = scope === "user";
     const kind = s.type ?? (s.command ? "stdio" : "http");
     const remote = kind === "http" || kind === "sse";
-    const said = s.enabled !== false && remote ? states.get(name) : undefined;
+    const said = s.enabled !== false && remote ? newest(states.get(name), answered(states, name)) : undefined;
     const when = said ? said.at.slice(0, 16).replace("T", " ") : "";
     return {
       name,
       kind,
       scope,
       status: s.enabled === false ? "disabled" : (said?.status ?? "unchecked"),
-      ...(said?.status === "needs-auth" ? { note: `Copilot's sessions couldn't use it (${when}): it wants you to sign in (in the browser, once).` } : said ? { note: `signed in (${when} UTC)` } : {}),
+      ...(said?.status === "needs-auth" ? { note: `Copilot's sessions couldn't use it (${when}): it wants you to sign in (in the browser, once).` } : said ? { note: `working — last answered ${when} UTC` } : {}),
       can: { remove: own, enable: s.enabled === false, disable: s.enabled !== false, login: remote && s.enabled !== false },
     };
   });
@@ -83,6 +92,9 @@ export function copilotMcpStates(logDir = path.join(os.homedir(), ".copilot", "l
       } else {
         const ok = /Successfully authenticated with (\S+)/.exec(line)?.[1];
         if (ok) note(ok, { status: "connected", at });
+        // A session's server answered (it named itself — "Figma MCP Server"): connected. Kept by that name; parseCopilotList matches it.
+        const impl = /Implementation \{ name: \\?"([^"\\]+)\\?"/.exec(line)?.[1];
+        if (impl) note(`impl:${impl.toLowerCase()}`, { status: "connected", at });
       }
     }
   }

@@ -10,7 +10,7 @@ import type { ToolLight } from "@/plugins/work/mcp-tools";
 const runOf = (v: unknown): number | null => Number(/^W-(\d+)$/.exec(String(v ?? ""))?.[1]) || null;
 
 /** The lights for a job — null: it has no run yet (no program, no project to look at). */
-export async function jobToolLights(rowId: number): Promise<{ provider: string; repo: string; ticket: string | null; lights: ToolLight[] } | null> {
+export async function jobToolLights(rowId: number, check = false): Promise<{ provider: string; repo: string; ticket: string | null; lights: ToolLight[] } | null> {
   const { JOB, linkedTicket } = await import("./jobs");
   const row = getPage(rowId);
   if (!row) return null;
@@ -18,7 +18,7 @@ export async function jobToolLights(rowId: number): Promise<{ provider: string; 
   const run = id ? (await import("@/lib/work/store")).getRun(id) : undefined;
   if (!run?.repo) return null;
   const ticket = (await linkedTicket(rowId)).key || null;
-  const lights = await (await import("@/plugins/work/mcp-tools")).toolLights({ repo: run.repo, ticket, provider: run.provider });
+  const lights = await (await import("@/plugins/work/mcp-tools")).toolLights({ repo: run.repo, ticket, provider: run.provider, check });
   if (ticket) {
     // (Zeff's Jira connection: the ticket and its comments come through it, the report goes through it)
     const { sourceHealth } = await import("@/lib/sync/source-health");
