@@ -1,0 +1,270 @@
+/**
+ * What Zeff already knows when a run starts in a repo, put into its prompt. Without it every run finds it out again: which commit is
+ * checked out where, what is installed, which commands are used here, what earlier runs on the ticket checked.
+ */
+import { execFile } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { desc, eq } from "drizzle-orm";
+import { getDb } from "@/db";
+import { workReports, workRuns } from "@/db/schema";
+import { getTodo } from "@/lib/todos/store";
+import { parseActivity } from "@/plugins/workspace/worker-activity";
+import { logPath } from "./log";
+import { workRef } from "./shared";
+
+const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+const one = (s: string, max: number) => cut(s.replace(/\s+/g, " ").trim(), max);
+
+/** Git's answer ("" when there is none) — read only, never blocking the server, and without the index lock (another run may be at work there). */
+const git = (cwd: string, args: string[]) =>
+  new Promise<string>((resolve) =>
+    execFile("git", ["--no-optional-locks", ...args], { cwd, encoding: "utf8", timeout: 10000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, out) => resolve(err ? "" : String(out).replace(/\s+$/, ""))),
+  );
+
+const samePath = (a: string, b: string) => {
+  const norm = (p: string) => (process.platform === "win32" ? path.resolve(p).toLowerCase() : path.resolve(p));
+  return norm(a) === norm(b);
+};
+
+/** The repo a run's folder belongs to: Zeff's worktrees (<parent>/.zeff-worktrees/<name>-w12) are the repo <parent>/<name>. */
+export function mainRepoOf(dir: string): string {
+  const parent = path.dirname(dir);
+  return path.basename(parent) === ".zeff-worktrees" ? path.join(path.dirname(parent), path.basename(dir).replace(/-w\d+$/, "")) : dir;
+}
+
+/** A checkout in one line: branch, commit, what isn't committed. */
+async function checkoutLine(dir: string): Promise<string | null> {
+  const head = await git(dir, ["log", "-1", "--format=%h %s"]);
+  if (!head) return null;
+  const [sha, ...subject] = head.split(" ");
+  const branch = await git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  const dirty = (await git(dir, ["status", "--porcelain"])).split("\n").filter(Boolean);
+  const open = dirty.length ? `nicht committet: ${dirty.slice(0, 8).map((l) => l.trim()).join(", ")}${dirty.length > 8 ? ` (+${dirty.length - 8} weitere)` : ""}` : "sauber";
+  return `${branch === "HEAD" ? "ohne Branch (detached)" : `Branch \`${branch}\``}, HEAD \`${sha}\` „${one(subject.join(" "), 90)}“; ${open}`;
+}
+
+/** What the branch changes against the default branch: its commits and files. */
+async function changesLines(dir: string): Promise<string[]> {
+  const origin = await git(dir, ["symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"]);
+  let base = "";
+  for (const ref of [origin, "origin/main", "origin/master", "main", "master"]) {
+    if (ref && (await git(dir, ["rev-parse", "--verify", "-q", ref]))) {
+      base = ref;
+      break;
+    }
+  }
+  if (!base) return [];
+  const commits = (await git(dir, ["log", "--format=%h %s", `${base}..HEAD`])).split("\n").filter(Boolean);
+  const files = (await git(dir, ["diff", "--name-status", `${base}...HEAD`])).split("\n").filter(Boolean);
+  if (!commits.length && !files.length) return [];
+  return [
+    `Gegenüber \`${base}\`: ${commits.length} Commit(s), ${files.length} Datei(en).`,
+    ...commits.slice(0, 8).map((c) => `  - ${one(c, 120)}`),
+    ...(files.length ? [`  Dateien: ${files.slice(0, 20).map((f) => f.replace(/\t/g, " ")).join(" · ")}${files.length > 20 ? ` (+${files.length - 20} weitere)` : ""}`] : []),
+  ];
+}
+
+const SKIPPED = new Set(["node_modules", "vendor", "public", "var", "dist", "coverage"]);
+const MANIFESTS = { "package.json": "node_modules", "composer.json": "vendor" } as const;
+
+/** The folders with a package.json or composer.json, near the top. */
+function manifests(root: string): { rel: string; file: keyof typeof MANIFESTS }[] {
+  const out: { rel: string; file: keyof typeof MANIFESTS }[] = [];
+  let level = [""];
+  let seen = 0;
+  for (let depth = 0; depth <= 3 && level.length; depth++) {
+    const next: string[] = [];
+    for (const rel of level) {
+      if (seen++ > 400) return out;
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(/*turbopackIgnore: true*/ path.join(root, rel), { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const e of entries) {
+        if (e.isFile() && e.name in MANIFESTS) out.push({ rel, file: e.name as keyof typeof MANIFESTS });
+        else if (e.isDirectory() && !e.name.startsWith(".") && !SKIPPED.has(e.name)) next.push(rel ? `${rel}/${e.name}` : e.name);
+      }
+    }
+    level = next;
+  }
+  return out;
+}
+
+const readJson = (file: string): { scripts?: Record<string, unknown> } => {
+  try {
+    return JSON.parse(fs.readFileSync(/*turbopackIgnore: true*/ file, "utf8"));
+  } catch {
+    return {};
+  }
+};
+
+const exists = (...p: string[]) => fs.existsSync(/*turbopackIgnore: true*/ path.join(...p));
+
+const onPath = (name: string) =>
+  String(process.env.PATH ?? "")
+    .split(path.delimiter)
+    .some((dir) => dir && (process.platform === "win32" ? [".exe", ".cmd", ".bat"] : [""]).some((ext) => exists(dir, name + ext)));
+
+/** The scripts a check asks for, the likeliest first. */
+const SCRIPTS = [/^test$/, /^type-?check/, /^(test|e2e)/, /^check/, /^lint/, /^build/, /^storybook/, /^(dev|start|serve)/];
+const rank = (name: string) => SCRIPTS.findIndex((r) => r.test(name));
+
+/** What is installed where, the project's scripts, and which of the tools it needs this machine has. */
+function environmentLines(dir: string, main: string | null): string[] {
+  const found = manifests(dir).slice(0, 8);
+  const out: string[] = [];
+  for (const m of found) {
+    const dep = MANIFESTS[m.file];
+    const has = (root: string) => (exists(root, m.rel, dep) ? "vorhanden" : "fehlt");
+    const scripts = Object.entries(readJson(path.join(dir, m.rel, m.file)).scripts ?? {})
+      .filter(([name]) => rank(name) >= 0 && !/watch|headed|report|debug|:ui$/.test(name))
+      .sort(([a], [b]) => rank(a) - rank(b))
+      .slice(0, 8)
+      .map(([name, cmd]) => `\`${name}\`${typeof cmd === "string" ? ` = \`${one(cmd, 80)}\`` : ""}`);
+    // (a sub-package with nothing installed anywhere and nothing to run says nothing)
+    if (m.rel && !scripts.length && !exists(dir, m.rel, dep) && !(main && exists(main, m.rel, dep))) continue;
+    out.push(`- \`${m.rel ? `${m.rel}/` : ""}${m.file}\`: ${dep} hier ${has(dir)}${main ? `, im Haupt-Checkout ${has(main)}` : ""}.${scripts.length ? ` Skripte: ${scripts.join(", ")}` : ""}`);
+  }
+  const roots = [dir, ...(main ? [main] : [])];
+  const ddev = roots.some((r) => exists(r, ".ddev", "config.yaml"));
+  if (ddev) out.push("- DDEV-Projekt (.ddev/config.yaml).");
+  const any = (file: string) => found.some((m) => m.file === file) || roots.some((r) => exists(r, file));
+  const needed = [
+    ...(any("package.json") ? ["node", "npm"] : []),
+    ...(any("pnpm-lock.yaml") ? ["pnpm"] : []),
+    ...(any("yarn.lock") ? ["yarn"] : []),
+    ...(any("composer.json") ? ["php", "composer"] : []),
+    ...(ddev ? ["ddev", "docker"] : any("docker-compose.yml") || any("compose.yaml") ? ["docker"] : []),
+    ...(any("pyproject.toml") || any("requirements.txt") ? ["python"] : []),
+    ...(any("Makefile") ? ["make"] : []),
+  ];
+  if (needed.length) {
+    const there = needed.filter(onPath);
+    const gone = needed.filter((n) => !there.includes(n));
+    out.push(`- Auf diesem Rechner im PATH: ${there.join(", ") || "nichts davon"}${gone.length ? ` · nicht im PATH: ${gone.join(", ")}` : ""}.`);
+  }
+  return out;
+}
+
+const RUNNERS = /^(?:ddev\s+exec\s+)?(?:npm|pnpm|yarn|npx|composer|php|phpunit|vendor[\\/]bin[\\/]\S+|pytest|python3?|go|cargo|make|mvn|gradle|dotnet|bundle|rake)(?:\s|$)|^ddev\s+(?:start|restart|exec|composer|npm|launch)(?:\s|$)|^docker\s+(?:compose|exec|run)\s/;
+/** A look around, not how something is run here. */
+const LOOKING = /--help\b|--version\b|\s-v$|^ddev\s+exec\s+['"]?(?:pwd|ls|cat|sed|grep|test|head|tail|find|which|sh)\b|\slist(?:\s+--raw)?$/i;
+const SECRET = /token|passw|secret|api[-_]?key|authorization|bearer/i;
+
+/** The commands of a worker's log that build, test or run something (Copilot's "▸" lines, Claude's tool calls). */
+export function commandsIn(log: string): string[] {
+  const codes: string[] = [];
+  const plain: string[] = [];
+  for (const line of log.split("\n")) {
+    if (!line.startsWith("{")) {
+      plain.push(line);
+      continue;
+    }
+    try {
+      const blocks = (JSON.parse(line) as { message?: { content?: unknown } }).message?.content;
+      for (const b of Array.isArray(blocks) ? (blocks as { type?: string; name?: string; input?: { command?: unknown } }[]) : []) {
+        if (b.type === "tool_use" && /^(bash|powershell|shell)$/i.test(b.name ?? "") && typeof b.input?.command === "string") codes.push(b.input.command);
+      }
+    } catch {
+      // (a line cut off at the start of the tail)
+    }
+  }
+  // (parseActivity drops the first line, which may be a cut one)
+  for (const s of parseActivity(`\n${plain.join("\n")}`, 400)) if (s.kind === "shell" && !s.failed) codes.push(s.code);
+  const out: string[] = [];
+  for (const part of codes.flatMap((c) => c.split(/\r?\n|;|&&|\|\||\s\|\s/))) {
+    const cmd = part.trim().replace(/^&\s+/, "").replace(/\s+2>&1$/, "");
+    const quotes = (q: string) => cmd.split(q).length % 2 === 1;
+    // (a "\n" in it: a piece of a text a command was given, not a command)
+    if (cmd.length > 220 || cmd.includes("$") || cmd.includes("\\n") || !quotes("'") || !quotes('"')) continue;
+    if (!RUNNERS.test(cmd) || LOOKING.test(cmd) || SECRET.test(cmd)) continue;
+    if (!out.includes(cmd)) out.push(cmd);
+  }
+  return out;
+}
+
+const tail = (file: string, max: number) => {
+  try {
+    const size = fs.statSync(/*turbopackIgnore: true*/ file).size;
+    const fd = fs.openSync(/*turbopackIgnore: true*/ file, "r");
+    const buf = Buffer.alloc(Math.min(size, max));
+    fs.readSync(fd, buf, 0, buf.length, size - buf.length);
+    fs.closeSync(fd);
+    return buf.toString("utf8");
+  } catch {
+    return "";
+  }
+};
+
+/** The commands the last runs in this repo worked with, newest first. */
+function earlierCommands(repo: string, runId: number): string[] {
+  const own = mainRepoOf(repo);
+  const runs = getDb()
+    .select({ id: workRuns.id, repo: workRuns.repo })
+    .from(workRuns)
+    .orderBy(desc(workRuns.id))
+    .limit(200)
+    .all()
+    .filter((r) => r.id !== runId && r.repo && samePath(mainRepoOf(r.repo), own))
+    .slice(0, 12);
+  const out: string[] = [];
+  for (const r of runs) {
+    for (const cmd of commandsIn(tail(logPath(r.id), 256 * 1024))) if (!out.includes(cmd)) out.push(cmd);
+    if (out.length >= 14) break;
+  }
+  return out.slice(0, 14).map((c) => `- \`${c}\``);
+}
+
+const list = (json: string | null): string[] => {
+  try {
+    const v: unknown = JSON.parse(json ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+};
+
+/** What earlier runs on the ticket checked, with which result — newest first, each check once. */
+function earlierChecks(ticket: string, runId: number): string[] {
+  // (only a real ticket key: todos without one share a word, not a subject)
+  if (!/^[A-Z][A-Z0-9]*-\d+$/.test(ticket)) return [];
+  const reports = getDb().select().from(workReports).where(eq(workReports.ticket, ticket)).orderBy(desc(workReports.id)).limit(10).all();
+  const out: string[] = [];
+  const said = new Set<string>();
+  let size = 0;
+  for (const r of reports) {
+    if (r.runId === runId) continue;
+    const checks = list(r.checks).map((c) => one(c, 220)).filter((c) => !said.has(c.toLowerCase())).slice(0, 15);
+    if (!checks.length) continue;
+    const sha = getDb().select({ sha: workRuns.baseSha }).from(workRuns).where(eq(workRuns.id, r.runId)).get()?.sha;
+    const head = `**${workRef(r.runId)}** · ${one(getTodo(r.todoId)?.text ?? r.title, 70)}${sha ? ` · begann auf \`${sha.slice(0, 8)}\`` : ""}`;
+    const block = [head, ...checks.map((c) => `- ${c}`)];
+    size += block.join("\n").length;
+    if (size > 4500 && out.length) break;
+    out.push(...block);
+    for (const c of checks) said.add(c.toLowerCase());
+  }
+  return out;
+}
+
+/** The block itself ("" when the run isn't in a git repo). */
+export async function knownAbout(v: { cwd: string; repo: string | null; ticket: string; runId: number }): Promise<string> {
+  if (!v.repo) return "";
+  const here = await checkoutLine(v.cwd);
+  if (!here) return "";
+  const first = /^worktree (.+)$/m.exec(await git(v.cwd, ["worktree", "list", "--porcelain"]))?.[1];
+  const main = first && !samePath(first, v.cwd) && exists(first) ? path.resolve(first) : null;
+  const mainState = main ? await checkoutLine(main) : null;
+  const section = (title: string, lines: string[]) => (lines.length ? ["", `### ${title}`, ...lines] : []);
+  return [
+    "## Was Zeff schon weiß",
+    "Beim Start selbst gelesen bzw. aus früheren Läufen. Ermittle das nicht noch einmal — prüf nur nach, was für dein Ergebnis zählt oder sich seitdem geändert haben kann.",
+    ...section("Stand der Ordner", [`- Dein Ordner \`${v.cwd}\`: ${here}`, ...(main && mainState ? [`- Haupt-Checkout \`${main}\`: ${mainState}`] : []), ...(await changesLines(v.cwd))]),
+    ...section("Umgebung", environmentLines(v.cwd, main)),
+    ...section("Befehle, mit denen frühere Läufe in diesem Repo gearbeitet haben (neueste zuerst)", earlierCommands(v.repo, v.runId)),
+    ...section("Was frühere Läufe an diesem Ticket geprüft haben (neueste zuerst — gilt nur für den Stand, auf dem sie liefen)", earlierChecks(v.ticket, v.runId)),
+  ].join("\n");
+}

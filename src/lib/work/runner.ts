@@ -32,6 +32,7 @@ import { getJiraSyncConfig } from "@/lib/jira/sync";
 import { endSideWork } from "./actions";
 import { attachmentsDir, attachmentsNote, attachmentsPrompt } from "./attachments";
 import { briefFor, sessionTodoNote, taskFor, workerRules } from "./brief";
+import { knownAbout } from "./known";
 import { listRepos, repoForTicket } from "@/lib/repos";
 import { projectBackendForTicket } from "@/lib/code-projects";
 import { addBranchWorktree, addWorktreeAsync, baseForAsync, git, gitSummary, repoRoot, switchBranch } from "./git";
@@ -306,7 +307,7 @@ export function dispatchTodo(
       : resume || waitFor
       ? `## Deine Anweisung (vom Nutzer — sie geht vor)\n${instruction}`
       : instruction
-        ? `${briefFor(todo)}
+        ? `${briefFor(todo, { others: !isChecker(opts.session) })}
 
 ## Deine Anweisung (vom Nutzer — sie geht vor)
 ${instruction}`
@@ -431,6 +432,16 @@ const resumes = (provider: string, from: Pick<WorkRun, "provider" | "sessionId" 
 
 /** A run that may change code (in the repo, its worktree): an implementation, or your instruction. */
 const codeLike = (mode: string) => mode === "code" || mode === "instruct";
+/** A team's checker: reads only, but may set up what it needs to try the thing. */
+const isChecker = (so: { readOnly?: boolean; setup?: boolean } | null | undefined) => !!so?.readOnly && !!so.setup;
+/** A linked git worktree (its .git is a file), not a checkout of its own. */
+const isWorktree = (dir: string) => {
+  try {
+    return fs.statSync(/*turbopackIgnore: true*/ path.join(dir, ".git")).isFile();
+  } catch {
+    return false;
+  }
+};
 
 /** One run begins: where it works (a worktree of its own, the repo, or a scratch folder), its full prompt, its process. */
 async function start(id: number): Promise<void> {
@@ -525,13 +536,17 @@ async function start(id: number): Promise<void> {
       linked: linkedBranchesOf(todo),
       newBranch: newBranchName(todo),
       branchKnowledge: namingBlock(todo),
+      checker: isChecker(so),
+      worktree: isWorktree(cwd),
     });
     // A chat: your words as they are (the chat's rules say the rest).
     const chat = isChatTodo(todo);
+    // What Zeff knows already about the folders and from earlier runs, so this one needn't find it out (a session going on knows it).
+    const known = !resume && !chat && codeLike(mode) && r.repo ? await knownAbout({ cwd, repo: r.repo, ticket: r.ticket, runId: id }).catch((e) => (console.error(`[work] ${workRef(id)}: what is known`, e), "")) : "";
     // Its rules and tools: the plain chat's, or a plugin's kind of chat (registered from the plugins' server modules).
     if (chat) await import("@/plugins/contributions");
     const profile = chat ? await chatProfileFor(todo, llmPreamble()) : null;
-    const prompt = resume && so ? r.prompt : chat ? r.prompt : `${r.prompt}\n\n${task}${sessionTodoNote(todo)}${so && !so.conversation ? tail : ""}`;
+    const prompt = resume && so ? r.prompt : chat ? r.prompt : `${r.prompt}\n\n${known ? `${known}\n\n` : ""}${task}${sessionTodoNote(todo)}${so && !so.conversation ? tail : ""}`;
     updateRun(id, { cwd, branch, base, baseSha, prompt });
 
     const driver = so ? liveDriverFor(r.provider) : undefined;
