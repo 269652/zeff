@@ -542,6 +542,14 @@ test("a team: implement → Code Review (sends it back with its findings) → ag
     assert.deepEqual(panel.team?.reports.map((r) => [r.name, r.verdict]), [["Code Review", "pass"], ["QA", "pass"]]);
     assert.match(panel.team?.howto ?? "", /localhost:3000/);
     assert.equal(panel.team?.rounds, 1);
+
+    // checked anew: the checker gets its own last report and the test guide, so it needn't find it all out again
+    assert.doesNotMatch(calls.instructions[4], /Dein eigener Bericht|Testanleitung bisher/, "nothing of its own on the first round");
+    j.setState(id, "QA");
+    await tick(() => calls.instructions.length === 6);
+    if (calls.instructions.length === 5) await j.dispatchStage(id, deps);
+    assert.match(calls.instructions[5], /Dein eigener Bericht aus der letzten Runde[\s\S]*AC1 ✅ AC2 ✅/);
+    assert.match(calls.instructions[5], /Die Testanleitung bisher[\s\S]*localhost:3000\/tabs/);
   } finally {
     j.useJobDeps(undefined);
   }

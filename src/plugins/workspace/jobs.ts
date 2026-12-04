@@ -746,6 +746,9 @@ async function stageInstruction(rowId: number, gate: TeamAgent, gates: TeamAgent
   const plan = String(row.props[JOB.plan] ?? "").trim();
   const result = String(row.props[JOB.result] ?? "").trim();
   const reportName = `Bericht: ${gate.name}`;
+  // Its own report of the round before and the test guide as it stands: what it found out then, it needn't find out again.
+  const mine = String(row.props[reportProp(gate.id)] ?? "").trim();
+  const guide = last ? String(row.props[JOB.howto] ?? "").trim() : "";
   return [
     `## ${gate.name} — Auftrag aus dem Workspace „${db.page.title}“, Zeile ${rowId}`,
     `**${row.title}**`,
@@ -754,12 +757,14 @@ async function stageInstruction(rowId: number, gate: TeamAgent, gates: TeamAgent
     ...(plan ? ["", "### Der freigegebene Plan", plan] : []),
     ...(result ? ["", "### Was der Umsetzer berichtet", result] : []),
     ...(before.length ? ["", "### Berichte der Prüfer vor dir", ...before] : []),
+    ...(mine ? ["", "### Dein eigener Bericht aus der letzten Runde", "Dein Ausgangspunkt: Gilt ein Punkt für den jetzigen Stand nachweislich noch (derselbe Code, dieselbe Umgebung), übernimm ihn und sag das; sonst prüf ihn neu — vor allem, was offen oder nicht erfüllt war.", "", mine] : []),
+    ...(guide ? ["", "### Die Testanleitung bisher", "Prüf ihre Links und Schritte und schreib sie fort, statt sie neu zu erarbeiten.", "", guide] : []),
     "",
     `### Deine Rolle: ${gate.title ?? gate.name}${gate.title && gate.title !== gate.name ? ` (Spalte „${gate.name}“)` : ""}`,
     gate.instruction || "Prüfe die Umsetzung gründlich.",
     "",
     "### So arbeitest du",
-    `- Du prüfst den Stand im Ordner, in dem du bist${branch ? ` (Branch ${branch})` : ""}. Du änderst keinen Code, committest nichts, wechselst in diesem Ordner keinen Branch und pushst nicht — Befunde gehen an den Umsetzer zurück. Tests und die Anwendung ausführen darfst du.`,
+    `- Du prüfst den Stand im Ordner, in dem du bist${branch ? ` (Branch ${branch})` : ""}. Du änderst keinen Code, committest nichts, wechselst in diesem Ordner keinen Branch und pushst nicht — Befunde gehen an den Umsetzer zurück. Tests und die Anwendung ausführen darfst du. Nennt der Auftrag oben ausdrücklich einen anderen Commit zum Prüfen, gilt der (so, wie der Auftrag es sagt).`,
     `- Schreib mit workspace_update_row (row: ${rowId}) ins Feld „${reportName}“ deinen Bericht (Markdown): was du geprüft hast, was du gefunden hast (mit Datei und Zeile), was gut ist. Bei „Änderungen nötig“: jede nötige Änderung als eigener Punkt — der Umsetzer arbeitet sie ab.`,
     "- Setz im selben Aufruf das Feld „Urteil“ auf genau „FREIGEGEBEN“ (es kann weiter), „ÄNDERUNGEN NÖTIG“ oder „BLOCKIERT“.",
     "- „ÄNDERUNGEN NÖTIG“ nur, wenn der Umsetzer am Code etwas ändern kann. Findest du keinen Fehler, kannst aber nicht zu Ende prüfen (Umgebung geht nicht, Zugang fehlt, Entscheidung oder Antwort anderer steht aus): „BLOCKIERT“ — dann geht die Karte als Rückfrage an den Nutzer. Beginne den Bericht dafür mit dem Abschnitt „### Was ich von dir brauche“. Eine Behauptung aus einem früheren Lauf (etwas sei nicht erreichbar) prüfst du selbst nach, bevor du sie berichtest.",

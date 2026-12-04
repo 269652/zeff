@@ -60,9 +60,9 @@ const indent = (t: string) =>
  * Everything a worker should know about a todo, as Markdown: the todo (and its draft), the ticket
  * (status, description), how the last Ticket-Lage saw it, its last comments, where the todo
  * comes from (in full), the ticket's other open todos — and, for a follow-up, what the run
- * before it did.
+ * before it did. `others: false` (a team's checker): without the ticket's other todos, which it doesn't work on.
  */
-export function briefFor(todo: TodoView): string {
+export function briefFor(todo: TodoView, opts: { others?: boolean } = {}): string {
   const run = lastGoodRun();
   const facts = run?.tickets.find((t) => t.key === todo.ticket);
   const analysis = run?.result?.tickets.find((t) => t.key === todo.ticket);
@@ -123,7 +123,7 @@ export function briefFor(todo: TodoView): string {
   const chat = ticketChat(todo.ticket);
   if (chat.length) out.push("", "## Fragen und Antworten zum Ticket (aus dem Ticket-Chat — Kontext des Nutzers)", ...chat.flatMap((c) => [`- Frage: ${c.q}`, indent(`Antwort: ${cut(c.a, 800)}`)]));
 
-  const others = listTodos({ ticket: todo.ticket, status: "open" }).filter((t) => t.id !== todo.id);
+  const others = opts.others === false ? [] : listTodos({ ticket: todo.ticket, status: "open" }).filter((t) => t.id !== todo.id);
   if (others.length) {
     out.push("", "## Weitere offene Todos zu diesem Ticket");
     for (const t of others) out.push(`- [${t.id}] ${TODO_KIND_LABELS[t.kind]}${t.owner === "other" ? " (wartet auf andere)" : ""}: ${t.text}`);
@@ -238,9 +238,26 @@ export function taskFor(
     newBranch?: string | null;
     /** What is kept about the ticket (todos and the messages they came from), for naming the branch — see branch-knowledge.ts. */
     branchKnowledge?: string;
+    /** A team's checker: it checks and reports — no code, no other todos. */
+    checker?: boolean;
+    /** The folder is a git worktree, not your checkout. */
+    worktree?: boolean;
   },
 ): string {
   const { todo } = ctx;
+  if (mode === "instruct" && ctx.checker) {
+    const clock = `{ todo: "${todoRef(todo.id)}", agent: "${workRef(ctx.runId)}" }`;
+    return `## Dein Auftrag (${workRef(ctx.runId)})
+Prüfe, wie oben unter „Deine Anweisung“ beschrieben. Dein Todo ist ${todoRef(todo.id)} — andere Todos arbeitest du nicht ab (list_todos brauchst du nicht).
+
+Dein Ordner: ${ctx.cwd}${ctx.worktree ? " (ein Git-Worktree)" : ""}. Dort änderst du nichts, committest nicht und wechselst keinen Branch.
+
+Die Zeff-Werkzeuge rufst du direkt auf, ohne sie erst zu suchen (Copilot: zeff-<Name>, Claude: mcp__zeff__<Name>):
+- todo_clock_start ${clock} vor der Arbeit; todo_clock_ping mit denselben Angaben mindestens alle 10 Minuten; am Ende todo_clock_stop mit dazu note (eine Zeile).
+- workspace_update_row { row, values } für Bericht und Urteil (Zeile und Felder stehen oben); todo_needs_input { todo, question } vor jeder Frage an den Nutzer.
+- Nichts nach außen: keine Jira-, Teams- oder GitLab-Nachrichten, kein Push.
+- completedTodos: ${todo.id} nur, wenn die Prüfung vollständig ist; entry: eine Zeile für die Zeitbuchung; checks: jede Prüfung mit ihrem Befehl und Ergebnis — der nächste Lauf bekommt sie.`;
+  }
   const branchLine = branchRule(ctx);
   if (mode === "code") {
     const where = ctx.branch
@@ -268,7 +285,9 @@ ${ctx.branch ? `- Im Worktree fehlen evtl. Abhängigkeiten (vendor, node_modules
         ? `Du arbeitest im Repo ${ctx.repo} — in einem eigenen Git-Worktree (${ctx.cwd}) auf dem bestehenden Branch ${ctx.branch}, den der Nutzer gewählt hat. Änderungen committest du dort; pushen und mergen macht der Nutzer.`
         : `Du arbeitest im Repo ${ctx.repo} — in einem eigenen Git-Worktree (${ctx.cwd}) auf dem Branch ${ctx.branch}, abgezweigt von ${ctx.base}. Änderungen committest du dort; pushen, MR und mergen macht Zeff danach selbst.`
       : ctx.repo
-        ? `Du arbeitest direkt im Repo ${ctx.repo} (dem Checkout des Nutzers): nicht committen, nicht den Branch wechseln.`
+        ? ctx.worktree
+          ? `Du arbeitest im Ordner ${ctx.repo}, einem Git-Worktree: nicht committen, nicht den Branch wechseln.`
+          : `Du arbeitest direkt im Repo ${ctx.repo} (dem Checkout des Nutzers): nicht committen, nicht den Branch wechseln.`
         : `Zu diesem Ticket kennt Zeff kein Repo: du arbeitest in einem leeren Ordner (${ctx.cwd}).`;
     return `## Dein Auftrag (${workRef(ctx.runId)})
 Tu, was der Nutzer oben unter „Deine Anweisung“ zu ${todoRef(todo.id)} sagt — genau das, nicht mehr. Der Rest oben ist Kontext.
