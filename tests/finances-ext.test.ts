@@ -145,7 +145,9 @@ test("the port's view data is the built-in's: the debts overview's figures, list
     delete port.balance;
     delete port.monthlyRows;
     delete port.suggestions;
-    port.debts = (port.debts as Record<string, unknown>[]).map((x) => { const { due: _a, dueText: _b, day: _c, payment: _d, ...rest } = x; return rest; });
+    delete port.hidden;
+    delete port.pay;
+    port.debts = (port.debts as Record<string, unknown>[]).map((x) => { const { due: _a, dueText: _b, day: _c, payment: _d, creditorId: _e, ...rest } = x; return rest; });
     assert.deepEqual(port, builtin, dir2);
   }
 

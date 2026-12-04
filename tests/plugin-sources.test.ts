@@ -128,3 +128,29 @@ test("a plugin names its own repository; a source can be removed (what came from
   assert.equal(src.listSources().filter((x) => !x.id.startsWith("m:")).length, 0);
   assert.ok(fs.existsSync(path.join(reg.pluginsRoot(), "notes", "zeff-plugin.json")), "plugins installed from it stay");
 });
+
+test("an update brings the plugin's screens along: a view that still is the old screen follows, one changed here stays", async () => {
+  const src = await import("@/lib/ext/sources");
+  const reg = await import("@/lib/ext/registry");
+  const store = await import("@/plugins/workspace/store");
+  const { newView } = await import("@/plugins/workspace/model");
+  src.setSourceFetcher(serve() as never);
+  const screens = { appViews: [{ id: "overview", dataType: "debts", label: "Screen", template: "views/screen.html" }] };
+  publish("s1", { "screen/zeff-plugin.json": manifest("screen", "1.0.0", { contributes: screens }), "screen/views/screen.html": "<heading>Old</heading>\n" });
+  const source = src.listSources().find((s) => s.url === "https://github.com/me/zeff-apps") ?? src.addSource("https://github.com/me/zeff-apps");
+  await src.installFromSource(source.id, "screen");
+  const old = fs.readFileSync(path.join(reg.pluginsRoot(), "screen", "views", "screen.html"), "utf8");
+  const view = (template: string) => ({ ...newView("Screen", "app"), app: "template", template });
+  const db = (title: string, template: string) => store.createPage({ kind: "database", title, parentId: null, schema: { titleName: "Name", properties: [], views: [view(template), newView("Table", "table")] } });
+  // (one saved with Windows line ends is the old screen still)
+  const copy = db("Copy", old.replace(/\n/g, "\r\n"));
+  const mine = db("Mine", old + "<text>my line</text>\n");
+
+  publish("s2", { "screen/zeff-plugin.json": manifest("screen", "1.1.0", { contributes: screens }), "screen/views/screen.html": "<heading>New</heading>\n" });
+  const r = await src.installFromSource(source.id, "screen");
+  assert.deepEqual(r.conflicts, []);
+  const templateOf = (id: number) => store.getDatabase(id)!.schema.views[0].template;
+  assert.match(templateOf(copy)!, /New/, "the unchanged copy follows");
+  assert.match(templateOf(mine)!, /Old[\s\S]*my line/, "the changed one stays");
+  assert.equal(store.getDatabase(copy)!.schema.views.length, 2, "its other views stay");
+});

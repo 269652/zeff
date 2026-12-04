@@ -11,6 +11,7 @@ import { isEnabled, pluginsRoot, scanPlugins } from "./registry";
 import { checkRelease } from "@/lib/kernel/release";
 import { entryFromManifest, parseCatalog, type CatalogEntry } from "./catalog";
 import { contentHash } from "./catalog-hash";
+import { followScreens, screensIn } from "./screens-follow";
 
 /**
  * Where plugins and apps come from, and newer versions of them: repositories — on GitHub (read through its web API), or any git
@@ -602,14 +603,17 @@ export async function installFromSource(sourceId: string, pluginId: string): Pro
   return report;
 }
 
-/** The plan written, the origin kept, its app updated. */
+/** The plan written, the origin kept, its app and the screens made from it updated. */
 async function finish(pluginId: string, dest: string, plans: FilePlan[], to: PendingMerge["to"], sourceId?: string): Promise<InstallReport["app"]> {
   fs.mkdirSync(dest, { recursive: true });
+  const screens = screensIn(dest);
   applyPlan(dest, plans);
   setOrigin(pluginId, { url: to.url, path: to.path, branch: to.branch, sha: to.sha, version: to.version, at: new Date().toISOString(), files: to.files, ...(to.signed ? { signed: to.signed } : {}) });
   scanPlugins(true);
   if (sourceId) cache().delete(sourceId);
   else cache().clear();
+  // Database views that are still its screen as it was: they become the new one (screens-follow.ts).
+  await followScreens(screens, screensIn(dest)).catch((e) => console.error(`[plugins] the screens of ${pluginId} didn't follow`, e));
   // Its app, brought up to date the usual way (only when it is installed and the plugin is on — its package is offered then).
   try {
     const life = await import("@/plugins/workspace/package-life");

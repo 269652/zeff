@@ -870,7 +870,10 @@ function out(v: unknown): VNode[] {
 }
 
 /** The attributes that are words shown to the user (translated); every other one is a name, a value or a flow — never translated. */
-const WORD_ATTRS = new Set(["label", "title", "subtitle", "placeholder", "empty", "tip", "more", "confirm", "first", "begin", "done", "aside", "text", "none", "all", "undo", "hover"]);
+const WORD_ATTRS = new Set(["label", "title", "subtitle", "placeholder", "empty", "tip", "more", "confirm", "first", "begin", "done", "aside", "text", "none", "all", "undo", "hover", "sub", "foot"]);
+
+/** `cond ? 'A' : 'B'` inside {{ }} — words of the template that a condition chooses: said in the user's language too (a value never is). */
+const CHOSEN = /^[^'"?]*\?\s*'((?:[^'\\]|\\.)*)'\s*:\s*'((?:[^'\\]|\\.)*)'\s*$/;
 
 /**
  * A run of a template's text with its values ({{ … }}, given as null) as {0}, {1} …, the spaces made one: the key the language bundles know it by —
@@ -906,7 +909,10 @@ export function templateWords(src: string): string[] {
         flush();
         if (n.k === "tag") {
           for (const [k, v] of n.attrs) {
-            if (WORD_ATTRS.has(k)) keep(attr(v));
+            if (WORD_ATTRS.has(k)) {
+              keep(attr(v));
+              for (const [, inner] of v.matchAll(/\{\{([\s\S]*?)\}\}/g)) for (const word of CHOSEN.exec(inner)?.slice(1) ?? []) keep(wordsKey([word.replace(/\\(.)/g, "$1")]));
+            }
             if (k === "options" && (n.name === "select" || n.name === "tabs") && !v.includes("{{")) for (const o of optionPairs(v)) keep(wordsKey([o[1]]));
           }
           walk(n.kids);
@@ -934,7 +940,8 @@ function interpolate(raw: string, ctx: Ctx, line: number, words = false): string
     const said = translated(parts, ctx.data.tr, (i) => value(inners[i]));
     if (said !== null) return said;
   }
-  return raw.replace(/\{\{([\s\S]*?)\}\}/g, (_m, inner: string) => value(inner));
+  const tr = words ? ctx.data.tr : undefined;
+  return raw.replace(/\{\{([\s\S]*?)\}\}/g, (_m, inner: string) => (tr && CHOSEN.test(inner) ? tr(value(inner)) : value(inner)));
 }
 
 // ---------------------------------------------------------------------------
