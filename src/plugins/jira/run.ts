@@ -129,12 +129,48 @@ async function jiraOp(call: Call, op: JiraOp): Promise<string> {
   return t("Comment posted on {ticket}", { ticket: op.ticket });
 }
 
+/** A comment or a report through Zeff's Jira mirror (lib/jira/outbox.ts): kept, shown at once, sent now; what was done — or that the sync sends it. */
+async function viaOutbox(o: Extract<JiraOp, { type: "jira-comment" | "jira-report" }>, note: (line: string) => void): Promise<string> {
+  const outbox = await import("@/lib/jira/outbox");
+  const { myJiraName, getJiraTicket } = await import("@/lib/jira/store");
+  const e = outbox.queueJiraComment({ ticket: o.ticket, body: o.body, files: o.type === "jira-report" ? o.files : [], to: o.type === "jira-report" ? (o.to ?? null) : null, origin: `ticket:${o.ticket.toUpperCase()}`, author: myJiraName() ?? "Zeff" });
+  note(`[Zeff] ${o.ticket}: in Zeff's Jira mirror (outbox #${e.id})`);
+  await outbox.flushJiraOutbox();
+  const now = outbox.waitingOutbox().find((x) => x.id === e.id) ?? null;
+  const url = getJiraTicket(o.ticket)?.url ?? null;
+  const sentLines = (x: import("@/lib/jira/outbox").OutboxEntry) => outbox.doneLines(x).join(" · ");
+  if (!now) {
+    const sent = outbox.latestOutbox(`ticket:${o.ticket.toUpperCase()}`);
+    return `${sent && sent.id === e.id ? sentLines(sent) : t("Comment posted on {ticket}", { ticket: o.ticket })}${url ? ` — ${url}` : ""}`;
+  }
+  return t("{ticket}: in Zeff's Jira mirror — Jira didn't answer now ({error}); the Jira sync sends it", { ticket: o.ticket, error: now.error ?? "?" });
+}
+
 /**
  * Jira operations in a row, in one session — each noted as it's done; then the tickets as Jira
  * has them now (assignee, status). What was done; on a failure, what was done before it
  * (`done`) and the error.
  */
 export async function runJiraOps(run: JiraOp[], note: (line: string) => void): Promise<string[]> {
+  // Comments and reports are Zeff operations: into Zeff's Jira mirror and its outbox, sent now — and by the sync, should Jira not answer now.
+  if (run.some((o) => o.type === "jira-comment" || o.type === "jira-report")) {
+    const done: string[] = [];
+    let rest: JiraOp[] = [];
+    const flushRest = async () => {
+      if (rest.length) done.push(...(await runJiraOps(rest, note)));
+      rest = [];
+    };
+    for (const o of run) {
+      if (o.type !== "jira-comment" && o.type !== "jira-report") {
+        rest.push(o);
+        continue;
+      }
+      await flushRest();
+      done.push(await viaOutbox(o, note));
+    }
+    await flushRest();
+    return done;
+  }
   // The Jira plugin does the changes while it is on (lib/jira/port-ops.ts): the same session, the same words, the tickets read anew.
   const { jiraPortOn, runJiraPortOps } = await import("@/lib/jira/port-ops");
   if (await jiraPortOn()) {

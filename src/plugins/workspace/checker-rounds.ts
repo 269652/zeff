@@ -32,6 +32,20 @@ export function keepChecked(rowId: number, gate: string, sha: string, run: numbe
   table().prepare("insert into ws_checked (row_id, gate, sha, run) values (?, ?, ?, ?) on conflict(row_id, gate) do update set sha = excluded.sha, run = excluded.run").run(rowId, gate, sha, run);
 }
 
+/**
+ * The commit a checker run was given — kept apart until that run has given its verdict (checkedBy): a run that fails or is stopped first
+ * checked nothing, and the next round must not be told that unchanged parts still hold.
+ */
+export function givenToCheck(rowId: number, gate: string, sha: string, run: number): void {
+  keepChecked(rowId, `${gate}:given`, sha, run);
+}
+
+/** The run gave its verdict: the commit it was given counts as checked. */
+export function checkedBy(rowId: number, gate: string, run: number): void {
+  const given = table().prepare("select sha, run from ws_checked where row_id = ? and gate = ?").get(rowId, `${gate}:given`) as { sha: string; run: number | null } | undefined;
+  if (given && given.run === run) keepChecked(rowId, gate, given.sha, run);
+}
+
 /** A job started afresh: its checkers' rounds start over. */
 export function forgetChecked(rowId: number): void {
   table().prepare("delete from ws_checked where row_id = ?").run(rowId);

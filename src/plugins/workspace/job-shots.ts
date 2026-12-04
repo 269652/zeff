@@ -1,0 +1,115 @@
+import fs from "node:fs";
+import path from "node:path";
+import { jiraFileName as jiraName } from "@/lib/jira/outbox";
+
+/**
+ * Screenshots of a job's test run: the QA checker saves them into a folder of its round (one per round, the newest counts), and from the
+ * job's delivery they go to the Jira ticket — as attachments under a comment that says what was done and checked, and the ticket on to
+ * "Testing" — once the merge request is merged. Server only.
+ */
+
+const root = () => path.join(path.dirname(path.resolve(/*turbopackIgnore: true*/ process.env.DATABASE_PATH ?? path.join(process.cwd(), "data", "zeff.db"))), "job-shots");
+const IMAGE = /\.(png|jpe?g|webp)$/i;
+
+/** A new folder for this round's screenshots (made now): its full path. */
+export function newShotsDir(rowId: number): string {
+  const dir = path.join(root(), String(rowId), new Date().toISOString().replace(/[:.]/g, "-"));
+  fs.mkdirSync(/*turbopackIgnore: true*/ dir, { recursive: true });
+  return dir;
+}
+
+/** The newest round's screenshots (full paths, by name) — none: no round saved any. */
+export function latestShots(rowId: number): string[] {
+  const base = path.join(root(), String(rowId));
+  let rounds: string[] = [];
+  try {
+    rounds = fs.readdirSync(/*turbopackIgnore: true*/ base).sort().reverse();
+  } catch {
+    return [];
+  }
+  for (const r of rounds) {
+    const dir = path.join(base, r);
+    try {
+      const files = fs.readdirSync(/*turbopackIgnore: true*/ dir).filter((f) => IMAGE.test(f)).sort();
+      if (files.length) return files.slice(0, 12).map((f) => path.join(dir, f));
+    } catch {
+      // (not a folder)
+    }
+  }
+  return [];
+}
+
+/** The screenshot file asked for, when it is one of the job's (a picture shown on its card) — else null. */
+export function shotFile(rowId: number, name: string): string | null {
+  return latestShots(rowId).find((p) => path.basename(p) === name) ?? null;
+}
+
+
+/** What the QA checker is told about the screenshots: where they go and how to make them. */
+export function shotsInstruction(dir: string): string {
+  const zeff = process.cwd();
+  return [
+    "### Screenshots vom Testlauf",
+    `Mach beim Testen Screenshots von dem, was du geprüft hast — je geprüfter Seite oder Story einer (auch Zustände nach dem Klicken, Mobil-Ansicht, wenn du sie prüfst), höchstens 10 — und speichere sie als PNG in diesem Ordner:`,
+    `\`${dir}\``,
+    "Dateinamen kurz und sprechend, ohne Leerzeichen, nummeriert in der Reihenfolge des Tests: 01-frontend-tabs.png, 02-akkordeon-mobil.png … Sie gehen später als Anhang an das Jira-Ticket — keine Zugangsdaten, keine fremden Daten darauf.",
+    `Einfachster Weg (Chrome ohne Fenster): \`node "${path.join(zeff, "scripts", "job-shot.cjs")}" <URL> "<Ordner>\\01-name.png" [--width 390] [--wait 2000] [--full]\``,
+    "Für Zustände nach Klicks oder einen angemeldeten TYPO3-Backend-Screenshot schreib dir bei Bedarf ein kurzes Playwright-Skript (playwright-core liegt in Zeffs node_modules, Chrome unter C:/Program Files/Google/Chrome/Application/chrome.exe).",
+    "Führ im Bericht unter „## Screenshots“ jeden Dateinamen mit einer Zeile auf, was er zeigt.",
+  ].join("\n");
+}
+
+/** The comment Zeff proposes for the ticket: what was done, what QA checked, and the screenshots inline. */
+export function jiraReportDraft(v: { mr?: { label: string; url: string } | null; branch?: string | null; qaReport?: string; shots: string[] }): string {
+  const acs = /##\s*Akzeptanzkriterien[^\n]*\n([\s\S]*?)(?=\n##\s|$)/i.exec(v.qaReport ?? "")?.[1]?.trim();
+  const captions = new Map<string, string>();
+  for (const m of (/##\s*Screenshots[^\n]*\n([\s\S]*?)(?=\n##\s|$)/i.exec(v.qaReport ?? "")?.[1] ?? "").matchAll(/^\s*[-*\d.]*\s*`?([\w.-]+\.(?:png|jpe?g|webp))`?\s*[—:–-]+\s*(.+)$/gim)) captions.set(m[1].toLowerCase(), m[2].trim());
+  return [
+    `Umgesetzt${v.mr ? ` und mit [MR ${v.mr.label}](${v.mr.url}) nach main gemergt` : v.branch ? ` auf ${v.branch}` : ""}. Bereit zum Testen.`,
+    ...(acs ? ["", "*Geprüft (QA):*", acs] : []),
+    ...(v.shots.length
+      ? ["", "*Screenshots vom Testlauf:*", ...v.shots.flatMap((s) => {
+          const caption = captions.get(path.basename(s).toLowerCase());
+          return [caption ? `${caption}:` : path.basename(s), `![](${jiraName(s)})`, ""];
+        })]
+      : []),
+  ]
+    .join("\n")
+    .trim();
+}
+
+/** How the job's report to the ticket stands: on its way, sent (what was done), failed (why) — null: none yet. */
+export async function jiraReportState(ticket: string): Promise<{ at: string; status: "waiting" | "sent" | "failed"; done: string; error: string | null } | null> {
+  const outbox = await import("@/lib/jira/outbox");
+  const e = outbox.latestOutbox(`ticket:${ticket.toUpperCase()}`);
+  return e ? { at: e.sentAt ?? e.createdAt, status: e.status, done: outbox.doneLines(e).join(" · "), error: e.error } : null;
+}
+
+/**
+ * The report for the ticket put on the job's delivery as a step of its own — the "auto action" after QA: the comment Zeff proposes with the
+ * newest round's screenshots, the ticket to "Testing" after it. A QA run again: its step is made anew with that run's screenshots. Its
+ * button waits for the merged merge request (the card says so); the comment is written anew when it runs (jobReportOp), with the MR then.
+ */
+export async function offerJiraReport(rowId: number, todoId: number, ticket: string): Promise<boolean> {
+  const store = await import("@/lib/todos/store");
+  const todo = store.getTodo(todoId);
+  if (!todo || todo.status !== "open") return false;
+  const op = await jobReportOp(rowId, ticket);
+  if (!op) return false;
+  const ops = [...todo.ops.filter((o) => o.type !== "jira-report"), op];
+  store.setTodoOps(todoId, ops, undefined, true);
+  return true;
+}
+
+/** The report step as it is now: the comment with the merge request (once there), what QA checked, the newest screenshots. */
+export async function jobReportOp(rowId: number, ticket: string): Promise<Extract<import("@/lib/todos/shared").TodoOp, { type: "jira-report" }> | null> {
+  const jobs = await import("./jobs");
+  const { getPage } = await import("./store");
+  const row = getPage(rowId);
+  if (!row?.dbId) return null;
+  const panel = (await jobs.jobPanels([{ id: row.id, cells: row.props }]))[row.id];
+  const qa = jobs.gatesOf(row.dbId).at(-1);
+  const shots = latestShots(rowId);
+  const body = jiraReportDraft({ mr: panel?.links?.mr ? { label: panel.links.mr.label, url: panel.links.mr.url } : null, branch: panel?.links?.branch?.name ?? null, qaReport: qa ? String(row.props[jobs.reportProp(qa.id)] ?? "") : "", shots });
+  return { type: "jira-report", ticket, body, files: shots, to: "Testing" };
+}

@@ -29,6 +29,7 @@ const readFile = async (p: string) => ({ name: path.basename(p), data: new Uint8
 
 /** The REST caller (the mcp-atlassian tool names Zeff calls), or null when no token is set. */
 export function jiraRestClient(): ReturnType<typeof jiraRest> | null {
+  if (process.env.ZEFF_JIRA_OFF === "1") return null; // (the tests: never the real Jira)
   const auth = jiraRestAuth();
   return auth ? jiraRest(auth, { readFile }) : null;
 }

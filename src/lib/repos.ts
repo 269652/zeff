@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -25,6 +26,8 @@ export type RepoView = {
   /** The folder is there and a git repo. */
   ok: boolean;
   branch: string | null;
+  /** The SSH key it pushes and fetches with (null: git's default) — repoSshKey. */
+  sshKey: string | null;
 };
 
 const parse = <T>(json: string, fallback: T): T => {
@@ -62,6 +65,7 @@ function toView(r: Repo): RepoView {
     delivery: r.delivery === "direct" ? "direct" : "mr",
     ok,
     branch: ok ? branchOf(dir) : null,
+    sshKey: ok ? repoSshKey(dir) : null,
   };
 }
 
@@ -69,7 +73,7 @@ export function listRepos(): RepoView[] {
   return getDb().select().from(repos).orderBy(asc(repos.name)).all().map(toView);
 }
 
-export type RepoInput = { name: string; path: string; gitlabProject: string | null; boards: number[]; tickets: string[]; instructions: string; delivery: "mr" | "direct" };
+export type RepoInput = { name: string; path: string; gitlabProject: string | null; boards: number[]; tickets: string[]; instructions: string; delivery: "mr" | "direct"; /** The SSH key to push with ("": git's default; not given: as it is). */ sshKey?: string | null };
 
 const KEY = /^[A-Z][A-Z0-9]+-\d+$/;
 
@@ -89,12 +93,14 @@ function clean(input: RepoInput): RepoInput {
     tickets,
     instructions: input.instructions.trim().slice(0, 4000),
     delivery: input.delivery === "direct" ? "direct" : "mr",
+    ...(input.sshKey !== undefined ? { sshKey: input.sshKey?.trim() || null } : {}),
   };
 }
 
 /** A new repo, or the one with this id changed. */
 export function saveRepo(input: RepoInput, id?: number): RepoView {
-  const v = clean(input);
+  const { sshKey, ...v } = clean(input);
+  if (sshKey !== undefined) setRepoSshKey(toLocalPath(v.path), sshKey || null);
   const values = { ...v, boards: JSON.stringify(v.boards), tickets: JSON.stringify(v.tickets) };
   const db = getDb();
   if (id) {
@@ -192,3 +198,44 @@ export function repoChoices(): {
   return { projects, boards };
 }
 
+
+/**
+ * The SSH key a repo pushes and fetches with — kept where git itself reads it (the repo's `core.sshCommand`): every git call on it uses it,
+ * Zeff's, its workers' (their worktrees share the repo's config) and your own. Null: git's default key.
+ */
+export function repoSshKey(dir: string): string | null {
+  try {
+    const cfg = fs.readFileSync(/*turbopackIgnore: true*/ path.join(dir, ".git", "config"), "utf8");
+    const cmd = /^\s*sshCommand\s*=\s*(.+)$/im.exec(cfg)?.[1] ?? "";
+    return /-i\s+"([^"]+)"|-i\s+(\S+)/.exec(cmd)?.slice(1).find(Boolean) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The repo's SSH key set (the private key's path) — or, null, git's default again. */
+export function setRepoSshKey(dir: string, key: string | null): void {
+  const git = (args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "ignore", windowsHide: true });
+  if (!key) {
+    try {
+      git(["config", "--unset", "core.sshCommand"]);
+    } catch {
+      // (none set)
+    }
+    return;
+  }
+  if (!fs.existsSync(/*turbopackIgnore: true*/ key)) throw new ValidationError(t("There is no key at {path}.", { path: key }));
+  // (forward slashes: git's ssh reads them on Windows too; only this key — not every key ssh would try first)
+  git(["config", "core.sshCommand", `ssh -i "${key.replace(/\\/g, "/")}" -o IdentitiesOnly=yes`]);
+}
+
+/** The SSH keys on this computer (~/.ssh, each with its .pub beside it): their paths — names only, never their contents. */
+export function sshKeyFiles(): string[] {
+  const dir = path.join(os.homedir(), ".ssh");
+  try {
+    const names = fs.readdirSync(/*turbopackIgnore: true*/ dir);
+    return names.filter((n) => names.includes(`${n}.pub`)).map((n) => path.join(dir, n).replace(/\\/g, "/"));
+  } catch {
+    return [];
+  }
+}

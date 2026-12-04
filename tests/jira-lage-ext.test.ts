@@ -7,6 +7,8 @@ import { setupTempData } from "./helpers";
 import { repoPlugin, skipWithoutRepo } from "./plugins-repo";
 
 setupTempData();
+// (this file talks to a stand-in Jira of its own — a fake MCP server or a mocked fetch — never the real one)
+process.env.ZEFF_JIRA_OFF = "0";
 
 /**
  * The Jira briefing's port (zeff-plugins/plugins/jira-lage-ext): the lambda that works out which tickets the Board-Lage reads is the built-in's own rule over the

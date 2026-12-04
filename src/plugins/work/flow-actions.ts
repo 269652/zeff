@@ -385,8 +385,8 @@ export const WORK_FLOW_ACTIONS: FlowAction[] = [
     name: "work.repo-save",
     group: "work",
     label: "Add or change a repo",
-    summary: "A repo for workers: new, or the one with id changed (part = delivery changes only the delivery). name, path, gitlabProject, boards (ids, comma separated), tickets (keys), instructions, delivery mr | direct. Needs the “api” permission.",
-    input: [f("id", "number"), f("part", "text"), f("name", "text"), f("path", "text"), f("gitlabProject", "text"), f("boards", "text"), f("tickets", "text"), f("instructions", "text"), f("delivery", "text")],
+    summary: "A repo for workers: new, or the one with id changed (part = delivery changes only the delivery, part = ssh only the SSH key). name, path, gitlabProject, boards (ids, comma separated), tickets (keys), instructions, delivery mr | direct, sshKey (the private key's path it pushes with; empty: git's default). Needs the “api” permission.",
+    input: [f("id", "number"), f("part", "text"), f("name", "text"), f("path", "text"), f("gitlabProject", "text"), f("boards", "text"), f("tickets", "text"), f("instructions", "text"), f("delivery", "text"), f("sshKey", "text")],
     output: "{ message }",
     writes: true,
     needs: ["api"],
@@ -402,7 +402,7 @@ export const WORK_FLOW_ACTIONS: FlowAction[] = [
       const fd = new FormData();
       if (id) fd.set("id", String(id));
       const delivery = String(i.delivery ?? "") === "direct" ? "direct" : String(i.delivery ?? "") === "mr" ? "mr" : (was?.delivery ?? "mr");
-      if (was && i.part === "delivery") {
+      if (was && (i.part === "delivery" || i.part === "ssh")) {
         fd.set("name", was.name);
         fd.set("path", was.path);
         fd.set("gitlabProject", was.gitlabProject ?? "");
@@ -418,6 +418,7 @@ export const WORK_FLOW_ACTIONS: FlowAction[] = [
         fd.set("instructions", String(i.instructions ?? ""));
       }
       fd.set("delivery", delivery);
+      if (i.sshKey !== undefined && i.sshKey !== null) fd.set("sshKey", String(i.sshKey));
       const r = await saveRepoAction(null, fd);
       if (!r?.ok) throw new Error(r?.error ?? t("Didn't work."));
       return { message: r.message ?? t("Saved.") };

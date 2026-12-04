@@ -171,15 +171,33 @@ export function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [board, setBoard] = useState<number | null>(wb.boards[0]?.id ?? null);
-  const go = async (fn: () => Promise<{ ok: boolean; error?: string }>, ok: string) => {
+  // The button pressed: it says what it does while it does it, and what it did until the view has caught up.
+  const [doing, setDoing] = useState<{ key: string; done: boolean } | null>(null);
+  const state = wb.job?.state;
+  const [shownState, setShownState] = useState(state);
+  if (shownState !== state) {
+    setShownState(state);
+    setDoing(null);
+  }
+  const go = async (fn: () => Promise<{ ok: boolean; error?: string }>, ok: string, key = "") => {
     setBusy(true);
-    const r = await fn();
+    setDoing({ key, done: false });
+    let r: { ok: boolean; error?: string };
+    try {
+      r = await fn();
+    } catch (e) {
+      r = { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
     setBusy(false);
-    if (!r.ok) return toast(r.error ?? t("That didn't work."), { tone: "error" });
-    toast(ok);
+    if (!r.ok) {
+      setDoing(null);
+      return toast(r.error ?? t("That didn't work."), { tone: "error" });
+    }
+    setDoing({ key, done: true });
+    toast(ok, { tone: "ok" });
     onChanged();
   };
-  const state = wb.job?.state;
+  const spin = <span className="zeff-spinner zeff-spinner-sweep inline-block size-3 rounded-full border-2 border-current border-t-transparent" aria-hidden />;
   const headline = !wb.job
     ? t("Not with the agents yet")
     : state === "Eingang" || state === "Offen"
@@ -237,11 +255,11 @@ export function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel
         {wb.job && panel && <JobPanel rowId={wb.job.rowId} panel={panel} todosShown />}
         {wb.job && state === "Zur Prüfung" && (
           <div className="flex flex-wrap gap-1.5 border-t border-violet-200 pt-2 dark:border-violet-900">
-            <button type="button" className="btn btn-primary btn-sm" disabled={busy} aria-busy={busy || undefined} onClick={() => void go(() => moveJobAction(wb.job!.rowId, "Fertig"), t("Done."))}>
-              ✓ {t("Mark as done")}
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy || !!doing?.done} aria-busy={doing?.key === "done" || undefined} onClick={() => void go(() => moveJobAction(wb.job!.rowId, "Fertig"), t("Done."), "done")}>
+              {doing?.key === "done" ? (doing.done ? <>✓ {t("Done — updating …")}</> : <>{spin} {t("Marking as done …")}</>) : <>✓ {t("Mark as done")}</>}
             </button>
-            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void go(() => moveJobAction(wb.job!.rowId, "Ready"), t("Back to the agents."))}>
-              ↺ {t("Another round")}
+            <button type="button" className="btn btn-sm" disabled={busy || !!doing?.done} aria-busy={doing?.key === "again" || undefined} onClick={() => void go(() => moveJobAction(wb.job!.rowId, "Ready"), t("Back to the agents."), "again")}>
+              {doing?.key === "again" ? (doing.done ? <>↺ {t("Back to the agents — updating …")}</> : <>{spin} {t("Handing it back …")}</>) : <>↺ {t("Another round")}</>}
             </button>
           </div>
         )}

@@ -21,8 +21,9 @@ import { WS_CHANGED } from "./ChatPanel";
 /** `todosShown`: the card has its own todos chip (it has a ticket key) — this panel doesn't show them twice. */
 export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; panel: JobPanelData; todosShown?: boolean }) {
   const t = useT();
-  // The delivery is open from the start while the job waits for your check.
-  const [open, setOpen] = useState(panel.state === "Zur Prüfung");
+  // The delivery is open while the job waits for your check, or while it has steps to run — unless you folded it.
+  const [folded, setOpen] = useState<boolean | null>(null);
+  const open = folded ?? (panel.state === "Zur Prüfung" || panel.delivery?.status === "open");
   const [todosOpen, setTodosOpen] = useState(false);
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState(false);
@@ -107,14 +108,26 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
     else setAnsweredQuestion(null);
   };
 
+  // The delivery step at work (its button turns and says what it does), and what the steps did (with their links) — kept on the box.
+  const [running, setRunning] = useState<number | null>(null);
+  const [delivered, setDelivered] = useState<string[]>([]);
   const deliver = async (at: number) => {
     setBusy(true);
-    const r = await runJobDeliveryAction(rowId, [at]);
-    setBusy(false);
+    setRunning(at);
+    let r: Awaited<ReturnType<typeof runJobDeliveryAction>>;
+    try {
+      r = await runJobDeliveryAction(rowId, [at]);
+    } catch (e) {
+      r = { ok: false, error: e instanceof Error ? e.message : String(e) } as typeof r;
+    } finally {
+      setBusy(false);
+      setRunning(null);
+    }
     if (!r.ok) {
       toast(r.error, { tone: "error" });
       return changed();
     }
+    setDelivered((v) => [...v, ...r.done]);
     toast(r.done.join(" · ") || t("Done."), { tone: "ok" });
     changed();
   };
@@ -411,7 +424,7 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
       )}
 
       {panel.state === "Fehlgeschlagen" && <FixIt rowId={rowId} kind="job-failed" />}
-      {panel.team && <TeamReports rowId={rowId} team={panel.team} toReview={panel.state === "Zur Prüfung"} activity={working ? panel.activity : undefined} waiting={panel.worker?.busy === false ? waitsFor : undefined} />}
+      {panel.team && <TeamReports rowId={rowId} team={panel.team} activity={working ? panel.activity : undefined} waiting={panel.worker?.busy === false ? waitsFor : undefined} />}
       {panel.recheck && (
         <div className="flex flex-wrap items-center gap-1.5" {...stop}>
           <button
@@ -481,26 +494,46 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
           <button
             type="button"
             aria-expanded={open}
-            onClick={() => setOpen((v) => !v)}
+            onClick={() => setOpen(!open)}
             className="inline-flex max-w-full items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 text-xs text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300"
             title={d.text}
           >
             {open ? "▾" : "▸"} <span className="truncate">{d.status === "done" ? `✓ ${t("Delivered")}` : `⚡ ${t("Delivery")}`}</span>
           </button>
           {open && (
-            <div className="mt-1 space-y-1 rounded-md border border-indigo-200 p-2 text-xs dark:border-indigo-900">
+            <div className="mt-1 space-y-1.5 rounded-md border border-indigo-200 p-2 text-xs dark:border-indigo-900">
               <div className="text-zinc-700 dark:text-zinc-200">{d.text}</div>
               {d.status === "done" ? (
                 <div className="text-emerald-700 dark:text-emerald-400">{d.note || t("Done.")}</div>
               ) : d.status === "dismissed" ? (
                 <div className="text-zinc-400">{t("Dismissed.")}</div>
               ) : (
-                // One button per action, in order: push, then the merge request (each runs on its own; what ran leaves the list).
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {d.ops.map((o, i) => (
-                    <button key={o.at} type="button" className={`btn btn-sm ${i === 0 ? "btn-primary" : ""}`} disabled={!!busy || (o.type === "git-push" && d.ops.slice(0, i).some((x) => x.type === "git-merge-main"))} aria-busy={!!busy || undefined} title={o.label} onClick={() => void deliver(o.at)}>
-                      {o.type === "git-push" ? `⬆ ${t("Push")}` : o.type === "gitlab-open-mr" ? `⎇ ${t("Open MR")}` : o.type === "gitlab-merge" ? `⎇ ${t("Merge")}` : o.type === "git-merge-main" ? `⎇ ${t("Merge into main")}` : o.label}
-                    </button>
+                <DeliverySteps d={d} jira={panel.jira} busy={busy} running={running} onRun={(at) => void deliver(at)} />
+              )}
+              {(delivered.length > 0 || panel.links?.branch?.url || panel.links?.mr || panel.jira?.url) && (
+                <div className="space-y-0.5 border-t border-indigo-100 pt-1.5 dark:border-indigo-900">
+                  <div className="flex flex-wrap items-center gap-1">
+                    {panel.links?.branch?.url && (
+                      <a className={link} href={panel.links.branch.url} target="_blank" rel="noreferrer" title={t("The branch on GitLab")}>
+                        ⎇ <span className="truncate">{panel.links.branch.name}</span> ↗
+                      </a>
+                    )}
+                    {panel.links?.mr && (
+                      <a className={link} href={panel.links.mr.url} target="_blank" rel="noreferrer" title={panel.links.mr.state ?? ""}>
+                        MR {panel.links.mr.label}
+                        {panel.links.mr.state ? ` · ${panel.links.mr.state}` : ""} ↗
+                      </a>
+                    )}
+                    {panel.jira?.url && (
+                      <a className={link} href={panel.jira.url} target="_blank" rel="noreferrer">
+                        🎫 {panel.jira.ticket} ↗
+                      </a>
+                    )}
+                  </div>
+                  {delivered.map((line, i) => (
+                    <div key={i} className="[overflow-wrap:anywhere] text-emerald-800 dark:text-emerald-300">
+                      ✓ <Linked text={line} />
+                    </div>
                   ))}
                 </div>
               )}
@@ -508,6 +541,7 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
           )}
         </div>
       )}
+      {panel.jira && <JiraReport jira={panel.jira} />}
     </div>
   );
 }
@@ -623,7 +657,7 @@ function TestLinks({ rowId, text }: { rowId: number; text: string }) {
 }
 
 /** A team's reports on the card: each checker's (its verdict; the one at work now), why it came to you as it is, and how you test it yourself. */
-function TeamReports({ rowId, team, toReview, activity, waiting }: { rowId: number; team: NonNullable<JobPanelData["team"]>; toReview: boolean; /** What the checker at work does right now, and whether it only waits. */ activity?: JobPanelData["activity"]; waiting?: string }) {
+function TeamReports({ rowId, team, activity, waiting }: { rowId: number; team: NonNullable<JobPanelData["team"]>; /** What the checker at work does right now, and whether it only waits. */ activity?: JobPanelData["activity"]; waiting?: string }) {
   const t = useT();
   const [open, setOpen] = useState<string | null>(null);
   const item = (key: string, head: React.ReactNode, text: string, tone: string, steps?: JobPanelData["activity"]) => (
@@ -669,9 +703,116 @@ ${r.text}` : r.text,
             r.now ? activity : undefined,
           ),
         )}
-        {team.howto && item("howto", <span>🧪 {t("How to test it yourself")}</span>, team.howto, toReview ? "bg-emerald-50 ring-emerald-200 dark:bg-emerald-950/30 dark:ring-emerald-900" : "bg-zinc-50 ring-zinc-200 dark:bg-zinc-900/60 dark:ring-zinc-800")}
       </ul>
       {!!team.rounds && <div className="text-[11px] text-zinc-500">{t("{n} round(s) sent back", { n: team.rounds })}</div>}
+    </div>
+  );
+}
+
+/** A line with its addresses as links (what a delivery step did: the merge request's, the ticket's). */
+function Linked({ text }: { text: string }) {
+  const parts = text.split(/(https?:\/\/[^\s)]+)/g);
+  return (
+    <>
+      {parts.map((x, i) =>
+        /^https?:\/\//.test(x) ? (
+          <a key={i} href={x} target="_blank" rel="noreferrer" className="underline">
+            {x.replace(/^https?:\/\/[^/]+/, "").slice(0, 60) || x} ↗
+          </a>
+        ) : (
+          <span key={i}>{x}</span>
+        ),
+      )}
+    </>
+  );
+}
+
+/** What a step does while it runs — a push waits for the repo's git hooks, so it says so. */
+const RUNNING: Record<string, string> = { "git-push": "Pushing … (the repo's git hooks run first)", "gitlab-open-mr": "Opening the merge request …", "gitlab-merge": "Merging …", "git-merge-main": "Merging …", "jira-report": "Reporting on Jira …" };
+
+/**
+ * The delivery's steps as buttons, one group per branch (an earlier branch's apart, marked; the job's branch now first) — the report for
+ * the Jira ticket last, ready once the merge request is merged. The step at work turns and says what it does.
+ */
+function DeliverySteps({ d, jira, busy, running, onRun }: { d: NonNullable<JobPanelData["delivery"]>; jira?: JobPanelData["jira"]; busy: boolean; running: number | null; onRun: (at: number) => void }) {
+  const t = useT();
+  const groups = new Map<string, typeof d.ops>();
+  for (const o of d.ops) {
+    const key = o.type === "jira-report" ? "~jira" : (o.branch ?? "");
+    groups.set(key, [...(groups.get(key) ?? []), o]);
+  }
+  const branches = [...groups.keys()].filter((k) => k && k !== "~jira");
+  const several = branches.length > 1;
+  const order = [...groups.keys()].sort((x, y) => (x === "~jira" ? 1 : y === "~jira" ? -1 : x === d.current ? -1 : y === d.current ? 1 : 0));
+  const spin = <span className="zeff-spinner zeff-spinner-sweep inline-block size-3 rounded-full border-2 border-current border-t-transparent" aria-hidden />;
+  const label = (o: (typeof d.ops)[number]) =>
+    o.type === "git-push" ? `⬆ ${t("Push")}` : o.type === "gitlab-open-mr" ? `⎇ ${t("Open MR")}` : o.type === "gitlab-merge" ? `⎇ ${t("Merge")}` : o.type === "git-merge-main" ? `⎇ ${t("Merge into main")}` : o.type === "jira-report" ? `🎫 ${o.label}` : o.label;
+  // (the one step to do next — the first of the job's branch, not one waiting for the merge — is the primary button)
+  const next = order.flatMap((key) => (several && key !== "~jira" && !!d.current && key !== d.current ? [] : groups.get(key)!)).find((o) => !(o.type === "jira-report" && !jira?.merged))?.at;
+  return (
+    <div className="space-y-1.5">
+      {order.map((key) => {
+        const ops = groups.get(key)!;
+        const old = several && key !== "~jira" && !!d.current && key !== d.current;
+        return (
+          <div key={key || "-"} className={old ? "rounded border border-dashed border-zinc-300 p-1.5 opacity-70 dark:border-zinc-700" : ""}>
+            {key !== "~jira" && key && several && (
+              <div className="mb-1 truncate text-[11px] text-zinc-500" title={key}>
+                ⎇ {key} {key === d.current ? <span className="font-medium text-indigo-700 dark:text-indigo-300">· {t("the job's branch now")}</span> : old ? `· ${t("an earlier branch")}` : ""}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {ops.map((o) => {
+                const waitsForMerge = o.type === "jira-report" && !jira?.merged;
+                const primary = o.at === next;
+                const blocked = o.type === "git-push" && d.ops.some((x) => x.at < o.at && x.type === "git-merge-main");
+                return (
+                  <button
+                    key={o.at}
+                    type="button"
+                    className={`btn btn-sm ${primary ? "btn-primary" : ""}`}
+                    disabled={busy || blocked}
+                    aria-busy={running === o.at || undefined}
+                    title={waitsForMerge ? t("Usually once the merge request is merged: {what}", { what: o.label }) : o.label}
+                    onClick={() => onRun(o.at)}
+                  >
+                    {running === o.at ? (
+                      <>
+                        {spin} {t(RUNNING[o.type] ?? "Running …")}
+                      </>
+                    ) : (
+                      label(o)
+                    )}
+                  </button>
+                );
+              })}
+              {groups.get(key)!.some((o) => o.type === "jira-report") && (
+                <span className="text-[11px] text-zinc-500">{jira?.merged ? t("MR merged — ready") : t("waits for the merged MR")}{jira?.shots.length ? ` · ${t("{n} screenshot(s)", { n: jira.shots.length })}` : ` · ${t("no screenshots yet")}`}</span>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** How the job's report to its Jira ticket stands (lib/jira/outbox.ts): in Zeff's mirror and on its way, on Jira, or not reached. */
+function JiraReport({ jira }: { jira: NonNullable<JobPanelData["jira"]> }) {
+  const t = useT();
+  const r = jira.reported;
+  if (!r) return null;
+  if (r.status === "sent")
+    return (
+      <div className="rounded-md bg-emerald-50 p-1.5 text-xs text-emerald-800 ring-1 ring-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-300 dark:ring-emerald-900" title={r.done}>
+        ✓ {t("On Jira: {ticket}", { ticket: jira.ticket })} · {new Date(r.at).toLocaleString()} — <span className="opacity-80">{r.done}</span>
+      </div>
+    );
+  return (
+    <div className={`rounded-md p-1.5 text-xs ring-1 ${r.status === "failed" ? "bg-red-50 text-red-800 ring-red-200 dark:bg-red-950/30 dark:text-red-300 dark:ring-red-900" : "bg-sky-50 text-sky-800 ring-sky-200 dark:bg-sky-950/30 dark:text-sky-300 dark:ring-sky-900"}`}>
+      {r.status === "failed" ? `✖ ${t("Didn't reach Jira: {error}", { error: r.error ?? "?" })}` : `⏳ ${t("In Zeff's Jira mirror — the Jira sync sends it to {ticket}", { ticket: jira.ticket })}`}
+      {r.done && <span className="opacity-80"> · {r.done}</span>}
+      {r.status === "waiting" && r.error && <div className="mt-0.5 text-amber-700 dark:text-amber-400">⚠ {t("Last try: {error} — tried again at the next sync", { error: r.error })}</div>}
     </div>
   );
 }
