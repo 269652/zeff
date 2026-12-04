@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import { TodoBlock } from "@/components/todos/TodoBlock";
-import { jobRequestAction, checkTestLinksAction, answerJobAction, answerJobWorkerAction, setJobModelAction, setJobAutoAction, approvePlanAction, proposeJobDeliveryAction, restartStageAction, replanJobAction, runJobDeliveryAction, setCellAction, cleanupJobAction, setJobReportDraftAction } from "../actions";
+import { jobRequestAction, checkTestLinksAction, answerJobAction, answerJobWorkerAction, setJobModelAction, setJobAutoAction, approvePlanAction, proposeJobDeliveryAction, restartStageAction, replanJobAction, runJobDeliveryAction, setCellAction, cleanupJobAction, setJobReportDraftAction, setJobReportShotAction, jobRemoteAction } from "../actions";
 import type { JobPanel as JobPanelData } from "../jobs";
 import { Markdown } from "@/components/Markdown";
 import { testLinks } from "../test-links";
@@ -555,7 +555,7 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
               ) : d.status === "dismissed" ? (
                 <div className="text-zinc-400">{t("Dismissed.")}</div>
               ) : (
-                <DeliverySteps d={d} jira={panel.jira} busy={busy} running={running} held={!!panel.uncommitted?.length} onRun={(at) => void deliver(at)} />
+                <DeliverySteps rowId={rowId} d={d} jira={panel.jira} busy={busy} running={running} held={!!panel.uncommitted?.length} onRun={(at) => void deliver(at)} />
               )}
               {panel.jira && d.status === "open" && <JiraShots rowId={rowId} jira={panel.jira} />}
               {(delivered.length > 0 || panel.links?.branch?.url || panel.links?.mr || panel.jira?.url) && (
@@ -782,8 +782,26 @@ const RUNNING: Record<string, string> = { "git-push": "Pushing … (the repo's g
  * The delivery's steps as buttons, one group per branch (an earlier branch's apart, marked; the job's branch now first) — the report for
  * the Jira ticket last, ready once the merge request is merged. The step at work turns and says what it does.
  */
-function DeliverySteps({ d, jira, busy, running, held = false, onRun }: { d: NonNullable<JobPanelData["delivery"]>; jira?: JobPanelData["jira"]; busy: boolean; running: number | null; /** Changes not committed: no push until they are. */ held?: boolean; onRun: (at: number) => void }) {
+function DeliverySteps({ rowId, d, jira, busy, running, held = false, onRun }: { rowId: number; d: NonNullable<JobPanelData["delivery"]>; jira?: JobPanelData["jira"]; busy: boolean; running: number | null; /** Changes not committed: no push until they are. */ held?: boolean; onRun: (at: number) => void }) {
   const t = useT();
+  // (a push only when its remote answers — GitLab, GitHub, Bitbucket …: asked when the box opens, kept a minute on the server)
+  const pushes = d.ops.some((o) => o.type === "git-push");
+  const [remote, setRemote] = useState<{ ok: boolean; host: string | null; error?: string } | null>(null);
+  const [asking, setAsking] = useState(false);
+  const ask = useCallback(
+    async (again = false) => {
+      setAsking(true);
+      const r = await jobRemoteAction(rowId, again);
+      setAsking(false);
+      setRemote(r.ok ? r.remote : { ok: false, host: null, error: r.error });
+    },
+    [rowId],
+  );
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the remote asked when the steps show (a git call: not with the page)
+    if (pushes) void ask();
+  }, [pushes, ask]);
+  const unreachable = pushes && !!remote && !remote.ok;
   const groups = new Map<string, typeof d.ops>();
   for (const o of d.ops) {
     const key = o.type === "jira-report" ? "~jira" : (o.branch ?? "");
@@ -792,13 +810,21 @@ function DeliverySteps({ d, jira, busy, running, held = false, onRun }: { d: Non
   const branches = [...groups.keys()].filter((k) => k && k !== "~jira");
   const several = branches.length > 1;
   const order = [...groups.keys()].sort((x, y) => (x === "~jira" ? 1 : y === "~jira" ? -1 : x === d.current ? -1 : y === d.current ? 1 : 0));
-  const spin = <span className="zeff-spinner zeff-spinner-sweep inline-block size-3 rounded-full border-2 border-current border-t-transparent" aria-hidden />;
   const label = (o: (typeof d.ops)[number]) =>
     o.type === "git-push" ? `⬆ ${t("Push")}` : o.type === "gitlab-open-mr" ? `⎇ ${t("Open MR")}` : o.type === "gitlab-merge" ? `⎇ ${t("Merge")}` : o.type === "git-merge-main" ? `⎇ ${t("Merge into main")}` : o.type === "jira-report" ? `🎫 ${o.label}` : o.label;
   // (the one step to do next — the first of the job's branch, not one waiting for the merge — is the primary button)
   const next = order.flatMap((key) => (several && key !== "~jira" && !!d.current && key !== d.current ? [] : groups.get(key)!)).find((o) => !(o.type === "jira-report" && !jira?.merged))?.at;
   return (
     <div className="space-y-1.5">
+      {unreachable && (
+        <div className="flex flex-wrap items-center gap-1.5 rounded bg-red-50 px-1.5 py-1 text-[11px] text-red-800 ring-1 ring-red-200 dark:bg-red-950/30 dark:text-red-300 dark:ring-red-900">
+          <span>⚠ {t("{host} doesn't answer — no push until it does", { host: remote?.host ?? "origin" })}</span>
+          {remote?.error && <span className="truncate opacity-80" title={remote.error}>({remote.error})</span>}
+          <button type="button" disabled={asking} aria-busy={asking || undefined} onClick={() => void ask(true)} className="ml-auto cursor-pointer rounded px-1.5 ring-1 ring-red-300 hover:bg-red-100 disabled:cursor-wait dark:ring-red-800 dark:hover:bg-red-900/40">
+            {asking ? t("asking …") : `↻ ${t("Ask again")}`}
+          </button>
+        </div>
+      )}
       {order.map((key) => {
         const ops = groups.get(key)!;
         const old = several && key !== "~jira" && !!d.current && key !== d.current;
@@ -813,7 +839,7 @@ function DeliverySteps({ d, jira, busy, running, held = false, onRun }: { d: Non
               {ops.map((o) => {
                 const waitsForMerge = o.type === "jira-report" && !jira?.merged;
                 const primary = o.at === next;
-                const blocked = o.type === "git-push" && (held || d.ops.some((x) => x.at < o.at && x.type === "git-merge-main"));
+                const blocked = o.type === "git-push" && (held || unreachable || (asking && !remote) || d.ops.some((x) => x.at < o.at && x.type === "git-merge-main"));
                 return (
                   <button
                     key={o.at}
@@ -821,16 +847,11 @@ function DeliverySteps({ d, jira, busy, running, held = false, onRun }: { d: Non
                     className={`btn btn-sm ${primary ? "btn-primary" : ""}`}
                     disabled={busy || blocked}
                     aria-busy={running === o.at || undefined}
-                    title={blocked && held ? t("Not everything is committed — clean up first") : waitsForMerge ? t("Usually once the merge request is merged: {what}", { what: o.label }) : o.label}
+                    title={blocked && held ? t("Not everything is committed — clean up first") : blocked && unreachable ? t("{host} doesn't answer — no push until it does", { host: remote?.host ?? "origin" }) : blocked && asking ? t("Asking the remote …") : waitsForMerge ? t("Usually once the merge request is merged: {what}", { what: o.label }) : o.label}
                     onClick={() => onRun(o.at)}
                   >
-                    {running === o.at ? (
-                      <>
-                        {spin} {t(RUNNING[o.type] ?? "Running …")}
-                      </>
-                    ) : (
-                      label(o)
-                    )}
+                    {/* (the turning ring: the button's own while it is busy — globals.css) */}
+                    {running === o.at ? t(RUNNING[o.type] ?? "Running …") : label(o)}
                   </button>
                 );
               })}
@@ -894,7 +915,27 @@ function JiraShots({ rowId, jira }: { rowId: number; jira: NonNullable<JobPanelD
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the server's draft taken over while you don't edit it
     if (!editing) setDraft(jira.draft);
   }, [jira.draft, editing]);
+  const [removed, setRemoved] = useState<string[]>(jira.removed ?? []);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the server's list taken over
+    setRemoved(jira.removed ?? []);
+  }, [jira.removed]);
   const src = (name: string) => `/api/workspace/job-shots/${rowId}/${encodeURIComponent(name)}`;
+  // A screenshot out of the report (or back in): at once — back if the server says no.
+  const toggle = async (name: string, keep: boolean) => {
+    const before = removed;
+    setRemoved(keep ? removed.filter((x) => x !== name) : [...removed, name]);
+    const r = await setJobReportShotAction(rowId, name, keep);
+    if (!r.ok) {
+      setRemoved(before);
+      return toast(r.error ?? t("That didn't work."), { tone: "error" });
+    }
+    setRemoved(r.removed);
+    setDraft((d) => (d ? { body: r.body, edited: r.edited } : d));
+    // (the report step's button says how many go)
+    window.dispatchEvent(new Event(WS_CHANGED));
+  };
+  const kept = jira.shots.length - jira.shots.filter((s) => removed.includes(s)).length;
   const save = async (body: string | null) => {
     const before = draft;
     // At once: shown as saved — back if the server says no.
@@ -912,15 +953,31 @@ function JiraShots({ rowId, jira }: { rowId: number; jira: NonNullable<JobPanelD
     <div className="space-y-1.5 border-t border-indigo-100 pt-1.5 dark:border-indigo-900">
       {jira.shots.length > 0 && (
         <div>
-          <div className="mb-1 font-medium text-zinc-600 dark:text-zinc-300">📷 {t("Screenshots of the test run ({n})", { n: jira.shots.length })}</div>
+          <div className="mb-1 font-medium text-zinc-600 dark:text-zinc-300">
+            📷 {t("Screenshots of the test run")} · {kept === jira.shots.length ? jira.shots.length : t("{n} of {all} go to Jira", { n: kept, all: jira.shots.length })}
+          </div>
           <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
-            {jira.shots.map((s) => (
-              <button key={s} type="button" onClick={() => setBig(s)} className="group cursor-zoom-in overflow-hidden rounded ring-1 ring-zinc-200 hover:ring-indigo-400 dark:ring-zinc-700" title={s}>
-                {/* eslint-disable-next-line @next/next/no-img-element -- a local screenshot, served as it is */}
-                <img src={src(s)} alt={s} loading="lazy" className="aspect-video w-full bg-zinc-50 object-cover object-top dark:bg-zinc-900" />
-                <div className="truncate px-1 py-0.5 text-[10px] text-zinc-500">{s}</div>
-              </button>
-            ))}
+            {jira.shots.map((s) => {
+              const out = removed.includes(s);
+              return (
+                <div key={s} className={`relative overflow-hidden rounded ring-1 ${out ? "ring-zinc-200 opacity-40 dark:ring-zinc-800" : "ring-zinc-200 hover:ring-indigo-400 dark:ring-zinc-700"}`}>
+                  <button type="button" onClick={() => setBig(s)} className="block w-full cursor-zoom-in" title={s}>
+                    {/* eslint-disable-next-line @next/next/no-img-element -- a local screenshot, served as it is */}
+                    <img src={src(s)} alt={s} loading="lazy" className={`aspect-video w-full bg-zinc-50 object-cover object-top dark:bg-zinc-900 ${out ? "grayscale" : ""}`} />
+                    <div className={`truncate px-1 py-0.5 text-left text-[10px] text-zinc-500 ${out ? "line-through" : ""}`}>{s}</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void toggle(s, out)}
+                    className="absolute top-1 right-1 cursor-pointer rounded-full bg-white/90 px-1.5 text-[11px] leading-5 text-zinc-700 shadow ring-1 ring-zinc-300 hover:bg-red-50 hover:text-red-700 dark:bg-zinc-900/90 dark:text-zinc-200 dark:ring-zinc-700"
+                    title={out ? t("Put it back into the report") : t("Leave it out: not attached, not in the comment")}
+                    aria-label={out ? t("Put {name} back", { name: s }) : t("Leave {name} out", { name: s })}
+                  >
+                    {out ? "↺" : "✕"}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

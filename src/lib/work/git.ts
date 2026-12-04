@@ -265,3 +265,45 @@ export function uncommittedFiles(folder: string): string[] {
     .map((l) => l.trim())
     .filter(Boolean);
 }
+
+const reached = new Map<string, { at: number; v: RemoteState }>();
+export type RemoteState = { ok: boolean; /** The remote's host (gitlab.example.com) — never its address with a login in it. */ host: string | null; error?: string };
+
+/**
+ * Whether a repo's remote (origin) answers now — asked as git does (ls-remote), whatever it is (GitLab, GitHub, Bitbucket …), without
+ * asking anyone for a password. Kept a minute per folder.
+ */
+export function remoteReachable(folder: string, remote = "origin", timeoutMs = 12000): Promise<RemoteState> {
+  const key = `${path.resolve(folder).toLowerCase()}|${remote}`;
+  const was = reached.get(key);
+  if (was && Date.now() - was.at < 60000) return Promise.resolve(was.v);
+  const url = tryGit(folder, ["remote", "get-url", remote]);
+  const host = (() => {
+    if (!url) return null;
+    try {
+      return new URL(url).hostname || null;
+    } catch {
+      return /^[^@/]+@([^:/]+)[:/]/.exec(url)?.[1] ?? null; // git@host:group/repo.git
+    }
+  })();
+  if (!url) return Promise.resolve({ ok: false, host: null, error: t("No remote “{remote}” set up.", { remote }) });
+  return new Promise((resolve) =>
+    execFile(
+      "git",
+      ["ls-remote", "--heads", remote, "HEAD"],
+      { cwd: folder, timeout: timeoutMs, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" } },
+      (err, _out, stderr) => {
+        const silent = !!err && ((err as { killed?: boolean }).killed || !String(stderr ?? "").trim());
+        const v: RemoteState = silent ? { ok: false, host, error: t("no answer within {s} s — network or VPN?", { s: Math.round(timeoutMs / 1000) }) } : err ? { ok: false, host, error: (String(stderr || err.message).trim().split("\n").find((l) => l.trim()) ?? "").replace(/https?:\/\/[^@\s]+@/g, "https://").slice(0, 200) || t("It didn't answer.") } : { ok: true, host };
+        reached.set(key, { at: Date.now(), v });
+        resolve(v);
+      },
+    ),
+  );
+}
+
+/** The last answer of a folder's remote forgotten: the next question asks it anew. */
+export function forgetRemote(folder: string): void {
+  const prefix = `${path.resolve(folder).toLowerCase()}|`;
+  for (const k of [...reached.keys()]) if (k.startsWith(prefix)) reached.delete(k);
+}

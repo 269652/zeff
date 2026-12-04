@@ -249,7 +249,7 @@ export type JobPanel = {
   todos?: import("@/lib/items/shared").ExtraTodo[];
   links?: JobLinks;
   /** The report for the Jira ticket (job-shots.ts): the QA's screenshots, whether the merge request is merged (then it may go), and when it went. */
-  jira?: { ticket: string; url: string | null; shots: string[]; merged: boolean; reported: { at: string; status: "waiting" | "sent" | "failed"; done: string; error: string | null } | null; /** The comment the delivery's report step posts (its text as it stands; `edited`: yours — posted as you wrote it). */ draft?: { body: string; edited: boolean } };
+  jira?: { ticket: string; url: string | null; shots: string[]; merged: boolean; reported: { at: string; status: "waiting" | "sent" | "failed"; done: string; error: string | null } | null; /** The comment the delivery's report step posts (its text as it stands; `edited`: yours — posted as you wrote it). */ draft?: { body: string; edited: boolean }; /** Screenshots you took out of the report. */ removed?: string[] };
   /** Changed files not committed where the job's branch is checked out — its push is held until they are (the agent can clean up). */
   uncommitted?: string[];
   /** New requests on its ticket (a comment asking for more, comment-triage.ts): offered as a todo whose actions send it back into implementation. */
@@ -395,7 +395,7 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
         const path = await import("node:path");
         const { getJiraTicket } = await import("@/lib/jira/store");
         const report = todo?.status === "open" ? todo.ops.find((o): o is Extract<typeof o, { type: "jira-report" }> => o.type === "jira-report") : undefined;
-        panel.jira = { ticket, url: getJiraTicket(ticket)?.url ?? null, shots: latestShots(r.id).map((p) => path.basename(p)), merged: /merged/i.test(links.mr?.state ?? ""), reported: await jiraReportState(ticket), ...(report ? { draft: { body: report.body, edited: !!report.edited } } : {}) };
+        panel.jira = { ticket, url: getJiraTicket(ticket)?.url ?? null, shots: latestShots(r.id).map((p) => path.basename(p)), merged: /merged/i.test(links.mr?.state ?? ""), reported: await jiraReportState(ticket), ...(report ? { draft: { body: report.body, edited: !!report.edited }, removed: report.removed ?? [] } : {}) };
       }
       // (what isn't committed where its branch is: not delivered — the push waits, the card says so)
       if ((state === "Zur Prüfung" || state === "Fertig") && run.cwd && fs.existsSync(/*turbopackIgnore: true*/ run.cwd) && todo?.status === "open") {

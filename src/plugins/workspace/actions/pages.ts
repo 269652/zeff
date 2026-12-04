@@ -102,9 +102,55 @@ export async function setJobReportDraftAction(rowId: number, body: string | null
     if (!todo || at < 0) throw new Error(t("This job has no report for its ticket waiting."));
     const old = todo.ops[at] as Extract<(typeof todo.ops)[number], { type: "jira-report" }>;
     const text = typeof body === "string" ? body.trim().slice(0, 12000) : "";
-    const next = text ? { ...old, body: text, edited: true } : { ...((await (await import("../job-shots")).jobReportOp(row.id, old.ticket)) ?? old), to: old.to };
+    const next = text ? { ...old, body: text, edited: true } : { ...((await (await import("../job-shots")).jobReportOp(row.id, old.ticket, old.removed ?? [])) ?? old), to: old.to };
     setTodoOps(todo.id, todo.ops.map((o, i) => (i === at ? next : o)), undefined, true);
     return { body: next.body, edited: !!(next as { edited?: boolean }).edited };
+  });
+}
+
+/** Whether the remote the job's delivery pushes to answers now (GitLab, GitHub …) — `again`: asked anew, not the last minute's word. */
+export async function jobRemoteAction(rowId: number, again = false) {
+  return run(async () => {
+    const row = store.getPage(Number(rowId));
+    if (!row) throw new Error(t("No such row."));
+    const panel = (await (await import("../jobs")).jobPanels([{ id: row.id, cells: row.props }]))[row.id];
+    const { getTodo } = await import("@/lib/todos/store");
+    const todo = panel?.delivery?.todoId ? getTodo(panel.delivery.todoId) : undefined;
+    const push = todo?.ops.find((o): o is Extract<(typeof todo.ops)[number], { type: "git-push" }> => o.type === "git-push");
+    if (!push) return { remote: null };
+    const git = await import("@/lib/work/git");
+    if (again) git.forgetRemote(push.repo);
+    return { remote: await git.remoteReachable(push.repo) };
+  });
+}
+
+/**
+ * A screenshot taken out of the report for the ticket (`keep` false) or put back: not attached, not in the comment — your own text loses
+ * its picture line too. Answers the report as it stands now.
+ */
+export async function setJobReportShotAction(rowId: number, name: string, keep: boolean) {
+  return run(async () => {
+    const row = store.getPage(Number(rowId));
+    if (!row) throw new Error(t("No such row."));
+    const shots = await import("../job-shots");
+    const panel = (await (await import("../jobs")).jobPanels([{ id: row.id, cells: row.props }]))[row.id];
+    const todoId = panel?.delivery?.todoId;
+    const { getTodo, setTodoOps } = await import("@/lib/todos/store");
+    const todo = todoId ? getTodo(todoId) : undefined;
+    const at = todo?.status === "open" ? todo.ops.findIndex((o) => o.type === "jira-report") : -1;
+    if (!todo || at < 0) throw new Error(t("This job has no report for its ticket waiting."));
+    const old = todo.ops[at] as Extract<(typeof todo.ops)[number], { type: "jira-report" }>;
+    const file = String(name);
+    if (!shots.shotFile(row.id, file)) throw new Error(t("No such screenshot."));
+    const removed = keep ? (old.removed ?? []).filter((x) => x !== file) : [...new Set([...(old.removed ?? []), file])];
+    const fresh = await shots.jobReportOp(row.id, old.ticket, removed);
+    if (!fresh) throw new Error(t("This job has no report for its ticket waiting."));
+    // (your own text: kept — without the picture you took out; one put back is added at its end)
+    const body = !old.edited ? fresh.body : keep ? (old.body.includes(`](${(await import("@/lib/jira/outbox")).jiraFileName(file)})`) ? old.body : `${old.body}\n\n![](${(await import("@/lib/jira/outbox")).jiraFileName(file)})`) : shots.withoutShot(old.body, file);
+    const next = { ...fresh, body, to: old.to, ...(old.edited ? { edited: true } : {}) };
+    if (!removed.length) delete (next as { removed?: string[] }).removed;
+    setTodoOps(todo.id, todo.ops.map((o, i) => (i === at ? next : o)), undefined, true);
+    return { removed, body: next.body, edited: !!old.edited };
   });
 }
 
@@ -161,7 +207,7 @@ export async function runJobDeliveryAction(rowId: number, only?: number[]) {
     // (your own text is posted as you wrote it)
     if (todo && at >= 0 && !(todo.ops[at] as { edited?: boolean }).edited) {
       const old = todo.ops[at] as Extract<(typeof todo.ops)[number], { type: "jira-report" }>;
-      const fresh = await (await import("../job-shots")).jobReportOp(row.id, old.ticket);
+      const fresh = await (await import("../job-shots")).jobReportOp(row.id, old.ticket, old.removed ?? []);
       if (fresh) setTodoOps(todo.id, todo.ops.map((o, i) => (i === at ? { ...fresh, to: old.to } : o)), undefined, true);
     }
     const r = await runTodoOpsNow(Number(todoId), { only: picked });

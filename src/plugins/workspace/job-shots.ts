@@ -102,14 +102,28 @@ export async function offerJiraReport(rowId: number, todoId: number, ticket: str
 }
 
 /** The report step as it is now: the comment with the merge request (once there), what QA checked, the newest screenshots. */
-export async function jobReportOp(rowId: number, ticket: string): Promise<Extract<import("@/lib/todos/shared").TodoOp, { type: "jira-report" }> | null> {
+export async function jobReportOp(rowId: number, ticket: string, removed: string[] = []): Promise<Extract<import("@/lib/todos/shared").TodoOp, { type: "jira-report" }> | null> {
   const jobs = await import("./jobs");
   const { getPage } = await import("./store");
   const row = getPage(rowId);
   if (!row?.dbId) return null;
   const panel = (await jobs.jobPanels([{ id: row.id, cells: row.props }]))[row.id];
   const qa = jobs.gatesOf(row.dbId).at(-1);
-  const shots = latestShots(rowId);
+  // (the ones you took out stay out)
+  const shots = latestShots(rowId).filter((p) => !removed.includes(path.basename(p)));
   const body = jiraReportDraft({ mr: panel?.links?.mr ? { label: panel.links.mr.label, url: panel.links.mr.url } : null, branch: panel?.links?.branch?.name ?? null, qaReport: qa ? String(row.props[jobs.reportProp(qa.id)] ?? "") : "", shots });
-  return { type: "jira-report", ticket, body, files: shots, to: "Testing" };
+  return { type: "jira-report", ticket, body, files: shots, to: "Testing", ...(removed.length ? { removed } : {}) };
+}
+
+/** A comment you wrote without a screenshot you took out: its picture line (and its caption, the line above) gone. */
+export function withoutShot(body: string, name: string): string {
+  const ref = `](${jiraName(name)})`;
+  const lines = body.split("\n");
+  const at = lines.findIndex((l) => l.trim().startsWith("![") && l.trim().endsWith(ref));
+  if (at < 0) return body;
+  // (its caption: the line just above, ending in a colon — "Tabs auf dem Handy:")
+  const above = at > 0 ? lines[at - 1].trim() : "";
+  const from = above && ((/:$/.test(above) && !above.startsWith("*")) || above === name) ? at - 1 : at;
+  lines.splice(from, at - from + 1);
+  return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }

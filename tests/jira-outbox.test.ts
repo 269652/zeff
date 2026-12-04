@@ -47,4 +47,11 @@ test("the comment Zeff proposes: the merge request, what QA checked, each screen
   assert.doesNotMatch(text, /FREIGEGEBEN/);
   assert.match(text, /drei Tabs im Frontend:\n!\[\]\(01-tabs\.png\)/);
   assert.match(text, /!\[\]\(02-mobil\.png\)/);
+  // A screenshot left out of your own text: its picture and its caption gone, the rest as it was.
+  const { withoutShot } = await import("@/plugins/workspace/job-shots");
+  const mine = withoutShot(`Mein Text.\n\n${text}`, "01-tabs.png");
+  assert.doesNotMatch(mine, /01-tabs|drei Tabs im Frontend/);
+  assert.match(mine, /^Mein Text\./);
+  assert.match(mine, /!\[\]\(02-mobil\.png\)/);
+  assert.doesNotMatch(withoutShot(mine, "02 mobil.png"), /02 mobil|02-mobil/, "an uncaptioned one: its name line too");
 });

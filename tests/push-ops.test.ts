@@ -217,3 +217,21 @@ test("a feature branch with changes not committed isn't pushed — said which, a
   await runGitPush(op);
   assert.ok(git(repo, "ls-remote", "origin", "feature/PU-9-dirty"));
 });
+
+test("whether a repo's remote answers: asked as git does, for any host — and not answered from the last minute once forgotten", async () => {
+  const repo = repoWithBranch("feature/PU-10-remote");
+  const { remoteReachable, forgetRemote } = await import("@/lib/work/git");
+  assert.equal((await remoteReachable(repo)).ok, true);
+  git(repo, "remote", "set-url", "origin", path.join(path.dirname(repo), "gone.git"));
+  assert.equal((await remoteReachable(repo)).ok, true, "kept a minute");
+  forgetRemote(repo);
+  const r = await remoteReachable(repo);
+  assert.equal(r.ok, false);
+  assert.ok(r.error);
+  git(repo, "remote", "set-url", "origin", "https://user:s3cret@git.example.invalid/group/repo.git");
+  forgetRemote(repo);
+  const web = await remoteReachable(repo, "origin", 8000);
+  assert.equal(web.ok, false);
+  assert.equal(web.host, "git.example.invalid");
+  assert.ok(!JSON.stringify(web).includes("s3cret"), "never the login in it");
+});
