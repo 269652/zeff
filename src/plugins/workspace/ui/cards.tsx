@@ -8,7 +8,7 @@ import { parsedTemplate, renderTemplate } from "../card-template";
 import { cellText, dueTone, type Property, type Row } from "../model";
 import { scopeFor } from "./card-editor";
 import { TemplateBody } from "./card-template";
-import { JobPanel } from "./job-panel";
+import { JobCard } from "./job-card";
 import { AssignToMe, CardKey, CardLead, CardTodos, extrasOf, SubtaskBadge } from "./card-extras";
 import { CellView, type CellCtx } from "./cells";
 
@@ -53,7 +53,9 @@ export function RowCard({ row, visible, all, ctx, mode, template }: { row: Row; 
   const t = useT();
   const gallery = mode === "gallery";
   const cover = coverOf(all ?? visible, row);
-  const props = visible.filter((p) => p.id !== cover?.prop.id && filled(p, row));
+  // A job's card on its board: short — its own fields (the instruction, the result, the reports, the plan …) are in its detail view.
+  const job = !gallery && !!ctx.data.extras?.jobs?.[row.id];
+  const props = visible.filter((p) => p.id !== cover?.prop.id && filled(p, row) && !(job && p.id.startsWith("job_")));
   const chips = props.filter((p) => kindOf(p) === "chip");
   const flags = props.filter((p) => kindOf(p) === "flag");
   // The one passage of text: the longest text value, when it is long enough to be a passage (shorter ones are plain facts: a director, a place).
@@ -72,7 +74,7 @@ export function RowCard({ row, visible, all, ctx, mode, template }: { row: Row; 
       <>
         <TemplateBody nodes={renderTemplate(tpl.nodes, scope).nodes} />
         {!gallery && x.key && ctx.data.extras?.todosOn && <CardTodos k={x.key} ticket={x.ticket} />}
-        {!gallery && ctx.data.extras?.jobs?.[row.id] && <JobPanel rowId={row.id} panel={ctx.data.extras.jobs[row.id]} todosShown={!!x.key && !!ctx.data.extras.todosOn} />}
+        {!gallery && ctx.data.extras?.jobs?.[row.id] && <JobCard panel={ctx.data.extras.jobs[row.id]} todosShown={!!x.key && !!ctx.data.extras.todosOn} />}
         {!gallery && ctx.data.extras?.agentJobs?.[row.id] && <AgentJobChip job={ctx.data.extras.agentJobs[row.id]} />}
       </>
     );
@@ -98,7 +100,7 @@ export function RowCard({ row, visible, all, ctx, mode, template }: { row: Row; 
         )}
         {!gallery && <CardKey k={x.key} />}
       </div>
-      <CardLead ticket={x.ticket} />
+      {job ? <div className="line-clamp-2"><CardLead ticket={x.ticket} /></div> : <CardLead ticket={x.ticket} />}
       {chips.length > 0 && (
         <div className="flex flex-wrap items-center gap-1">
           {chips.map((p) => (
@@ -147,9 +149,9 @@ export function RowCard({ row, visible, all, ctx, mode, template }: { row: Row; 
       )}
       {/* A mirrored Jira board's card: "Assign to me" — in Jira and here at once. */}
       {!gallery && x.key && (ctx.data.extras?.source ?? "").startsWith("jira") && <AssignToMe rowId={row.id} assignee={String(row.cells.jiraassignee ?? "")} jiraMe={ctx.data.extras?.jiraMe} />}
-      {!gallery && x.key && <BookTicketTime ticket={x.key} />}
+      {!gallery && !job && x.key && <BookTicketTime ticket={x.key} />}
       {!gallery && x.key && ctx.data.extras?.todosOn && <CardTodos k={x.key} ticket={x.ticket} />}
-      {!gallery && ctx.data.extras?.jobs?.[row.id] && <JobPanel rowId={row.id} panel={ctx.data.extras.jobs[row.id]} todosShown={!!x.key && !!ctx.data.extras.todosOn} />}
+      {!gallery && ctx.data.extras?.jobs?.[row.id] && <JobCard panel={ctx.data.extras.jobs[row.id]} todosShown={!!x.key && !!ctx.data.extras.todosOn} />}
       {!gallery && ctx.data.extras?.agentJobs?.[row.id] && <AgentJobChip job={ctx.data.extras.agentJobs[row.id]} />}
     </>
   );
