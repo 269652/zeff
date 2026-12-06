@@ -315,7 +315,24 @@ export async function weekScreen(input: { week?: string; by?: string } = {}) {
       .filter((l) => l.kind !== "gap")
       .map((l) => `${l.todo} ${formatMinutes(l.minutes)}${l.by ? ` (${l.by})` : l.kind === "hand" ? ` (${t("by hand")})` : ""}`)
       .join(" · "),
+    // (summed for the card — the todos done, the bookings behind the hours; each one in the drawer's timeline)
+    todoCount: t("{n} todos", { n: s.todos.length }),
+    lineCount: t("{n} bookings", { n: s.time.filter((l) => l.kind !== "gap").length }),
+    timeline: s.time
+      .filter((l) => l.kind !== "gap")
+      .map((l) => ({ l, ms: l.at ? new Date(l.at).getTime() : Number.NaN }))
+      .sort((a, b) => (Number.isNaN(a.ms) ? 1 : Number.isNaN(b.ms) ? -1 : a.ms - b.ms))
+      .map(({ l, ms }) => ({
+        when: Number.isNaN(ms) ? t("no time") : new Date(ms).toLocaleTimeString(currentLocale(), { hour: "2-digit", minute: "2-digit" }),
+        todo: l.todo,
+        text: s.todos.find((td) => td.ref === l.todo)?.text ?? "",
+        minutes: formatMinutes(l.minutes),
+        who: l.kind === "hand" ? t("by hand") : l.by ?? "",
+        kind: l.kind === "run" ? t("Worker run") : l.kind === "hand" ? t("Done by hand") : t("Time record"),
+        note: l.note ?? "",
+      })),
   }));
+  const doneTotal = done.reduce((a, d) => a + d.hours, 0);
 
   // --- the report
   const tk = ticketInfos([...report.entries.map((e) => e.ticket), ...rewritten.days.flatMap((d) => d.lines.flatMap((l) => l.entries.map((e) => e.ticket)))]);
@@ -366,15 +383,16 @@ export async function weekScreen(input: { week?: string; by?: string } = {}) {
       typeOptions: types.map((x) => [x.key, x.label] as [string, string]),
       tags: listTags().map((x) => x.name),
       // The week's booked tickets, then the open Jira ones: picking one fills the job it is booked on and the type Ticket.
-      tickets: (await import("@/lib/ticket-suggestions")).getEntryTicketSuggestions(week).slice(0, 400).map((x) => ({
+      tickets: (await import("@/lib/ticket-suggestions")).getEntryTicketSuggestions(week, 400).map((x) => ({
         v: x.ticket,
         l: [x.jobName, x.description].filter(Boolean).join(" — "),
         set: { ...(x.jobNumber && jobs.some((j) => j.number === x.jobNumber) ? { n_bookon: `j:${x.jobNumber}` } : {}), n_type: "ticket" },
       })),
     },
     closing,
-    suggestions: { head: t("Suggested entries"), count: `(${suggestions.length} · ${h(suggestionTotal)} h)`, items: suggestions },
+    suggestions: { head: t("Suggested entries"), count: `(${suggestions.length} · ${h(suggestionTotal)} h)`, items: suggestions, ids: suggestions.map((x) => x.id).join(","), dismissAll: t("Dismiss all {n} suggestions? They are not suggested again.", { n: suggestions.length }) },
     done,
+    doneSum: t("{n} tickets · {hours} h", { n: done.length, hours: h(doneTotal) }),
     report: { head: t("Report · week {n}", { n: week.week }), days, text: reportText, empty: t("No entries."), total: `${h(rewritten.total)} h` },
     entriesHead: t("Entries in week {n}", { n: week.week }),
     // (what a drop is cleared with: the collecting entries' names in the state)

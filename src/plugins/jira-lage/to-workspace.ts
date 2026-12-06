@@ -74,7 +74,6 @@ const UPDATED = "jiraupdated";
 const URL = "jiraurl";
 const SPRINT = "jirasprint";
 /** A scrum board's tickets in no sprint. */
-const BACKLOG = "Backlog";
 
 const option = (name: string, i: number, group?: Option["group"]): Option => ({ id: newId("o"), name, color: COLORS[(i + 1) % COLORS.length], ...(group ? { group } : {}) });
 
@@ -110,7 +109,7 @@ export async function syncJiraBoardDatabases(): Promise<Counts> {
     if (!board) continue;
     out.boards++;
     const keys = board.columns.flatMap((c) => c.cards.map((x) => x.ref.toUpperCase()));
-    // A scrum board: its sprints (the active ones first, then the planned ones) and the backlog — a property and a view of their own.
+    // A scrum board: its sprints (the active ones first, then the planned ones) — a property and a view of their own; its backlog isn't shown.
     const members = boardMembers(Number(summary.id.replace(/^jira-/, "")));
     const sprintRank = (state: string) => (state === "active" ? 0 : state === "future" ? 1 : 2);
     const sprints = members ? [...new Map([...members.values()].filter((x) => x.sprint).sort((x, y) => sprintRank(x.sprintState) - sprintRank(y.sprintState)).map((x) => [x.sprint, x])).keys()] : [];
@@ -137,9 +136,10 @@ export async function syncJiraBoardDatabases(): Promise<Counts> {
     };
     if (scrum) {
       const had = next.properties.find((p) => p.id === SPRINT);
-      const prop: Property = withNames(had ?? { id: SPRINT, name: "Sprint", type: "select", options: [] }, [...sprints, BACKLOG], (_, i) => (i === 0 ? "doing" : "todo"));
+      // (only the sprints: a scrum board shows what is in a sprint — its backlog is on the project's other boards)
+      const prop: Property = withNames(had ?? { id: SPRINT, name: "Sprint", type: "select", options: [] }, sprints, (_, i) => (i === 0 ? "doing" : "todo"));
       next.properties = had ? next.properties.map((p) => (p.id === SPRINT ? prop : p)) : [...next.properties, prop];
-      // (the sprint view, as Jira's backlog: the active sprint, the planned ones, the backlog — once; yours to change after)
+      // (the sprint view: the active sprint, the planned ones — once; yours to change after)
       if (!next.views.some((v) => v.groupBy === SPRINT)) next.views = [{ ...newView("Sprints", "board"), groupBy: SPRINT, hidden: [KEY_PROP, URL, UPDATED] }, ...next.views];
     }
     if (JSON.stringify(next.properties) !== JSON.stringify(cur.properties) || next.views.length !== cur.views.length) updateSchema(dbId, next);
@@ -151,6 +151,8 @@ export async function syncJiraBoardDatabases(): Promise<Counts> {
     for (const col of board.columns)
       for (const card of col.cards) {
         const key = card.ref.toUpperCase();
+        // A scrum board's backlog stays off it (a row of it already there is archived below, as one off the board).
+        if (scrum && !members?.get(key)?.sprint) continue;
         const t = tickets.get(key);
         const assignee = card.assignee && !UNASSIGNED.test(card.assignee.trim()) ? card.assignee : undefined;
         const cells: Record<string, unknown> = {
@@ -160,7 +162,7 @@ export async function syncJiraBoardDatabases(): Promise<Counts> {
           [ASSIGNEE]: assignee,
           [UPDATED]: (card.updatedAt ?? t?.updatedAt ?? undefined)?.slice(0, 16),
           [URL]: card.url ?? t?.url ?? undefined,
-          ...(scrum ? { [SPRINT]: opt(SPRINT, members?.get(key)?.sprint || BACKLOG) } : {}),
+          ...(scrum ? { [SPRINT]: opt(SPRINT, members?.get(key)?.sprint) } : {}),
           [KEY_PROP]: key,
         };
         const row = rows.get(key);

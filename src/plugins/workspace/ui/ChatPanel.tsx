@@ -14,6 +14,7 @@ import { WidgetEmbedCard } from "./widget-embed";
 import { ModEmbedCard } from "./mod-embed";
 import { ChangeCard, LambdaEmbedCard } from "./change-card";
 import { pickElement, pointedLabel, pointedText, type Pointed } from "@/lib/mods/pick";
+import { RefText } from "./ref-text";
 
 /** Tell this to the editors and databases on screen: the workspace was changed by the assistant - read it again. */
 export const WS_CHANGED = "ws-changed";
@@ -162,7 +163,10 @@ ${pointedText(m.pointed)}` : m.text })), pageId, setLive);
                   </details>
                 )}
                 {m.pointed && <div className="text-xs text-violet-600 dark:text-violet-300">👆 {pointedLabel(m.pointed)}</div>}
-                <div className="whitespace-pre-wrap">{m.text}</div>
+                {/* (tickets, todos, merge requests, people named: links, their card on hover) */}
+                <div className="whitespace-pre-wrap">
+                  <RefText text={m.text} />
+                </div>
                 {m.role === "assistant" && m.embeds?.map((e, j) => (e.kind === "tickets" ? <TicketsEmbedCard key={j} embed={e} /> : e.kind === "widget" ? <WidgetEmbedCard key={j} embed={e} pageId={pageId} /> : e.kind === "mod" ? <ModEmbedCard key={j} embed={e} /> : e.kind === "lambda" ? <LambdaEmbedCard key={j} embed={e} /> : null))}
                 {/* What this answer changed, to read — and all of it taken back with one click. */}
                 {m.role === "assistant" && m.undoId && (

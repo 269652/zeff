@@ -16,8 +16,8 @@ const repo = path.resolve(process.argv[2] ?? "../zeff-plugins");
 const dir = path.join(repo, "plugins", "zeiterfassung-ext");
 const SRC = path.join(ROOT, "scripts", "port-zeiterfassung");
 // Raised with every change of what the plugin ships (a Zeff that has the plugin installed is offered the update by its version).
-const PLUGIN_VERSION = "0.7.14";
-const PACKAGE_VERSION = "1.6.14";
+const PLUGIN_VERSION = "0.7.15";
+const PACKAGE_VERSION = "1.6.15";
 const write = (rel: string, text: string) => {
   const f = path.join(dir, rel);
   fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -104,7 +104,7 @@ const FLOWS = [
   flow("f1", "zeiterfassung.add-entry", "Book time", "Books an entry (input date, hours, description, bookOn j:<job number> or p:<project id>, ticket, type, tags, comment). Run by the report's form.", "time.entry-add", i("date", "hours", "description", "bookOn", "ticket", "type", "tags", "comment", "start", "isGroup", "separate", "reportedBy", "ctxKind", "ctxTitle", "ctxAuthor", "ctxBody", "ctxLink", "ctxDate", "ctxTicket")),
   flow("f2", "zeiterfassung.entry-hours", "Change the hours of an entry", "Sets the hours of one entry (input id, hours). Run by the report.", "time.entry-hours", i("id", "hours")),
   flow("f3", "zeiterfassung.delete-entry", "Delete an entry", "Deletes one booked entry (input id). Run by the report.", "time.entry-delete", i("id")),
-  flow("f4", "zeiterfassung.suggestion", "Take over or dismiss a suggested entry", "An agent's suggested booking (input id, accept true|false, hours, description). Run by the report.", "time.suggestion", i("id", "accept", "hours", "description")),
+  flow("f4", "zeiterfassung.suggestion", "Take over or dismiss a suggested entry", "An agent's suggested booking (input id, accept true|false, hours, description), or all of ids dismissed. Run by the report.", "time.suggestion", i("id", "ids", "accept", "hours", "description")),
   flow("f5", "zeiterfassung.done-today", "Book the todos done today", "A ticket's todos done today booked as one entry, or skipped (input ticket, todoIds, hours, description, skip). Run by the report.", "time.done-today", i("ticket", "todoIds", "hours", "description", "skip")),
 ];
 write(

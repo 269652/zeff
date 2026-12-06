@@ -4,11 +4,13 @@ import { connection } from "next/server";
 import { BoardEnableToggle } from "@/components/BoardEnableToggle";
 import { BoardJobSelect } from "@/components/BoardJobSelect";
 import { BoardSyncControls } from "@/components/BoardSyncControls";
+import { JiraNewTicketToggle } from "@/components/JiraNewTicketToggle";
 import { PluginNotInstalled } from "@/components/PluginNotInstalled";
 import { rich } from "@/lib/i18n/rich";
 import { t } from "@/lib/i18n/server";
 import { getJiraSyncConfig, jiraConnectionLine } from "@/lib/jira/sync";
 import { listJiraBoards } from "@/lib/jira/store";
+import { NEW_TICKET_ASSIGN_ME, NEW_TICKET_SPRINT, newTicketPrefs } from "@/lib/jira/new-ticket-prefs";
 import { listJobs } from "@/lib/jobs";
 import { isInstalled } from "@/plugins/state";
 
@@ -22,6 +24,7 @@ export default async function JiraSettingsPage() {
   if (!isInstalled("jira")) return <PluginNotInstalled id="jira" />;
   const cfg = getJiraSyncConfig();
   const boards = listJiraBoards();
+  const newTickets = newTicketPrefs();
   const jobs = listJobs().map((j) => ({ number: j.number, name: j.name }));
   return (
     <div className="page">
@@ -98,6 +101,13 @@ export default async function JiraSettingsPage() {
             </table>
           </div>
         )}
+      </section>
+
+      <section className="card space-y-3 p-4">
+        <h2 className="text-sm font-semibold text-zinc-500 uppercase">{t("New tickets")}</h2>
+        <p className="text-xs text-zinc-500">{t("What Zeff does with a ticket it creates in Jira (from a chat, a draft, a todo).")}</p>
+        <JiraNewTicketToggle pref={NEW_TICKET_SPRINT} on={newTickets.sprint} label={t("Into the running sprint")} hint={t("Put on the active sprint of the project's scrum board — the board its source ticket is on first. No running sprint: it stays in the backlog.")} />
+        <JiraNewTicketToggle pref={NEW_TICKET_ASSIGN_ME} on={newTickets.assignMe} label={t("Assign to me")} hint={t("When nobody else is named for it.")} />
       </section>
     </div>
   );

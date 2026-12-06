@@ -217,6 +217,9 @@ function SuggestInput({ items, value, label, placeholder, className, onText, onP
   const q = value.trim().toLowerCase();
   const found = (q ? items.filter((i) => i.v.toLowerCase().includes(q) || (i.l ?? "").toLowerCase().includes(q) || (i.d ?? "").toLowerCase().includes(q)) : items).slice(0, 25);
   const pick = (it: Suggestion) => (onPick(it), setOpen(false), setHi(0));
+  // (the lit one kept in sight as the arrows move it)
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => list.current?.children[hi]?.scrollIntoView({ block: "nearest" }), [hi, open]);
   return (
     <div className="relative w-full">
       <input
@@ -243,7 +246,7 @@ function SuggestInput({ items, value, label, placeholder, className, onText, onP
         }}
       />
       {open && found.length > 0 && (
-        <ul role="listbox" className="absolute top-full right-0 left-0 z-30 mt-1 max-h-64 min-w-64 overflow-auto rounded-md border border-zinc-200 bg-white py-1 text-sm shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
+        <ul ref={list} role="listbox" className="absolute top-full right-0 left-0 z-30 mt-1 max-h-64 min-w-64 overflow-auto rounded-md border border-zinc-200 bg-white py-1 text-sm shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
           {found.map((it, i) => (
             <li key={it.v} role="option" aria-selected={i === hi}>
               <button type="button" className={`block w-full px-3 py-1.5 text-left ${i === hi ? "bg-indigo-50 dark:bg-indigo-950/60" : "hover:bg-zinc-50 dark:hover:bg-zinc-800"}`} onMouseDown={(e) => (e.preventDefault(), pick(it))} onMouseEnter={() => setHi(i)}>

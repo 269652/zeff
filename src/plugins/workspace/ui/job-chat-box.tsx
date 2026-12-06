@@ -2,11 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useT } from "@/components/I18nProvider";
-import { Markdown } from "@/components/Markdown";
+import { Markdown, MarkdownWords } from "@/components/Markdown";
 import { toast } from "@/components/Toaster";
 import { jobChatAction, sendJobChatAction } from "../actions";
 import type { ChatEntry } from "../job-chat";
 import { WS_CHANGED } from "./ChatPanel";
+import { RefText } from "./ref-text";
+
+/** The words of an answer: tickets, todos, merge requests and people named in them as links with their cards. */
+const withRefs = (text: string) => <RefText text={text} />;
 
 /** Three dots that bounce one after another: someone is writing. */
 function Typing() {
@@ -89,10 +93,13 @@ export function JobChat({ rowId }: { rowId: number }) {
     <div className="rounded-xl bg-white p-3 ring-1 ring-zinc-200 dark:bg-zinc-950 dark:ring-zinc-800" data-job-chat>
       <div className="mb-2 text-xs font-semibold tracking-wide text-zinc-600 uppercase dark:text-zinc-300">💬 {t("Chat")}</div>
       {!!shown.length && (
+        <MarkdownWords.Provider value={withRefs}>
         <ol ref={list} className="mb-2 max-h-96 space-y-2 overflow-y-auto pr-1">
           {shown.map((x) => (
             <li key={x.id} className="zeff-chat-in space-y-1 text-sm">
-              <div className={`ml-8 rounded-lg bg-violet-50 px-2.5 py-1.5 whitespace-pre-wrap [overflow-wrap:anywhere] dark:bg-violet-950/40 ${x.id < 0 ? "opacity-80" : ""}`}>{x.text}</div>
+              <div className={`ml-8 rounded-lg bg-violet-50 px-2.5 py-1.5 whitespace-pre-wrap [overflow-wrap:anywhere] dark:bg-violet-950/40 ${x.id < 0 ? "opacity-80" : ""}`}>
+                <RefText text={x.text} />
+              </div>
               <div className="mr-8 rounded-lg bg-zinc-50 px-2.5 py-1.5 [overflow-wrap:anywhere] dark:bg-zinc-900">
                 {x.status === "working" ? (
                   <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
@@ -131,6 +138,7 @@ export function JobChat({ rowId }: { rowId: number }) {
             </li>
           ))}
         </ol>
+        </MarkdownWords.Provider>
       )}
       <div className="mb-1.5 flex flex-wrap items-center gap-2 text-xs">
         <div className="flex gap-1" role="group" aria-label={t("Kind of message")}>

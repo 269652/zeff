@@ -1,10 +1,21 @@
-import { Fragment } from "react";
+import { createContext, Fragment, useContext, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { parseMarkdown, type MdBlock, type MdInline } from "@/lib/markdown";
 import { useT } from "@/components/I18nProvider";
 import type { T } from "@/lib/i18n/shared";
 
 const MathTex = dynamic(() => import("@/components/MathTex").then((m) => m.MathTex));
+
+/**
+ * How the plain words of a Markdown text show — the references in them as links with their cards, say (a chat sets it: tickets, todos,
+ * merge requests, people). Not set: as they are. Code, links and images are never touched.
+ */
+export const MarkdownWords = createContext<((text: string) => ReactNode) | null>(null);
+
+function Words({ v }: { v: string }) {
+  const as = useContext(MarkdownWords);
+  return <>{as ? as(v) : v}</>;
+}
 
 /**
  * A context message's Markdown as elements (no raw HTML, so pasted content can't run
@@ -78,7 +89,7 @@ function inline(c: MdInline[], img: (target: string) => string | null, t: T): Re
   return c.map((n, i) => {
     switch (n.t) {
       case "text":
-        return <Fragment key={i}>{n.v}</Fragment>;
+        return <Words key={i} v={n.v} />;
       case "br":
         return <br key={i} />;
       case "strong":
@@ -94,7 +105,8 @@ function inline(c: MdInline[], img: (target: string) => string | null, t: T): Re
       case "link":
         return (
           <a key={i} href={n.href} target="_blank" rel="noreferrer" className="text-indigo-600 underline decoration-indigo-300 hover:decoration-indigo-600 dark:text-indigo-400">
-            {inline(n.c, img, t)}
+            {/* (a link's words stay words: no link in a link) */}
+            <MarkdownWords.Provider value={null}>{inline(n.c, img, t)}</MarkdownWords.Provider>
           </a>
         );
       case "img": {

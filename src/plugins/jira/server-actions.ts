@@ -97,3 +97,12 @@ export async function setJiraCommentResolvedAction(commentId: string, ticket: st
   revalidatePath("/todos");
   return { ok: true };
 }
+
+/** Settings → Jira, "New tickets": into the running sprint / assigned to you (only these two keys). */
+export async function setNewTicketPrefAction(key: string, on: boolean): Promise<void> {
+  const { NEW_TICKET_SPRINT, NEW_TICKET_ASSIGN_ME } = await import("@/lib/jira/new-ticket-prefs");
+  if (key !== NEW_TICKET_SPRINT && key !== NEW_TICKET_ASSIGN_ME) return;
+  const { setPref } = await import("@/lib/prefs");
+  setPref(key, !!on);
+  revalidatePath("/settings/jira");
+}

@@ -1645,6 +1645,9 @@ function SearchSelect({ options, value, label, onPick }: { options: [string, str
     onPick(v);
     setQuery(null);
   };
+  // (the lit one kept in sight as the arrows move it)
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => list.current?.children[hi]?.scrollIntoView({ block: "nearest" }), [hi]);
   return (
     <div className="relative min-w-0 flex-1 print:hidden">
       <input
@@ -1666,7 +1669,7 @@ function SearchSelect({ options, value, label, onPick }: { options: [string, str
         }}
       />
       {query !== null && (
-        <ul role="listbox" className="absolute top-full right-0 left-0 z-20 mt-1 max-h-64 overflow-auto rounded-md border border-zinc-200 bg-white py-1 text-sm shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
+        <ul ref={list} role="listbox" className="absolute top-full right-0 left-0 z-20 mt-1 max-h-64 overflow-auto rounded-md border border-zinc-200 bg-white py-1 text-sm shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
           {found.length ? (
             found.map(([v, l], i) => (
               <li key={v} role="option" aria-selected={i === hi}>

@@ -342,6 +342,13 @@ export function jiraRest(auth: JiraRestAuth, opts: JiraRestOptions = {}) {
       const page = obj(await req("GET", `/rest/agile/1.0/board/${encodeURIComponent(String(a.board_id))}/sprint${q({ state: a.state, startAt: Number(a.start_at) > 0 ? Number(a.start_at) : 0, maxResults: Number(a.limit) > 0 ? Number(a.limit) : 50 })}`));
       return (Array.isArray(page.values) ? page.values : []).map((x) => ({ id: Number(obj(x).id ?? 0), name: str(obj(x).name) ?? "", state: str(obj(x).state) ?? "", ...(str(obj(x).startDate) ? { start_date: obj(x).startDate } : {}), ...(str(obj(x).endDate) ? { end_date: obj(x).endDate } : {}) }));
     },
+    // Issues moved into a sprint (keys comma separated) — as mcp-atlassian's tool of that name.
+    jira_add_issues_to_sprint: async (a) => {
+      const issues = String(a.issue_keys ?? "").split(",").map((x) => x.trim().toUpperCase()).filter(Boolean);
+      if (!issues.length) throw new Error("No issue keys.");
+      await req("POST", `/rest/agile/1.0/sprint/${encodeURIComponent(String(a.sprint_id))}/issue`, { issues });
+      return { message: `Added ${issues.join(", ")} to sprint ${String(a.sprint_id)}`, issues };
+    },
     jira_get_sprint_issues: async (a) => {
       const fields = fieldList(a.fields);
       const limit = Number(a.limit) > 0 ? Number(a.limit) : 50;

@@ -3,7 +3,8 @@
  * for the ones in a row — afterwards the tickets read anew. Server only.
  */
 import { sql } from "drizzle-orm";
-import { getDb, schema } from "@/db";
+import { getDb, getSqlite, schema } from "@/db";
+import { newTicketPrefs } from "@/lib/jira/new-ticket-prefs";
 import { norm, transitionsOf } from "@/lib/runs/actions";
 import type { TodoOp } from "@/lib/todos/shared";
 import { errorMessage } from "@/lib/errors";
@@ -42,6 +43,60 @@ function createdKey(payload: unknown): string | null {
 }
 
 /** One Jira operation, in an open session of Zeff's Jira connection. What happened. */
+/** The login Zeff signs in to Jira with (the Jira overview plugin knows it), or null. */
+async function myJiraLogin(): Promise<string | null> {
+  try {
+    const { jiraUsername } = await import("@/plugins/jira-lage/me");
+    return jiraUsername();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A new ticket into the running sprint of its project's scrum board — the synced board its source ticket is on first, else
+ * the project's synced scrum boards. Answers the note for the result (empty: no scrum board, no running sprint).
+ */
+async function intoActiveSprint(call: Call, key: string, project: string, linkTo: string | null): Promise<string> {
+  const raw = getSqlite();
+  let boards: { id: number; name: string }[] = [];
+  try {
+    boards = raw
+      .prepare(
+        `select b.id, b.name from jira_boards b
+         where b.enabled = 1 and lower(coalesce(b.type, '')) = 'scrum' and (upper(coalesce(b.project_key, '')) = ? or exists (select 1 from jira_board_tickets m where m.board_id = b.id and m.key = ?))
+         order by exists (select 1 from jira_board_tickets m where m.board_id = b.id and m.key = ?) desc, b.member_count desc`,
+      )
+      .all(project.toUpperCase(), (linkTo ?? "").toUpperCase(), (linkTo ?? "").toUpperCase()) as { id: number; name: string }[];
+  } catch {
+    return "";
+  }
+  for (const board of boards) {
+    let sprint: { id?: number; name?: string } | undefined;
+    try {
+      const sp = resultToPayload(await call("jira_get_sprints_from_board", { board_id: String(board.id), state: "active" }));
+      const list = (Array.isArray(sp) ? sp : ((sp as { values?: unknown[] })?.values ?? [])) as { id?: number; name?: string }[];
+      sprint = list.find((x) => x?.id);
+    } catch {
+      continue;
+    }
+    if (!sprint?.id) continue;
+    try {
+      await call("jira_add_issues_to_sprint", { sprint_id: String(sprint.id), issue_keys: key });
+      // (on the board at once — not only after the next sync)
+      try {
+        raw.prepare("insert or replace into jira_board_tickets (board_id, key, sprint, sprint_state) values (?, ?, ?, 'active')").run(board.id, key.toUpperCase(), sprint.name ?? "");
+      } catch {
+        // (the next sync puts it there)
+      }
+      return ` ${t("(in sprint {sprint})", { sprint: sprint.name ?? String(sprint.id) })}`;
+    } catch {
+      return ` ${t("(putting it into sprint {sprint} didn't work — please do it in Jira)", { sprint: sprint.name ?? String(sprint.id) })}`;
+    }
+  }
+  return "";
+}
+
 async function jiraOp(call: Call, op: JiraOp): Promise<string> {
   if (op.type === "jira-transition") {
     const list = transitionsOf(
@@ -109,14 +164,17 @@ async function jiraOp(call: Call, op: JiraOp): Promise<string> {
     const key = createdKey(created);
     if (!key) throw new Error(t("Jira created the ticket but didn't return a key: {answer}", { answer: JSON.stringify(created).slice(0, 200) }));
     let assigned = "";
-    if (op.assignee) {
+    // Nobody named: you, when Settings → Jira says so.
+    const assignee = op.assignee || (newTicketPrefs().assignMe ? await myJiraLogin() : null);
+    if (assignee) {
       try {
-        await call("jira_update_issue", { issue_key: key, fields: JSON.stringify({ assignee: op.assignee }) });
-        assigned = ` ${t("(assigned: {assignee})", { assignee: op.assignee })}`;
+        await call("jira_update_issue", { issue_key: key, fields: JSON.stringify({ assignee }) });
+        assigned = ` ${t("(assigned: {assignee})", { assignee })}`;
       } catch {
-        assigned = ` ${t("(assigning {assignee} didn't work — please set it in Jira)", { assignee: op.assignee })}`;
+        assigned = ` ${t("(assigning {assignee} didn't work — please set it in Jira)", { assignee })}`;
       }
     }
+    const sprinted = newTicketPrefs().sprint ? await intoActiveSprint(call, key, project, linkTo) : "";
     let linked = "";
     if (linkTo)
       try {
@@ -134,7 +192,7 @@ async function jiraOp(call: Call, op: JiraOp): Promise<string> {
         .limit(1)
         .get()?.key;
     const url = sibling ? getJiraTicket(sibling)?.url?.replace(/\/browse\/.*$/, `/browse/${key}`) : undefined;
-    return `${t("Ticket {key} created", { key })}${assigned}${labels.length ? ` ${t("(labels: {labels})", { labels: labels.join(", ") })}` : ""}${linked}${url ? `: ${url}` : ""}`;
+    return `${t("Ticket {key} created", { key })}${assigned}${labels.length ? ` ${t("(labels: {labels})", { labels: labels.join(", ") })}` : ""}${sprinted}${linked}${url ? `: ${url}` : ""}`;
   }
   await call("jira_add_comment", { issue_key: op.ticket, body: op.body });
   return t("Comment posted on {ticket}", { ticket: op.ticket });

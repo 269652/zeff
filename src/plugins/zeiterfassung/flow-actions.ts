@@ -549,8 +549,8 @@ export const TIME_FLOW_ACTIONS: FlowAction[] = [
     group: "time",
     label: "Take over or dismiss an agent's suggested entry",
     summary:
-      "An agent's suggested booking (input id): accept: true takes it over with the hours and description you settled on (a real entry, its evidence as context), else it is dismissed and not suggested again. Output { ok, message }; a refusal is an error.",
-    input: [f("id", "number", { required: true }), f("accept", "boolean"), f("hours", "text"), f("description", "text")],
+      "An agent's suggested booking (input id): accept: true takes it over with the hours and description you settled on (a real entry, its evidence as context), else it is dismissed and not suggested again. ids (comma separated, without accept): all of them dismissed at once. Output { ok, message }; a refusal is an error.",
+    input: [f("id", "number"), f("ids", "text"), f("accept", "boolean"), f("hours", "text"), f("description", "text")],
     output: "{ ok, message, error }",
     writes: true,
     needs: ["api"],
@@ -558,6 +558,13 @@ export const TIME_FLOW_ACTIONS: FlowAction[] = [
       const { errorMessage } = await import("@/lib/errors");
       const { t } = await import("@/lib/i18n/server");
       try {
+        const many = text(i.ids).split(",").map((x) => Number(x.trim())).filter((x) => Number.isInteger(x) && x > 0);
+        if (many.length && !i.accept) {
+          const { skipSuggestion } = await import("@/lib/work/suggestions");
+          for (const id of many) skipSuggestion(id);
+          return { ok: true, message: t("{n} suggestions dismissed.", { n: many.length }) };
+        }
+        if (!(Number(i.id) > 0)) throw new Error(t("No suggestion given."));
         if (!i.accept) {
           (await import("@/lib/work/suggestions")).skipSuggestion(Number(i.id));
           return { ok: true, message: t("Suggestion dismissed.") };

@@ -140,6 +140,7 @@
 
   {{#if data.w.suggestions.items}}
   <section card=true title="{{ data.w.suggestions.head }}" aside="{{ data.w.suggestions.count }}" sub="Reported by agents, not booked yet — check the hours and the line, then accept.">
+    <row justify=end><button run="zeiterfassung.suggestion" with="ids={{ data.w.suggestions.ids }}" confirm="{{ data.w.suggestions.dismissAll }}" emit="time-changed" done="Suggestions dismissed." label="Dismiss all" variant=plain/></row>
     <section framed=true>
     {{#each data.w.suggestions.items}}
     <let name="ev" value="state | get(evKey)"/>
@@ -176,22 +177,43 @@
   {{/if}}
 
   {{#if data.w.done}}
-  <section card=true title="Done today">
-    <small><muted>Todos ticked off today and time tracked on todos today, by ticket — adjust the hours and the words, then add them as entries.</muted></small>
+  <section card=true title="Done today" aside="{{ data.w.doneSum }}" sub="Todos ticked off today and time tracked on todos today, by ticket — adjust the hours and the words, then add them as entries. A ticket's bookings one by one: Show all.">
+    <section framed=true>
     {{#each data.w.done}}
-    <box>
-      <row gap=2 wrap=true align=baseline><mono>{{ ticket }}</mono><text>{{ summary }}</text>{{#if job}}<small><muted>{{ job }}</muted></small>{{#else}}<text tone=warn>{{ noJobText }}</text>{{/if}}</row>
-      <text>{{ description }}</text>
-      <small><muted>{{ todos }}</muted></small>
-      {{#if time}}<small><muted>{{ time }}</muted></small>{{/if}}
-      <row gap=2 align=center justify=end>
-        <b>{{ hoursText }} h</b>
-        {{#if job}}<button run="zeiterfassung.done-today" with="ticket={{ ticket }}, todoIds={{ todoIds | tojson }}, hours={{ hours }}, description={{ description }}" emit="time-changed" done="Booked." label="Add" variant=primary/>{{/if}}
-        <button run="zeiterfassung.done-today" with="ticket={{ ticket }}, todoIds={{ todoIds | tojson }}, skip=true" emit="time-changed" done="Skipped." label="Skip" variant=plain/>
+    <col gap=1>
+      <row gap=3 wrap=false align=center justify=between>
+        <row gap=2 wrap=true align=baseline><mono>{{ ticket }}</mono><truncate tip="{{ summary }}">{{ summary }}</truncate>{{#if job}}<small tone=muted>{{ job }}</small>{{#else}}<small tone=warn>{{ noJobText }}</small>{{/if}}</row>
+        <row gap=1 wrap=false align=center>
+          <button action="state" state="doneview" value="{{ ticket }}" label="{{ todoCount }} · {{ lineCount }} ▸" tip="Show all" variant=quiet/>
+          <b>{{ hoursText }} h</b>
+          {{#if job}}<button run="zeiterfassung.done-today" with="ticket={{ ticket }}, todoIds={{ todoIds | tojson }}, hours={{ hours }}, description={{ description }}" emit="time-changed" done="Booked." label="Add" variant=primary/>{{/if}}
+          <button run="zeiterfassung.done-today" with="ticket={{ ticket }}, todoIds={{ todoIds | tojson }}, skip=true" emit="time-changed" done="Skipped." label="Skip" variant=plain/>
+        </row>
       </row>
-    </box>
+      {{#if description}}<truncate tip="{{ description }}"><small tone=muted>{{ description }}</small></truncate>{{/if}}
+    </col>
     {{/each}}
+    </section>
   </section>
+  <dialog bind="doneview" side=right title="Done today">
+    {{#each data.w.done | where('ticket', state.doneview)}}
+    <col gap=3>
+      <row gap=2 wrap=true align=baseline><mono>{{ ticket }}</mono><b>{{ summary }}</b></row>
+      <row gap=2 wrap=true align=baseline>{{#if job}}<small tone=muted>{{ job }}</small>{{#else}}<small tone=warn>{{ noJobText }}</small>{{/if}}<small tone=muted>{{ todoCount }} · {{ lineCount }} · {{ hoursText }} h</small></row>
+      {{#if description}}<text>{{ description }}</text>{{/if}}
+      <timeline source="this.timeline" date="{{ when }} · {{ minutes }}" empty="No bookings.">
+        <row gap=2 wrap=true align=baseline><mono>{{ todo }}</mono><text>{{ text }}</text></row>
+        <small tone=muted>{{ kind }}{{#if who}} · {{ who }}{{/if}}</small>
+        {{#if note}}<small tone=muted>{{ note }}</small>{{/if}}
+      </timeline>
+      <row gap=2 justify=end align=center>
+        <b>{{ hoursText }} h</b>
+        {{#if job}}<button run="zeiterfassung.done-today" with="ticket={{ ticket }}, todoIds={{ todoIds | tojson }}, hours={{ hours }}, description={{ description }}" emit="time-changed" then="doneview=" done="Booked." label="Add" variant=primary/>{{/if}}
+        <button run="zeiterfassung.done-today" with="ticket={{ ticket }}, todoIds={{ todoIds | tojson }}, skip=true" emit="time-changed" then="doneview=" done="Skipped." label="Skip" variant=plain/>
+      </row>
+    </col>
+    {{/each}}
+  </dialog>
   {{/if}}
 
   <dialog bind="pauseday" reset="pz_" title="Pause">
