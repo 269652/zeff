@@ -854,7 +854,7 @@ export async function dispatchStage(rowId: number, deps?: JobDeps, opts: { extra
 }
 
 /** A worker's last steps from its log (its tail only: what it read, ran, called, said briefly) — newest last. */
-async function recentActivity(runId: number, n = 20): Promise<import("./worker-activity").ActivityStep[]> {
+export async function recentActivity(runId: number, n = 20): Promise<import("./worker-activity").ActivityStep[]> {
   try {
     const { logPath } = await import("@/lib/work/log");
     const file = logPath(runId);
@@ -1192,7 +1192,7 @@ export async function settleJobs(deps?: JobDeps): Promise<number> {
         try {
           const p = await d.propose?.(runId!);
           if (p) {
-            setCell(r.id, JOB.delivery, `T-${p.todoId}`);
+            await setDelivery(r.id, p.todoId);
             jobLog(r.id, `delivery proposed: T-${p.todoId} — ${p.text}`);
           }
         } catch (e) {
@@ -1314,7 +1314,7 @@ async function toHumanReview(rowId: number, d: JobDeps, note?: string): Promise<
   try {
     const p = await d.propose?.(implId);
     if (p) {
-      setCell(rowId, JOB.delivery, `T-${p.todoId}`);
+      await setDelivery(rowId, p.todoId);
       jobLog(rowId, `delivery proposed: T-${p.todoId} — ${p.text}`);
     }
     // (what the implementer left uncommitted isn't delivered: said on the card, not found out at the push)
@@ -1469,13 +1469,35 @@ async function findingsToImplementer(rowId: number, deps?: JobDeps): Promise<boo
 }
 
 /** The delivery proposed for a job in review once more (a job checked before it was proposed, or the todo gone): its todo is named in the row. */
+/**
+ * The job's delivery is this todo now. The one it had, still open, hands over what isn't a step of the branch — the report for the ticket
+ * (QA's screenshots, your comment) — and, left with nothing else, is closed: one delivery box, nothing lost.
+ */
+export async function setDelivery(rowId: number, todoId: number): Promise<void> {
+  const held = Number(/^T-(\d+)$/.exec(String(getPage(rowId)?.props[JOB.delivery] ?? ""))?.[1]) || null;
+  setCell(rowId, JOB.delivery, `T-${todoId}`);
+  if (!held || held === todoId) return;
+  const store = await import("@/lib/todos/store");
+  const was = store.getTodo(held);
+  const now = store.getTodo(todoId);
+  if (!was || was.status !== "open" || !now) return;
+  const moving = was.ops.filter((o) => o.type === "jira-report");
+  if (!moving.length) return;
+  store.setTodoOps(now.id, [...now.ops.filter((o) => o.type !== "jira-report"), ...moving], undefined, true);
+  const rest = was.ops.filter((o) => o.type !== "jira-report");
+  if (rest.length) store.setTodoOps(was.id, rest, undefined, true);
+  else store.setTodoStatus(was.id, "dismissed", `Bericht für das Ticket in T-${now.id} übernommen (die Lieferung).`);
+  jobLog(rowId, `report for the ticket moved from T-${was.id} to the delivery T-${now.id}`);
+}
+
 export async function proposeJobDelivery(rowId: number, deps?: JobDeps): Promise<{ todoId: number; text: string } | null> {
   const d = deps ?? (await realDeps());
-  const runId = runOf(getPage(rowId)?.props[JOB.run]);
+  // (the implementer's run — not a checker's, which only looked at its branch)
+  const runId = runOf(getPage(rowId)?.props[JOB.implRun]) ?? runOf(getPage(rowId)?.props[JOB.run]);
   if (!runId) throw new Error("This job has no worker yet.");
   const p = (await d.propose?.(runId)) ?? null;
   if (p) {
-    setCell(rowId, JOB.delivery, `T-${p.todoId}`);
+    await setDelivery(rowId, p.todoId);
     jobLog(rowId, `delivery proposed: T-${p.todoId} — ${p.text}`);
   }
   return p;

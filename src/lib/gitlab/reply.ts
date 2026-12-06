@@ -3,6 +3,16 @@ import { driverOf } from "@/lib/connectors/store";
 import { t } from "@/lib/i18n/server";
 import { getGitlabSettings } from "./store";
 
+/** The driver's answer: its JSON — or, when it answered with words ("Error: GitLab …"), those words as the error, not a parse failure. */
+function answerOf(out: unknown): unknown {
+  if (typeof out !== "string") return out;
+  try {
+    return JSON.parse(out);
+  } catch {
+    throw new Error(out.replace(/^Error:\s*/, "").trim().slice(0, 500) || "GitLab gave no answer.");
+  }
+}
+
 /**
  * Reply in the thread of a merge request comment (noteUrl: …/-/merge_requests/<n>#note_<id>) —
  * through GitLab's API from a GitLab tab in the automation Chrome, else through the page itself
@@ -16,7 +26,7 @@ export async function postGitlabReply(noteUrl: string, body: string, opts: { dry
     async (call) => resultToPayload(await call("gitlab_reply", { baseUrl: base, noteUrl, body, dryRun: !!opts.dryRun })),
     180000,
   );
-  const r = (typeof out === "string" ? JSON.parse(out) : out) as { via?: "api" | "page"; url?: string; apiFailed?: string };
+  const r = answerOf(out) as { via?: "api" | "page"; url?: string; apiFailed?: string };
   if (!r?.via) throw new Error(typeof out === "string" ? out.slice(0, 300) : t("GitLab gave no answer."));
   return { via: r.via, url: r.url ?? noteUrl, apiFailed: r.apiFailed };
 }
@@ -30,7 +40,7 @@ export async function commentOnMr(project: string, iid: number, body: string, op
     async (call) => resultToPayload(await call("gitlab_comment", { baseUrl: base, project, iid, body, dryRun: !!opts.dryRun })),
     120000,
   );
-  const r = (typeof out === "string" ? JSON.parse(out) : out) as { url?: string };
+  const r = answerOf(out) as { url?: string };
   if (!r?.url) throw new Error(typeof out === "string" ? out.slice(0, 300) : t("GitLab gave no answer."));
   return { url: r.url };
 }
@@ -48,7 +58,7 @@ export async function resolveGitlabThread(noteUrl: string, resolved: boolean, op
     async (call) => resultToPayload(await call("gitlab_resolve", { baseUrl: base, noteUrl, resolved, dryRun: !!opts.dryRun })),
     120000,
   );
-  const r = (typeof out === "string" ? JSON.parse(out) : out) as { resolvable?: boolean; resolved?: boolean };
+  const r = answerOf(out) as { resolvable?: boolean; resolved?: boolean };
   if (typeof r?.resolvable !== "boolean") throw new Error(typeof out === "string" ? out.slice(0, 300) : t("GitLab gave no answer."));
   return { resolvable: r.resolvable, resolved: r.resolved };
 }
@@ -72,7 +82,7 @@ export async function openGitlabMr(
       async (call) => resultToPayload(await call("gitlab_open_mr", { baseUrl: base, ...v, dryRun: !!opts.dryRun })),
       180000,
     );
-    r = (typeof out === "string" ? JSON.parse(out) : out) as Opened;
+    r = answerOf(out) as Opened;
     if (!r?.url && !r?.dryRun) throw new Error(typeof out === "string" ? out.slice(0, 300) : t("GitLab gave no answer."));
   }
   const iid = r.iid ?? Number(/merge_requests\/(\d+)/.exec(r.url ?? "")?.[1]);
@@ -93,7 +103,7 @@ export async function mergeGitlabMr(project: string, iid: number, opts: { dryRun
     async (call) => resultToPayload(await call("gitlab_merge_mr", { baseUrl: base, project, iid, dryRun: !!opts.dryRun })),
     120000,
   );
-  const r = (typeof out === "string" ? JSON.parse(out) : out) as { url?: string; state?: string; already?: boolean };
+  const r = answerOf(out) as { url?: string; state?: string; already?: boolean };
   if (!r?.url) throw new Error(typeof out === "string" ? out.slice(0, 300) : t("GitLab gave no answer."));
   return { url: r.url, state: r.state, already: r.already };
 }

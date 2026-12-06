@@ -35,18 +35,41 @@ test("chat: a question changes nothing; an instruction without checks comes stra
     const id = j.addJob(dbId, { title: "Element", instruction: "Baue es." });
     j.moveJob(id, "Zur Prüfung");
 
-    await c.sendJobChat(id, { text: "Wie pflegt der Redakteur das?", mode: "ask" }, deps);
-    assert.equal(j.stateOf(id), "Zur Prüfung");
+    // A question: answered quickly from what is known (no worker) — in the chat at once, the answer a moment later.
+    let asked = "";
+    c.useChatAi(async (prompt) => {
+      asked = prompt;
+      return { answer: "Im Backend unter **Inhalte**.", needsCode: true };
+    });
+    await c.sendJobChat(id, { text: "Wo pflegt man das?", mode: "ask" }, deps);
+    assert.equal(told.length, 0, "no worker for a quick answer");
+    await c.quickAnswersDone();
     let chat = await c.jobChat(id, deps);
+    assert.deepEqual([chat[0].status, chat[0].answer, chat[0].quick, chat[0].needsCode], ["done", "Im Backend unter **Inhalte**.", true, true]);
+    assert.match(asked, /Job „Element“[\s\S]*Baue es\.[\s\S]*## Die Frage\nWo pflegt man das\?/);
+    c.useChatAi(async () => {
+      throw new Error("offline");
+    });
+    await c.sendJobChat(id, { text: "Und das?", mode: "ask" }, deps);
+    await c.quickAnswersDone();
+    chat = await c.jobChat(id, deps);
+    assert.equal(chat[1].status, "failed");
+    assert.match(chat[1].answer!, /offline/);
+    c.useChatAi(undefined);
+
+    // Asked "in the code": a worker reads it.
+    await c.sendJobChat(id, { text: "Wie pflegt der Redakteur das?", mode: "ask", deep: true }, deps);
+    assert.equal(j.stateOf(id), "Zur Prüfung");
+    chat = (await c.jobChat(id, deps)).slice(2);
     assert.equal(chat[0].status, "working");
     Object.assign(runs.get(chat[0].run!)!, { status: "done", summary: "Im Backend." });
-    chat = await c.jobChat(id, deps);
+    chat = (await c.jobChat(id, deps)).slice(2);
     assert.equal(chat[0].answer, "Im Backend.");
 
     await c.sendJobChat(id, { text: "Überschrift fett", mode: "work", skip: true }, deps);
     assert.equal(j.stateOf(id), "In Arbeit");
     assert.match(told.at(-1)!, /nur diese[\s\S]*Überschrift fett/);
-    chat = await c.jobChat(id, deps);
+    chat = (await c.jobChat(id, deps)).slice(2);
     Object.assign(runs.get(chat[1].run!)!, { status: "done", summary: "Fett." });
     await j.settleJobs(deps);
     assert.equal(j.stateOf(id), "Zur Prüfung", "no checker");

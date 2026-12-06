@@ -1,6 +1,7 @@
 /**
  * The chat on a job (its ticket's detail view). Two kinds of message:
- *  - a question ("ask"): a worker reads the code in the implementer's folder and answers — nothing changes, the card stays;
+ *  - a question ("ask"): answered in seconds by a quick AI call that has the ticket, the job, its reports and the branch's changes
+ *    (`quick`); asked "in the code" (`deep`), a worker reads the implementer's folder and answers — nothing changes, the card stays;
  *  - an instruction ("work"): the implementer goes on with just that. `skip`: its result comes straight back to you
  *    ("Zur Prüfung"), without the team's checkers.
  * Kept per job in ws_job_chat. Server only.
@@ -11,35 +12,149 @@ import { chosenFor } from "./job-model";
 import { getPage } from "./store";
 import type { JobDeps } from "./jobs";
 
-export type ChatEntry = { id: number; at: string; mode: "ask" | "work"; text: string; skip: boolean; run: number | null; answer: string | null; status: "working" | "done" | "failed" };
+export type ChatEntry = {
+  id: number;
+  at: string;
+  mode: "ask" | "work";
+  text: string;
+  skip: boolean;
+  run: number | null;
+  answer: string | null;
+  status: "working" | "done" | "failed";
+  /** Answered by the quick AI call (not a worker in the code). */
+  quick?: boolean;
+  /** The quick answer says a look in the code would be surer. */
+  needsCode?: boolean;
+  /** What its worker does right now (its newest step) — while it works. */
+  progress?: string;
+};
 
-type Row = { id: number; row_id: number; at: string; mode: "ask" | "work"; text: string; skip: number; run_id: number | null; todo_id: number | null; answer: string | null; failed: number };
+type Row = { id: number; row_id: number; at: string; mode: "ask" | "work"; text: string; skip: number; run_id: number | null; todo_id: number | null; answer: string | null; failed: number; quick: number; needs_code: number };
 
 function db() {
   const d = getSqlite();
   d.exec("create table if not exists ws_job_chat (id integer primary key, row_id integer not null, at text not null, mode text not null, text text not null, skip integer not null default 0, run_id integer, todo_id integer, answer text, failed integer not null default 0)");
+  const cols = new Set((d.prepare("pragma table_info(ws_job_chat)").all() as { name: string }[]).map((c) => c.name));
+  if (!cols.has("quick")) d.exec("alter table ws_job_chat add column quick integer not null default 0");
+  if (!cols.has("needs_code")) d.exec("alter table ws_job_chat add column needs_code integer not null default 0");
   return d;
 }
 
 /** Whether this run does an instruction from the chat that comes straight back to you. */
 export const skipsChecks = (rowId: number, runId: number): boolean => !!db().prepare("select 1 from ws_job_chat where row_id = ? and run_id = ? and mode = 'work' and skip = 1").get(rowId, runId);
 
-export async function sendJobChat(rowId: number, v: { text: string; mode: "ask" | "work"; skip?: boolean }, deps?: JobDeps): Promise<void> {
+/** A quick answer waits at most this long — then it says so (and offers the look in the code). */
+const QUICK_MS = 3 * 60000;
+
+/** What the quick answer knows: the ticket, the job's instruction and result, the checkers' reports, the branch's changes, the chat so far. */
+async function quickContext(rowId: number): Promise<string> {
+  const jobs = await import("./jobs");
+  const row = getPage(rowId)!;
+  const ticket = await jobs.linkedTicket(rowId);
+  const p = row.props;
+  const reports = row.dbId ? jobs.gatesOf(row.dbId).map((g) => [g.name, String(p[jobs.reportProp(g.id)] ?? "").trim()] as const).filter(([, x]) => x) : [];
+  const implId = Number(/^W-(\d+)$/.exec(String(p[jobs.JOB.implRun] ?? p[jobs.JOB.run] ?? ""))?.[1]) || null;
+  const impl = implId ? (await import("@/lib/work/store")).getRun(implId) : undefined;
+  let code = "";
+  if (impl?.cwd && fs.existsSync(/*turbopackIgnore: true*/ impl.cwd)) {
+    const { git } = await import("@/lib/work/git");
+    const g = (args: string[]) => {
+      try {
+        return git(impl.cwd!, args, 20000);
+      } catch {
+        return "";
+      }
+    };
+    const base = g(["merge-base", "origin/main", "HEAD"]) || impl.baseSha || "";
+    const branch = g(["rev-parse", "--abbrev-ref", "HEAD"]);
+    const commits = base ? g(["log", "--oneline", "-20", `${base}..HEAD`]) : "";
+    const stat = base ? g(["diff", "--stat", base]) : "";
+    const diff = base ? g(["diff", "-U2", base]) : "";
+    code = [`Branch: ${branch}`, commits && `Commits:\n${commits}`, stat && `Geänderte Dateien:\n${stat}`, diff && `Diff (gekürzt):\n${diff.slice(0, 14000)}`].filter(Boolean).join("\n\n");
+  }
+  const before = (db().prepare("select text, answer from ws_job_chat where row_id = ? and mode = 'ask' and answer is not null and failed = 0 order by id desc limit 4").all(rowId) as { text: string; answer: string }[]).reverse();
+  return [
+    `## Job „${row.title}“`,
+    ...ticket.lines,
+    String(p[jobs.JOB.instruction] ?? "").trim() && `\n### Auftrag\n${String(p[jobs.JOB.instruction]).slice(0, 3000)}`,
+    String(p[jobs.JOB.result] ?? "").trim() && `\n### Stand der Umsetzung (Bericht des Agenten)\n${String(p[jobs.JOB.result]).slice(0, 4000)}`,
+    ...reports.map(([n, x]) => `\n### Bericht: ${n}\n${x.slice(0, 2500)}`),
+    String(p[jobs.JOB.howto] ?? "").trim() && `\n### So testest du\n${String(p[jobs.JOB.howto]).slice(0, 1500)}`,
+    code && `\n### Code auf dem Branch\n${code}`,
+    ...(before.length ? ["\n### Schon gefragt", ...before.map((x) => `Frage: ${x.text}\nAntwort: ${x.answer.slice(0, 1200)}`)] : []),
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+type QuickAi = (prompt: string) => Promise<{ answer?: string; needsCode?: boolean } | null | undefined>;
+let quickAi: QuickAi | undefined;
+/** The tests' stand-in for the AI of the quick answers (undefined: the real one). */
+export function useChatAi(fn: QuickAi | undefined): void {
+  quickAi = fn;
+}
+
+/** The quick answers on their way (the tests wait for them). */
+const answering = new Set<Promise<void>>();
+export const quickAnswersDone = (): Promise<unknown> => Promise.all([...answering]);
+
+const realQuickAi: QuickAi = async (prompt) => {
+  const { runAi } = await import("@/lib/ai");
+  const r = await runAi<{ answer?: string; needsCode?: boolean }>(prompt, { type: "object", required: ["answer", "needsCode"], properties: { answer: { type: "string" }, needsCode: { type: "boolean" } } }, { urgent: true, timeoutMs: QUICK_MS, maxBudgetUsd: 0.3 });
+  return r.output;
+};
+
+/** The quick answer to a question (in the background): written into its row — or why there is none. */
+async function answerQuick(rowId: number, id: number, question: string): Promise<void> {
+  try {
+    const out = await (quickAi ?? realQuickAi)(
+      [
+        "Du beantwortest eine Frage des Nutzers zu einem Ticket, an dem ein KI-Agent gearbeitet hat — aus dem Kontext unten (Ticket, Auftrag, Berichte, die Änderungen auf dem Branch).",
+        "Antworte auf Deutsch, kurz und konkret, in Markdown (Dateipfade, Beispiele, wo es hilft). Erfinde nichts: Was der Kontext nicht hergibt, sagst du so.",
+        "needsCode: true, wenn eine sichere Antwort einen Blick in den Code über den gezeigten Diff hinaus braucht (dann sag in der Antwort, was du nachsehen würdest).",
+        "",
+        await quickContext(rowId),
+        "",
+        "## Die Frage",
+        question,
+      ].join("\n"),
+    );
+    const answer = String(out?.answer ?? "").trim();
+    if (!answer) throw new Error("The AI gave no answer.");
+    db().prepare("update ws_job_chat set answer = ?, needs_code = ?, failed = 0 where id = ?").run(answer, out?.needsCode ? 1 : 0, id);
+  } catch (e) {
+    db().prepare("update ws_job_chat set answer = ?, failed = 1, needs_code = 1 where id = ?").run(`No quick answer: ${e instanceof Error ? e.message : String(e)}`.slice(0, 500), id);
+  }
+}
+
+export async function sendJobChat(rowId: number, v: { text: string; mode: "ask" | "work"; skip?: boolean; /** A question for a worker in the code (slower) — not the quick answer. */ deep?: boolean }, deps?: JobDeps): Promise<{ id: number } | void> {
   const text = v.text.trim();
   if (!text) throw new Error("A message is needed.");
   const jobs = await import("./jobs");
   const row = getPage(rowId);
   if (!row?.dbId) throw new Error("This isn't a job.");
+  // A question: in the chat at once, answered in seconds in the background.
+  if (v.mode === "ask" && !v.deep) {
+    const id = Number(db().prepare("insert into ws_job_chat (row_id, at, mode, text, skip, quick) values (?, ?, 'ask', ?, 0, 1)").run(rowId, new Date().toISOString(), text).lastInsertRowid);
+    const p: Promise<void> = answerQuick(rowId, id, text).finally(() => answering.delete(p));
+    answering.add(p);
+    return { id };
+  }
   const d = deps ?? (await jobs.jobDeps());
   const insert = (run: number, todo: number) =>
     db().prepare("insert into ws_job_chat (row_id, at, mode, text, skip, run_id, todo_id) values (?, ?, ?, ?, ?, ?, ?)").run(rowId, new Date().toISOString(), v.mode, text, v.mode === "work" && v.skip ? 1 : 0, run, todo);
 
   if (v.mode === "work") {
+    const shots = await import("./job-shots");
     const extra = [
       "### Anweisung des Nutzers aus dem Chat — nur diese",
       text,
       "",
       "Diese Runde ist nur für diese Anweisung — das ersetzt die Regel oben, alle offenen Todos abzuarbeiten. Setz sie um, prüf, was du geändert hast, committe es auf deinem Branch (nicht pushen — Zeff schlägt die Lieferung vor; Uncommittetes wird nicht geliefert), schreib „Ergebnis“ neu (mit „Zum Prüfen“-Links) und beende deine Runde.",
+      "",
+      // (screenshots asked for — or made to show the change: where the ticket's report takes them from; an empty folder changes nothing)
+      shots.shotsInstruction(shots.newShotsDir(rowId)).replace("### Screenshots vom Testlauf", "### Screenshots (falls du welche machst oder neu machen sollst)"),
+      "Neue Screenshots gehören in diesen Ordner — nicht nur in test-results o. ä.: Nur von hier nimmt Zeff sie für den Bericht ans Ticket (die neuesten ersetzen die alten). Mach dort einen vollständigen Satz, nicht nur die geänderten.",
     ].join("\n");
     const r = await jobs.dispatchJob(rowId, d, { chat: true, extra });
     insert(r.run, r.todo);
@@ -77,6 +192,16 @@ export async function jobChat(rowId: number, deps?: JobDeps): Promise<ChatEntry[
   for (const r of rows.reverse()) {
     const run = r.run_id ? d.run(r.run_id) : undefined;
     const live = run?.status === "running" || run?.status === "queued";
+    if (r.quick) {
+      // (a quick answer still out after its time — the server restarted, say: said so)
+      if (r.answer === null && !r.failed && Date.now() - Date.parse(r.at) > QUICK_MS + 30000) {
+        r.answer = "No quick answer came — ask again, or let a worker look in the code.";
+        r.failed = 1;
+        db().prepare("update ws_job_chat set answer = ?, failed = 1, needs_code = 1 where id = ?").run(r.answer, r.id);
+      }
+      out.push({ id: r.id, at: r.at, mode: "ask", text: r.text, skip: false, run: null, answer: r.answer, status: r.failed ? "failed" : r.answer !== null ? "done" : "working", quick: true, needsCode: !!r.needs_code });
+      continue;
+    }
     if (r.mode === "ask" && r.answer === null && !r.failed) {
       let answer: string | null = null;
       if (run?.status === "done") {
@@ -107,7 +232,9 @@ export async function jobChat(rowId: number, deps?: JobDeps): Promise<ChatEntry[
       }
     }
     const status = r.mode === "ask" ? (r.failed ? "failed" : r.answer !== null ? "done" : "working") : live ? "working" : run?.status === "done" ? "done" : "failed";
-    out.push({ id: r.id, at: r.at, mode: r.mode, text: r.text, skip: !!r.skip, run: r.run_id, answer: r.answer, status });
+    // (a worker at it: its newest step, for the chat to show)
+    const progress = status === "working" && r.run_id ? (await import("./worker-activity")).latestLine(await (await import("./jobs")).recentActivity(r.run_id, 8)) : "";
+    out.push({ id: r.id, at: r.at, mode: r.mode, text: r.text, skip: !!r.skip, run: r.run_id, answer: r.answer, status, ...(progress ? { progress } : {}) });
   }
   return out;
 }

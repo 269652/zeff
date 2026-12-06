@@ -58,9 +58,9 @@ export async function proposeJobDeliveryAction(rowId: number) {
 }
 
 /** A message in a job's chat: a question, or an instruction for its worker (job-chat.ts). */
-export async function sendJobChatAction(rowId: number, v: { text: string; mode: "ask" | "work"; skip?: boolean }) {
+export async function sendJobChatAction(rowId: number, v: { text: string; mode: "ask" | "work"; skip?: boolean; /** A worker looks in the code (slower) — not the quick answer. */ deep?: boolean }) {
   return run(async () => {
-    await (await import("../job-chat")).sendJobChat(Number(rowId), { text: String(v?.text ?? ""), mode: v?.mode === "work" ? "work" : "ask", skip: !!v?.skip });
+    await (await import("../job-chat")).sendJobChat(Number(rowId), { text: String(v?.text ?? ""), mode: v?.mode === "work" ? "work" : "ask", skip: !!v?.skip, deep: !!v?.deep });
     return {};
   });
 }
@@ -108,7 +108,7 @@ export async function setJobReportDraftAction(rowId: number, body: string | null
   });
 }
 
-/** Whether the remote the job's delivery pushes to answers now (GitLab, GitHub …) — `again`: asked anew, not the last minute's word. */
+/** Whether the remote the job's delivery goes out to answers now (GitLab, GitHub …: its push, merge request, merge) — `again`: asked anew, not the last minute's word. */
 export async function jobRemoteAction(rowId: number, again = false) {
   return run(async () => {
     const row = store.getPage(Number(rowId));
@@ -116,11 +116,14 @@ export async function jobRemoteAction(rowId: number, again = false) {
     const panel = (await (await import("../jobs")).jobPanels([{ id: row.id, cells: row.props }]))[row.id];
     const { getTodo } = await import("@/lib/todos/store");
     const todo = panel?.delivery?.todoId ? getTodo(panel.delivery.todoId) : undefined;
-    const push = todo?.ops.find((o): o is Extract<(typeof todo.ops)[number], { type: "git-push" }> => o.type === "git-push");
-    if (!push) return { remote: null };
+    // (the repo its steps go out from: the push's, the merge request's — or, for a merge, the repo of its GitLab project)
+    const { listRepos } = await import("@/lib/repos");
+    const repo =
+      todo?.ops.flatMap((o) => (o.type === "git-push" || o.type === "gitlab-open-mr" ? [o.repo] : o.type === "gitlab-merge" ? [listRepos().find((r) => r.gitlabProject === o.project)?.path].filter((x): x is string => !!x) : []))[0] ?? null;
+    if (!repo) return { remote: null };
     const git = await import("@/lib/work/git");
-    if (again) git.forgetRemote(push.repo);
-    return { remote: await git.remoteReachable(push.repo) };
+    if (again) git.forgetRemote(repo);
+    return { remote: await git.remoteReachable(repo) };
   });
 }
 

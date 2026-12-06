@@ -785,7 +785,9 @@ const RUNNING: Record<string, string> = { "git-push": "Pushing … (the repo's g
 function DeliverySteps({ rowId, d, jira, busy, running, held = false, onRun }: { rowId: number; d: NonNullable<JobPanelData["delivery"]>; jira?: JobPanelData["jira"]; busy: boolean; running: number | null; /** Changes not committed: no push until they are. */ held?: boolean; onRun: (at: number) => void }) {
   const t = useT();
   // (a push only when its remote answers — GitLab, GitHub, Bitbucket …: asked when the box opens, kept a minute on the server)
-  const pushes = d.ops.some((o) => o.type === "git-push");
+  // (push, open the merge request, merge: each needs the remote's host)
+  const REMOTE = ["git-push", "gitlab-open-mr", "gitlab-merge"];
+  const pushes = d.ops.some((o) => REMOTE.includes(o.type));
   const [remote, setRemote] = useState<{ ok: boolean; host: string | null; error?: string } | null>(null);
   const [asking, setAsking] = useState(false);
   const ask = useCallback(
@@ -818,7 +820,7 @@ function DeliverySteps({ rowId, d, jira, busy, running, held = false, onRun }: {
     <div className="space-y-1.5">
       {unreachable && (
         <div className="flex flex-wrap items-center gap-1.5 rounded bg-red-50 px-1.5 py-1 text-[11px] text-red-800 ring-1 ring-red-200 dark:bg-red-950/30 dark:text-red-300 dark:ring-red-900">
-          <span>⚠ {t("{host} doesn't answer — no push until it does", { host: remote?.host ?? "origin" })}</span>
+          <span>⚠ {t("{host} doesn't answer — no push, no merge request until it does", { host: remote?.host ?? "origin" })}</span>
           {remote?.error && <span className="truncate opacity-80" title={remote.error}>({remote.error})</span>}
           <button type="button" disabled={asking} aria-busy={asking || undefined} onClick={() => void ask(true)} className="ml-auto cursor-pointer rounded px-1.5 ring-1 ring-red-300 hover:bg-red-100 disabled:cursor-wait dark:ring-red-800 dark:hover:bg-red-900/40">
             {asking ? t("asking …") : `↻ ${t("Ask again")}`}
@@ -839,7 +841,8 @@ function DeliverySteps({ rowId, d, jira, busy, running, held = false, onRun }: {
               {ops.map((o) => {
                 const waitsForMerge = o.type === "jira-report" && !jira?.merged;
                 const primary = o.at === next;
-                const blocked = o.type === "git-push" && (held || unreachable || (asking && !remote) || d.ops.some((x) => x.at < o.at && x.type === "git-merge-main"));
+                const offline = REMOTE.includes(o.type) && (unreachable || (asking && !remote));
+                const blocked = offline || (o.type === "git-push" && (held || d.ops.some((x) => x.at < o.at && x.type === "git-merge-main")));
                 return (
                   <button
                     key={o.at}
@@ -847,7 +850,7 @@ function DeliverySteps({ rowId, d, jira, busy, running, held = false, onRun }: {
                     className={`btn btn-sm ${primary ? "btn-primary" : ""}`}
                     disabled={busy || blocked}
                     aria-busy={running === o.at || undefined}
-                    title={blocked && held ? t("Not everything is committed — clean up first") : blocked && unreachable ? t("{host} doesn't answer — no push until it does", { host: remote?.host ?? "origin" }) : blocked && asking ? t("Asking the remote …") : waitsForMerge ? t("Usually once the merge request is merged: {what}", { what: o.label }) : o.label}
+                    title={offline && unreachable ? t("{host} doesn't answer — not until it does", { host: remote?.host ?? "origin" }) : offline ? t("Asking the remote …") : blocked && held ? t("Not everything is committed — clean up first") : waitsForMerge ? t("Usually once the merge request is merged: {what}", { what: o.label }) : o.label}
                     onClick={() => onRun(o.at)}
                   >
                     {/* (the turning ring: the button's own while it is busy — globals.css) */}
