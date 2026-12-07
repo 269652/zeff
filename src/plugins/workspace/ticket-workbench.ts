@@ -15,7 +15,9 @@ import { getDatabase, getPage } from "./store";
 
 export type TimelineKind = "comment" | "status" | "scope" | "agent" | "review" | "code" | "mr" | "todo" | "time" | "field";
 export type TimelineItem = { id: string; at: string; kind: TimelineKind; title: string; body?: string; by?: string; url?: string; verdict?: "pass" | "changes"; /** Code changed: its files with + / −. */ files?: { path: string; delta: string }[]; /** A Jira comment: its id and ticket, and whether it is marked done (resolved) in Zeff. */ comment?: { id: string; ticket: string; resolved: boolean }; /** Its body is Markdown (shown formatted). */ markdown?: boolean };
-export type WorkStage = { name: string; state: "done" | "now" | "next"; verdict?: "pass" | "changes"; asking?: boolean };
+export type WorkStage = { name: string; state: "done" | "now" | "next"; verdict?: "pass" | "changes"; asking?: boolean; /** The Jira column the board maps it to; `jiraHere`: Jira stands there now. */ jira?: string; jiraHere?: boolean };
+/** A stage of the way with its own steps: done (folded into one badge), now (its steps shown), next. */
+export type StageGroup = WorkStage & { steps: WorkStage[] };
 export type Workbench = {
   key: string | null;
   title: string;
@@ -26,6 +28,10 @@ export type Workbench = {
   /** The agent boards it could be sent to (no job yet). */
   boards: { id: number; title: string }[];
   stages: WorkStage[];
+  /** The way as stages (Umsetzung, the stages after review, Fertig), each with its own steps — the rail. */
+  groups: StageGroup[];
+  /** The code project its work goes to (its environments: test, live …) — none: no repo known for the ticket. */
+  repo: { id: number; name: string } | null;
   description: string | null;
   criteria: string[];
   /** What the last checker found per criterion (null: not checked), who it was and the run that checked — none yet: null. */
@@ -141,6 +147,7 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
   // ---- where it stands: its agent board's columns (from Ready to Fertig), the one it is in now
   const jobs = await import("./jobs");
   let stages: WorkStage[] = [];
+  let groups: StageGroup[] = [];
   let checked: { name: string; report: string } | null = null;
   let jobInfo: Workbench["job"] = null;
   if (jobRow && jobDb) {
@@ -161,7 +168,44 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
     if (last && verdicts[last.id]) checked = { name: last.name, report: String(jobRow.props[jobs.reportProp(last.id)] ?? "") };
     const byName = Object.fromEntries((jobDb.schema.agents?.team ?? []).map((a) => [a.name, verdicts[a.id]]));
     stages = names.map((name, i) => ({ name, state: now < 0 ? "next" : i < now ? "done" : i === now ? "now" : "next", ...(byName[name] ? { verdict: byName[name] } : {}), ...(i === now && state === "Rückfrage" ? { asking: true } : {}) }));
+    // The way as stages, each with its own steps: Umsetzung (its columns, Planung … Zur Prüfung), each stage after review (its steps), Fertig.
+    const after = jobDb.schema.agents?.after ?? [];
+    const afterNames = after.map((x) => x.name);
+    const map = jobDb.schema.agents?.jira ?? {};
+    const st = await import("./after-stages");
+    const jiraStatus = st.jiraOfJob(jobRow.id)?.status?.trim().toLowerCase() ?? "";
+    const jiraOf = (...cols: string[]) => {
+      const col = cols.map((c) => map[c]).find(Boolean);
+      return col ? { jira: col, ...(jiraStatus === col.trim().toLowerCase() ? { jiraHere: true } : {}) } : {};
+    };
+    const impl = stages.filter((s) => !afterNames.includes(s.name) && s.name !== "Fertig" && s.name !== "Obsolete");
+    const inStage = afterNames.indexOf(state);
+    const finished = state === "Fertig";
+    // (group 0 the implementation, 1… the stages after review)
+    const groupState = (i: number): WorkStage["state"] => {
+      if (finished) return "done";
+      if (inStage >= 0) return i < inStage + 1 ? "done" : i === inStage + 1 ? "now" : "next";
+      return i === 0 && impl.some((s) => s.state !== "next") ? "now" : "next";
+    };
+    // (in a later stage the implementation's columns all count as done)
+    if (inStage >= 0 || finished) for (const s of impl) s.state = "done";
+    const states = st.stepStates(jobRow.id);
+    groups = [
+      { name: "Umsetzung", state: groupState(0), ...jiraOf("In Arbeit", "Planung"), ...(impl.some((s) => s.asking) ? { asking: true } : {}), steps: impl },
+      ...after.map((a, i) => ({
+        name: a.name,
+        state: groupState(i + 1),
+        ...jiraOf(a.name),
+        steps: a.steps.map((s): WorkStage => {
+          const x = states[`${a.id}.${s.id}`]?.s;
+          return { name: s.name, state: x === "done" || x === "skipped" ? "done" : x === "running" || x === "waiting" || x === "failed" ? "now" : "next" };
+        }),
+      })),
+      { name: "Fertig", state: finished ? "now" : "next", ...jiraOf("Fertig"), steps: [] },
+    ];
   }
+  const repoHit = key ? (await import("@/lib/repos")).repoForTicket(key)?.repo : null;
+  const repo = repoHit ? { id: repoHit.id, name: repoHit.name } : null;
   const boards = jobInfo ? [] : q<{ id: number }>("select id from ws_pages where kind = 'database' and archived_at is null").flatMap((x) => (getDatabase(x.id)?.schema.jobs ? [{ id: x.id, title: getDatabase(x.id)!.page.title }] : []));
 
   // ---- the timeline
@@ -287,6 +331,8 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
     job: jobInfo,
     boards,
     stages,
+    groups,
+    repo,
     description,
     criteria,
     checks,

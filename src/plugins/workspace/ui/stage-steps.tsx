@@ -4,8 +4,10 @@ import { useEffect, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import { moveJiraAsBoardAction, stageStepAction } from "../actions";
+import type { StepWhat } from "../after-stages";
 import type { JobPanel as JobPanelData } from "../jobs";
 import { WS_CHANGED } from "./ChatPanel";
+import { EnvForm } from "./repo-environments";
 
 /** The offer's button: take the ticket over, move it, or both. */
 export function jiraOfferLabel(m: NonNullable<JobPanelData["jiraMove"]>, t: (s: string, v?: Record<string, string | number>) => string): string {
@@ -34,15 +36,15 @@ export function StageSteps({ rowId, after, jiraMove }: { rowId: number; after?: 
     const id = setInterval(() => document.visibilityState === "visible" && window.dispatchEvent(new Event(WS_CHANGED)), 8000);
     return () => clearInterval(id);
   }, [working]);
-  const step = async (key: string, what: "tick" | "untick" | "retry" | "skip", optimistic: string) => {
+  const step = async (key: string, what: StepWhat, optimistic: string, v?: { assignee?: string; comment?: string; instruction?: string }) => {
     setBusy(`${key}:${what}`);
     setMine((m) => ({ ...m, [key]: optimistic }));
     try {
-      const r = await stageStepAction(rowId, key, what);
+      const r = await stageStepAction(rowId, key, what, v);
       if (!r.ok) {
         setMine((m) => ({ ...m, [key]: "" }));
         toast(r.error, { tone: "error" });
-      }
+      } else if (r.said) toast(r.said, { tone: "ok" });
     } catch (e) {
       setMine((m) => ({ ...m, [key]: "" }));
       toast(e instanceof Error ? e.message : t("That didn't reach Zeff — try again."), { tone: "error" });
@@ -68,7 +70,7 @@ export function StageSteps({ rowId, after, jiraMove }: { rowId: number; after?: 
   const icon = (s: string) => (s === "done" ? "✓" : s === "skipped" ? "⤼" : s === "failed" ? "✗" : s === "running" ? null : s === "waiting" ? "⏳" : "○");
   const tone = (s: string) =>
     s === "done" ? "text-emerald-700 dark:text-emerald-400" : s === "failed" ? "text-rose-700 dark:text-rose-400" : s === "skipped" ? "text-zinc-400 line-through" : s === "running" || s === "waiting" ? "text-violet-700 dark:text-violet-300" : "text-zinc-700 dark:text-zinc-300";
-  const kindLabel = (k: string) => (k === "reachable" ? t("check") : k === "agent" ? t("agent") : k === "jira-draft" ? t("Jira draft") : t("by you"));
+  const kindLabel = (k: string) => (k === "reachable" ? t("check") : k === "agent" ? t("agent") : k === "jira-draft" ? t("Jira draft") : k === "handoff" ? t("Jira") : k === "feedback" ? t("Jira · Teams · mail") : t("by you"));
   return (
     <div className="space-y-1.5">
       {jiraMove && !moved && (
@@ -111,8 +113,13 @@ export function StageSteps({ rowId, after, jiraMove }: { rowId: number; after?: 
                     )}
                     <span className="ml-1.5 text-xs text-zinc-400">{kindLabel(s.kind)}</span>
                     {s.note && <span className="block text-xs [overflow-wrap:anywhere] text-zinc-500">{s.note}</span>}
+                    {s.kind === "reachable" && s.setup && state !== "done" && (
+                      <EnvForm repoId={s.setup.repo} rowId={rowId} compact env={{ ...(s.setup.envId ? { id: s.setup.envId } : {}), kind: "test", label: "Test", url: s.setup.url, user: s.setup.user, hasPassword: s.setup.hasPassword }} />
+                    )}
+                    {s.kind === "handoff" && state === "waiting" && <Handoff s={s} busy={!!busy} onGo={(v) => void step(s.key, "handoff", "running", v)} />}
+                    {s.kind === "feedback" && state === "waiting" && <Feedback s={s} next={after.next} back={after.back} busy={busy} onGo={(what, v) => void step(s.key, what, what === "wait" ? "waiting" : "done", v)} />}
                   </span>
-                  {s.kind !== "manual" && (state === "failed" || state === "waiting" || state === "running" || state === "skipped") && (
+                  {s.kind !== "manual" && s.kind !== "feedback" && s.kind !== "handoff" && (state === "failed" || state === "waiting" || state === "running" || state === "skipped") && (
                     <span className="flex shrink-0 gap-1">
                       {(state === "failed" || state === "skipped" || (state === "waiting" && s.kind === "reachable")) && (
                         <button type="button" className="btn btn-sm" disabled={!!busy} aria-busy={busy === `${s.key}:retry` || undefined} onClick={() => void step(s.key, "retry", "running")}>
@@ -133,5 +140,78 @@ export function StageSteps({ rowId, after, jiraMove }: { rowId: number; after?: 
         </div>
       )}
     </div>
+  );
+}
+
+type StepView = NonNullable<JobPanelData["after"]>["steps"][number];
+
+/** The ticket to a colleague: who as suggested (yours to change — the project's people to pick from), a comment with it, then out. */
+function Handoff({ s, busy, onGo }: { s: StepView; busy: boolean; onGo: (v: { assignee: string; comment: string }) => void }) {
+  const t = useT();
+  const [who, setWho] = useState(s.assignee ?? "");
+  const [comment, setComment] = useState(s.comment ?? "");
+  const list = `handoff-${s.key}`;
+  return (
+    <span className="mt-1 flex flex-col gap-1 text-zinc-700 dark:text-zinc-300">
+      <span className="flex flex-wrap items-center gap-1.5">
+        <input className="input input-sm min-w-0 flex-1" list={list} value={who} placeholder={t("Who tests it?")} aria-label={t("Who tests it?")} onChange={(e) => setWho(e.target.value)} />
+        <datalist id={list}>
+          {(s.people ?? []).map((p) => (
+            <option key={p} value={p} />
+          ))}
+        </datalist>
+        <button type="button" className="btn btn-primary btn-sm" disabled={busy || !who.trim()} onClick={() => onGo({ assignee: who.trim(), comment })}>
+          ⇢ {t("Hand over in Jira")}
+        </button>
+      </span>
+      <textarea className="input min-h-14 text-xs" value={comment} placeholder={t("A comment with it (optional)")} aria-label={t("A comment with it (optional)")} onChange={(e) => setComment(e.target.value)} />
+    </span>
+  );
+}
+
+/**
+ * Waiting for the feedback: what came (Jira, Teams, mail) and what the AI makes of it — suggested, never done by itself: on into the next stage,
+ * or back into implementation with the wishes (yours to change). Without a suggestion yet you can decide anyway.
+ */
+function Feedback({ s, next, back, busy, onGo }: { s: StepView; next: string; back: string; busy: string | null; onGo: (what: "on" | "back" | "wait", v?: { instruction: string }) => void }) {
+  const t = useT();
+  const [wish, setWish] = useState(s.instruction ?? "");
+  const [writing, setWriting] = useState(false);
+  useEffect(() => setWish(s.instruction ?? ""), [s.instruction]);
+  const backOpen = s.suggest === "back" || writing;
+  return (
+    <span className="mt-1 flex flex-col gap-1 text-zinc-700 dark:text-zinc-300">
+      {!!s.heard?.length && (
+        <span className="flex flex-col gap-0.5 border-l-2 border-zinc-200 pl-2 text-xs dark:border-zinc-700">
+          {s.heard.map((h, i) => (
+            <span key={i} className="[overflow-wrap:anywhere]">
+              <span className="text-zinc-400">
+                {h.where} · {h.by}:
+              </span>{" "}
+              {h.text.split("\n")[0].slice(0, 160)}
+            </span>
+          ))}
+        </span>
+      )}
+      {s.suggest && (
+        <span className={`rounded px-2 py-1 text-xs font-medium ${s.suggest === "on" ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-900" : "bg-amber-50 text-amber-900 ring-1 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-200 dark:ring-amber-900"}`}>
+          {s.suggest === "on" ? t("Suggested: on to {stage}", { stage: next }) : t("Suggested: back into implementation")}
+        </span>
+      )}
+      {backOpen && <textarea className="input min-h-16 text-xs" value={wish} placeholder={t("What should be changed?")} aria-label={t("What should be changed?")} onChange={(e) => setWish(e.target.value)} />}
+      <span className="flex flex-wrap gap-1">
+        <button type="button" className={`btn btn-sm ${s.suggest === "on" ? "btn-primary" : ""}`} disabled={!!busy} onClick={() => onGo("on")}>
+          → {t("On to {stage}", { stage: next })}
+        </button>
+        <button type="button" className={`btn btn-sm ${s.suggest === "back" ? "btn-primary" : ""}`} disabled={!!busy || (backOpen && !wish.trim())} onClick={() => (backOpen ? onGo("back", { instruction: wish }) : setWriting(true))}>
+          ↺ {t("Back to {stage}", { stage: back })}
+        </button>
+        {s.suggest && (
+          <button type="button" className="btn btn-sm" disabled={!!busy} onClick={() => onGo("wait")}>
+            {t("Keep waiting")}
+          </button>
+        )}
+      </span>
+    </span>
   );
 }

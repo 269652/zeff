@@ -14,6 +14,8 @@ import type { JobPanel as JobPanelData } from "../jobs";
 import type { TimelineItem, TimelineKind, Workbench } from "../ticket-workbench";
 import { WS_CHANGED } from "./ChatPanel";
 import { JobPanel } from "./job-panel";
+import { StageSteps } from "./stage-steps";
+import { RepoEnvironments } from "./repo-environments";
 import { useLiveJobs } from "./live-jobs";
 
 /**
@@ -65,7 +67,7 @@ export function TicketWorkbench({ rowId }: { rowId: number }) {
     <section className="space-y-4" data-workbench>
       <Header wb={wb} rowId={rowId} />
       {wb.job && <ToolLights rowId={wb.job.rowId} />}
-      {wb.stages.length > 0 && <StageRail stages={wb.stages} working={panel?.worker?.busy ?? false} />}
+      {wb.groups.length > 0 && <StageRail groups={wb.groups} working={panel?.worker?.busy ?? false} />}
       <div className="grid gap-4 lg:grid-cols-12">
         <div className="min-w-0 space-y-4 lg:col-span-8">
           <NextStep wb={wb} panel={panel} rowId={rowId} onChanged={() => window.dispatchEvent(new Event(WS_CHANGED))} />
@@ -76,6 +78,11 @@ export function TicketWorkbench({ rowId }: { rowId: number }) {
             </Box>
           )}
           {wb.description && <Description text={wb.description} />}
+          {wb.repo && (
+            <Box title={`🌐 ${t("Environments of {project}", { project: wb.repo.name })}`} open={false}>
+              <RepoEnvironments repoId={wb.repo.id} />
+            </Box>
+          )}
         </div>
         {/* (as in the focus view: the narrower column beside the work, staying while you scroll) */}
         <div className="min-w-0 lg:col-span-4">
@@ -137,17 +144,38 @@ export function Header({ wb, rowId }: { wb: Workbench; rowId: number }) {
   );
 }
 
-/** Its way from Ready to done: each column of its board — done, where it is now (working, asking), what comes. */
-export function StageRail({ stages, working }: { stages: Workbench["stages"]; working: boolean }) {
+/**
+ * Its way as stages, each with its own steps: Umsetzung (Planung … Zur Prüfung), Testing, Abnahme …, Fertig. A stage done is one green badge,
+ * the one it is in shows its steps below it, the ones to come their names — each with the Jira column it belongs to.
+ */
+export function StageRail({ groups, working }: { groups: Workbench["groups"]; working: boolean }) {
+  const t = useT();
+  const now = groups.find((g) => g.state === "now");
+  return (
+    <div className="space-y-1.5">
+      <Rail stages={groups} working={working && now?.name === "Umsetzung"} big />
+      {now && now.steps.length > 0 && (
+        <div className="flex items-start gap-2 rounded-lg bg-violet-50/60 px-2 py-1.5 ring-1 ring-violet-200 dark:bg-violet-950/20 dark:ring-violet-900">
+          <span className="mt-1 shrink-0 text-[11px] font-semibold tracking-wide text-violet-700 uppercase dark:text-violet-300">{now.name}</span>
+          <Rail stages={now.steps} working={working} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One line of stages or steps: done, now (working, asking), next. */
+function Rail({ stages, working, big = false }: { stages: Workbench["stages"]; working: boolean; big?: boolean }) {
   const t = useT();
   return (
-    <ol className="flex items-center gap-0 overflow-x-auto pb-1" aria-label={t("Stages")}>
+    <ol className={`flex items-start gap-0 overflow-x-auto pb-1 ${big ? "" : "text-[11px]"}`} aria-label={t("Stages")}>
       {stages.map((s, i) => (
-        <li key={s.name} className="flex shrink-0 items-center">
-          {i > 0 && <span aria-hidden className={`h-0.5 w-4 sm:w-6 ${s.state === "next" ? "bg-zinc-200 dark:bg-zinc-800" : "bg-emerald-400 dark:bg-emerald-600"}`} />}
+        <li key={s.name} className="flex shrink-0 items-start">
+          {i > 0 && <span aria-hidden className={`mt-3 h-0.5 w-4 sm:w-6 ${s.state === "next" ? "bg-zinc-200 dark:bg-zinc-800" : "bg-emerald-400 dark:bg-emerald-600"}`} />}
+          <span className="flex flex-col items-center gap-0.5">
           <span
             aria-current={s.state === "now" ? "step" : undefined}
-            className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap ring-1 ${
+            className={`flex items-center gap-1 rounded-full whitespace-nowrap ring-1 ${big ? "px-3 py-1 text-sm font-semibold" : "px-2 py-0.5 text-[11px] font-medium"} ${
               s.state === "now"
                 ? s.asking
                   ? "bg-amber-100 text-amber-900 ring-amber-400 dark:bg-amber-950 dark:text-amber-200"
@@ -162,6 +190,12 @@ export function StageRail({ stages, working }: { stages: Workbench["stages"]; wo
             {s.state === "now" && s.asking && <span aria-hidden>❓</span>}
             {s.name}
             {s.verdict === "changes" && s.state !== "now" && <span className="text-rose-600" title={t("changes needed")}>✗</span>}
+          </span>
+          {s.jira && (
+            <span className={`max-w-28 truncate text-[10px] leading-tight ${s.jiraHere ? "font-semibold text-sky-700 dark:text-sky-300" : "text-zinc-400"}`} title={s.jiraHere ? t("Jira is here: {status}", { status: s.jira }) : t("Jira column: {status}", { status: s.jira })}>
+              Jira · {s.jira}
+            </span>
+          )}
           </span>
         </li>
       ))}
@@ -257,7 +291,18 @@ export function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel
             )}
           </div>
         )}
-        {wb.job && panel && <JobPanel rowId={wb.job.rowId} panel={panel} todosShown />}
+        {wb.job && panel && (panel.after ? (
+          <>
+            {/* (a stage after review: its own steps first — the implementation's work folded away below) */}
+            <StageSteps rowId={wb.job.rowId} after={panel.after} jiraMove={panel.jiraMove} />
+            {/* (open while a Jira draft waits for you: its post button is in the delivery box) */}
+            <Box key={panel.after.steps.some((s) => s.kind === "jira-draft" && s.s === "waiting") ? "draft" : "folded"} title={panel.after.steps.some((s) => s.kind === "jira-draft" && s.s === "waiting") ? t("Implementation · the Jira draft waits for you") : t("Implementation")} open={panel.after.steps.some((s) => s.kind === "jira-draft" && s.s === "waiting")}>
+              <JobPanel rowId={wb.job.rowId} panel={panel} todosShown noStage />
+            </Box>
+          </>
+        ) : (
+          <JobPanel rowId={wb.job.rowId} panel={panel} todosShown />
+        ))}
         {wb.job && (state === "Zur Prüfung" || (!!state && wb.job.after.includes(state))) && (
           <div className="flex flex-wrap gap-1.5 border-t border-violet-200 pt-2 dark:border-violet-900">
             {/* (a board with stages after review: on into the next one by hand — Zeff takes it there itself once merged / every step done) */}

@@ -165,9 +165,9 @@ export function TicketFocus({ rowId, back }: { rowId: number; back: string }) {
   return (
     <div className="mx-auto w-full max-w-7xl px-4 pb-16 sm:px-6" data-ticket-focus>
       <TopBar wb={wb} rowId={rowId} back={back} />
-      {wb.stages.length > 0 && (
+      {wb.groups.length > 0 && (
         <div className="mt-4">
-          <StageRail stages={wb.stages} working={panel?.worker?.busy ?? false} />
+          <StageRail groups={wb.groups} working={panel?.worker?.busy ?? false} />
         </div>
       )}
       <div className="mt-6 grid gap-6 lg:grid-cols-12">

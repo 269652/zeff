@@ -77,6 +77,8 @@ const STEP_PRESETS = (): { id: string; kind: StageStep["kind"]; label: string; i
   { id: "verify", kind: "agent", label: t("Agent: check on the test system"), icon: "🔎", instruction: VERIFY },
   { id: "agent", kind: "agent", label: t("Agent step"), icon: "🤖" },
   { id: "jira", kind: "jira-draft", label: t("Test guide for Jira (draft)"), icon: "📝", instruction: DRAFT },
+  { id: "handoff", kind: "handoff", label: t("Hand to a colleague (Jira)"), icon: "👥" },
+  { id: "feedback", kind: "feedback", label: t("Wait for the feedback (Jira, Teams, mail)"), icon: "💬" },
   { id: "tested", kind: "manual", label: t("Tested"), icon: "☑" },
   { id: "accepted", kind: "manual", label: t("Accepted"), icon: "☑" },
   { id: "manual", kind: "manual", label: t("Tick by hand"), icon: "☑" },
@@ -93,9 +95,11 @@ function defaultAfter(): AfterStage[] {
       id: "testing",
       name: "Testing",
       steps: [
-        { id: "reachable", kind: "reachable", name: "Auf Test erreichbar" },
+        { id: "reachable", kind: "reachable", name: "Auf Test deployt" },
+        { id: "verify", kind: "agent", name: "Auf Test prüfen", instruction: VERIFY },
         { id: "guide", kind: "jira-draft", name: "Testanleitung in Jira", instruction: DRAFT },
-        { id: "tested", kind: "manual", name: "Getestet" },
+        { id: "handoff", kind: "handoff", name: "An Kollegen weitergeben" },
+        { id: "feedback", kind: "feedback", name: "Auf Rückmeldung warten" },
       ],
     },
     { id: "abnahme", name: "Abnahme", steps: [{ id: "accepted", kind: "manual", name: "Abgenommen" }] },
@@ -210,7 +214,7 @@ dbFormsPoint.contribute("workspace", [
           key: x.id,
           slot: st.id,
           preset: `${st.id}~${presets.find((p) => p.kind === x.kind && (p.id === x.id || p.kind !== "manual"))?.id ?? x.kind}`,
-          values: { title: x.name, instruction: x.instruction ?? "", url: x.url ?? "", expect: x.expect ?? "", provider: x.provider ?? "" },
+          values: { title: x.name, instruction: x.instruction ?? "", url: x.url ?? "", expect: x.expect ?? "", provider: x.provider ?? "", assignee: x.assignee ?? "", comment: x.comment ?? "" },
         })),
       );
       return {
@@ -233,6 +237,8 @@ dbFormsPoint.contribute("workspace", [
                 { name: "url", label: t("URL (reachability check; empty: the repo's test system)"), type: "text", placeholder: "https://test.example.org/{ticket}" },
                 { name: "expect", label: t("The page must show (reachability check, optional)"), type: "text", placeholder: "{branch}" },
                 { name: "provider", label: t("AI (agent steps)"), type: "select", options: AI() },
+                { name: "assignee", label: t("Suggested colleague (hand over — a Jira name)"), type: "text" },
+                { name: "comment", label: t("Comment with the hand-over (optional)"), type: "textarea" },
               ],
             },
           },
@@ -275,7 +281,7 @@ dbFormsPoint.contribute("workspace", [
             used.add(sid);
             const v = (k: string) => (it.values[k] ?? "").trim();
             const provider = v("provider");
-            return { id: sid, kind, name: sname, ...(v("instruction") && kind !== "manual" && kind !== "reachable" ? { instruction: v("instruction") } : {}), ...(v("url") && kind === "reachable" ? { url: v("url") } : {}), ...(v("expect") && kind === "reachable" ? { expect: v("expect") } : {}), ...(provider === "copilot" || provider === "claude" || provider === "codex" ? { provider } : {}) };
+            return { id: sid, kind, name: sname, ...(v("instruction") && kind !== "manual" && kind !== "reachable" ? { instruction: v("instruction") } : {}), ...(v("url") && kind === "reachable" ? { url: v("url") } : {}), ...(v("expect") && kind === "reachable" ? { expect: v("expect") } : {}), ...(provider === "copilot" || provider === "claude" || provider === "codex" ? { provider } : {}), ...(v("assignee") && kind === "handoff" ? { assignee: v("assignee") } : {}), ...(v("comment") && kind === "handoff" ? { comment: v("comment") } : {}) };
           });
         return { id, name, steps };
       });
@@ -296,23 +302,35 @@ dbFormsPoint.contribute("workspace", [
       const statuses = jiraStatuses();
       return {
         title: t("Jira columns"),
-        intro: t("Pick for each column of this board the Jira column (status) the ticket belongs in while the job is there. Zeff never moves the ticket by itself: when the job is further than Jira, the card offers “Move in Jira to …”. A column without one: nothing offered."),
+        intro: t("Pick for each column of this board the Jira column (status) the ticket belongs in while the job is there. When the job is further than Jira, the card offers “Move in Jira to …” — or, switched on below, Zeff moves it by itself as the job changes column (only forward). A column without one: nothing happens in Jira."),
         submit: t("Save"),
-        fields: columns.map((c) => ({
-          name: `c:${c}`,
-          label: c,
-          type: "select" as const,
-          value: map[c] ?? "",
-          options: [{ value: "", label: t("— none —") }, ...[...new Set([...statuses, ...(map[c] ? [map[c]] : [])])].map((x) => ({ value: x, label: x }))],
-        })),
+        fields: [
+          {
+            name: "auto",
+            label: t("Jira follows the board"),
+            type: "select" as const,
+            value: d.schema.agents?.jiraAuto ? "on" : "",
+            options: [
+              { value: "", label: t("Offered on the card — you click") },
+              { value: "on", label: t("By itself when the job changes column") },
+            ],
+          },
+          ...columns.map((c) => ({
+            name: `c:${c}`,
+            label: c,
+            type: "select" as const,
+            value: map[c] ?? "",
+            options: [{ value: "", label: t("— none —") }, ...[...new Set([...statuses, ...(map[c] ? [map[c]] : [])])].map((x) => ({ value: x, label: x }))],
+          })),
+        ],
       };
     },
     send: async (dbId, values) => {
       const d = getDatabase(dbId);
       if (!d) return;
       const jira = Object.fromEntries(Object.entries(values).flatMap(([k, v]) => (k.startsWith("c:") && v.trim() ? [[k.slice(2), v.trim()]] : [])));
-      const { jira: _was, ...rest } = { parallel: 1, perDay: 20, ...(d.schema.agents ?? {}) };
-      updateSchema(dbId, { ...d.schema, agents: Object.keys(jira).length ? { ...rest, jira } : rest });
+      const { jira: _was, jiraAuto: _auto, ...rest } = { parallel: 1, perDay: 20, ...(d.schema.agents ?? {}) };
+      updateSchema(dbId, { ...d.schema, agents: { ...rest, ...(Object.keys(jira).length ? { jira } : {}), ...(values.auto === "on" ? { jiraAuto: true as const } : {}) } });
       return t("The Jira columns are set.");
     },
   },

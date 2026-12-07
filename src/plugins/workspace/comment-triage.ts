@@ -47,7 +47,10 @@ export async function restingJobs(): Promise<{ rowId: number; dbId: number; tick
       // (the column by its name: the cell holds the option's id)
       const state = stateOf(r.id) ?? "";
       // (a stage after review too — Testing, Abnahme: what the testers ask for there is a new request)
-      if (!row || !(RESTING.includes(state) || !!getDatabase(dbId)?.schema.agents?.after?.some((x) => x.name === state))) continue;
+      const stage = getDatabase(dbId)?.schema.agents?.after?.find((x) => x.name === state);
+      if (!row || !(RESTING.includes(state) || !!stage)) continue;
+      // (a stage that waits for the feedback itself reads it there — Jira, Teams, mail — and suggests on or back)
+      if (stage?.steps.some((s) => s.kind === "feedback")) continue;
       const ticket = (await linkedTicket(r.id)).key;
       if (ticket) out.push({ rowId: r.id, dbId, ticket, since: row.createdAt, title: row.title, state });
     }

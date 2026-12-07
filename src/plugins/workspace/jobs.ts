@@ -1700,6 +1700,17 @@ export function afterJobChange(rowId: number, propId: string): void {
   const db = row?.dbId ? getDatabase(row.dbId) : null;
   if (!row || !db?.schema.jobs) return;
   const state = stateOf(rowId);
+  // Jira following the board by itself (switched on for the board): the ticket moved where its column says — only forward, never back.
+  if (db.schema.agents?.jiraAuto && !override) {
+    setTimeout(() => {
+      void (async () => {
+        const st = await import("./after-stages");
+        if (stateOf(rowId) !== state) return;
+        const offer = st.jiraMoveOffer(rowId);
+        if (offer?.to) await st.moveJiraAsBoard(rowId, { auto: true });
+      })().catch((e) => jobLog(rowId, "Jira couldn't follow the board", e));
+    }, 0);
+  }
   // A card come into a stage after review: its steps start over, the first one at once.
   const after = db.schema.agents?.after?.find((x) => x.name === state);
   if (after) {

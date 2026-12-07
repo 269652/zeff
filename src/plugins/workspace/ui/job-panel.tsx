@@ -62,7 +62,7 @@ function NewRequest({ r }: { r: NonNullable<JobPanelData["requests"]>[number] })
 }
 
 /** `todosShown`: the card has its own todos chip (it has a ticket key) — this panel doesn't show them twice. */
-export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; panel: JobPanelData; todosShown?: boolean }) {
+export function JobPanel({ rowId, panel, todosShown = false, noStage = false }: { rowId: number; panel: JobPanelData; todosShown?: boolean; /** The stage's steps shown elsewhere (the workbench, above it). */ noStage?: boolean }) {
   const t = useT();
   // The delivery is open while the job waits for your check, or while it has steps to run — unless you folded it.
   const [folded, setOpen] = useState<boolean | null>(null);
@@ -185,7 +185,7 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
   const link = "inline-flex max-w-full items-center gap-1 truncate rounded bg-zinc-100 px-1.5 py-0.5 text-xs text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700";
   return (
     <div className="mt-1.5 space-y-1.5" {...stop}>
-      {(panel.after || panel.jiraMove) && <StageSteps rowId={rowId} after={panel.after} jiraMove={panel.jiraMove} />}
+      {!noStage && (panel.after || panel.jiraMove) && <StageSteps rowId={rowId} after={panel.after} jiraMove={panel.jiraMove} />}
       {panel.requests?.map((r) => <NewRequest key={r.todoId} r={r} />)}
       {panel.question && panel.question === answeredQuestion && busy && <div className="text-xs text-zinc-500">{t("Sending your answer …")}</div>}
       {panel.question && panel.question !== answeredQuestion && (

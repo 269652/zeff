@@ -194,16 +194,16 @@ test("the stages form: the stages by name, their steps dragged in from the kinds
   assert.ok(toggle, "the switch is there on a jobs board");
   await setToggle("workspace:after", dbId, true);
   assert.deepEqual(w.getDatabase(dbId)!.schema.agents?.after?.map((x) => [x.name, x.steps.map((s) => s.kind)]), [
-    ["Testing", ["reachable", "jira-draft", "manual"]],
+    ["Testing", ["reachable", "agent", "jira-draft", "handoff", "feedback"]],
     ["Abnahme", ["manual"]],
   ]);
   const form = formsFor(dbId).find((f) => f.id === "workspace:after")!;
   const items = JSON.parse(form.fields.find((f) => f.name === "steps")!.value!) as { key?: string; slot: string; preset: string; values: Record<string, string> }[];
-  // a third stage, Abnahme renamed: its step stays; the manual step of Testing taken out
-  await sendForm("workspace:after", dbId, { names: "Testing, Kundenabnahme, Live", steps: JSON.stringify(items.filter((x) => x.key !== "tested")) });
+  // a third stage, Abnahme renamed: its step stays; the agent step of Testing taken out
+  await sendForm("workspace:after", dbId, { names: "Testing, Kundenabnahme, Live", steps: JSON.stringify(items.filter((x) => x.key !== "verify")) });
   const after = w.getDatabase(dbId)!.schema.agents!.after!;
   assert.deepEqual(after.map((x) => [x.name, x.steps.map((s) => s.name)]), [
-    ["Testing", ["Auf Test erreichbar", "Testanleitung in Jira"]],
+    ["Testing", ["Auf Test deployt", "Testanleitung in Jira", "An Kollegen weitergeben", "Auf Rückmeldung warten"]],
     ["Kundenabnahme", ["Abgenommen"]],
     ["Live", []],
   ]);
@@ -211,4 +211,129 @@ test("the stages form: the stages by name, their steps dragged in from the kinds
   await assert.rejects(() => sendForm("workspace:after", dbId, { names: "Testing, Fertig", steps: "[]" }), /column/i, "a column the board has already can't be a stage");
   const names = w.getDatabase(dbId)!.schema.properties.find((p) => p.id === j.JOB.status)!.options!.map((o) => o.name);
   assert.ok(names.includes("Kundenabnahme") && names.includes("Live"));
+});
+
+test("waiting for the feedback: what came about the ticket (Teams here) read by the AI — on or back suggested, never done by itself; your click does it", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const st = await import("@/plugins/workspace/after-stages");
+  const { getSqlite } = await import("@/db");
+  const { saveTeamsMessages } = await import("@/lib/teams/store");
+  const dbId = j.createJobsDatabase(null, "Rückmeldung");
+  const d0 = w.getDatabase(dbId)!;
+  w.updateSchema(dbId, {
+    ...d0.schema,
+    properties: [...d0.schema.properties, { id: "ticketkey", name: "Key", type: "text" }],
+    agents: {
+      parallel: 1,
+      perDay: 20,
+      after: [
+        { id: "testing", name: "Testing", steps: [{ id: "give", kind: "handoff", name: "An Kollegen weitergeben", assignee: "Anna Tester" }, { id: "fb", kind: "feedback", name: "Auf Rückmeldung warten" }] },
+        { id: "abnahme", name: "Abnahme", steps: [{ id: "ok", kind: "manual", name: "Abgenommen" }] },
+      ],
+    },
+  });
+  j.ensureJobStates(dbId);
+  getSqlite().exec("create table if not exists jira_tickets (key text primary key, status text)");
+  try {
+    getSqlite().prepare("insert or replace into jira_tickets (key, status) values ('BMG-901', 'Testing')").run();
+  } catch {
+    getSqlite().prepare("insert or replace into jira_tickets (key, summary, status) values ('BMG-901', 'Tabs', 'Testing')").run();
+  }
+  const { deps } = fakeDeps();
+  j.useJobDeps(deps);
+  const said: string[] = [];
+  st.useFeedbackJudge(async (v) => {
+    const last = v.heard.at(-1)!.text;
+    said.push(last);
+    return /passt/i.test(last) ? { verdict: "on", summary: "Anna: passt.", instruction: "" } : { verdict: "back", summary: "Anna: der zweite Tab fehlt.", instruction: "Füge den zweiten Tab hinzu." };
+  }, 0);
+  const msg = (n: number, text: string) =>
+    saveTeamsMessages([{ key: `c|m${n}`, kind: "pm", mentionType: null, conversationId: "c", replyChainId: null, messageId: `m${n}`, place: null, senderName: "Anna Tester", senderId: null, sentAt: Date.now() + n * 1000, subject: null, html: text, text, link: "", isRead: false }]);
+  try {
+    const id = j.addJob(dbId, { title: "Tabs", instruction: "x" });
+    w.setCell(id, "ticketkey", "BMG-901");
+    j.setState(id, "Testing");
+    // (handing over: suggested to Anna — it waits for your click; here it is skipped, Jira isn't asked)
+    await tick(() => st.stepStates(id)["testing.give"]?.s === "waiting");
+    const view = (await j.jobPanels([{ id, cells: w.getPage(id)!.props }]))[id].after!;
+    assert.equal(view.steps[0].assignee, "Anna Tester", "the suggested colleague");
+    await st.stepAction(id, "testing.give", "skip");
+    await tick(() => st.stepStates(id)["testing.fb"]?.s === "waiting");
+    // nothing came yet: it waits
+    await j.settleJobs(deps);
+    assert.equal(st.stepStates(id)["testing.fb"]?.suggest, undefined);
+    // a Teams message about it: changes wanted — suggested, the job stays
+    msg(1, "BMG-901: der zweite Tab fehlt noch");
+    await j.settleJobs(deps);
+    await tick(() => !!st.stepStates(id)["testing.fb"]?.suggest);
+    assert.equal(st.stepStates(id)["testing.fb"]?.suggest, "back");
+    assert.equal(st.stepStates(id)["testing.fb"]?.instruction, "Füge den zweiten Tab hinzu.");
+    assert.equal(j.stateOf(id), "Testing", "only suggested");
+    // you keep waiting: then it says it fits — on suggested; your click: Abnahme
+    await st.stepAction(id, "testing.fb", "wait");
+    msg(2, "BMG-901 passt jetzt");
+    await j.settleJobs(deps);
+    await tick(() => st.stepStates(id)["testing.fb"]?.suggest === "on");
+    assert.equal(said.length, 2, "each message read once");
+    assert.equal(j.stateOf(id), "Testing");
+    await st.stepAction(id, "testing.fb", "on");
+    await tick(() => j.stateOf(id) === "Abnahme");
+    assert.equal(j.stateOf(id), "Abnahme");
+  } finally {
+    j.useJobDeps(undefined);
+    st.useFeedbackJudge(undefined);
+  }
+});
+
+test("the test system behind a login: the project's test environment with its HTTP basic auth — a 401 asks for it on the card, kept for the project it passes", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const st = await import("@/plugins/workspace/after-stages");
+  const { saveRepo } = await import("@/lib/repos");
+  const envs = await import("@/lib/repo-environments");
+  const want = `Basic ${Buffer.from("tester:geheim").toString("base64")}`;
+  const server = http.createServer((req, res) => {
+    if (req.headers.authorization !== want) {
+      res.writeHead(401, { "www-authenticate": 'Basic realm="test"' });
+      return res.end("login");
+    }
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end("<html>Tabs v2</html>");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-repo-"));
+  fs.mkdirSync(path.join(dir, ".git"));
+  const repo = saveRepo({ name: "bmg-test", path: dir, gitlabProject: null, boards: [], tickets: ["BMG-902"], instructions: "", delivery: "mr" });
+  // (its test system known, its login not yet right)
+  envs.saveEnvironment(repo.id, { kind: "test", label: "Test", url, user: "tester" }, "falsch");
+  const dbId = j.createJobsDatabase(null, "Login");
+  const d0 = w.getDatabase(dbId)!;
+  w.updateSchema(dbId, { ...d0.schema, properties: [...d0.schema.properties, { id: "ticketkey", name: "Key", type: "text" }], agents: { parallel: 1, perDay: 20, after: [{ id: "testing", name: "Testing", steps: [{ id: "up", kind: "reachable", name: "Auf Test deployt", expect: "Tabs v2" }, { id: "ok", kind: "manual", name: "Getestet" }] }] } });
+  j.ensureJobStates(dbId);
+  const { deps } = fakeDeps();
+  j.useJobDeps(deps);
+  try {
+    const id = j.addJob(dbId, { title: "Tabs", instruction: "x" });
+    w.setCell(id, "ticketkey", "BMG-902");
+    j.setState(id, "Testing");
+    await tick(() => st.stepStates(id)["testing.up"]?.s === "waiting");
+    assert.match(st.stepStates(id)["testing.up"]?.note ?? "", /401/);
+    const view = (await j.jobPanels([{ id, cells: w.getPage(id)!.props }]))[id].after!;
+    assert.deepEqual(view.steps[0].setup && { url: view.steps[0].setup.url, user: view.steps[0].setup.user, hasPassword: view.steps[0].setup.hasPassword }, { url: url.slice(0, -1), user: "tester", hasPassword: true }, "the card asks for the login — the password itself never shown");
+    // the right password entered for the project: checked again at once — it passes
+    envs.saveEnvironment(repo.id, { id: view.steps[0].setup!.envId, kind: "test", label: "Test", url, user: "tester" }, "geheim");
+    await st.recheckReachable(id);
+    await tick(() => st.stepStates(id)["testing.up"]?.s === "done");
+    assert.equal(st.stepStates(id)["testing.up"]?.s, "done");
+    assert.equal(envs.urlWithLogin(url, envs.environmentAccess(repo.id)), url.replace("http://", "http://tester:geheim@"), "what an agent opens");
+  } finally {
+    j.useJobDeps(undefined);
+    server.closeAllConnections();
+    server.close();
+  }
 });

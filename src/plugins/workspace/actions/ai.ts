@@ -380,11 +380,12 @@ export async function moveJobAction(rowId: number, column: string) {
 }
 
 /** A step of a stage after review: ticked off, taken back, started anew or skipped by you. */
-export async function stageStepAction(rowId: number, key: string, what: "tick" | "untick" | "retry" | "skip") {
+export async function stageStepAction(rowId: number, key: string, what: import("../after-stages").StepWhat, v: { assignee?: string; comment?: string; instruction?: string } = {}) {
   return run(async () => {
-    if (!["tick", "untick", "retry", "skip"].includes(what)) throw new Error("No such step action.");
-    await (await import("../after-stages")).stepAction(Number(rowId), String(key), what);
-    return {};
+    if (!["tick", "untick", "retry", "skip", "handoff", "on", "back", "wait"].includes(what)) throw new Error("No such step action.");
+    const str = (x: unknown) => (typeof x === "string" ? x.slice(0, 6000) : undefined);
+    const said = await (await import("../after-stages")).stepAction(Number(rowId), String(key), what, { assignee: str(v?.assignee), comment: str(v?.comment), instruction: str(v?.instruction) });
+    return { said: said ?? "" };
   });
 }
 
@@ -429,5 +430,41 @@ export async function bookTicketTimeAction(ticket: string, minutes: number, note
     const rec = addTicketTime({ ticket: String(ticket), minutes: Number(minutes), note: String(note ?? ""), by: t("You"), source: "hand" });
     const s = suggestTicketTime(String(ticket), [rec.id]);
     return { time: rec.ref, suggestion: s.ref, hours: s.hours };
+  });
+}
+
+/** A code project's environments (test, stage, live …) as a page may see them: whether a password is kept, never the password. */
+export async function repoEnvironmentsAction(repoId: number) {
+  return run(async () => {
+    const { listEnvironments } = await import("@/lib/repo-environments");
+    const { listRepos } = await import("@/lib/repos");
+    const repo = listRepos().find((r) => r.id === Number(repoId));
+    if (!repo) throw new Error(t("No such project."));
+    return { repo: { id: repo.id, name: repo.name }, envs: listEnvironments(repo.id) };
+  });
+}
+
+/**
+ * One environment of a code project kept (yours to enter — its address, the login in front of it). `password` empty: the one kept stays;
+ * `clearPassword`: it is removed. A stage step waiting for it is checked again at once.
+ */
+export async function saveRepoEnvironmentAction(repoId: number, env: { id?: string; kind?: string; label?: string; url: string; user?: string; backend?: string; cms?: string; notes?: string }, password = "", clearPassword = false, rowId?: number) {
+  return run(async () => {
+    const { saveEnvironment } = await import("@/lib/repo-environments");
+    const kind = ["test", "stage", "prod", "dev", "other"].includes(String(env?.kind)) ? (env.kind as import("@/lib/repo-environments").EnvKind) : "test";
+    const saved = saveEnvironment(Number(repoId), { ...env, kind, url: String(env?.url ?? "") }, clearPassword ? "" : password ? String(password) : undefined);
+    // (the card's check that asked for it: again now)
+    if (rowId) {
+      const st = await import("../after-stages");
+      await st.recheckReachable(Number(rowId)).catch(() => undefined);
+    }
+    return { env: saved };
+  });
+}
+
+export async function deleteRepoEnvironmentAction(repoId: number, envId: string) {
+  return run(async () => {
+    (await import("@/lib/repo-environments")).deleteEnvironment(Number(repoId), String(envId));
+    return {};
   });
 }
