@@ -217,6 +217,8 @@ export function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel
                 ? t("Your review: test it, deliver it")
                 : state === "Fertig"
                   ? t("Done")
+                  : state && wb.job?.after.includes(state)
+                    ? t("{stage}: its steps", { stage: state })
                   : state === "Fehlgeschlagen"
                     ? t("It failed — see why, then try again")
                     : t("{stage}: at work", { stage: state ?? "" });
@@ -256,9 +258,19 @@ export function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel
           </div>
         )}
         {wb.job && panel && <JobPanel rowId={wb.job.rowId} panel={panel} todosShown />}
-        {wb.job && state === "Zur Prüfung" && (
+        {wb.job && (state === "Zur Prüfung" || (!!state && wb.job.after.includes(state))) && (
           <div className="flex flex-wrap gap-1.5 border-t border-violet-200 pt-2 dark:border-violet-900">
-            <button type="button" className="btn btn-primary btn-sm" disabled={busy || !!doing?.done} aria-busy={doing?.key === "done" || undefined} onClick={() => void go(() => moveJobAction(wb.job!.rowId, "Fertig"), t("Done."), "done")}>
+            {/* (a board with stages after review: on into the next one by hand — Zeff takes it there itself once merged / every step done) */}
+            {(() => {
+              const at = state === "Zur Prüfung" ? -1 : wb.job!.after.indexOf(state!);
+              const next = wb.job!.after[at + 1];
+              return next ? (
+                <button type="button" className="btn btn-primary btn-sm" disabled={busy || !!doing?.done} aria-busy={doing?.key === "next" || undefined} title={state === "Zur Prüfung" ? t("Zeff moves it there by itself once its merge request is merged") : t("Zeff moves it there by itself once every step is done")} onClick={() => void go(() => moveJobAction(wb.job!.rowId, next), t("On to {stage}.", { stage: next }), "next")}>
+                  {doing?.key === "next" ? (doing.done ? <>→ {t("{stage} — updating …", { stage: next })}</> : <>{spin} {t("Moving on …")}</>) : <>→ {next}</>}
+                </button>
+              ) : null;
+            })()}
+            <button type="button" className={`btn btn-sm ${wb.job.after.length && state === "Zur Prüfung" ? "" : "btn-primary"}`} disabled={busy || !!doing?.done} aria-busy={doing?.key === "done" || undefined} onClick={() => void go(() => moveJobAction(wb.job!.rowId, "Fertig"), t("Done."), "done")}>
               {doing?.key === "done" ? (doing.done ? <>✓ {t("Done — updating …")}</> : <>{spin} {t("Marking as done …")}</>) : <>✓ {t("Mark as done")}</>}
             </button>
             <button type="button" className="btn btn-sm" disabled={busy || !!doing?.done} aria-busy={doing?.key === "again" || undefined} onClick={() => void go(() => moveJobAction(wb.job!.rowId, "Ready"), t("Back to the agents."), "again")}>

@@ -1,17 +1,44 @@
 "use client";
 
+import { useState } from "react";
 import { useT } from "@/components/I18nProvider";
+import { toast } from "@/components/Toaster";
+import { moveJiraAsBoardAction } from "../actions";
 import type { JobPanel as JobPanelData } from "../jobs";
 import { latestLine } from "../worker-activity";
+import { WS_CHANGED } from "./ChatPanel";
 import { WorkerBadge } from "./job-panel";
+import { jiraOfferLabel } from "./stage-steps";
 
 /**
  * A job on its board's card: short — who works on it and what it does right now, then badges: what waits for you (a question, a
  * permission, a plan or a delivery to check) and where it stands (plan, todos, each checker's verdict, the round). The doing itself —
  * answering, approving, the reports, the test links, the delivery — is in the job's detail view (a click on the card).
  */
-export function JobCard({ panel, todosShown = false }: { panel: JobPanelData; /** The card has its own todos chip: not counted twice. */ todosShown?: boolean }) {
+export function JobCard({ rowId, panel, todosShown = false }: { rowId?: number; panel: JobPanelData; /** The card has its own todos chip: not counted twice. */ todosShown?: boolean }) {
   const t = useT();
+  const [jiraBusy, setJiraBusy] = useState(false);
+  const [jiraDone, setJiraDone] = useState<string | null>(null);
+  const offer = panel.jiraMove && jiraDone !== JSON.stringify(panel.jiraMove) ? panel.jiraMove : null;
+  // The offer on the card itself (a click on it, not on the card): Jira follows the board.
+  const takeJira = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (!rowId || !offer) return;
+    setJiraBusy(true);
+    try {
+      const r = await moveJiraAsBoardAction(rowId);
+      if (r.ok) {
+        setJiraDone(JSON.stringify(offer));
+        toast(r.done, { tone: "ok" });
+      } else toast(r.error, { tone: "error" });
+    } catch (err) {
+      toast(err instanceof Error ? err.message : t("That didn't reach Zeff — try again."), { tone: "error" });
+    } finally {
+      setJiraBusy(false);
+      window.dispatchEvent(new Event(WS_CHANGED));
+    }
+  };
   const working = panel.worker?.status === "running" || panel.worker?.status === "queued";
   const busy = working && panel.worker?.busy !== false;
   const delivery = !!panel.delivery?.delivers && panel.delivery.status === "open";
@@ -48,6 +75,31 @@ export function JobCard({ panel, todosShown = false }: { panel: JobPanelData; /*
             </span>
           )}
         </div>
+      )}
+      {offer && rowId ? (
+        <button
+          type="button"
+          disabled={jiraBusy}
+          aria-busy={jiraBusy || undefined}
+          onClick={(e) => void takeJira(e)}
+          title={offer.from ? t("In Jira now: {status}", { status: offer.from }) : undefined}
+          className={`${chip} cursor-pointer bg-sky-100 font-medium text-sky-900 ring-1 ring-sky-300 hover:bg-sky-200 disabled:cursor-wait disabled:opacity-60 dark:bg-sky-950 dark:text-sky-200 dark:ring-sky-800`}
+        >
+          {jiraBusy ? <span className="zeff-spinner inline-block size-2.5 rounded-full border-2 border-current border-t-transparent" aria-hidden /> : <span aria-hidden>⇢</span>} {offer.ticket}: {jiraOfferLabel(offer, t)}
+        </button>
+      ) : (
+        panel.jiraAt && (
+          <a
+            href={panel.jiraAt.url ?? undefined}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            title={t("{ticket} in Jira: {status}", { ticket: panel.jiraAt.ticket, status: panel.jiraAt.status })}
+            className={`${chip} bg-sky-50 text-sky-800 ring-1 ring-sky-200 hover:bg-sky-100 dark:bg-sky-950/40 dark:text-sky-300 dark:ring-sky-900`}
+          >
+            Jira · {panel.jiraAt.status}
+          </a>
+        )
       )}
       {(yours.length > 0 || steps.length > 0 || (!todosShown && todos.length > 0) || reports.length > 0 || !!panel.team?.rounds) && (
         <div className="flex flex-wrap items-center gap-1">

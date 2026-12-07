@@ -44,7 +44,7 @@ function createdKey(payload: unknown): string | null {
 
 /** One Jira operation, in an open session of Zeff's Jira connection. What happened. */
 /** The login Zeff signs in to Jira with (the Jira overview plugin knows it), or null. */
-async function myJiraLogin(): Promise<string | null> {
+export async function myJiraLogin(): Promise<string | null> {
   try {
     const { jiraUsername } = await import("@/plugins/jira-lage/me");
     return jiraUsername();

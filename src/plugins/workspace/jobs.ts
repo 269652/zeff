@@ -17,9 +17,12 @@ import { addRow, createPage, getDatabase, getPage, rawRows, setCell, updatePage,
  * itself; what comes back waits for your check. The fixed property ids let the code, the AI over the MCP and the views meet.
  */
 
-export const JOB = { instruction: "job_instruction", status: "job_status", result: "job_result", run: "job_run", by: "job_by", question: "job_question", delivery: "job_delivery", plan: "job_plan", planTodos: "job_plan_todos", verdict: "job_verdict", verdicts: "job_verdicts", implRun: "job_impl_run", stage: "job_stage", rounds: "job_rounds", howto: "job_howto" } as const;
+export const JOB = { instruction: "job_instruction", status: "job_status", result: "job_result", run: "job_run", by: "job_by", question: "job_question", delivery: "job_delivery", plan: "job_plan", planTodos: "job_plan_todos", verdict: "job_verdict", verdicts: "job_verdicts", implRun: "job_impl_run", stage: "job_stage", rounds: "job_rounds", howto: "job_howto", steps: "job_steps" } as const;
 /** The field a team's checker writes its report into ("Bericht: Code Review"). */
 export const reportProp = (agentId: string) => `job_report_${agentId}`;
+/** The field the agent of a stage's step after review writes into ("Testing – Testanleitung"). */
+export const stepProp = (stageId: string, stepId: string) => `job_step_${stageId}_${stepId}`;
+export const stepFieldName = (stage: string, step: string) => `${stage} – ${step}`;
 
 /** The states of a job, with the phase each sits in (a board's columns). Incoming tickets land in "Eingang"; "Ready" is the column agents take from. */
 export const JOB_STATES = [
@@ -121,8 +124,22 @@ export function ensureJobStates(dbId: number): void {
     const at = before < 0 ? options.length : before;
     options = [...options.slice(0, at), { id: newId("o"), name: g.name, color: "pink", group: "doing" as const }, ...options.slice(at)];
   }
+  // The stages after your review: each its column, in its order, after "Zur Prüfung" and before "Fertig" (one no longer there stays, as a checker's).
+  const after = d.schema.agents?.after ?? [];
+  for (const st of after) {
+    if (options.some((o) => o.name === st.name)) continue;
+    const before = options.findIndex((o) => o.name === "Fertig");
+    const at = before < 0 ? options.length : before;
+    options = [...options.slice(0, at), { id: newId("o"), name: st.name, color: "brown", group: "doing" as const }, ...options.slice(at)];
+  }
   // The fields a question, a delivery and a plan are kept in.
   const have = new Set(d.schema.properties.map((p) => p.id));
+  const stepFields: Property[] = after.length
+    ? [
+        { id: JOB.steps, name: "Schritte", type: "text" as const },
+        ...after.flatMap((st) => st.steps.filter((x) => x.kind === "agent" || x.kind === "jira-draft").map((x) => ({ id: stepProp(st.id, x.id), name: stepFieldName(st.name, x.name), type: "markdown" as const }))),
+      ]
+    : [];
   const teamFields: Property[] = gates.length
     ? [
         ...gates.map((g) => ({ id: reportProp(g.id), name: `Bericht: ${g.name}`, type: "markdown" as const })),
@@ -137,7 +154,7 @@ export function ensureJobStates(dbId: number): void {
   // (a checker renamed: its report field follows — the agent writes it by its name)
   let renamed = false;
   const props = d.schema.properties.map((p) => {
-    const want = teamFields.find((f) => f.id === p.id);
+    const want = teamFields.find((f) => f.id === p.id) ?? stepFields.find((f) => f.id === p.id);
     if (!want || want.name === p.name) return p;
     renamed = true;
     return { ...p, name: want.name };
@@ -148,6 +165,7 @@ export function ensureJobStates(dbId: number): void {
     ...(d.schema.agents?.planning && !have.has(JOB.plan) ? [{ id: JOB.plan, name: "Plan", type: "markdown" as const }] : []),
     ...(d.schema.agents?.planning && !have.has(JOB.planTodos) ? [{ id: JOB.planTodos, name: "Plan-Schritte", type: "text" as const }] : []),
     ...teamFields.filter((f) => !have.has(f.id)),
+    ...stepFields.filter((f) => !have.has(f.id) && !teamFields.some((x) => x.id === f.id)),
   ];
   const inbox = options.find((o) => o.name === "Eingang");
   const receive = d.schema.receive ?? (inbox ? { prop: JOB.status, value: inbox.id } : undefined);
@@ -254,6 +272,12 @@ export type JobPanel = {
   uncommitted?: string[];
   /** New requests on its ticket (a comment asking for more, comment-triage.ts): offered as a todo whose actions send it back into implementation. */
   requests?: { todoId: number; text: string; by: string | null; instruction: string }[];
+  /** In a stage after review: its steps as they stand. */
+  after?: import("./after-stages").StageView;
+  /** Jira doesn't follow the board yet: the move offered (Jira behind the column the board maps the job's to), and/or taking the ticket over (being worked on, not yours). */
+  jiraMove?: { to: string | null; from: string | null; ticket: string; assign: boolean };
+  /** The job's Jira ticket as last read: its column there — the card's small badge. */
+  jiraAt?: { ticket: string; status: string; url: string | null };
   delivery?: { todoId: number; ref: string; text: string; /** It carries a push / merge (not just any todo of the ticket). */ delivers: boolean; /** Its actions in order (`at`: their place on the todo — the one to run). */ ops: { at: number; type: string; label: string; /** The branch the step is for. */ branch?: string }[]; status: "open" | "done" | "dismissed"; note: string | null; /** The branch the job's work is on now. */ current?: string };
 };
 
@@ -291,6 +315,17 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
     // dismissed it), the open todo of the ticket that now carries this branch's actions.
     const todo = named && named.status === "open" ? named : (run ? liveDeliveryTodo(openTodos, run.ticket, [run.branch, ...(named?.ops ?? []).flatMap((o) => (o.type === "git-push" ? [o.branch, o.remote] : o.type === "gitlab-open-mr" ? [o.source] : []))]) : undefined) ?? named;
     const panel: JobPanel = { ...(state ? { state } : {}) };
+    // (after your review: the stages' steps, and Jira where the board says it should be)
+    const afterReview = !!state && (state === "Zur Prüfung" || state === "Fertig" || (!!rowDb && !!getDatabase(rowDb)?.schema.agents?.after?.some((x) => x.name === state)));
+    if (rowDb && state) {
+      const st = await import("./after-stages");
+      const view = st.stageView(r.id, rowDb, state);
+      if (view) panel.after = view;
+      const move = st.jiraMoveOffer(r.id);
+      if (move) panel.jiraMove = move;
+      const jira = st.jiraOfJob(r.id);
+      if (jira?.status) panel.jiraAt = { ticket: jira.ticket, status: jira.status, url: jira.url };
+    }
     if (question && state === "Rückfrage") panel.question = question;
     if (state === "Plan prüfen" || state === "Planung") panel.plan = String(r.cells[JOB.plan] ?? "");
     // The plan as steps: their todos once approved (ticked by the agent as it goes), else as the plan lists them.
@@ -366,11 +401,11 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
       };
       panel.delivery = { ...panel.delivery, ops: panel.delivery.ops.map((o) => ({ ...o, branch: branchOf(o.at) ?? undefined })), ...(workRun?.branch ? { current: workRun.branch } : {}) };
     }
-    if (workRun && state && (SHOWS_WORK.includes(state) || (rowDb && gateOf(rowDb, state)))) {
+    if (workRun && state && (SHOWS_WORK.includes(state) || afterReview || (rowDb && gateOf(rowDb, state)))) {
       const run = workRun;
       const ticket = run.ticket?.trim().toUpperCase();
       const list = ticket ? (ticketExtras([ticket])[ticket]?.todos ?? []) : [];
-      if (ticket && (list.length || state === "Zur Prüfung")) {
+      if (ticket && (list.length || afterReview)) {
         panel.ticket = ticket;
         panel.todos = list;
       }
@@ -390,7 +425,7 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
       });
       if (links.branch || links.mr) panel.links = links;
       // (to the Jira ticket: once the work is checked — its screenshots, and whether the merge request is merged)
-      if (ticket && (state === "Zur Prüfung" || state === "Fertig")) {
+      if (ticket && afterReview) {
         const { latestShots, jiraReportState } = await import("./job-shots");
         const path = await import("node:path");
         const { getJiraTicket } = await import("@/lib/jira/store");
@@ -398,7 +433,7 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
         panel.jira = { ticket, url: getJiraTicket(ticket)?.url ?? null, shots: latestShots(r.id).map((p) => path.basename(p)), merged: /merged/i.test(links.mr?.state ?? ""), reported: await jiraReportState(ticket), ...(report ? { draft: { body: report.body, edited: !!report.edited }, removed: report.removed ?? [] } : {}) };
       }
       // (what isn't committed where its branch is: not delivered — the push waits, the card says so)
-      if ((state === "Zur Prüfung" || state === "Fertig") && run.cwd && fs.existsSync(/*turbopackIgnore: true*/ run.cwd) && todo?.status === "open") {
+      if (afterReview && run.cwd && fs.existsSync(/*turbopackIgnore: true*/ run.cwd) && todo?.status === "open") {
         const dirty = (await import("@/lib/work/git")).uncommittedFiles(run.cwd);
         if (dirty.length) panel.uncommitted = dirty.slice(0, 20);
       }
@@ -406,7 +441,7 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
     // (a comment on its ticket asking for more: offered — the job back into implementation)
     const requests = await (await import("./comment-triage")).jobRequests(r.id);
     if (requests.length) panel.requests = requests;
-    if (panel.requests || panel.uncommitted || panel.question || panel.delivery || panel.todos || panel.links || panel.plan !== undefined || panel.planSteps || panel.activity || panel.team || panel.recheck || panel.worker || panel.waiting || panel.permission || panel.said) out[r.id] = panel;
+    if (panel.after || panel.jiraMove || panel.jiraAt || panel.requests || panel.uncommitted || panel.question || panel.delivery || panel.todos || panel.links || panel.plan !== undefined || panel.planSteps || panel.activity || panel.team || panel.recheck || panel.worker || panel.waiting || panel.permission || panel.said) out[r.id] = panel;
   }
   return out;
 }
@@ -593,7 +628,7 @@ function liveRun(text: unknown, get: (id: number) => { status: string } | undefi
   return !!run && (run.status === "queued" || run.status === "running");
 }
 
-const runOf = (text: unknown): number | null => {
+export const runOf = (text: unknown): number | null => {
   const m = /^W-(\d+)$/.exec(String(text ?? "").trim());
   return m ? Number(m[1]) : null;
 };
@@ -623,7 +658,7 @@ export async function linkedTicket(rowId: number): Promise<{ key: string; lines:
  * A worktree holds only what git holds: what a project needs besides (installed packages, a local dev system tied to the main
  * checkout) an agent sets up itself instead of asking you for it — without risking what you have in your own checkout.
  */
-const OWN_ENVIRONMENT =
+export const OWN_ENVIRONMENT =
   "- Die Prüfumgebung richtest du selbst ein, statt danach zu fragen. Dein Ordner ist meist ein Git-Worktree: Was git nicht verwaltet (vendor, node_modules, .env, Build-Ausgaben), fehlt dort — installier es (composer install, npm ci) oder verlinke es aus dem Hauptcheckout (erster Eintrag von `git worktree list`). Hängt das lokale Entwicklungssystem (z. B. DDEV) am Hauptcheckout und ist der sauber (`git status --porcelain` leer), darfst du dort deinen Feature-Branch auschecken: `git checkout --detach <feature-branch>` (der Branch selbst ist in deinem Worktree belegt) — merk dir vorher, was dort ausgecheckt war, und stell es am Ende wieder her; committe dort nichts. Hat der Hauptcheckout eigene Änderungen, fass ihn nicht an. Frag erst, wenn das alles nicht geht (ein Zugang fehlt, ein Dienst läuft nicht und lässt sich nicht starten) — und nenn dann, was du versucht hast.";
 
 /** What a worker is told about a job: the job, the hints from the rules, and how to hand the result back. */
@@ -889,7 +924,7 @@ async function runBusy(run: { id: number; status: string }): Promise<boolean> {
 }
 
 /** Whether a run's live session has ended a turn and waits (it said something at its end, asks nothing) — a turn only begun is not one. */
-async function turnEnded(runId: number): Promise<boolean> {
+export async function turnEnded(runId: number): Promise<boolean> {
   try {
     const cv = (await import("@/plugins/copilot-cli/live-state")).liveView(runId);
     if (cv) return !cv.busy && !cv.permission && !!cv.waiting?.trim();
@@ -1054,6 +1089,15 @@ export async function settleJobs(deps?: JobDeps): Promise<number> {
       }
       const state = stateOf(r.id);
       const gate = gateOf(dbId, state);
+      // After your review: from "Zur Prüfung" into the board's stages once merged, and through their steps (after-stages.ts).
+      if (getDatabase(dbId)?.schema.agents?.after?.length && (state === "Zur Prüfung" || getDatabase(dbId)!.schema.agents!.after!.some((x) => x.name === state))) {
+        try {
+          if (await (await import("./after-stages")).settleAfter(r.id, dbId, d)) n++;
+        } catch (e) {
+          jobLog(r.id, "its stage couldn't go on", e);
+        }
+        continue;
+      }
       if (state !== "In Arbeit" && state !== "Fehlgeschlagen" && state !== "Rückfrage" && state !== "Planung" && !gate) continue;
       const runId = runOf(r.cells[JOB.run]);
       const run = runId ? d.run(runId) : undefined;
@@ -1344,7 +1388,9 @@ async function toHumanReview(rowId: number, d: JobDeps, note?: string): Promise<
       todoId = fresh.id;
       setCell(rowId, JOB.delivery, `T-${fresh.id}`);
     }
-    if (!note && todoId && ticket && (await (await import("./job-shots")).offerJiraReport(rowId, todoId, ticket))) jobLog(rowId, `report for ${ticket} put on the delivery (T-${todoId})`);
+    // (a board whose stages after review write the Jira comment themselves — on the test system: none here)
+    const laterReport = !!getDatabase(getPage(rowId)?.dbId ?? 0)?.schema.agents?.after?.some((x) => x.steps.some((y) => y.kind === "jira-draft"));
+    if (!note && !laterReport && todoId && ticket && (await (await import("./job-shots")).offerJiraReport(rowId, todoId, ticket))) jobLog(rowId, `report for ${ticket} put on the delivery (T-${todoId})`);
   } catch (e) {
     jobLog(rowId, "the delivery couldn't be proposed", e);
   }
@@ -1654,6 +1700,20 @@ export function afterJobChange(rowId: number, propId: string): void {
   const db = row?.dbId ? getDatabase(row.dbId) : null;
   if (!row || !db?.schema.jobs) return;
   const state = stateOf(rowId);
+  // A card come into a stage after review: its steps start over, the first one at once.
+  const after = db.schema.agents?.after?.find((x) => x.name === state);
+  if (after) {
+    setTimeout(() => {
+      void (async () => {
+        const st = await import("./after-stages");
+        // (moved on meanwhile — by its own steps, by you: this start is over)
+        if (stateOf(rowId) !== after.name) return;
+        st.resetStage(rowId, after);
+        await st.settleAfter(rowId, row.dbId!, await jobDeps());
+      })().catch((e) => jobLog(rowId, "its stage couldn't start", e));
+    }, 0);
+    return;
+  }
   // A card in a team checker's column without one at work (it came from the implementer, from the checker before, or you moved it): its checker takes it.
   if (gateOf(row.dbId!, state)) {
     setTimeout(() => {

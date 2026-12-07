@@ -110,7 +110,10 @@ export async function syncJiraBoardDatabases(): Promise<Counts> {
     out.boards++;
     const keys = board.columns.flatMap((c) => c.cards.map((x) => x.ref.toUpperCase()));
     // A scrum board: its sprints (the active ones first, then the planned ones) — a property and a view of their own; its backlog isn't shown.
-    const members = boardMembers(Number(summary.id.replace(/^jira-/, "")));
+    const boardId = Number(summary.id.replace(/^jira-/, ""));
+    // (only a board Jira itself calls scrum: a kanban board's tickets can be in sprints too — of the project's sprint board — and stay on it all)
+    const scrumBoard = (getSqlite().prepare("select type from jira_boards where id = ?").get(boardId) as { type: string | null } | undefined)?.type === "scrum";
+    const members = scrumBoard ? boardMembers(boardId) : null;
     const sprintRank = (state: string) => (state === "active" ? 0 : state === "future" ? 1 : 2);
     const sprints = members ? [...new Map([...members.values()].filter((x) => x.sprint).sort((x, y) => sprintRank(x.sprintState) - sprintRank(y.sprintState)).map((x) => [x.sprint, x])).keys()] : [];
     const scrum = sprints.length > 0;

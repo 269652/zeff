@@ -22,7 +22,7 @@ export type Workbench = {
   /** The Jira ticket: what the sync knows. */
   jira: { status: string | null; url: string | null; type: string | null; priority: string | null; assignee: string | null; sprint: string | null } | null;
   /** Its job on an agent board (none: not sent to the agents yet). */
-  job: { rowId: number; dbId: number; board: string; state: string } | null;
+  job: { rowId: number; dbId: number; board: string; state: string; /** The board's stages after review, in order (none: it has none). */ after: string[] } | null;
   /** The agent boards it could be sent to (no job yet). */
   boards: { id: number; title: string }[];
   stages: WorkStage[];
@@ -145,7 +145,7 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
   let jobInfo: Workbench["job"] = null;
   if (jobRow && jobDb) {
     const state = jobs.stateOf(jobRow.id) ?? "Eingang";
-    jobInfo = { rowId: jobRow.id, dbId: jobDb.page.id, board: jobDb.page.title, state };
+    jobInfo = { rowId: jobRow.id, dbId: jobDb.page.id, board: jobDb.page.title, state, after: (jobDb.schema.agents?.after ?? []).map((x) => x.name) };
     const names = (jobDb.schema.properties.find((p) => p.id === jobs.JOB.status)?.options ?? []).map((o) => o.name).filter((n) => !["Eingang", "Offen", "Rückfrage", "Fehlgeschlagen"].includes(n));
     // (asking you: it stands where it asked from)
     const at = state === "Rückfrage" ? String(jobRow.props[jobs.JOB.stage] ?? "") || "In Arbeit" : state === "Fehlgeschlagen" || state === "Eingang" || state === "Offen" ? "" : state;

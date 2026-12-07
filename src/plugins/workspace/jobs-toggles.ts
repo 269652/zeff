@@ -1,7 +1,8 @@
+import { getSqlite } from "@/db";
 import { t } from "@/lib/i18n/server";
 import { dbFormsPoint, dbTogglesPoint, type ComposerItem } from "./db-toggles";
 import { presetIdOf, presetOf, TEAM_PRESETS } from "./team-presets";
-import type { TeamAgent } from "./model/schema";
+import type { AfterStage, StageStep, TeamAgent } from "./model/schema";
 import { getDatabase, updateSchema } from "./store";
 
 /**
@@ -54,7 +55,52 @@ dbTogglesPoint.contribute("workspace", [
       if (on) jobs.ensureJobStates(dbId);
     },
   },
+  {
+    id: "after",
+    label: () => t("Stages after review"),
+    tip: () => t("After your review and the merge the job goes on through stages of its own — Testing (is it deployed and does it answer, the test guide for Jira as a draft, tested ✓), Abnahme (accepted ✓) — then Fertig"),
+    applies: (dbId) => !!getDatabase(dbId)?.schema.jobs,
+    get: (dbId) => !!getDatabase(dbId)?.schema.agents?.after?.length,
+    set: async (dbId, on) => {
+      const d = getDatabase(dbId);
+      if (!d) return;
+      const { after: _was, ...rest } = { parallel: 1, perDay: 20, ...(d.schema.agents ?? {}) };
+      updateSchema(dbId, { ...d.schema, agents: on ? { ...rest, after: defaultAfter() } : rest });
+      if (on) (await import("./jobs")).ensureJobStates(dbId);
+    },
+  },
 ]);
+
+/** The kinds of step a stage after review is put together from, each a preset (in every stage). */
+const STEP_PRESETS = (): { id: string; kind: StageStep["kind"]; label: string; icon: string; instruction?: string }[] => [
+  { id: "reachable", kind: "reachable", label: t("Reachable on the test system"), icon: "🌐" },
+  { id: "verify", kind: "agent", label: t("Agent: check on the test system"), icon: "🔎", instruction: VERIFY },
+  { id: "agent", kind: "agent", label: t("Agent step"), icon: "🤖" },
+  { id: "jira", kind: "jira-draft", label: t("Test guide for Jira (draft)"), icon: "📝", instruction: DRAFT },
+  { id: "tested", kind: "manual", label: t("Tested"), icon: "☑" },
+  { id: "accepted", kind: "manual", label: t("Accepted"), icon: "☑" },
+  { id: "manual", kind: "manual", label: t("Tick by hand"), icon: "☑" },
+];
+const VERIFY =
+  "Prüf auf dem Testsystem, ob die Änderung dort angekommen ist und funktioniert: je Akzeptanzkriterium die Seite öffnen, tun, was es verlangt, und sehen, ob es stimmt (Mobil-Ansicht, wo es darum geht). Was nicht stimmt, beschreibst du genau (Link, was du siehst, was du erwartest).";
+const DRAFT =
+  "Schreib die Testanleitung für das Jira-Ticket, geprüft auf dem Testsystem: Beginne mit „*Bereit zum Testen auf dem Testsystem.*“, dann je Akzeptanzkriterium eine Zeile mit dem Link zur Seite auf dem Testsystem (vollständige URL als Markdown-Link), was man dort tut und was man sieht, wenn es stimmt. Öffne jeden Link selbst und prüf, dass es dort so ist — was nicht stimmt, schreib dazu. Mach dabei Screenshots vom Testsystem (siehe unten) und führ sie im Feld unter „## Screenshots“ mit je einer Zeile auf, was sie zeigen.";
+
+/** Testing (deployed and answering, the test guide for Jira, tested by you) and Abnahme (accepted) — what the switch puts in. */
+function defaultAfter(): AfterStage[] {
+  return [
+    {
+      id: "testing",
+      name: "Testing",
+      steps: [
+        { id: "reachable", kind: "reachable", name: "Auf Test erreichbar" },
+        { id: "guide", kind: "jira-draft", name: "Testanleitung in Jira", instruction: DRAFT },
+        { id: "tested", kind: "manual", name: "Getestet" },
+      ],
+    },
+    { id: "abnahme", name: "Abnahme", steps: [{ id: "accepted", kind: "manual", name: "Abgenommen" }] },
+  ];
+}
 
 const AI = () => [
   { value: "", label: t("— the project's / default —") },
@@ -145,9 +191,138 @@ dbFormsPoint.contribute("workspace", [
         columns.add(name.toLowerCase());
         next.push(agent(it, name, name));
       }
+      if ((d.schema.agents?.after ?? []).some((x) => columns.has(x.name.toLowerCase()))) throw new Error(t("A checker's column is named as a stage after review — name it differently."));
       updateSchema(dbId, { ...d.schema, agents: { parallel: 1, perDay: 20, ...(d.schema.agents ?? {}), team: next } });
       (await import("./jobs")).ensureJobStates(dbId);
       return t("The team is set.");
     },
   },
+  {
+    id: "after",
+    label: (dbId) => t("Stages ({n})", { n: getDatabase(dbId)?.schema.agents?.after?.length ?? 0 }),
+    tip: () => t("The stages after your review, and their steps"),
+    applies: (dbId) => !!getDatabase(dbId)?.schema.agents?.after?.length,
+    form: (dbId) => {
+      const after = getDatabase(dbId)?.schema.agents?.after ?? [];
+      const presets = STEP_PRESETS();
+      const items: ComposerItem[] = after.flatMap((st) =>
+        st.steps.map((x) => ({
+          key: x.id,
+          slot: st.id,
+          preset: `${st.id}~${presets.find((p) => p.kind === x.kind && (p.id === x.id || p.kind !== "manual"))?.id ?? x.kind}`,
+          values: { title: x.name, instruction: x.instruction ?? "", url: x.url ?? "", expect: x.expect ?? "", provider: x.provider ?? "" },
+        })),
+      );
+      return {
+        title: t("Stages after review"),
+        intro: t("After your review the job waits in “Zur Prüfung” until its merge request is merged, then goes through these stages in order — each its own column. In a stage the steps run one after the other; all done: on to the next stage, after the last to Fertig. You can move a card back or on by hand at any time. A new stage: add its name, save, open again and drag steps into it."),
+        submit: t("Save"),
+        fields: [
+          { name: "names", label: t("Stages, in order"), type: "text", value: after.map((x) => x.name).join(", "), placeholder: "Testing, Abnahme", help: t("Comma separated — each becomes a column between Zur Prüfung and Fertig.") },
+          {
+            name: "steps",
+            label: t("Steps"),
+            type: "composer",
+            value: JSON.stringify(items),
+            composer: {
+              presets: after.flatMap((st) => presets.map((p) => ({ id: `${st.id}~${p.id}`, label: p.label, icon: p.icon, slot: st.id, values: { title: p.label, ...(p.instruction ? { instruction: p.instruction } : {}) } }))),
+              slots: after.map((st) => ({ id: st.id, label: st.name, hint: t("its steps, in order") })),
+              fields: [
+                { name: "title", label: t("Name"), type: "text" },
+                { name: "instruction", label: t("What the agent is told (agent steps)"), type: "textarea" },
+                { name: "url", label: t("URL (reachability check; empty: the repo's test system)"), type: "text", placeholder: "https://test.example.org/{ticket}" },
+                { name: "expect", label: t("The page must show (reachability check, optional)"), type: "text", placeholder: "{branch}" },
+                { name: "provider", label: t("AI (agent steps)"), type: "select", options: AI() },
+              ],
+            },
+          },
+        ],
+      };
+    },
+    send: async (dbId, values) => {
+      const d = getDatabase(dbId);
+      if (!d) return;
+      const before = d.schema.agents?.after ?? [];
+      const names = [...new Set((values.names ?? "").split(",").map((x) => x.trim().slice(0, 40)).filter(Boolean))];
+      if (!names.length) throw new Error(t("Name at least one stage — or switch the stages off."));
+      const taken = [...RESERVED, ...(d.schema.agents?.team ?? []).slice(1).map((x) => x.name)].map((x) => x.toLowerCase());
+      for (const n of names) if (taken.includes(n.toLowerCase())) throw new Error(t("“{name}” is a column of the board already — name the stage differently.", { name: n }));
+      let items: ComposerItem[] = [];
+      try {
+        items = JSON.parse(values.steps ?? "[]") as ComposerItem[];
+      } catch {
+        throw new Error(t("The steps couldn't be read — open the form again."));
+      }
+      const slug = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 20) || "x";
+      // (a stage keeps its id by its name; a renamed one — a new name where an old one is gone — keeps the old one's, and its steps)
+      const gone = before.filter((x) => !names.includes(x.name));
+      const ids = new Set<string>();
+      const presets = STEP_PRESETS();
+      const next: AfterStage[] = names.map((name, i) => {
+        const was = before.find((x) => x.name === name) ?? (before[i] && gone.includes(before[i]) ? before[i] : undefined);
+        let id = was?.id ?? slug(name);
+        for (let n = 2; ids.has(id); n++) id = `${slug(name)}_${n}`;
+        ids.add(id);
+        const used = new Set<string>();
+        const steps: StageStep[] = items
+          .filter((it) => was && it.slot === was.id)
+          .map((it) => {
+            const preset = presets.find((p) => p.id === it.preset.split("~").pop());
+            const kind = preset?.kind ?? "manual";
+            const sname = ((it.values.title ?? "").trim() || preset?.label || kind).slice(0, 60);
+            let sid = (it.key || slug(sname)).slice(0, 24);
+            for (let n = 2; used.has(sid); n++) sid = `${slug(sname)}_${n}`;
+            used.add(sid);
+            const v = (k: string) => (it.values[k] ?? "").trim();
+            const provider = v("provider");
+            return { id: sid, kind, name: sname, ...(v("instruction") && kind !== "manual" && kind !== "reachable" ? { instruction: v("instruction") } : {}), ...(v("url") && kind === "reachable" ? { url: v("url") } : {}), ...(v("expect") && kind === "reachable" ? { expect: v("expect") } : {}), ...(provider === "copilot" || provider === "claude" || provider === "codex" ? { provider } : {}) };
+          });
+        return { id, name, steps };
+      });
+      updateSchema(dbId, { ...d.schema, agents: { parallel: 1, perDay: 20, ...(d.schema.agents ?? {}), after: next } });
+      (await import("./jobs")).ensureJobStates(dbId);
+      return next.some((x) => !x.steps.length) ? t("Saved — open the form again to drag steps into the new stage.") : t("The stages are set.");
+    },
+  },
+  {
+    id: "jira",
+    label: (dbId) => t("Jira columns ({n})", { n: Object.keys(getDatabase(dbId)?.schema.agents?.jira ?? {}).length }),
+    tip: () => t("Which Jira column (status) belongs to each column of this board — when Jira is behind, the card offers the move"),
+    applies: (dbId) => !!getDatabase(dbId)?.schema.jobs,
+    form: (dbId) => {
+      const d = getDatabase(dbId)!;
+      const map = d.schema.agents?.jira ?? {};
+      const columns = (d.schema.properties.find((p) => p.id === "job_status")?.options ?? []).map((o) => o.name).filter((n) => !["Eingang", "Offen", "Rückfrage", "Fehlgeschlagen"].includes(n));
+      const statuses = jiraStatuses();
+      return {
+        title: t("Jira columns"),
+        intro: t("Pick for each column of this board the Jira column (status) the ticket belongs in while the job is there. Zeff never moves the ticket by itself: when the job is further than Jira, the card offers “Move in Jira to …”. A column without one: nothing offered."),
+        submit: t("Save"),
+        fields: columns.map((c) => ({
+          name: `c:${c}`,
+          label: c,
+          type: "select" as const,
+          value: map[c] ?? "",
+          options: [{ value: "", label: t("— none —") }, ...[...new Set([...statuses, ...(map[c] ? [map[c]] : [])])].map((x) => ({ value: x, label: x }))],
+        })),
+      };
+    },
+    send: async (dbId, values) => {
+      const d = getDatabase(dbId);
+      if (!d) return;
+      const jira = Object.fromEntries(Object.entries(values).flatMap(([k, v]) => (k.startsWith("c:") && v.trim() ? [[k.slice(2), v.trim()]] : [])));
+      const { jira: _was, ...rest } = { parallel: 1, perDay: 20, ...(d.schema.agents ?? {}) };
+      updateSchema(dbId, { ...d.schema, agents: Object.keys(jira).length ? { ...rest, jira } : rest });
+      return t("The Jira columns are set.");
+    },
+  },
 ]);
+
+/** The statuses Jira's tickets here have (the columns of its boards), most used first. */
+function jiraStatuses(): string[] {
+  try {
+    return (getSqlite().prepare("select status, count(*) n from jira_tickets where status is not null and status != '' group by status order by n desc").all() as { status: string }[]).map((r) => r.status);
+  } catch {
+    return [];
+  }
+}

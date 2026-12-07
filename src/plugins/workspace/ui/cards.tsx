@@ -74,7 +74,7 @@ export function RowCard({ row, visible, all, ctx, mode, template }: { row: Row; 
       <>
         <TemplateBody nodes={renderTemplate(tpl.nodes, scope).nodes} />
         {!gallery && x.key && ctx.data.extras?.todosOn && <CardTodos k={x.key} ticket={x.ticket} />}
-        {!gallery && ctx.data.extras?.jobs?.[row.id] && <JobCard panel={ctx.data.extras.jobs[row.id]} todosShown={!!x.key && !!ctx.data.extras.todosOn} />}
+        {!gallery && ctx.data.extras?.jobs?.[row.id] && <JobCard rowId={row.id} panel={ctx.data.extras.jobs[row.id]} todosShown={!!x.key && !!ctx.data.extras.todosOn} />}
         {!gallery && ctx.data.extras?.agentJobs?.[row.id] && <AgentJobChip job={ctx.data.extras.agentJobs[row.id]} />}
       </>
     );
@@ -151,7 +151,7 @@ export function RowCard({ row, visible, all, ctx, mode, template }: { row: Row; 
       {!gallery && x.key && (ctx.data.extras?.source ?? "").startsWith("jira") && <AssignToMe rowId={row.id} assignee={String(row.cells.jiraassignee ?? "")} jiraMe={ctx.data.extras?.jiraMe} />}
       {!gallery && !job && x.key && <BookTicketTime ticket={x.key} />}
       {!gallery && x.key && ctx.data.extras?.todosOn && <CardTodos k={x.key} ticket={x.ticket} />}
-      {!gallery && ctx.data.extras?.jobs?.[row.id] && <JobCard panel={ctx.data.extras.jobs[row.id]} todosShown={!!x.key && !!ctx.data.extras.todosOn} />}
+      {!gallery && ctx.data.extras?.jobs?.[row.id] && <JobCard rowId={row.id} panel={ctx.data.extras.jobs[row.id]} todosShown={!!x.key && !!ctx.data.extras.todosOn} />}
       {!gallery && ctx.data.extras?.agentJobs?.[row.id] && <AgentJobChip job={ctx.data.extras.agentJobs[row.id]} />}
     </>
   );

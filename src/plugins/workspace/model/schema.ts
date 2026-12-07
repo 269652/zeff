@@ -154,7 +154,15 @@ export function withWidths(view: View, widths: Record<string, number> | null): V
 /** The width that fits a column: its widest content or its head (both measured with their padding), within a sensible range. */
 export const fitWidth = (content: number, head: number): number => Math.min(FIT_MAX, Math.max(FIT_MIN, Math.ceil(Math.max(content, head)) + 2));
 
-export type AgentsConfig = { auto?: true; parallel: number; perDay: number; defaultInstruction?: string; /** First a plan (the column "Planung"), checked by you ("Plan prüfen": edit, plan again or approve) — then the work. */ planning?: true; /** Its agents work without asking for permissions (Copilot's autopilot, Claude's auto mode). */ autopilot?: true; /** A team of agents: the first implements (column "In Arbeit"), each after it checks the work in its own column (Code Review, QA …) — approved: on to the next, else back to the first with its findings; after the last: "Zur Prüfung" with every report. */ team?: TeamAgent[] };
+export type AgentsConfig = { auto?: true; parallel: number; perDay: number; defaultInstruction?: string; /** First a plan (the column "Planung"), checked by you ("Plan prüfen": edit, plan again or approve) — then the work. */ planning?: true; /** Its agents work without asking for permissions (Copilot's autopilot, Claude's auto mode). */ autopilot?: true; /** A team of agents: the first implements (column "In Arbeit"), each after it checks the work in its own column (Code Review, QA …) — approved: on to the next, else back to the first with its findings; after the last: "Zur Prüfung" with every report. */ team?: TeamAgent[];
+  /** The stages after your review ("Zur Prüfung" — its delivery merged): Testing, Abnahme …, each a column of its own with its steps; done: the next one, after the last "Fertig". */
+  after?: AfterStage[];
+  /** A Jira status (its board's column) for each of the board's columns, by column name: where Jira should be once the job is there — offered, never done by itself. */
+  jira?: Record<string, string>;
+};
+/** A step of a stage after review: Zeff checks a URL answers (`reachable`), an agent does what it is told (`agent`), an agent writes the Jira comment that waits as a draft for you (`jira-draft`), you tick it (`manual`). */
+export type StageStep = { id: string; kind: "reachable" | "agent" | "jira-draft" | "manual"; name: string; instruction?: string; /** reachable: the URL ({ticket}, {branch} filled in); none: the repo's test system. */ url?: string; /** reachable: text the page must contain ({ticket}, {branch}). */ expect?: string; provider?: "copilot" | "claude" | "codex" };
+export type AfterStage = { id: string; name: string; steps: StageStep[] };
 /** One agent of a team: its column's name, what it is told on top of the job, and (optionally) its own AI. */
 export type TeamAgent = { id: string; name: string; instruction: string; provider?: "copilot" | "claude" | "codex"; /** The preset it was made from ("fullstack", "reviewer" …). */ preset?: string; /** What it is called ("Full-Stack Developer") — its column is `name`. */ title?: string };
 export type DbSchema = {
@@ -411,7 +419,48 @@ function agentsOf(raw: unknown): AgentsConfig | undefined {
   const n = (v: unknown, lo: number, hi: number, d: number) => (Number.isFinite(Number(v)) && Number(v) >= 1 ? Math.min(hi, Math.max(lo, Math.floor(Number(v)))) : d);
   const text = typeof r.defaultInstruction === "string" ? r.defaultInstruction.trim().slice(0, 2000) : "";
   const team = teamOf(r.team);
-  return { ...(r.auto === true ? { auto: true as const } : {}), parallel: n(r.parallel, 1, 8, 1), perDay: n(r.perDay, 1, 200, 20), ...(text ? { defaultInstruction: text } : {}), ...(r.planning === true ? { planning: true as const } : {}), ...(r.autopilot === true ? { autopilot: true as const } : {}), ...(team ? { team } : {}) };
+  const after = afterOf(r.after);
+  const jira = r.jira && typeof r.jira === "object" && !Array.isArray(r.jira) ? Object.fromEntries(Object.entries(r.jira as Record<string, unknown>).flatMap(([k, v]) => (typeof v === "string" && v.trim() && k.trim() ? [[k.trim().slice(0, 40), v.trim().slice(0, 80)]] : [])).slice(0, 30)) : {};
+  return { ...(r.auto === true ? { auto: true as const } : {}), parallel: n(r.parallel, 1, 8, 1), perDay: n(r.perDay, 1, 200, 20), ...(text ? { defaultInstruction: text } : {}), ...(r.planning === true ? { planning: true as const } : {}), ...(r.autopilot === true ? { autopilot: true as const } : {}), ...(team ? { team } : {}), ...(after ? { after } : {}), ...(Object.keys(jira).length ? { jira } : {}) };
+}
+
+const STEP_KINDS = ["reachable", "agent", "jira-draft", "manual"] as const;
+const slug = (v: unknown, max = 24) => String(v ?? "").toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, max);
+/** The stages after review as they are kept: ids and names unique, at most six stages of at most ten steps. */
+function afterOf(raw: unknown): AfterStage[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const out: AfterStage[] = [];
+  for (const x of raw) {
+    if (!x || typeof x !== "object") continue;
+    const a = x as Record<string, unknown>;
+    const id = slug(a.id);
+    const name = String(a.name ?? "").trim().slice(0, 40);
+    if (!id || !name || seen.has(id) || seen.has(`n:${name.toLowerCase()}`)) continue;
+    seen.add(id);
+    seen.add(`n:${name.toLowerCase()}`);
+    const ids = new Set<string>();
+    const steps: StageStep[] = [];
+    for (const y of Array.isArray(a.steps) ? a.steps : []) {
+      if (!y || typeof y !== "object") continue;
+      const st = y as Record<string, unknown>;
+      const sid = slug(st.id);
+      const kind = STEP_KINDS.find((k) => k === st.kind);
+      const sname = String(st.name ?? "").trim().slice(0, 60);
+      if (!sid || !kind || !sname || ids.has(sid)) continue;
+      ids.add(sid);
+      const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : "");
+      const provider = st.provider === "copilot" || st.provider === "claude" || st.provider === "codex" ? st.provider : undefined;
+      const instruction = str(st.instruction, 6000);
+      const url = str(st.url, 500);
+      const expect = str(st.expect, 200);
+      steps.push({ id: sid, kind, name: sname, ...(instruction ? { instruction } : {}), ...(url ? { url } : {}), ...(expect ? { expect } : {}), ...(provider ? { provider } : {}) });
+      if (steps.length >= 10) break;
+    }
+    out.push({ id, name, steps });
+    if (out.length >= 6) break;
+  }
+  return out.length ? out : undefined;
 }
 
 /** A team as it is kept: its first agent implements, each after it checks (its own column); ids and names unique, at most six. */

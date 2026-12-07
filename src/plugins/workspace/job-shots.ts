@@ -104,15 +104,20 @@ export async function offerJiraReport(rowId: number, todoId: number, ticket: str
 /** The report step as it is now: the comment with the merge request (once there), what QA checked, the newest screenshots. */
 export async function jobReportOp(rowId: number, ticket: string, removed: string[] = []): Promise<Extract<import("@/lib/todos/shared").TodoOp, { type: "jira-report" }> | null> {
   const jobs = await import("./jobs");
-  const { getPage } = await import("./store");
+  const { getPage, getDatabase } = await import("./store");
   const row = getPage(rowId);
   if (!row?.dbId) return null;
   const panel = (await jobs.jobPanels([{ id: row.id, cells: row.props }]))[row.id];
   const qa = jobs.gatesOf(row.dbId).at(-1);
   // (the ones you took out stay out)
   const shots = latestShots(rowId).filter((p) => !removed.includes(path.basename(p)));
-  const body = jiraReportDraft({ mr: panel?.links?.mr ? { label: panel.links.mr.label, url: panel.links.mr.url } : null, branch: panel?.links?.branch?.name ?? null, qaReport: qa ? String(row.props[jobs.reportProp(qa.id)] ?? "") : "", shots });
-  return { type: "jira-report", ticket, body, files: shots, to: "Testing", ...(removed.length ? { removed } : {}) };
+  // (a stage after review wrote the comment on the test system: it is the report — else the one made from QA's)
+  const stages = await import("./after-stages");
+  const draft = stages.currentDraft(rowId);
+  const body = draft ? await stages.draftWithShots(draft.report, shots) : jiraReportDraft({ mr: panel?.links?.mr ? { label: panel.links.mr.label, url: panel.links.mr.url } : null, branch: panel?.links?.branch?.name ?? null, qaReport: qa ? String(row.props[jobs.reportProp(qa.id)] ?? "") : "", shots });
+  // (a board that maps its columns to Jira's moves the ticket by that, offered on the card — not with the comment)
+  const mapped = !!Object.keys(getDatabase(row.dbId)?.schema.agents?.jira ?? {}).length;
+  return { type: "jira-report", ticket, body, files: shots, ...(mapped ? {} : { to: "Testing" }), ...(removed.length ? { removed } : {}) };
 }
 
 /** A comment you wrote without a screenshot you took out: its picture line (and its caption, the line above) gone. */

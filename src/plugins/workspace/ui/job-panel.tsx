@@ -12,6 +12,7 @@ import { latestLine } from "../worker-activity";
 import { FixIt } from "./fix-it";
 import { ActivityList } from "./activity-list";
 import { WS_CHANGED } from "./ChatPanel";
+import { StageSteps } from "./stage-steps";
 
 /**
  * What a job's card shows beneath its cells: the question a worker waits on (with the box to answer it), the branch and merge request
@@ -65,7 +66,7 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
   const t = useT();
   // The delivery is open while the job waits for your check, or while it has steps to run — unless you folded it.
   const [folded, setOpen] = useState<boolean | null>(null);
-  const open = folded ?? (panel.state === "Zur Prüfung" || panel.delivery?.status === "open");
+  const open = folded ?? (panel.state === "Zur Prüfung" || !!panel.after || panel.delivery?.status === "open");
   const [todosOpen, setTodosOpen] = useState(false);
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState(false);
@@ -184,6 +185,7 @@ export function JobPanel({ rowId, panel, todosShown = false }: { rowId: number; 
   const link = "inline-flex max-w-full items-center gap-1 truncate rounded bg-zinc-100 px-1.5 py-0.5 text-xs text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700";
   return (
     <div className="mt-1.5 space-y-1.5" {...stop}>
+      {(panel.after || panel.jiraMove) && <StageSteps rowId={rowId} after={panel.after} jiraMove={panel.jiraMove} />}
       {panel.requests?.map((r) => <NewRequest key={r.todoId} r={r} />)}
       {panel.question && panel.question === answeredQuestion && busy && <div className="text-xs text-zinc-500">{t("Sending your answer …")}</div>}
       {panel.question && panel.question !== answeredQuestion && (

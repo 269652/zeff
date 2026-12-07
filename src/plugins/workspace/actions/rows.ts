@@ -214,7 +214,9 @@ export async function setAgentsAction(dbId: number, cfg: { auto: boolean; parall
     const d = store.getDatabase(Number(dbId));
     if (!d?.schema.jobs) throw new Error(t("This isn't a jobs database."));
     if (cfg.auto && !isInstalled("work")) throw new Error(t("Code is not installed (Menu → Plugins) — without it no worker takes a job."));
-    store.updateSchema(Number(dbId), { ...d.schema, agents: { ...(cfg.auto ? { auto: true as const } : {}), parallel: cfg.parallel, perDay: cfg.perDay, defaultInstruction: cfg.defaultInstruction } });
+    // (only these four: the team, the planning step, the stages after review … stay as they are)
+    const { auto: _was, ...kept } = d.schema.agents ?? { parallel: 1, perDay: 20 };
+    store.updateSchema(Number(dbId), { ...d.schema, agents: { ...kept, ...(cfg.auto ? { auto: true as const } : {}), parallel: cfg.parallel, perDay: cfg.perDay, defaultInstruction: cfg.defaultInstruction } });
     // Switched on: what is Ready already is taken now (in the background — the page doesn't wait for the workers).
     if (cfg.auto) void (await import("../jobs")).pumpJobs(Number(dbId)).catch(() => undefined);
     return {};

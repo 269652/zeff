@@ -379,6 +379,23 @@ export async function moveJobAction(rowId: number, column: string) {
   });
 }
 
+/** A step of a stage after review: ticked off, taken back, started anew or skipped by you. */
+export async function stageStepAction(rowId: number, key: string, what: "tick" | "untick" | "retry" | "skip") {
+  return run(async () => {
+    if (!["tick", "untick", "retry", "skip"].includes(what)) throw new Error("No such step action.");
+    await (await import("../after-stages")).stepAction(Number(rowId), String(key), what);
+    return {};
+  });
+}
+
+/** The Jira ticket moved to the column the board says it belongs in now (the card's offer). */
+export async function moveJiraAsBoardAction(rowId: number) {
+  return run(async () => {
+    const done = await (await import("../after-stages")).moveJiraAsBoard(Number(rowId));
+    return { done };
+  });
+}
+
 /** A team checker's check started anew (stopped if it is still at it). */
 export async function restartStageAction(rowId: number) {
   return run(async () => {

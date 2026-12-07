@@ -46,7 +46,8 @@ export async function restingJobs(): Promise<{ rowId: number; dbId: number; tick
       const row = getPage(r.id);
       // (the column by its name: the cell holds the option's id)
       const state = stateOf(r.id) ?? "";
-      if (!row || !RESTING.includes(state)) continue;
+      // (a stage after review too — Testing, Abnahme: what the testers ask for there is a new request)
+      if (!row || !(RESTING.includes(state) || !!getDatabase(dbId)?.schema.agents?.after?.some((x) => x.name === state))) continue;
       const ticket = (await linkedTicket(r.id)).key;
       if (ticket) out.push({ rowId: r.id, dbId, ticket, since: row.createdAt, title: row.title, state });
     }
