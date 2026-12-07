@@ -367,6 +367,9 @@ test("a test system whose backend has its own address and basic auth: an agent i
   assert.equal(envs.listEnvironments(repo.id)[0].hasBackendPassword, true);
   const lines = st.testSystemLines(a).join("\n");
   assert.match(lines, /Frontend\): https:\/\/www\.test\.example\n.*„front“, Passwort „f,1“/);
+  assert.match(lines, /E2E-\/Systemtests.*Basis-URL ist diese Adresse/, "the frontend: where the pages are looked at and the end-to-end tests run");
+  assert.match(lines, /NUR hier meldest du dich im CMS an und legst die Testinhalte an/, "the backend: where the content is made");
+  assert.match(lines, /Diese Adressen gelten/);
   assert.match(lines, /Backend \(CMS\).*https:\/\/red\.test\.example\n.*„back“, Passwort „b\/2“.*https:\/\/back:b%2F2@red\.test\.example/);
   assert.doesNotMatch(lines, /front:f%2C1@red/, "the frontend's login never on the backend");
 });

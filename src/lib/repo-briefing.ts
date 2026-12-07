@@ -10,18 +10,24 @@ import { getPref, setPref } from "@/lib/prefs";
  * Server only.
  */
 
-export type RepoBriefing = { text: string; at: string; by: "ai" | "you" };
+export type RepoBriefing = { text: string; at: string; by: "ai" | "you"; /** The environments as they were when the AI wrote it (addresses and users) — changed since: written anew. */ envs?: string };
 
 const KEY = "repos.briefings";
 const all = () => getPref<Record<string, RepoBriefing>>(KEY, {});
 
 export const getBriefing = (repoId: number): RepoBriefing | null => all()[String(repoId)] ?? null;
 
-export function setBriefing(repoId: number, text: string, by: "ai" | "you" = "you"): RepoBriefing | null {
+/** The project's environments as a briefing is written from them: addresses, users, what each login is for — no password. */
+async function envSign(repoId: number): Promise<string> {
+  const { listEnvironments } = await import("@/lib/repo-environments");
+  return JSON.stringify(listEnvironments(repoId).map((e) => [e.kind, e.url, e.user ?? "", e.backend ?? "", e.backendUser ?? "", e.cms ?? "", e.notes ?? "", e.logins.map((l) => [l.kind, l.url ?? "", l.user])]));
+}
+
+export function setBriefing(repoId: number, text: string, by: "ai" | "you" = "you", envs?: string): RepoBriefing | null {
   const v = text.trim().slice(0, 12000);
   const next = { ...all() };
   if (!v) delete next[String(repoId)];
-  else next[String(repoId)] = { text: v, at: new Date().toISOString(), by };
+  else next[String(repoId)] = { text: v, at: new Date().toISOString(), by, ...(envs ? { envs } : {}) };
   setPref(KEY, next);
   return next[String(repoId)] ?? null;
 }
@@ -98,9 +104,9 @@ export async function briefingSources(repoId: number): Promise<string> {
     `# Projekt ${repo.name}`,
     repo.gitlabProject ? `GitLab: ${repo.gitlabProject}` : "",
     repo.instructions ? `## Hinweise im Projekt\n${repo.instructions}` : "",
-    `## Umgebungen`,
-    ...envs.map((e) => [`- ${e.label} (${e.kind}): ${e.url}`, e.user ? `  HTTP Basic Auth: Benutzer ${e.user}${e.hasPassword ? " (Passwort hinterlegt)" : " (kein Passwort)"}` : "", e.cms ? `  CMS: ${e.cms}` : "", e.backend ? `  Backend: ${e.backend}${e.backendUser ? ` — eigene HTTP Basic Auth: Benutzer ${e.backendUser}${e.hasBackendPassword ? " (Passwort hinterlegt)" : " (kein Passwort)"}` : ""}` : "", ...e.logins.map((l) => `  Login ${l.label} (${l.kind}): Benutzer ${l.user}${l.url ? ` an ${l.url}` : ""}${l.hasPassword ? " (Passwort hinterlegt)" : " (kein Passwort)"}`), e.notes ? `  Notiz: ${e.notes}` : ""].filter(Boolean).join("\n")),
-    systems.length ? `## Systeme aus dem Wissen\n${systems.join("\n")}` : "",
+    `## Umgebungen (eingetragen — gelten)`,
+    ...envs.map((e) => [`- ${e.label} (${e.kind}): ${e.url}${e.backend ? " (Website/Frontend: Seiten ansehen, E2E-Tests)" : ""}`, e.user ? `  HTTP Basic Auth: Benutzer ${e.user}${e.hasPassword ? " (Passwort hinterlegt)" : " (kein Passwort)"}` : "", e.cms ? `  CMS: ${e.cms}` : "", e.backend ? `  Backend (CMS — dort anmelden und Inhalte anlegen): ${e.backend}${e.backendUser ? ` — eigene HTTP Basic Auth: Benutzer ${e.backendUser}${e.hasBackendPassword ? " (Passwort hinterlegt)" : " (kein Passwort)"}` : ""}` : "", ...e.logins.map((l) => `  Login ${l.label} (${l.kind}): Benutzer ${l.user}${l.url ? ` an ${l.url}` : ""}${l.hasPassword ? " (Passwort hinterlegt)" : " (kein Passwort)"}`), e.notes ? `  Notiz: ${e.notes}` : ""].filter(Boolean).join("\n")),
+    systems.length ? `## Systeme aus dem Wissen (können älter sein als die eingetragenen Umgebungen)\n${systems.join("\n")}` : "",
     dir ? `## Der Code (${dir})\nOrdner: ${top.join(", ")}` : "",
     ...(dir ? [stackOf(dir).join("\n")] : []),
     ...(dir ? [head(dir, "README.md", 3000)].filter(Boolean).map((x) => `## README\n${x}`) : []),
@@ -115,7 +121,7 @@ const PROMPT = `Schreib das Briefing für Agenten, die Tickets dieses Code-Proje
 
 Gliederung (Markdown, knapp, Deutsch):
 ## Was das Projekt ist — Produkt/Kunde, womit es gebaut ist: Framework/CMS mit Version und Distribution (z. B. „TYPO3 11 mit dem GSB 11 (Government Site Builder)“, aus composer.json/package.json ablesen), Frontend (eigenes Paket?), wichtige Erweiterungen.
-## Umgebungen — je Umgebung Adresse, welche Logins es gibt (Basic Auth davor, Backend-Login …) mit Benutzer (NIE ein Passwort), Backend-Adresse (bei TYPO3: <Adresse>/typo3).
+## Umgebungen — je Umgebung die Adressen GENAU wie unter „Umgebungen (eingetragen)“ — die gehen allem anderen vor (Wissen, README, Codebase nennen oft ältere Adressen: nur als „laut Wissen“ erwähnen, wenn sie dem nicht widersprechen); wofür welche Adresse ist (Website/Frontend: Seiten ansehen, E2E-Tests; Backend: im CMS anmelden, Inhalte anlegen), welche Logins es gibt (Basic Auth davor — je Adresse ihre eigene —, Backend-Login …) mit Benutzer (NIE ein Passwort). Ist keine Backend-Adresse eingetragen: bei TYPO3 <Adresse>/typo3.
 ## So prüfst du eine Änderung — konkret für diesen Stack und nach den Anweisungen der Codebase (die haben Vorrang). Bei einem CMS wie TYPO3 / GSB 11: die Umsetzung wird auf Test mit EIGENEN Testseiten und Datensätzen geprüft — im Backend anmelden, eine eigene Testseite und eigene Datensätze/Inhaltselemente mit dem Geänderten anlegen (bestehende redaktionelle Inhalte nie ändern), speichern, Cache leeren falls nötig, dann die Seite im Frontend öffnen und prüfen; die Testseiten danach verbergen. Bei reinen Frontend-Projekten: welche Seiten, welche Breakpoints.
 ## Skills und Anweisungen für die Prüfung — welche Skills/Agenten/Anweisungsdateien der Codebase dafür gelten (Name und Pfad), mit dem Kern dessen, was sie verlangen.
 ## Wo was liegt — welches Repo was enthält (Sitepackage, Frontend …), wenn erkennbar.
@@ -125,25 +131,35 @@ Gliederung (Markdown, knapp, Deutsch):
 export async function buildBriefing(repoId: number, opts: { force?: boolean } = {}): Promise<RepoBriefing> {
   const had = getBriefing(repoId);
   if (had && !opts.force) return had;
+  const envs = await envSign(repoId);
   const sources = await briefingSources(repoId);
   const { runAi } = await import("@/lib/ai");
   const r = await runAi<{ briefing?: string }>(`${PROMPT}\n\n---\n\n${sources}`, { type: "object", properties: { briefing: { type: "string" } }, required: ["briefing"] }, { task: "general", timeoutMs: 4 * 60_000, maxBudgetUsd: 0.5 });
   const text = String(r.output?.briefing ?? "").trim();
   if (!text) throw new Error("The AI wrote no briefing.");
-  return setBriefing(repoId, text, "ai")!;
+  return setBriefing(repoId, text, "ai", envs)!;
 }
 
 const building = new Map<number, Promise<RepoBriefing | null>>();
-/** The briefing, written once when there is none yet (several asking at once share the one writing). Null: it couldn't be written. */
-export function ensureBriefing(repoId: number): Promise<RepoBriefing | null> {
-  const had = getBriefing(repoId);
-  if (had) return Promise.resolve(had);
+function rebuild(repoId: number, force: boolean): Promise<RepoBriefing | null> {
   let p = building.get(repoId);
   if (!p) {
-    p = buildBriefing(repoId)
+    p = buildBriefing(repoId, { force })
       .catch(() => null)
       .finally(() => building.delete(repoId));
     building.set(repoId, p);
   }
   return p;
+}
+
+/**
+ * The briefing, written once when there is none yet (several asking at once share the one writing). Null: it couldn't be written. The AI's,
+ * written before the environments changed (an address, a login): written anew in the background — the agent gets the one there is now (the
+ * addresses it is given besides count over it). Yours stays as you wrote it.
+ */
+export async function ensureBriefing(repoId: number): Promise<RepoBriefing | null> {
+  const had = getBriefing(repoId);
+  if (!had) return rebuild(repoId, false);
+  if (had.by === "ai" && had.envs !== (await envSign(repoId))) void rebuild(repoId, true);
+  return had;
 }

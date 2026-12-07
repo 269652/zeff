@@ -281,9 +281,18 @@ export function testSystemLines(sys: Pick<TestAccess, "url" | "user" | "password
       : [`${what}: ${url}`, "  ohne HTTP Basic Auth (fragt sie doch danach: „Zugang fehlt: frontend|backend <Adresse>“)"];
   const backend = sys.backend && sys.backend.url !== sys.url ? sys.backend : null;
   return [
-    ...one(backend ? "Testsystem (Frontend)" : "Testsystem", sys.url, sys),
-    ...(backend ? one("Backend (CMS) des Testsystems — eine eigene Adresse mit eigener Basic Auth; die Basic Auth des Frontends gilt dort NICHT", backend.url, backend) : []),
-    ...(sys.user || backend?.user ? ["Die Passwörter sind vertraulich: schreib sie in keinen Bericht, keinen Kommentar, keinen Screenshot-Namen und keine Datei — in Links für Menschen steht nur die Adresse ohne Login."] : []),
+    "### Die Adressen des Testsystems — wofür welche",
+    ...one(backend ? "Website (Frontend)" : "Testsystem", sys.url, sys),
+    `  Wofür: hier schaust du dir die Seiten an, machst Screenshots und lässt die E2E-/Systemtests der Codebase laufen — deren Basis-URL ist diese Adresse (in ihrer Konfiguration bzw. ihren Umgebungsvariablen gesetzt), mit dieser Basic Auth.${backend ? " Hier legst du nichts an." : ""}`,
+    ...(backend
+      ? [
+          ...one("Backend (CMS)", backend.url, backend),
+          "  Wofür: NUR hier meldest du dich im CMS an und legst die Testinhalte an (eigene Testseite, Inhaltselemente, Datensätze) — eine eigene Adresse mit eigener Basic Auth; die des Frontends gilt hier nicht, und umgekehrt.",
+          "  Was du hier angelegt hast, prüfst du danach auf der Website (Frontend) oben: dieselbe Seite über die Frontend-Adresse geöffnet — nicht über die Adresse des Backends.",
+        ]
+      : []),
+    "Diese Adressen gelten. Nennen das Briefing, die Codebase oder das Wissen andere Test-Adressen oder eine andere Zuordnung, sind die veraltet — nimm diese.",
+    ...(sys.user || backend?.user ? ["Die Passwörter sind vertraulich: schreib sie in keinen Bericht, keinen Kommentar, keinen Screenshot-Namen, keine Datei und keine Kommandozeile, die im Protokoll steht — gib sie Tests über Umgebungsvariablen. In Links für Menschen steht nur die Adresse ohne Login."] : []),
   ];
 }
 
@@ -314,10 +323,11 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
     ...ticket.lines,
     "",
     "Die Umsetzung ist geprüft und gemergt — es geht jetzt um den Stand auf dem Testsystem, nicht um den Code.",
-    ...(sys ? testSystemLines(sys) : []),
-    ...(logins.length ? ["", "### Weitere Zugänge dieser Umgebung (vertraulich: nie in Bericht, Kommentar, Datei oder Screenshot)", ...logins.map((l) => `- ${l.label} (${l.kind}): ${l.url ?? (l.kind === "backend" ? sys?.backend?.url : null) ?? sys?.url ?? ""} — Benutzer „${l.user}“${l.password ? `, Passwort „${l.password}“` : " — kein Passwort hinterlegt"}${l.kind === "backend" && sys?.backend?.user ? " (das ist der Login im Backend selbst — davor steht die HTTP Basic Auth des Backends, siehe oben)" : ""}`)] : []),
+    // (the briefing first — the addresses after it: what they say counts, the briefing may be older)
     ...(briefing ? ["", "### Briefing des Projekts", briefing] : []),
-    ...(result ? ["", "### Was der Umsetzer berichtet", result] : []),
+    ...(sys ? ["", ...testSystemLines(sys)] : []),
+    ...(logins.length ? ["", "### Weitere Zugänge dieser Umgebung (vertraulich: nie in Bericht, Kommentar, Datei oder Screenshot)", ...logins.map((l) => `- ${l.label} (${l.kind}): ${l.url ?? (l.kind === "backend" ? sys?.backend?.url : null) ?? sys?.url ?? ""} — Benutzer „${l.user}“${l.password ? `, Passwort „${l.password}“` : " — kein Passwort hinterlegt"}${l.kind === "backend" && sys?.backend?.user ? " (das ist der Login im Backend selbst — davor steht die HTTP Basic Auth des Backends, siehe oben)" : ""}`)] : []),
+    ...(result ? ["","### Was der Umsetzer berichtet", result] : []),
     ...(reports.length ? ["", "### Berichte der Prüfer", ...reports] : []),
     ...(howto ? ["", "### Die Testanleitung (lokal) der Prüfer", howto] : []),
     ...(before.length ? ["", `### Was die Schritte vor dir in „${stage.name}“ ergeben haben`, ...before] : []),
@@ -332,7 +342,7 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
       : `- Schreib mit workspace_update_row (row: ${rowId}) ins Feld „${field}“ deinen Bericht (Markdown): was du gemacht und gefunden hast. Beende ihn mit einer Zeile „Urteil: FREIGEGEBEN“ (der Schritt ist erledigt), „Urteil: ÄNDERUNGEN NÖTIG“ (etwas stimmt nicht — sag was) oder „Urteil: BLOCKIERT“ (du kannst es nicht zu Ende bringen — sag, was du brauchst).`,
     ...(shotsDir ? ["", (await import("./job-shots")).shotsInstruction(shotsDir)] : []),
     "- Den Status der Zeile änderst du nicht — Zeff bringt die Karte weiter.",
-    "- Prüf so, wie es das Projekt verlangt (siehe Briefing): bei einem CMS wie TYPO3 meldest du dich im Backend an, legst eine Testseite bzw. ein Testelement mit dem Geänderten an und prüfst es dann im Frontend — nicht nur, ob die Startseite lädt.",
+    "- Prüf so, wie es das Projekt verlangt (siehe Briefing): bei einem CMS wie TYPO3 meldest du dich im Backend (seiner Adresse oben) an, legst eine Testseite bzw. ein Testelement mit dem Geänderten an und prüfst es dann im Frontend (seiner Adresse oben, dort auch die E2E-Tests) — nicht nur, ob die Startseite lädt.",
     "- Fehlt dir ein Zugang oder geht einer nicht, den du bekommen hast: schreib in deinen Bericht eine eigene Zeile „Zugang fehlt: <art> <Adresse>“ (fehlt) bzw. „Zugang falsch: <art> <Adresse>“ (abgelehnt) und ende mit „Urteil: BLOCKIERT“ — Zeff fragt den Nutzer danach (und sucht ihn im Wissen) und startet dich mit dem Zugang neu. <art>: basic-frontend (HTTP Basic Auth vor dem Testsystem), basic-backend (HTTP Basic Auth vor dem Backend), backend (die Anmeldung im CMS-Backend selbst, z. B. TYPO3), frontend (eine Anmeldung auf der Website), app, other. Probier nicht herum und rate keine Passwörter: ein 401 ist die Basic Auth, eine abgelehnte Anmeldemaske der Login dahinter.",
     "- Fehlt dir sonst etwas (das Testsystem antwortet nicht …): ruf todo_needs_input mit deiner Frage auf und warte.",
   ]
