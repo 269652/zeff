@@ -17,7 +17,7 @@ const KEY = "repos.environments";
 const KINDS: EnvKind[] = ["test", "stage", "prod", "dev", "other"];
 
 const all = () => getPref<Record<string, RepoEnv[]>>(KEY, {});
-const secretName = (repoId: number, envId: string) => `REPO_ENV_${repoId}_${envId.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_PASSWORD`;
+export const secretName = (repoId: number, envId: string) => `REPO_ENV_${repoId}_${envId.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_PASSWORD`;
 
 export function listEnvironments(repoId: number): RepoEnvView[] {
   return (all()[String(repoId)] ?? []).map((e) => ({ ...e, hasPassword: !!getSecret(secretName(repoId, e.id)) }));

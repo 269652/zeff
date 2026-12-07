@@ -468,3 +468,24 @@ export async function deleteRepoEnvironmentAction(repoId: number, envId: string)
     return {};
   });
 }
+
+/**
+ * The knowledge asked for the login of a project's system (its address): each login it holds, tried against the address — what the
+ * page gets is who and where from and whether it opens it, never a password (that stays on the server under the token).
+ */
+export async function findEnvLoginAction(repoId: number, url: string) {
+  return run(async () => {
+    const { findLogins } = await import("@/plugins/knowledge/env-logins");
+    return { search: await findLogins(String(url), Number(repoId) || null) };
+  });
+}
+
+/** A found login taken into the project's environment (its password into the Secrets store); the card's check looks again. */
+export async function useFoundLoginAction(token: string, repoId: number, envId?: string | null, rowId?: number) {
+  return run(async () => {
+    const { useFoundLogin } = await import("@/plugins/knowledge/env-logins");
+    const env = useFoundLogin(String(token), Number(repoId), envId ? String(envId) : null);
+    if (rowId) await (await import("../after-stages")).recheckReachable(Number(rowId)).catch(() => undefined);
+    return { env };
+  });
+}

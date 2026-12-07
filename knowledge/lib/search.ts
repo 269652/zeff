@@ -206,3 +206,51 @@ export function repoSources(terms: string[], limit = 14): RepoSource[] {
     return { id: p.id, title: p.title, space: p.space, url: p.url, summary: p.summary, lines };
   });
 }
+
+export type LoginSource = { id: string; title: string; url: string; /** The page names the address itself (not only the project). */ host: boolean; lines: string[] };
+
+/** A line that may carry a login: a user, a password, a basic-auth or .htaccess note — or an address with a login in it. */
+const LOGIN_CUE = /\b(user(name)?|benutzer(name)?|nutzer|login|anmeld|passw(or)?d|passwort|kennwort|pw|pwd|pass|htaccess|htpasswd|basic[\s-]?auth|credentials?|zugang(sdaten)?|zugriff|auth)\b|:\/\/[^\s/:@]+:[^\s/@]+@/i;
+
+/**
+ * Where the knowledge may hold the login of a system (HTTP basic auth in front of a test server, …), for one address: the pages
+ * that name its host, then those the project's terms find with login words — each with only the lines around the login words
+ * (and those that name the host). No AI, nothing kept: the caller (Zeff) reads the login out and tries it.
+ */
+export function loginSources(url: string, terms: string[], limit = 8): LoginSource[] {
+  let host = "";
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return [];
+  }
+  if (!host) return [];
+  const label = host.replace(/^www\./, "").split(".")[0];
+  const found = new Map<string, { id: string; title: string; url: string; body: string; host: boolean }>();
+  const add = (rows: { id: string; title: string; url: string; body: string }[], byHost: boolean) => {
+    for (const r of rows) if (!/^zeff:/.test(r.id) && !found.has(r.id)) found.set(r.id, { ...r, host: byHost });
+  };
+  // (the address itself — written out on the page, or its first name part: "test-www-example-de")
+  add(db().prepare("select id, title, url, body from pages where instr(lower(body), ?) > 0 limit 40").all(host) as never[], true);
+  if (label.length >= 6 && label !== host) add(db().prepare("select id, title, url, body from pages where instr(lower(body), ?) > 0 limit 40").all(label) as never[], true);
+  // (the project's pages about logins)
+  for (const term of terms.slice(0, 8)) {
+    const ids = searchPages(`${term} Zugang Login Passwort Zugangsdaten htaccess credentials`, 8).map((p) => p.id).filter((id) => !found.has(id));
+    if (ids.length) add(db().prepare(`select id, title, url, body from pages where id in (${ids.map(() => "?").join(",")})`).all(...ids) as never[], false);
+  }
+  const out: LoginSource[] = [];
+  for (const p of found.values()) {
+    const lines = p.body.split("\n");
+    const keep = new Set<number>();
+    lines.forEach((l, i) => {
+      const cue = LOGIN_CUE.test(l);
+      const names = l.toLowerCase().includes(host) || (label.length >= 6 && l.toLowerCase().includes(label));
+      if (cue || names) for (let k = Math.max(0, i - (cue ? 2 : 1)); k <= Math.min(lines.length - 1, i + 3); k++) keep.add(k);
+    });
+    // (only a page with a login word near: a page that merely names the address has no login for it)
+    if (![...keep].some((i) => LOGIN_CUE.test(lines[i]))) continue;
+    const picked = [...keep].sort((a, b) => a - b).map((i) => lines[i].replace(/\s+/g, " ").trim().slice(0, 300)).filter(Boolean);
+    out.push({ id: p.id, title: p.title, url: p.url, host: p.host, lines: picked.slice(0, 60) });
+  }
+  return out.sort((a, b) => Number(b.host) - Number(a.host)).slice(0, limit);
+}

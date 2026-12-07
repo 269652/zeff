@@ -2,7 +2,7 @@ import { chosenFor, jobAuto, jobModel } from "./job-model";
 import { copilotModelName } from "@/lib/ai/shared";
 import fs from "node:fs";
 import { skipsChecks } from "./job-chat";
-import { checkedBy, forgetChecked, givenToCheck, roundNote } from "./checker-rounds";
+import { checkedBy, forgetChecked, givenToCheck, lastChecked, roundNote } from "./checker-rounds";
 import { newShotsDir, shotsInstruction } from "./job-shots";
 import { getSqlite } from "@/db";
 import { addEarlierResult, earlierResults, packEarlierResults } from "./earlier-results";
@@ -17,7 +17,7 @@ import { addRow, createPage, getDatabase, getPage, rawRows, setCell, updatePage,
  * itself; what comes back waits for your check. The fixed property ids let the code, the AI over the MCP and the views meet.
  */
 
-export const JOB = { instruction: "job_instruction", status: "job_status", result: "job_result", run: "job_run", by: "job_by", question: "job_question", delivery: "job_delivery", plan: "job_plan", planTodos: "job_plan_todos", verdict: "job_verdict", verdicts: "job_verdicts", implRun: "job_impl_run", stage: "job_stage", rounds: "job_rounds", howto: "job_howto", steps: "job_steps" } as const;
+export const JOB = { instruction: "job_instruction", status: "job_status", result: "job_result", run: "job_run", by: "job_by", question: "job_question", delivery: "job_delivery", plan: "job_plan", planTodos: "job_plan_todos", verdict: "job_verdict", verdicts: "job_verdicts", implRun: "job_impl_run", stage: "job_stage", rounds: "job_rounds", howto: "job_howto", steps: "job_steps", checks: "job_checks" } as const;
 /** The field a team's checker writes its report into ("Bericht: Code Review"). */
 export const reportProp = (agentId: string) => `job_report_${agentId}`;
 /** The field the agent of a stage's step after review writes into ("Testing – Testanleitung"). */
@@ -145,6 +145,7 @@ export function ensureJobStates(dbId: number): void {
         ...gates.map((g) => ({ id: reportProp(g.id), name: `Bericht: ${g.name}`, type: "markdown" as const })),
         { id: JOB.verdict, name: "Urteil", type: "text" as const },
         { id: JOB.verdicts, name: "Urteile", type: "text" as const },
+        { id: JOB.checks, name: "Prüfverlauf", type: "text" as const },
         { id: JOB.howto, name: "Testanleitung", type: "markdown" as const },
         { id: JOB.implRun, name: "Umsetzung (Worker)", type: "text" as const },
         { id: JOB.stage, name: "Stufe", type: "text" as const },
@@ -261,7 +262,22 @@ export type JobPanel = {
   /** A team at it: what each checker reported (and decided), how you test it yourself, the rounds sent back, why it came to you as it is. */
   /** It is with a checker (in its column, or asking you from there): its name — the card offers to check anew. */
   recheck?: string;
-  team?: { reports: { name: string; text: string; verdict?: "pass" | "changes"; now: boolean; /** From an earlier round: a new one is being written, or still to come. */ stale?: boolean }[]; howto?: string; rounds?: number; note?: string };
+  team?: {
+    reports: {
+      name: string;
+      text: string;
+      verdict?: "pass" | "changes";
+      /** Its last verdict, no longer the one that counts (the work changed since — a later round, a change from the chat). */
+      was?: { verdict: "pass" | "changes"; at?: string; commit?: string };
+      now: boolean;
+      /** From an earlier round: a new one is being written, or still to come. */ stale?: boolean;
+    }[];
+    howto?: string;
+    rounds?: number;
+    note?: string;
+    /** Every verdict the checkers gave, oldest first (the Prüfverlauf). */
+    checks?: CheckEntry[];
+  };
   question?: string;
   ticket?: string;
   todos?: import("@/lib/items/shared").ExtraTodo[];
@@ -379,14 +395,20 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
     }
     if (gates.length) {
       const verdicts = verdictsOf(r.cells[JOB.verdicts]);
+      const checks = checksOf(r.cells[JOB.checks]);
       const reports = gates.flatMap((g) => {
         const text = String(r.cells[reportProp(g.id)] ?? "").trim();
-        return text || state === g.name ? [{ name: g.name, text, ...(verdicts[g.id] ? { verdict: verdicts[g.id] } : {}), now: state === g.name, ...(text && oldReport(state, gates.map((x) => x.name), g.name) ? { stale: true } : {}) }] : [];
+        // (no verdict that counts now — cleared by a later round or a change from the chat: the last one it gave, as an earlier one; before the
+        // Prüfverlauf was kept, what its report says)
+        const last = checks.filter((c) => c.gate === g.id).at(-1);
+        const said = verdictOf(text);
+        const was = verdicts[g.id] ? null : last ? { verdict: last.verdict, at: last.at, ...(last.commit ? { commit: last.commit } : {}) } : said === "pass" || said === "changes" ? { verdict: said } : null;
+        return text || state === g.name ? [{ name: g.name, text, ...(verdicts[g.id] ? { verdict: verdicts[g.id] } : {}), ...(was ? { was } : {}), now: state === g.name, ...(text && oldReport(state, gates.map((x) => x.name), g.name) ? { stale: true } : {}) }] : [];
       });
       const howto = String(r.cells[JOB.howto] ?? "").trim();
       const rounds = Number(r.cells[JOB.rounds]) || 0;
       const v = String(r.cells[JOB.verdict] ?? "").trim();
-      if (reports.length || howto) panel.team = { reports, ...(howto ? { howto } : {}), ...(rounds ? { rounds } : {}), ...(v.startsWith("⚠") ? { note: v.replace(/^⚠\s*/, "") } : {}) };
+      if (reports.length || howto || checks.length) panel.team = { reports, ...(checks.length ? { checks } : {}), ...(howto ? { howto } : {}), ...(rounds ? { rounds } : {}), ...(v.startsWith("⚠") ? { note: v.replace(/^⚠\s*/, "") } : {}) };
     }
     if (todo) panel.delivery = { todoId: todo.id, ref: todo.ref, text: todo.text, delivers: todo.ops.some((o) => o.type === "git-push" || o.type === "git-merge-main" || o.type === "gitlab-open-mr" || o.type === "gitlab-merge"), ops: todo.ops.map((o, at) => ({ at, type: o.type, label: opLabel(o) })), status: todo.status as "open" | "done" | "dismissed", note: todo.note ?? null };
     // (with a team the branch is the implementer's — a checker only looks at it)
@@ -787,6 +809,28 @@ export function verdictOf(text: unknown): "pass" | "changes" | "blocked" | null 
   // ("blocked" only as the verdict itself — a report may mention blockers on the side)
   const blocked = /(^|urteil[\s:*#]*)\s*(blockiert|blocked)\b/.test(s);
   return changes ? "changes" : blocked ? "blocked" : pass ? "pass" : null;
+}
+
+/** One verdict a checker gave, kept for good (the job's "Prüfverlauf"): a new round, a change from the chat, a fresh start clear the verdicts that count now — never this. */
+export type CheckEntry = { gate: string; name: string; verdict: "pass" | "changes"; at: string; commit?: string; run?: number; /** Given with your answer to its question. */ answer?: true };
+
+export function checksOf(v: unknown): CheckEntry[] {
+  try {
+    const o = JSON.parse(String(v ?? "[]")) as unknown;
+    return Array.isArray(o) ? (o.filter((x) => x && typeof x === "object" && typeof (x as CheckEntry).gate === "string") as CheckEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** A checker's verdict: the one that counts now (Urteile) and one more line in the job's Prüfverlauf, with the commit it checked. */
+function recordVerdict(rowId: number, gate: TeamAgent, verdict: "pass" | "changes", how: { run?: number | null; answer?: boolean } = {}): void {
+  const row = getPage(rowId);
+  if (!row) return;
+  setCell(rowId, JOB.verdicts, JSON.stringify({ ...verdictsOf(row.props[JOB.verdicts]), [gate.id]: verdict }));
+  const commit = lastChecked(rowId, gate.id);
+  const entry: CheckEntry = { gate: gate.id, name: gate.name, verdict, at: new Date().toISOString(), ...(commit ? { commit: commit.slice(0, 12) } : {}), ...(how.run ? { run: how.run } : {}), ...(how.answer ? { answer: true as const } : {}) };
+  setCell(rowId, JOB.checks, JSON.stringify([...checksOf(getPage(rowId)?.props[JOB.checks]), entry].slice(-60)));
 }
 
 const verdictsOf = (v: unknown): Record<string, "pass" | "changes"> => {
@@ -1436,9 +1480,9 @@ async function settleStage(rowId: number, dbId: number, g: { gate: TeamAgent; at
     return true;
   }
   if (verdict) {
-    setCell(rowId, JOB.verdicts, JSON.stringify({ ...verdictsOf(row.props[JOB.verdicts]), [g.gate.id]: verdict }));
     // (only now does the commit it was given count as checked — a run that failed or was stopped checked nothing)
     if (runId) checkedBy(rowId, g.gate.id, runId);
+    recordVerdict(rowId, g.gate, verdict, { run: runId });
   }
   if (verdict === "pass") {
     const next = g.gates[g.at + 1];
@@ -1590,7 +1634,7 @@ export async function answerJob(rowId: number, answer: string, deps?: JobDeps): 
   if (g && given) {
     const qa = [`### Rückfrage von „${g.gate.name}“ und die Antwort des Nutzers`, `Gefragt: ${question || "(eine Rückfrage)"}`, `Antwort: ${text}`];
     setCell(rowId, JOB.question, null);
-    setCell(rowId, JOB.verdicts, JSON.stringify({ ...verdictsOf(row.props[JOB.verdicts]), [g.gate.id]: given }));
+    recordVerdict(rowId, g.gate, given, { answer: true });
     const report = String(row.props[reportProp(g.gate.id)] ?? "").trim();
     // (the answer kept with its report — the next ones read it)
     setCell(rowId, reportProp(g.gate.id), [report, "", ...qa].join("\n").trim());

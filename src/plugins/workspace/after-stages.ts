@@ -6,6 +6,7 @@ import type { AfterStage, StageStep } from "./model/schema";
 import { listEnvironments, urlWithLogin } from "@/lib/repo-environments";
 import { listRepos } from "@/lib/repos";
 import { getRepoSystems } from "@/plugins/knowledge/repo-systems-store";
+import { findLogins, lastLoginSearch, type LoginSearch } from "@/plugins/knowledge/env-logins";
 import { getDatabase, getPage, setCell } from "./store";
 import * as jobs from "./jobs";
 
@@ -72,9 +73,12 @@ export function stepStates(rowId: number): Record<string, StepState> {
 
 function setStep(rowId: number, key: string, v: StepState | null): void {
   const all = stepStates(rowId);
+  const was = all[key];
   if (v) all[key] = { ...v, at: new Date().toISOString() };
   else delete all[key];
-  setCell(rowId, jobs.JOB.steps, JSON.stringify(all));
+  // (looked at again with the same outcome — a test system that still doesn't answer: only its time moves on, the activity isn't filled with it)
+  const same = !!v && !!was && JSON.stringify({ ...was, at: 0 }) === JSON.stringify({ ...all[key], at: 0 });
+  setCell(rowId, jobs.JOB.steps, JSON.stringify(all), same ? { unlogged: true } : {});
 }
 
 /** A stage begun anew (the card came into its column): its steps start over. */
@@ -373,6 +377,8 @@ async function moveStep(rowId: number, stage: AfterStage, step: StageStep, st: S
       }
       const r = await reachable(sys.url, step.expect ? fill(step.expect, { ticket, branch }) : "", sys);
       setStep(rowId, key, { s: r.ok ? "done" : "waiting", note: r.note, ...(r.needsLogin ? { setup: true, ...(sys.repoId ? { repo: sys.repoId } : {}) } : {}) });
+      // (a login wanted: the knowledge asked for it in the background — what it found, tried, is offered on the card)
+      if (r.needsLogin) lookForLogin(sys.url, sys.repoId ?? null);
       if (r.ok) jobs.jobLog(rowId, `${stage.name}: ${step.name} ✓ — ${r.note}`);
       return true;
     }
@@ -763,10 +769,24 @@ export async function recheckReachable(rowId: number): Promise<void> {
   await settleAfter(rowId, row.dbId, await jobs.jobDeps());
 }
 
+const LOGIN_SEARCH_MS = 6 * 3600_000;
+const looking = new Set<string>();
+function lookForLogin(url: string, repoId: number | null): void {
+  if (looking.has(url) || process.env.NODE_ENV === "test") return;
+  looking.add(url);
+  void findLogins(url, repoId, { maxAgeMs: LOGIN_SEARCH_MS })
+    .then(async (s) => {
+      if (s.found.length) (await import("@/lib/events")).emitChange?.("workspace");
+    })
+    .catch(() => undefined)
+    .finally(() => looking.delete(url));
+}
+
 /** The form a check that asks for the test system shows: the project, and its test environment as kept (no password). */
-function setupOf(repoId: number | undefined): { repo: number; repoName: string; url: string; user: string; hasPassword: boolean; envId: string } | undefined {
+function setupOf(repoId: number | undefined): { repo: number; repoName: string; url: string; user: string; hasPassword: boolean; envId: string; /** What the knowledge holds for its login — found, tried (no password). */ logins?: LoginSearch } | undefined {
   if (!repoId) return undefined;
   const env = listEnvironments(repoId).find((e) => e.kind === "test");
   const url = env?.url ?? getRepoSystems(repoId)?.systems?.find((s) => s.env === "test")?.url ?? "";
-  return { repo: repoId, repoName: listRepos().find((r) => r.id === repoId)?.name ?? "", url, user: env?.user ?? "", hasPassword: !!env?.hasPassword, envId: env?.id ?? "" };
+  const logins = url ? lastLoginSearch(url) : null;
+  return { repo: repoId, repoName: listRepos().find((r) => r.id === repoId)?.name ?? "", url, user: env?.user ?? "", hasPassword: !!env?.hasPassword, envId: env?.id ?? "", ...(logins ? { logins } : {}) };
 }

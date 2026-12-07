@@ -1,4 +1,4 @@
-<state name="instr" value=""/><state name="instred" value=""/><state name="acode" value=""/><state name="aother" value=""/><state name="agented" value=""/><state name="repoedit" value=""/><state name="rname" value=""/><state name="rpath" value=""/><state name="rgitlab" value=""/><state name="rboards" value=""/><state name="rtickets" value=""/><state name="rinstr" value=""/><state name="nname" value=""/><state name="npath" value=""/><state name="ngitlab" value=""/><state name="nboards" value=""/><state name="ntickets" value=""/>
+<state name="instr" value=""/><state name="instred" value=""/><state name="acode" value=""/><state name="aother" value=""/><state name="agented" value=""/><state name="repoedit" value=""/><state name="rname" value=""/><state name="rpath" value=""/><state name="rgitlab" value=""/><state name="rboards" value=""/><state name="rtickets" value=""/><state name="rinstr" value=""/><state name="nname" value=""/><state name="npath" value=""/><state name="ngitlab" value=""/><state name="nboards" value=""/><state name="ntickets" value=""/><state name="envedit" value=""/><state name="loginfor" value=""/><state name="ekind" value=""/><state name="elabel" value=""/><state name="eurl" value=""/><state name="euser" value=""/><state name="ebackend" value=""/><state name="ecms" value=""/><state name="enotes" value=""/><state name="nkind" value="test"/><state name="nlabel" value=""/><state name="nurl" value=""/><state name="nuser" value=""/><state name="nbackend" value=""/><state name="ncms" value=""/><state name="nnotes" value=""/>
 <data name="s" lambda="work.settings" every=10/>
 <on event="settings-changed" action="reload"/>
 <on event="instr-start" action="state" state="instr" value="{{ data.s.instructions }}"/>
@@ -123,6 +123,65 @@
 </row>
 <small><b>Systems (from the knowledge)</b></small>
 {{#if systems}}<markdown value="{{ systems }}"/>{{#else}}<small><muted>{{ systemsNote }}</muted></small>{{/if}}
+<small><b>Environments</b> <muted>— where the agent board checks a ticket (test) and what its agents open; the login's password goes on <a href="/settings/secrets#work">Secrets</a></muted></small>
+{{#each envs}}
+<row gap=2 wrap=true align=center>
+<small><b>{{ kind }}</b></small><text>{{ label }}</text><small><a href="{{ url }}">{{ url }}</a></small>
+<small><text tone="{{ missing ? 'bad' : 'muted' }}">{{ login }}</text></small>
+{{#if cms}}<small><muted>{{ cms }}</muted></small>{{/if}}
+<grow/>
+{{#if missing}}<small><a href="/settings/secrets#work">Enter the password</a></small>{{/if}}
+{{#if missing or not user}}<button run="work.repo-env-find-login" with="repo={{ repo }}, id={{ id }}" into="logins" then="loginfor={{ key }}" label="🔎 Find the login in the knowledge" tip="Asks the knowledge (every source compiled into it) for this address's login and tries each one it holds" variant=quiet/>{{/if}}
+<button action="state" state="envedit" value="{{ key }}" label="✎ Edit" variant=quiet/>
+<button run="work.repo-env-delete" with="repo={{ repo }}, id={{ id }}" confirm="Remove this environment (and its password)?" into="result" emit="settings-changed" label="Remove" variant=quiet/>
+</row>
+{{#if state.loginfor == key}}
+<col gap=1>
+{{#if data.logins_status == 'loading'}}<small><muted>Asking the knowledge …</muted></small>{{/if}}
+{{#each data.logins.search.found}}
+<row gap=2 wrap=true align=center>
+<small>🔎 <b>{{ user }}</b></small><small><muted>from <a href="{{ sourceUrl }}">{{ source }}</a></muted></small><small><text tone="{{ works ? 'good' : 'muted' }}">{{ tried }}</text></small>
+<grow/>
+<button run="work.repo-env-use-login" with="repo={{ repo }}, id={{ env }}, token={{ token }}" into="result" emit="settings-changed" then="loginfor=" label="Use it" variant="{{ works ? 'primary' : 'plain' }}"/>
+</row>
+{{/each}}
+{{#if data.logins.search.note}}{{#if not data.logins.search.works}}<small><muted>{{ data.logins.search.note }}</muted></small>{{/if}}{{/if}}
+<row><button action="state" state="loginfor" value="" label="Close" variant=quiet/></row>
+</col>
+{{/if}}
+{{#if state.envedit == key}}
+<col gap=2>
+<select bind="ekind" value="{{ kind }}" options="test:Test, stage:Stage, prod:Live, dev:Dev, other:Other" label="Environment"/>
+<input bind="elabel" value="{{ label }}" placeholder="Name (e.g. Test server)"/>
+<input bind="eurl" value="{{ url }}" placeholder="https://test.example.org"/>
+<input bind="euser" value="{{ user }}" placeholder="Login user (HTTP basic auth)"/>
+<input bind="ebackend" value="{{ backend }}" placeholder="Backend (address)"/>
+<input bind="ecms" value="{{ cms }}" placeholder="CMS (e.g. TYPO3)"/>
+<input bind="enotes" rows=2 value="{{ notes }}" placeholder="Notes (what agents should know about it)"/>
+<row gap=2>
+<button run="work.repo-env-save" with="repo={{ repo }}, id={{ id }}, kind={{ state.ekind }}, label={{ state.elabel }}, url={{ state.eurl }}, user={{ state.euser }}, backend={{ state.ebackend }}, cms={{ state.ecms }}, notes={{ state.enotes }}" into="result" emit="settings-changed" then="envedit=" label="Save" variant=primary/>
+<button action="state" state="envedit" value="" label="Close"/>
+</row>
+</col>
+{{/if}}
+{{/each}}
+{{#if state.envedit == 'new:' + id}}
+<col gap=2>
+<select bind="nkind" value="test" options="test:Test, stage:Stage, prod:Live, dev:Dev, other:Other" label="Environment"/>
+<input bind="nlabel" placeholder="Name (e.g. Test server)"/>
+<input bind="nurl" placeholder="https://test.example.org"/>
+<input bind="nuser" placeholder="Login user (HTTP basic auth)"/>
+<input bind="nbackend" placeholder="Backend (address)"/>
+<input bind="ncms" placeholder="CMS (e.g. TYPO3)"/>
+<input bind="nnotes" rows=2 placeholder="Notes (what agents should know about it)"/>
+<row gap=2>
+<button run="work.repo-env-save" with="repo={{ id }}, kind={{ state.nkind }}, label={{ state.nlabel }}, url={{ state.nurl }}, user={{ state.nuser }}, backend={{ state.nbackend }}, cms={{ state.ncms }}, notes={{ state.nnotes }}" into="result" emit="settings-changed" then="envedit=" label="Add" variant=primary disabled="{{ not state.nurl }}"/>
+<button action="state" state="envedit" value="" label="Close"/>
+</row>
+</col>
+{{#else}}
+<button action="state" state="envedit" value="{{ 'new:' + id }}" label="+ Environment" variant=quiet/>
+{{/if}}
 {{#if state.repoedit == id}}
 <col gap=2>
 <input bind="rname" value="{{ name }}" placeholder="Name"/>

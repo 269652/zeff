@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { deleteRepoEnvironmentAction, repoEnvironmentsAction, saveRepoEnvironmentAction } from "../actions";
+import { deleteRepoEnvironmentAction, findEnvLoginAction, repoEnvironmentsAction, saveRepoEnvironmentAction, useFoundLoginAction } from "../actions";
+import type { LoginSearch } from "@/plugins/knowledge/env-logins";
 import { WS_CHANGED } from "./ChatPanel";
 
 /**
@@ -15,7 +16,7 @@ type Env = { id: string; kind: string; label: string; url: string; user?: string
 const KINDS = ["test", "stage", "prod", "dev", "other"] as const;
 
 /** One environment's form: new or as kept. `onSaved` after it is kept. `rowId`: the card whose check is looked at again with it. */
-export function EnvForm({ repoId, env, rowId, compact = false, onSaved, onCancel }: { repoId: number; env?: Partial<Env>; rowId?: number; compact?: boolean; onSaved?: () => void; onCancel?: () => void }) {
+export function EnvForm({ repoId, env, rowId, compact = false, logins, onSaved, onCancel }: { repoId: number; env?: Partial<Env>; rowId?: number; compact?: boolean; /** What the knowledge already found for its login (the card's check asked in the background). */ logins?: LoginSearch; onSaved?: () => void; onCancel?: () => void }) {
   const t = useT();
   const [v, setV] = useState({ kind: env?.kind ?? "test", label: env?.label ?? "", url: env?.url ?? "", user: env?.user ?? "", backend: env?.backend ?? "", cms: env?.cms ?? "", notes: env?.notes ?? "" });
   const [password, setPassword] = useState("");
@@ -63,6 +64,7 @@ export function EnvForm({ repoId, env, rowId, compact = false, onSaved, onCancel
           <textarea className="input min-h-12 text-xs" value={v.notes} onChange={set("notes")} placeholder={t("Notes (what agents should know about it)")} aria-label={t("Notes")} />
         </>
       )}
+      {/^https?:\/\/./.test(v.url.trim()) && <KnowledgeLogin repoId={repoId} url={v.url.trim()} envId={env?.id ?? null} rowId={rowId} initial={logins} onUsed={onSaved} />}
       <span className="flex flex-wrap gap-1">
         <button type="button" className="btn btn-primary btn-sm" disabled={busy || !v.url.trim()} aria-busy={busy || undefined} onClick={() => void save()}>
           {rowId ? t("Keep and check again") : t("Keep")}
@@ -129,5 +131,72 @@ export function RepoEnvironments({ repoId }: { repoId: number }) {
         </button>
       )}
     </div>
+  );
+}
+
+/**
+ * The login of an environment from the knowledge: what it holds for the address (any source compiled into it), each login tried against it —
+ * "Use it" takes it into the project (the password goes straight into the Secrets store on the server; this page never has it).
+ */
+export function KnowledgeLogin({ repoId, url, envId, rowId, initial, onUsed }: { repoId: number; url: string; envId: string | null; rowId?: number; initial?: LoginSearch; onUsed?: () => void }) {
+  const t = useT();
+  const [search, setSearch] = useState<LoginSearch | null>(initial ?? null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const ask = async () => {
+    setBusy("search");
+    try {
+      const r = await findEnvLoginAction(repoId, url);
+      if (!r.ok) return toast(r.error, { tone: "error" });
+      setSearch(r.search);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const use = async (token: string) => {
+    setBusy(token);
+    try {
+      const r = await useFoundLoginAction(token, repoId, envId, rowId);
+      if (!r.ok) return toast(r.error, { tone: "error" });
+      toast(rowId ? t("Login taken from the knowledge — checking again …") : t("Login taken from the knowledge."), { tone: "ok" });
+      setSearch(null);
+      onUsed?.();
+      window.dispatchEvent(new Event(WS_CHANGED));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const found = search?.found ?? [];
+  return (
+    <span className="flex flex-col gap-1 text-xs">
+      {found.map((f) => (
+        <span key={f.token} className={`flex flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded px-1.5 py-1 ring-1 ${f.works ? "bg-emerald-50 ring-emerald-300 dark:bg-emerald-950/40 dark:ring-emerald-800" : "bg-zinc-50 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800"}`}>
+          <span aria-hidden>🔎</span>
+          <span className="font-medium">{f.user}</span>
+          <span className="text-zinc-500">
+            {t("from")}{" "}
+            {f.sourceUrl ? (
+              <a href={f.sourceUrl} target="_blank" rel="noreferrer" className="hover:underline" onClick={(e) => e.stopPropagation()}>
+                „{f.source}“
+              </a>
+            ) : (
+              <>„{f.source}“</>
+            )}
+          </span>
+          <span className={f.works ? "text-emerald-700 dark:text-emerald-400" : f.works === false ? "text-rose-700 dark:text-rose-400" : "text-zinc-500"}>{f.works ? `✓ ${t("tried — it opens the address")}` : f.works === false ? `✗ ${t("tried — it doesn't open it")}` : t("couldn't be tried")}</span>
+          <span className="flex-1" />
+          <button type="button" className={`btn btn-sm ${f.works ? "btn-primary" : ""}`} disabled={!!busy} aria-busy={busy === f.token || undefined} onClick={(e) => (e.stopPropagation(), void use(f.token))}>
+            {t("Use it")}
+          </button>
+        </span>
+      ))}
+      {search?.note && !found.some((f) => f.works) && <span className="text-zinc-500">{search.note}</span>}
+      {!found.some((f) => f.works) && (
+        <span>
+          <button type="button" className="btn btn-sm" disabled={!!busy} aria-busy={busy === "search" || undefined} onClick={(e) => (e.stopPropagation(), void ask())}>
+            {busy === "search" ? t("Asking the knowledge …") : search ? t("Ask the knowledge again") : `🔎 ${t("Find the login in the knowledge")}`}
+          </button>
+        </span>
+      )}
+    </span>
   );
 }

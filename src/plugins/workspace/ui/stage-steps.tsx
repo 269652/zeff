@@ -114,7 +114,7 @@ export function StageSteps({ rowId, after, jiraMove }: { rowId: number; after?: 
                     <span className="ml-1.5 text-xs text-zinc-400">{kindLabel(s.kind)}</span>
                     {s.note && <span className="block text-xs [overflow-wrap:anywhere] text-zinc-500">{s.note}</span>}
                     {s.kind === "reachable" && s.setup && state !== "done" && (
-                      <EnvForm repoId={s.setup.repo} rowId={rowId} compact env={{ ...(s.setup.envId ? { id: s.setup.envId } : {}), kind: "test", label: "Test", url: s.setup.url, user: s.setup.user, hasPassword: s.setup.hasPassword }} />
+                      <EnvForm repoId={s.setup.repo} rowId={rowId} compact env={{ ...(s.setup.envId ? { id: s.setup.envId } : {}), kind: "test", label: "Test", url: s.setup.url, user: s.setup.user, hasPassword: s.setup.hasPassword }} logins={s.setup.logins} />
                     )}
                     {s.kind === "handoff" && state === "waiting" && <Handoff s={s} busy={!!busy} onGo={(v) => void step(s.key, "handoff", "running", v)} />}
                     {s.kind === "feedback" && state === "waiting" && <Feedback s={s} next={after.next} back={after.back} busy={busy} onGo={(what, v) => void step(s.key, what, what === "wait" ? "waiting" : "done", v)} />}

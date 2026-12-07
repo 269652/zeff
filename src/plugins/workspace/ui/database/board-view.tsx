@@ -290,11 +290,14 @@ function SubtaskGhost({ parentId, after }: { parentId: number; after: () => void
     return (
       <button
         type="button"
-        className="absolute right-px bottom-px z-10 hidden rounded-tl-md rounded-br-[0.5rem] border-t border-l border-zinc-200 bg-zinc-100 px-2 py-0.5 text-xs text-zinc-500 group-hover/sub:block hover:bg-indigo-50 hover:text-indigo-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:bg-indigo-950 dark:hover:text-indigo-300"
+        // (only "+": the corner tab covers no badge of the card's last line — its name is its tooltip)
+        className="absolute right-px bottom-px z-10 hidden rounded-tl-md rounded-br-[0.5rem] border-t border-l border-zinc-200 bg-zinc-100 px-1.5 text-xs leading-5 text-zinc-500 group-hover/sub:block hover:bg-indigo-50 hover:text-indigo-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:bg-indigo-950 dark:hover:text-indigo-300"
         onClick={() => setOpen(true)}
         data-subtask-ghost={parentId}
+        title={t("Subtask")}
+        aria-label={t("New subtask")}
       >
-        + {t("Subtask")}
+        +
       </button>
     );
   const save = async () => {

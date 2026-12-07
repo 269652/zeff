@@ -337,3 +337,58 @@ test("the test system behind a login: the project's test environment with its HT
     server.close();
   }
 });
+
+test("a project's environments from its settings: the flow keeps address and user — never a password (it would stand in the run); the Secrets page asks for it", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { saveRepo } = await import("@/lib/repos");
+  const envs = await import("@/lib/repo-environments");
+  const { WORK_FLOW_ACTIONS } = await import("@/plugins/work/flow-actions");
+  const { secrets } = await import("@/plugins/work/secrets");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-repo-"));
+  fs.mkdirSync(path.join(dir, ".git"));
+  const repo = saveRepo({ name: "envs", path: dir, gitlabProject: null, boards: [], tickets: [], instructions: "", delivery: "mr" });
+  const ctx = { flow: "t", runId: null, dryRun: false, perms: { api: true }, web: async () => new URL("http://x"), canWrite: () => {}, may: () => {}, log: () => {} } as never;
+  const save = WORK_FLOW_ACTIONS.find((a) => a.name === "work.repo-env-save")!;
+  const r = (await save.run({ repo: repo.id, kind: "test", label: "Test", url: "https://anna:geheim@test.example.org/", user: "", cms: "TYPO3" }, ctx)) as { env: { id: string; user: string; hasPassword: boolean; url: string } };
+  assert.equal(r.env.user, "anna", "the user out of the address");
+  assert.equal(r.env.hasPassword, false, "the password in the address isn't kept");
+  assert.equal(r.env.url, "https://test.example.org");
+  const row = secrets().find((s) => s.name === envs.secretName(repo.id, r.env.id));
+  assert.ok(row, "the Secrets page has a line for its password");
+  assert.match(row!.label, /envs/);
+  await WORK_FLOW_ACTIONS.find((a) => a.name === "work.repo-env-delete")!.run({ repo: repo.id, id: r.env.id }, ctx);
+  assert.equal(envs.listEnvironments(repo.id).length, 0);
+});
+
+test("a login from the knowledge: the knowledge's lines read, each login tried against the address — what works offered without its password, taken into the project's environment", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { saveRepo } = await import("@/lib/repos");
+  const envs = await import("@/lib/repo-environments");
+  const { getSecret } = await import("@/lib/secrets/store");
+  const kl = await import("@/plugins/knowledge/env-logins");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-repo-"));
+  fs.mkdirSync(path.join(dir, ".git"));
+  const repo = saveRepo({ name: "kl", path: dir, gitlabProject: null, boards: [], tickets: [], instructions: "", delivery: "mr" });
+  const url = "https://test.kl.example.org";
+  kl.useLoginDeps({
+    sources: async () => [{ id: "p1", title: "Testsysteme", url: "https://wiki/p1", host: true, lines: ["Test: https://test.kl.example.org", "htaccess: gast / geheim1", "Alt: https://alt:falsch@test.kl.example.org/"] }],
+    read: async () => [{ user: "gast", password: "geheim1", source: "Testsysteme", sourceUrl: "https://wiki/p1" }],
+    status: async (_u, login) => (!login ? 401 : login.user === "gast" && login.password === "geheim1" ? 200 : 401),
+  });
+  try {
+    const s = await kl.findLogins(url, repo.id);
+    assert.deepEqual(s.found.map((f) => [f.user, f.works]), [["gast", true], ["alt", false]], "the one that opens it first; the one written into an address read without the AI");
+    assert.doesNotMatch(JSON.stringify(s), /geheim1|falsch/, "no password leaves the server");
+    const env = kl.useFoundLogin(s.found[0].token, repo.id);
+    assert.equal(env.user, "gast");
+    assert.equal(env.hasPassword, true);
+    assert.equal(getSecret(envs.secretName(repo.id, env.id)), "geheim1");
+    assert.throws(() => kl.useFoundLogin(s.found[0].token, repo.id), /no longer held/, "a token is taken once");
+  } finally {
+    kl.useLoginDeps();
+  }
+});

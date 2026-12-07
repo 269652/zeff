@@ -8,6 +8,7 @@ import { secrets as jira } from "./jira/secrets";
 import { secrets as outlookCalendar } from "./outlook/calendar-secrets";
 import { secrets as googleDrive } from "./google-drive/secrets";
 import { secrets as knowledge } from "./knowledge/secrets";
+import { secrets as work } from "./work/secrets";
 import { t } from "@/lib/i18n/server";
 
 /**
@@ -19,6 +20,7 @@ const modules = (): Partial<Record<PluginId, () => PluginSecret[]>> => ({
   "outlook-calendar": outlookCalendar,
   "google-drive": googleDrive,
   knowledge,
+  work,
   ...Object.fromEntries(integrationServerIds().flatMap((id) => { const s = integrationServer(id)?.secrets; return s ? [[id, () => s]] : []; })),
 });
 

@@ -26,7 +26,7 @@ Antworte mit:
 Erfinde nichts. Gehört eine Seite zu einem anderen Projekt (siehe die anderen Projekte unten), lass sie weg.`;
 
 /** What the knowledge is searched with for a repo: one term each for its name, GitLab project, boards and Jira projects. */
-function termsOf(r: RepoView): string[] {
+export function termsOf(r: RepoView): string[] {
   const boards = listJiraBoards().filter((b) => r.boards.includes(b.id));
   const words = [r.name, r.gitlabProject?.split("/").slice(-2).join(" "), ...boards.flatMap((b) => [b.name, b.projectKey ?? ""]), ...r.tickets.map((k) => k.split("-")[0])];
   return [...new Set(words.filter((w): w is string => !!w && w.trim().length > 1).map((w) => w.trim()))].slice(0, 12);

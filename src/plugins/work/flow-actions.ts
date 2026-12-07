@@ -326,7 +326,7 @@ export const WORK_FLOW_ACTIONS: FlowAction[] = [
     group: "work",
     label: "The Code settings",
     summary:
-      "The workers' settings (how many at once, reserved pools, permission mode, Copilot mode, where code work happens, model, house rules, the copied instructions), the live Claude sessions' settings, the models of the chosen provider, the repos (with their folder state, boards, tickets, delivery) and the choices for them (GitLab projects, Jira boards), whether Admin sessions is installed.",
+      "The workers' settings (how many at once, reserved pools, permission mode, Copilot mode, where code work happens, model, house rules, the copied instructions), the live Claude sessions' settings, the models of the chosen provider, the repos (with their folder state, boards, tickets, delivery, environments — test, live …: address, login user, whether its password is kept) and the choices for them (GitLab projects, Jira boards), whether Admin sessions is installed.",
     input: [],
     output: "{ settings, claude, preferred, defaultModel, models, pools, repos, choices, limits: { maxParallel, maxReserved }, admin }",
     run: async () => {
@@ -336,10 +336,11 @@ export const WORK_FLOW_ACTIONS: FlowAction[] = [
       const { claudeSessionSettings } = await import("@/lib/work/store");
       const { MAX_PARALLEL, MAX_RESERVED } = await import("@/lib/work/slots");
       const { listRepos, repoChoices } = await import("@/lib/repos");
+      const { listEnvironments } = await import("@/lib/repo-environments");
       const { getRepoSystems } = await import("@/plugins/knowledge/repo-systems-store");
       const copilot = aiChoice().provider === "copilot" ? await (await import("@/plugins/copilot-cli/cli")).copilotModels() : [];
       const d = workSettingsData(copilot);
-      return { settings: d.settings, claude: claudeSessionSettings(), preferred: d.preferred, defaultModel: d.defaultModel, models: d.models, pools: d.pools, repos: listRepos().map((r) => ({ ...r, systems: getRepoSystems(r.id)?.summary ?? null, systemsRead: !!getRepoSystems(r.id) })), choices: repoChoices(), limits: { maxParallel: MAX_PARALLEL, maxReserved: MAX_RESERVED }, admin: isInstalled("work-elevated") };
+      return { settings: d.settings, claude: claudeSessionSettings(), preferred: d.preferred, defaultModel: d.defaultModel, models: d.models, pools: d.pools, repos: listRepos().map((r) => ({ ...r, systems: getRepoSystems(r.id)?.summary ?? null, systemsRead: !!getRepoSystems(r.id), environments: listEnvironments(r.id) })), choices: repoChoices(), limits: { maxParallel: MAX_PARALLEL, maxReserved: MAX_RESERVED }, admin: isInstalled("work-elevated") };
     },
   },
   {
@@ -439,6 +440,90 @@ export const WORK_FLOW_ACTIONS: FlowAction[] = [
       if (ctx.dryRun) return { dryRun: true };
       (await import("@/lib/repos")).deleteRepo(int(i.id));
       return {};
+    },
+  },
+  {
+    name: "work.repo-env-save",
+    group: "work",
+    label: "Add or change an environment of a repo",
+    summary:
+      "One environment of a repo (test, stage, prod, dev, other): its address, the HTTP basic-auth user in front of it, backend, CMS, notes. The password is never taken here (a flow writes its input into its run): it is entered on Settings → Secrets. A login written into the address is taken out (its password not kept). Needs the “api” permission.",
+    input: [f("repo", "number", { required: true }), f("id", "text"), f("kind", "text"), f("label", "text"), f("url", "text", { required: true }), f("user", "text"), f("backend", "text"), f("cms", "text"), f("notes", "text")],
+    output: "{ env: { id, kind, label, url, user, backend, cms, notes, hasPassword }, message }",
+    writes: true,
+    needs: ["api"],
+    run: async (i, ctx) => {
+      mayChange(ctx);
+      need();
+      if (ctx.dryRun) return { dryRun: true };
+      const { saveEnvironment } = await import("@/lib/repo-environments");
+      const s = (k: string) => (typeof i[k] === "string" ? (i[k] as string) : undefined);
+      // (a password in the address: dropped — it would stand in the run already; the Secrets page takes it)
+      let url = String(i.url ?? "").trim();
+      try {
+        const u = new URL(url);
+        u.password = "";
+        url = u.toString();
+      } catch {
+        // (saveEnvironment says it isn't an address)
+      }
+      const env = saveEnvironment(int(i.repo), { id: s("id"), kind: s("kind") as never, label: s("label"), url, user: s("user"), backend: s("backend"), cms: s("cms"), notes: s("notes") });
+      return { env, message: env.user && !env.hasPassword ? t("Kept — enter the password for {user} on Settings → Secrets.", { user: env.user }) : t("Kept.") };
+    },
+  },
+  {
+    name: "work.repo-env-delete",
+    group: "work",
+    label: "Remove an environment of a repo",
+    summary: "An environment taken off a repo, its password with it (input repo, id). Needs the “api” permission.",
+    input: [f("repo", "number", { required: true }), f("id", "text", { required: true })],
+    output: "{}",
+    writes: true,
+    needs: ["api"],
+    run: async (i, ctx) => {
+      mayChange(ctx);
+      need();
+      if (ctx.dryRun) return { dryRun: true };
+      (await import("@/lib/repo-environments")).deleteEnvironment(int(i.repo), String(i.id ?? ""));
+      return {};
+    },
+  },
+  {
+    name: "work.repo-env-find-login",
+    group: "work",
+    label: "Find an environment's login in the knowledge",
+    summary: "The knowledge asked for the login of a repo's environment (input repo, id): each login it holds, tried against the address — who, from which page, whether it opens it, and a token to take it with work.repo-env-use-login. Never the password (it stays on the server).",
+    input: [f("repo", "number", { required: true }), f("id", "text", { required: true })],
+    output: "{ search: { url, found: [{ token, user, source, sourceUrl, works }], open?, note? } }",
+    needs: ["api"],
+    run: async (i) => {
+      need();
+      const { listEnvironments } = await import("@/lib/repo-environments");
+      const env = listEnvironments(int(i.repo)).find((e) => e.id === String(i.id ?? ""));
+      if (!env) throw new Error(t("No such environment."));
+      const { findLogins } = await import("@/plugins/knowledge/env-logins");
+      const search = await findLogins(env.url, int(i.repo));
+      // (each with what the page needs to take it: its repo and environment, and what trying it showed — in words)
+      const found = search.found.map((x) => ({ ...x, repo: int(i.repo), env: env.id, tried: x.works ? t("✓ tried — it opens the address") : x.works === false ? t("✗ tried — it doesn't open it") : t("couldn't be tried") }));
+      return { search: { ...search, found, works: found.some((x) => x.works) } };
+    },
+  },
+  {
+    name: "work.repo-env-use-login",
+    group: "work",
+    label: "Take a login found in the knowledge",
+    summary: "A login work.repo-env-find-login found, taken into the repo's environment (input repo, id, token): its user kept, its password put into the Secrets store on the server — it never passes the flow.",
+    input: [f("repo", "number", { required: true }), f("id", "text", { required: true }), f("token", "text", { required: true })],
+    output: "{ env, message }",
+    writes: true,
+    needs: ["api"],
+    run: async (i, ctx) => {
+      mayChange(ctx);
+      need();
+      if (ctx.dryRun) return { dryRun: true };
+      const { useFoundLogin } = await import("@/plugins/knowledge/env-logins");
+      const env = useFoundLogin(String(i.token ?? ""), int(i.repo), String(i.id ?? ""));
+      return { env, message: t("Login of {user} taken from the knowledge — its password is kept on Settings → Secrets.", { user: env.user ?? "" }) };
     },
   },
   {

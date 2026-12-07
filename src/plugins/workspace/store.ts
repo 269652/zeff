@@ -963,8 +963,8 @@ export function saveSchema(id: number, next: unknown, fallbackName = "Relation")
 export const coerceCell = (p: Property, v: unknown): unknown => coerceCellValue(p, v, parseCustom);
 
 /** One cell of a row set (null clears it). Computed properties can't be set. */
-/** `quiet`: no day-log entry for it (day-log.ts: the night's unticking, a tick's own time). */
-export function setCell(rowId: number, propId: string, value: unknown, opts: { quiet?: boolean; depth?: number } = {}): void {
+/** `quiet`: no day-log entry for it (day-log.ts: the night's unticking, a tick's own time). `unlogged`: not in the row's activity (only a time in it moved on — nothing to read there). */
+export function setCell(rowId: number, propId: string, value: unknown, opts: { quiet?: boolean; depth?: number; unlogged?: boolean } = {}): void {
   // A list ticked through every day (day-log.ts): after 4:00 it starts the day unticked — before this change goes in.
   if (!opts.quiet) {
     const dbId = getPage(rowId)?.dbId;
@@ -1004,7 +1004,7 @@ export function setCell(rowId: number, propId: string, value: unknown, opts: { q
   else props[propId] = v;
   if (formula) props[formulaKey(propId)] = formula;
   else delete props[formulaKey(propId)];
-  logChange(rowId, p.name, was, textOf(v));
+  if (!opts.unlogged) logChange(rowId, p.name, was, textOf(v));
   touch(rowId);
   db().prepare("update ws_pages set props = ?, updated_at = ? where id = ?").run(JSON.stringify(props), now(), rowId);
   index(rowId); // (what a cell says is searchable)

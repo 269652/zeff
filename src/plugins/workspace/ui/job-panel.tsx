@@ -744,6 +744,11 @@ function TeamReports({ rowId, team, activity, waiting }: { rowId: number; team: 
                 <span className="ml-auto shrink-0 text-emerald-700 dark:text-emerald-400">✓ {t("approved")}</span>
               ) : r.verdict === "changes" ? (
                 <span className="ml-auto shrink-0 text-rose-700 dark:text-rose-400">✗ {t("changes needed")}</span>
+              ) : r.was ? (
+                <span className="ml-auto shrink-0 font-normal text-zinc-500" title={t("The work changed since — not checked again.")}>
+                  {r.was.verdict === "pass" ? `✓ ${t("approved")}` : `✗ ${t("changes needed")}`}
+                  {r.was.at ? ` · ${new Date(r.was.at).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}` : ""} · {t("changed since")}
+                </span>
               ) : null}
             </>,
             r.stale && r.text ? `> ⏳ ${t("Outdated: this is the report of the previous round.")}
@@ -755,6 +760,23 @@ ${r.text}` : r.text,
         )}
       </ul>
       {!!team.rounds && <div className="text-[11px] text-zinc-500">{t("{n} round(s) sent back", { n: team.rounds })}</div>}
+      {!!team.checks?.length && (
+        <details className="text-[11px] text-zinc-600 dark:text-zinc-400">
+          <summary className="cursor-pointer select-none">{t("Check history ({n})", { n: team.checks.length })}</summary>
+          <ol className="mt-1 space-y-0.5 pl-1">
+            {[...team.checks].reverse().map((c, i) => (
+              <li key={`${c.at}-${i}`} className="flex flex-wrap items-baseline gap-x-1.5">
+                <span className="tabular-nums text-zinc-500">{new Date(c.at).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}</span>
+                <span className="font-medium">{c.name}</span>
+                <span className={c.verdict === "pass" ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400"}>{c.verdict === "pass" ? `✓ ${t("approved")}` : `✗ ${t("changes needed")}`}</span>
+                {c.commit && <code className="text-zinc-500">{c.commit.slice(0, 8)}</code>}
+                {c.run && <span className="text-zinc-500">W-{c.run}</span>}
+                {c.answer && <span className="text-zinc-500">{t("with your answer")}</span>}
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
     </div>
   );
 }

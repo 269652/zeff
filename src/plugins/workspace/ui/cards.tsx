@@ -55,7 +55,14 @@ export function RowCard({ row, visible, all, ctx, mode, template }: { row: Row; 
   const cover = coverOf(all ?? visible, row);
   // A job's card on its board: short — its own fields (the instruction, the result, the reports, the plan …) are in its detail view.
   const job = !gallery && !!ctx.data.extras?.jobs?.[row.id];
-  const props = visible.filter((p) => p.id !== cover?.prop.id && filled(p, row) && !(job && p.id.startsWith("job_")));
+  const x = extrasOf(ctx.data, row.id);
+  // (said once: the ticket's key stands in the title, a job's Jira status on its Jira badge — not again as a plain value under it)
+  const jiraAt = job ? ctx.data.extras?.jobs?.[row.id]?.jiraAt : null;
+  const twice = (p: Property) => {
+    const v = typeof row.cells[p.id] === "string" ? String(row.cells[p.id]).trim() : null;
+    return !!v && ((!gallery && !!x.key && v === x.key) || (!!jiraAt && v === jiraAt.status));
+  };
+  const props = visible.filter((p) => p.id !== cover?.prop.id && filled(p, row) && !(job && p.id.startsWith("job_")) && !twice(p));
   const chips = props.filter((p) => kindOf(p) === "chip");
   const flags = props.filter((p) => kindOf(p) === "flag");
   // The one passage of text: the longest text value, when it is long enough to be a passage (shorter ones are plain facts: a director, a place).
@@ -65,7 +72,6 @@ export function RowCard({ row, visible, all, ctx, mode, template }: { row: Row; 
   const metaMax = gallery ? 4 : 3;
   const meta = metaAll.slice(0, metaMax);
   const more = metaAll.length - meta.length;
-  const x = extrasOf(ctx.data, row.id);
   // The view's own card template (a template with an error is not used: the automatic card shows, the editor says what is wrong).
   const tpl = template ? parsedTemplate(template) : null;
   if (tpl && !tpl.errors.length) {
@@ -90,7 +96,7 @@ export function RowCard({ row, visible, all, ctx, mode, template }: { row: Row; 
         // eslint-disable-next-line @next/next/no-img-element -- a picture from anywhere on the web, shown as it is
         <img src={cover.src} alt="" loading="lazy" className={`ws-card-cover ${gallery ? "aspect-[16/10]" : "aspect-[16/8]"}`} onError={(e) => (e.currentTarget.style.display = "none")} />
       )}
-      <div className="ws-card-title">
+      <div className={`ws-card-title ${gallery ? "" : "pr-5"}`}>
         {row.icon && <span aria-hidden>{row.icon}</span>}
         <span className="min-w-0 flex-1 break-words">{row.title || <span className="text-zinc-400">{t("Untitled")}</span>}</span>
         {ctx.data.extras?.links?.[row.id] && (

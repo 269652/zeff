@@ -102,7 +102,7 @@ export function JobCard({ rowId, panel, todosShown = false }: { rowId?: number; 
         )
       )}
       {(yours.length > 0 || steps.length > 0 || (!todosShown && todos.length > 0) || reports.length > 0 || !!panel.team?.rounds) && (
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1 pr-4">
           {yours.map((b) => (
             <span
               key={b.label}
@@ -123,11 +123,16 @@ export function JobCard({ rowId, panel, todosShown = false }: { rowId?: number; 
             </span>
           )}
           {reports.map((r) => {
-            const mark = r.now ? "⏳" : r.stale ? "…" : r.verdict === "pass" ? "✓" : r.verdict === "changes" ? "✗" : "·";
-            const tone = r.now || r.stale ? quiet : r.verdict === "pass" ? `${chip} bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300` : r.verdict === "changes" ? `${chip} bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300` : quiet;
-            const said = r.now ? t("checking now") : r.stale ? t("to be checked again") : r.verdict === "pass" ? t("approved") : r.verdict === "changes" ? t("changes needed") : t("no verdict");
+            // (no verdict that counts now: its last one — the work changed since — shown faded, with when it was given)
+            const v = r.verdict ?? r.was?.verdict;
+            const earlier = !r.verdict && !!r.was;
+            const mark = r.now ? "⏳" : v === "pass" ? "✓" : v === "changes" ? "✗" : r.stale ? "…" : "·";
+            const tone = r.now || earlier || r.stale ? quiet : v === "pass" ? `${chip} bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300` : v === "changes" ? `${chip} bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300` : quiet;
+            const verdict = v === "pass" ? t("approved") : v === "changes" ? t("changes needed") : t("no verdict");
+            const when = r.was?.at ? new Date(r.was.at).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }) : null;
+            const said = r.now ? t("checking now") : earlier ? (when ? t("{verdict} on {when} — changed since, not checked again", { verdict, when }) : t("{verdict} earlier — changed since, not checked again", { verdict })) : r.stale ? t("to be checked again") : verdict;
             return (
-              <span key={r.name} className={tone} title={`${r.name}: ${said}`}>
+              <span key={r.name} className={`${tone} ${earlier ? "opacity-70" : ""}`} title={`${r.name}: ${said}`}>
                 {r.name} {mark}
               </span>
             );
