@@ -288,5 +288,40 @@ export function accessesFor(url: string): AccessHit[] {
     )
     .all(host, ...owners) as AccessHit[];
   const rank = (k: string) => (k === "basic-auth" ? 0 : k === "other" ? 1 : 2);
-  return rows.sort((a, b) => rank(a.kind) - rank(b.kind));
+  if (rows.length) return rows.sort((a, b) => rank(a.kind) - rank(b.kind));
+  return siblingAccesses(host).sort((a, b) => rank(a.kind) - rank(b.kind));
+}
+
+/** A host's first name part as its words ("test-www-example-de" → test, www, example, de). */
+const wordsOf = (label: string) => new Set(label.split(/[-_]+/).filter(Boolean));
+
+/**
+ * The accesses of the same environment under another address: a host beside it (the same parent domain) whose first name part shares
+ * most of its words — "test-red-example-de" beside "test-www-example-de" (the editors' and the visitors' address of one test system,
+ * behind one login). The closest first, at most 12: each is tried against the address, only what opens it counts.
+ */
+function siblingAccesses(host: string): AccessHit[] {
+  const [label, ...rest] = host.split(".");
+  const parent = rest.join(".");
+  if (!parent.includes(".")) return [];
+  const mine = wordsOf(label);
+  // (its name — the longest of its words: "shop" of "test-www-shop-de" — must be the other's too; www, de, test alone make no sibling)
+  const name = [...mine].sort((a, b) => b.length - a.length)[0] ?? "";
+  const rows = db()
+    .prepare(
+      `select a.system, a.url, a.kind, a.user, a.secret password, a.note, a.page_id pageId, p.title, p.url pageUrl, a.host
+         from accesses a join pages p on p.id = a.page_id where a.host like ? and a.host <> ?`,
+    )
+    .all(`%.${parent}`, host) as (AccessHit & { host: string })[];
+  return rows
+    .filter((r) => r.host.split(".").slice(1).join(".") === parent)
+    .map((r) => {
+      const theirs = wordsOf(r.host.split(".")[0]);
+      const shared = [...theirs].filter((w) => mine.has(w)).length;
+      return { r, score: theirs.has(name) ? shared / Math.max(mine.size, theirs.size) : 0 };
+    })
+    .filter((x) => x.score > 0.5)
+    .sort((x, y) => y.score - x.score)
+    .slice(0, 12)
+    .map(({ r: { host: _h, ...hit } }) => hit);
 }

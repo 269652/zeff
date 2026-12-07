@@ -357,3 +357,14 @@ export function compileSoon(): void {
   if (compileRunning()) void compilePages().then(() => void compilePages());
   else void compilePages();
 }
+
+/** One page compiled now (by its id), on its own — not waiting for the run over all of them. Whether the AI gave something for it. */
+export async function compileOne(id: string): Promise<boolean> {
+  const p = db().prepare("select id, title, space, body, version from pages where id = ?").get(id) as PageRow | undefined;
+  if (!p) throw new Error(`No page ${id}.`);
+  const r = await ai<Extracted>("compile", promptOf([p]), SCHEMA, { timeoutMs: 300000 });
+  const x = (r.output?.pages ?? []).find((y) => String(y.id) === p.id) ?? r.output?.pages?.[0];
+  if (!x) return false;
+  savePage(p, { ...x, id: p.id });
+  return true;
+}

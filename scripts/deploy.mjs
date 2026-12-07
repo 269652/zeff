@@ -18,7 +18,7 @@
  *   The sync host (second server from the same code, from its own build folder .next-sync) is restarted only
  *   when it has nothing to do — a sync or a briefing running there doesn't block the deploy of the pages and
  *   isn't cut off by it. Busy: its new build waits in .next-sync-build (`--sync-only` takes it over later).
- * Flags: --wait (wait for runs instead of stopping), --knowledge (also build + restart the
+ * Flags: --wait (wait for runs instead of stopping), --force (cut off what runs — the restart stops it), --knowledge (also build + restart the
  * knowledge servers), --sync (also wait until the sync host is idle and restart it), --sync-only (no build:
  * the host takes the build that waits), --no-sync (leave the sync host alone), --skip-checks (no
  * typecheck/lint/tests — only in an emergency), --sync-host (only the sync host: built without the checks and
@@ -173,6 +173,8 @@ async function waitIdle(what, opts = {}) {
   for (let i = 0; ; i++) {
     const busy = await busyNow(opts);
     if (!busy.length) return;
+    // --force: what runs is cut off by the restart (asked for: "stop everything, build now")
+    if (args.has("--force")) return void log(`--force: wird abgebrochen: ${busy.join(", ")}`);
     if (!args.has("--wait") && what === "before") fail(`Es läuft gerade etwas: ${busy.join(", ")}. Später noch einmal — oder mit --wait.`);
     if (i === 0) log(`Warte auf: ${busy.join(", ")} …`);
     if (i > 120) fail(`Läuft nach 20 Minuten noch: ${busy.join(", ")}.`);

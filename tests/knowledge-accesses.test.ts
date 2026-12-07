@@ -30,6 +30,9 @@ test("compiling as data: an entity's attributes (searchable, on its page) and th
   // by the host — the basic auth first; the CMS login without an address through its entity, whose address is on the host
   assert.deepEqual(accessesFor("https://test.bmg.example.org/").map((a) => [a.user, a.password, a.kind, a.title]), [["bmg", "a/b%c{d)", "basic-auth", "Digitas (INTERN)"], ["redakteur", "r3d", "cms", "Digitas (INTERN)"]]);
   assert.deepEqual(accessesFor("https://nowhere.example.org/"), []);
+  // none for the address itself: those of the same environment beside it (the editors' host of the visitors' test system) — not of another one
+  savePage(page("d2"), { id: "d2", summary: "s", concepts: [], entities: [], relations: [], accesses: [{ system: "TYPO3 Test", url: "https://test-red-shop-de.public.example.net/typo3", kind: "cms", user: "shop", password: "s1" }, { system: "Other", url: "https://live-www-blog-de.public.example.net", kind: "basic-auth", user: "blog", password: "b1" }] });
+  assert.deepEqual(accessesFor("https://test-www-shop-de.public.example.net/").map((a) => a.user), ["shop"]);
   // the entity: its data on its page and in the search — a password never (not as an attribute, not from the accesses)
   const e = searchEntities("TYPO3", 5).find((x) => x.name === "BMG Test");
   assert.ok(e, "found by an attribute's value");
