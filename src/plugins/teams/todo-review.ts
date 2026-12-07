@@ -48,8 +48,8 @@ Lege für jede Aufgabe, die die neuen Nachrichten an mich stellen oder die ich d
 Tickets anlegen: Bittet mich jemand, aus der Unterhaltung Tickets zu erstellen (oder sage ich zu, welche anzulegen — z. B. „Kannst du daraus Tickets erstellen lassen?“ – „Ja klar“), dann leite aus dem Verlauf und dem Kontext JEDES einzelne Ticket ab, das daraus entstehen soll: je Problem, Wunsch oder Änderung eins — nichts doppelt, nichts, was ein Ticket unten schon abdeckt. Für jedes ein eigenes Todo mit dem Text „Ticket anlegen: <Titel>“ und create:
 - ticket = das bestehende Ticket, aus dem es folgt (das neue wird damit verknüpft und kommt in dessen Projekt); gibt es keins, nur der Projektschlüssel aus „Projekte“ (z. B. „BMG“).
 - summary = ein präziser Titel (was geliefert wird, nicht „Ticket zu …“).
-- issueType = Bug, wenn etwas falsch läuft; Story, wenn es ausdrücklich eine Story sein soll; sonst Task.
-- body = die vollständige Beschreibung in Markdown, NUR aus dem Verlauf und dem Kontext: ## Hintergrund (wer es wann im Chat gewünscht hat, worum es geht, Verweise auf genannte Tickets), ## Zu tun (konkret: Verhalten, Seiten, Komponenten, Vorgaben aus dem Chat), ## Akzeptanzkriterien (prüfbare Liste), ## Offene Fragen (was der Chat nicht hergibt). Nichts erfinden.
+- issueType = Bug, wenn etwas falsch läuft; sonst Story (eine Anforderung aus Sicht der Nutzer:innen), Task nur für reine technische Arbeit.
+- body = die vollständige Beschreibung in Markdown, NUR aus dem fachlichen Inhalt des Verlaufs und dem Kontext — so geschrieben, wie es unter „So schreibst du ein neues Jira-Ticket“ steht (der Chat ist die Quelle, nicht der Inhalt: keine Namen, nicht wer was gesagt oder gewünscht hat). Nichts erfinden.
 Wer um die Tickets gebeten hat, wartet oft auf Bescheid: dafür ein eigenes Todo („<Name> Bescheid geben, dass die Tickets angelegt sind“) mit denselben refs.
 
 KEINE Todos für: Smalltalk, Grüße, Reaktionen, reine Info ohne Handlung, Benachrichtigungen, was ich im Verlauf schon erledigt oder beantwortet habe, und nichts, was ein schon offenes Todo abdeckt. Fragt mich ein Mensch persönlich etwas oder wartet auf meine Antwort, ist das fast immer ein Todo. Gibt es nichts zu tun, ist die Liste leer.
@@ -181,9 +181,12 @@ async function review(opts: { ai?: TeamsReviewAi; me?: string[]; now?: number })
     const text = batch.map((b) => b.text).join("\n\n");
     const tickets = ticketContext(text.match(TICKET) ?? []);
     const open = store.listTodos({ status: "open" }).slice(0, 80);
+    // (how a new ticket of each project is written — the project its board belongs to says so)
+    const style = await (await import("@/lib/ticket-style")).ticketStyleBlock(tickets.projects).catch(() => "");
     const prompt = [
       INSTRUCTIONS,
       "",
+      ...(style ? [style, ""] : []),
       `Ich bin: ${me.join(", ") || "(unbekannt)"} — meine Nachrichten stehen als „Ich“ da. Heute ist ${new Date(now).toISOString().slice(0, 10)}.`,
       "",
       `## Projekte\n${tickets.projects.join(", ") || "(keine)"}`,

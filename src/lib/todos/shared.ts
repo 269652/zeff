@@ -166,7 +166,7 @@ export function opsDictionary(available: (type: string) => boolean = () => true)
         ...(t === "zeff-do" ? dictionaryExtras() : []),
       ];
     }),
-    "Was sich so ausdrücken lässt (Status, Zuweisung, Kommentar, neues Ticket, Antwort, Nachricht, Mail, Termin, Übergabe an einen Worker), gib IMMER als ops an — ein Todo „Ticket … anlegen“ bekommt eine jira-create mit fertigem Titel und vollständiger Beschreibung — zusätzlich zum Text. Mehrere Operationen in der Reihenfolge, in der sie laufen sollen.",
+    "Was sich so ausdrücken lässt (Status, Zuweisung, Kommentar, neues Ticket, Antwort, Nachricht, Mail, Termin, Übergabe an einen Worker), gib IMMER als ops an — ein Todo „Ticket … anlegen“ bekommt eine jira-create mit fertigem Titel und vollständiger Beschreibung, professionell geschrieben (eine Story als User Story „Als … möchte ich …, damit …“ mit prüfbaren Akzeptanzkriterien; ein Bug mit Schritten, Erwartet, Tatsächlich; nie wer mit wem gesprochen hat, keine Namen, keine Chat-Zitate) — zusätzlich zum Text. Mehrere Operationen in der Reihenfolge, in der sie laufen sollen.",
     ...(types.includes("teams-message")
       ? ["Wartest du auf eine Antwort, die seit über einem Arbeitstag aussteht (ein Flag wie „Rückfrage … offen“), bekommt das wartende Todo eine teams-message an die Person — als Nachhaken, das ich mit einem Klick sende."]
       : []),

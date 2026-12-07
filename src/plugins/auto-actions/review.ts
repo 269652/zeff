@@ -299,9 +299,13 @@ export function reviewTodosForActions(opts: { all?: boolean; ids?: number[] } = 
       const text = batch.map((b) => b.text).join("\n\n");
       const book = addressBook(text);
       const accounts = await accountsOf(text);
-      const where = projects.length
-        ? `\n\nMeine Jira-Projekte: ${projects.join(", ")}. Ein Todo „Ticket … anlegen“ bekommt IMMER eine jira-create (keine Nachricht stattdessen); hat es kein Quell-Ticket, ist ticket der Projektschlüssel (ohne Hinweis: ${projects[0]}).`
-        : "";
+      // (a ticket to be created: written as its project says — the batch's tickets' projects, else mine)
+      const creates = batch.some((b) => isCreateTicketTodo(b.text)) || /jira-create|ticket\s+\S*\s*(anlegen|erstellen)/i.test(text);
+      const style = creates && opAvailable("jira-create") ? await (await import("@/lib/ticket-style")).ticketStyleBlock([...(text.match(/\b[A-Z][A-Z0-9]+-\d+\b/g) ?? []), ...projects.slice(0, 1)]).catch(() => "") : "";
+      const where =
+        (projects.length
+          ? `\n\nMeine Jira-Projekte: ${projects.join(", ")}. Ein Todo „Ticket … anlegen“ bekommt IMMER eine jira-create (keine Nachricht stattdessen); hat es kein Quell-Ticket, ist ticket der Projektschlüssel (ohne Hinweis: ${projects[0]}).`
+          : "") + (style ? `\n\nEine jira-create (summary, issueType, body) schreibst du so — auch wenn das Todo selbst anders klingt:\n${style}` : "");
       const prompt = autoActionsPrompt({ instructions: fillPrompt("auto-actions", INSTRUCTIONS, { me: me || "der Nutzer", today }) + where + extraBlock("autoactions"), dictionary, book, accounts, busyLines, todos: text });
       try {
         return [{ batch, answer: (await runAi<Answer>(prompt, SCHEMA, { task: "auto-actions", timeoutMs: 10 * 60000, maxBudgetUsd: 1 })).output }];

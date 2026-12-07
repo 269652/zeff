@@ -16,7 +16,7 @@ import type { TimelineItem, TimelineKind, Workbench } from "../ticket-workbench"
 import { WS_CHANGED } from "./ChatPanel";
 import { JobPanel } from "./job-panel";
 import { StageSteps } from "./stage-steps";
-import { AgentDocs, RepoBriefing, RepoEnvironments } from "./repo-environments";
+import { AgentDocs, RepoBriefing, RepoEnvironments, TicketStyle } from "./repo-environments";
 import { useLiveJobs } from "./live-jobs";
 
 /**
@@ -87,6 +87,11 @@ export function TicketWorkbench({ rowId }: { rowId: number }) {
           {wb.repo && (
             <Box title={`🧭 ${t("Briefing of {project}", { project: wb.repo.name })}`} open={false}>
               <RepoBriefing repoId={wb.repo.id} />
+            </Box>
+          )}
+          {wb.repo && (
+            <Box title={`🎫 ${t("How new tickets of {project} are written", { project: wb.repo.name })}`} open={false}>
+              <TicketStyle repoId={wb.repo.id} />
             </Box>
           )}
           {wb.repo && (

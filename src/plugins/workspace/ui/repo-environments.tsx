@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { deleteEnvLoginAction, deleteRepoEnvironmentAction, findEnvLoginAction, repoAgentDocAction, repoAgentDocsAction, repoBriefingAction, repoEnvironmentsAction, saveEnvBasicAuthAction, saveEnvLoginAction,saveRepoBriefingAction, saveRepoEnvironmentAction, useFoundLoginAction } from "../actions";
+import { deleteEnvLoginAction, deleteRepoEnvironmentAction, findEnvLoginAction, repoAgentDocAction, repoAgentDocsAction, repoBriefingAction, repoEnvironmentsAction, repoTicketStyleAction, saveEnvBasicAuthAction, saveEnvLoginAction, saveRepoBriefingAction, saveRepoEnvironmentAction, saveRepoTicketStyleAction, useFoundLoginAction } from "../actions";
 import type { LoginSearch, LoginTarget } from "@/plugins/knowledge/env-logins";
 import { WS_CHANGED } from "./ChatPanel";
 
@@ -432,6 +432,55 @@ export function RepoBriefing({ repoId }: { repoId: number }) {
         <button type="button" className="btn btn-sm" disabled={!!busy} aria-busy={busy === "ai" || undefined} onClick={() => void go(true)}>
           {busy === "ai" ? t("The AI writes it …") : `✨ ${b ? t("Write it anew with the AI") : t("Have the AI write it")}`}
         </button>
+      </span>
+    </div>
+  );
+}
+
+/**
+ * How the project's new tickets are written — the AI drafts them by it (an auto-action, a todo from Teams, an agent's follow-up): a user
+ * story by default; yours to change for the project.
+ */
+export function TicketStyle({ repoId }: { repoId: number }) {
+  const t = useT();
+  const [s, setS] = useState<{ text: string; own: boolean } | null>(null);
+  const [fallback, setFallback] = useState("");
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    void repoTicketStyleAction(repoId).then((r) => {
+      if (!r.ok) return;
+      setS(r.style);
+      setFallback(r.fallback);
+      setText(r.style.text);
+    });
+  }, [repoId]);
+  const save = async (v: string) => {
+    setBusy(true);
+    try {
+      const r = await saveRepoTicketStyleAction(repoId, v);
+      if (!r.ok) return toast(r.error, { tone: "error" });
+      setS(r.style);
+      setText(r.style.text);
+      toast(t("Kept for the project."), { tone: "ok" });
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!s) return null;
+  return (
+    <div className="space-y-1.5 text-sm">
+      <p className="text-xs text-zinc-500">{s.own ? t("The project's own way — new tickets the AI drafts for its board are written like this.") : t("The default: a professional user story. Change it for this project — new tickets the AI drafts for its board are written like this.")}</p>
+      <textarea className="input min-h-40 w-full font-mono text-xs" value={text} onChange={(e) => setText(e.target.value)} aria-label={t("How new tickets are written")} />
+      <span className="flex flex-wrap gap-1">
+        <button type="button" className="btn btn-primary btn-sm" disabled={busy || text.trim() === s.text.trim()} aria-busy={busy || undefined} onClick={() => void save(text)}>
+          {t("Keep")}
+        </button>
+        {s.own && (
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => (setText(fallback), void save(""))}>
+            {t("Back to the default")}
+          </button>
+        )}
       </span>
     </div>
   );

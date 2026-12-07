@@ -558,6 +558,19 @@ export async function deleteEnvLoginAction(repoId: number, envId: string, loginI
   });
 }
 
+/** How a project's new tickets are written (its own, else the default) — what the AI drafts them by. */
+export async function repoTicketStyleAction(repoId: number) {
+  return run(async () => {
+    const s = await import("@/lib/ticket-style");
+    return { style: s.getTicketStyle(Number(repoId)), fallback: s.DEFAULT_TICKET_STYLE };
+  });
+}
+
+/** Its own way kept — empty: the default again. */
+export async function saveRepoTicketStyleAction(repoId: number, text: string) {
+  return run(async () => ({ style: (await import("@/lib/ticket-style")).setTicketStyle(Number(repoId), String(text ?? "")) }));
+}
+
 /** A project's briefing as kept (none yet: null). */
 export async function repoBriefingAction(repoId: number) {
   return run(async () => ({ briefing: (await import("@/lib/repo-briefing")).getBriefing(Number(repoId)) }));
