@@ -681,6 +681,45 @@ button[aria-busy="true"]:empty::before {
   }
 }
 
+/* Anything in a view that runs something, clicked (workspace/ui/click-feedback.ts): a ring before it while it runs, no second click — then ✓ or ✗ for a moment. */
+[data-zeff-busy] {
+  cursor: progress !important;
+  pointer-events: none;
+  opacity: 0.75;
+}
+[data-zeff-busy]::before {
+  content: "";
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.4em;
+  vertical-align: -0.12em;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 9999px;
+  animation: spin 1.6s linear infinite, zeff-spinner-sweep 2.4s ease-in-out infinite;
+}
+[data-zeff-result="ok"]::before {
+  content: "✓";
+  margin-right: 0.3em;
+  font-weight: 700;
+  color: var(--color-emerald-600);
+}
+[data-zeff-result="bad"]::before {
+  content: "✗";
+  margin-right: 0.3em;
+  font-weight: 700;
+  color: var(--color-red-600);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-zeff-busy]::before {
+    animation-duration: 2.5s, 2.8s !important;
+    animation-iteration-count: infinite !important;
+  }
+}
+
 /* A new message in a chat: slides in softly (job chat). */
 @keyframes zeff-chat-in {
   from {

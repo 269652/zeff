@@ -135,8 +135,10 @@ async function jiraOp(call: Call, op: JiraOp): Promise<string> {
     const project = op.ticket.split("-")[0];
     // (no source ticket — only its project, a ticket asked for in a chat: not linked, nothing taken over)
     const linkTo = op.ticket.includes("-") ? op.ticket : null;
-    // Its source ticket's labels and components: they put a ticket on its board (PROJ: "Relaunch" or "Support").
-    const source = linkTo ? (resultToPayload(await call("jira_get_issue", { issue_key: linkTo, fields: "labels,components" })) as { labels?: unknown; components?: unknown }) : {};
+    // Its source ticket's labels and components: they put a ticket on its board (PROJ: "Relaunch" or "Support") — from no ticket, those of
+    // one on the board you work on (`like`, runJiraOps).
+    const template = linkTo ?? (op as { like?: string }).like ?? null;
+    const source = template ? (resultToPayload(await call("jira_get_issue", { issue_key: template, fields: "labels,components" })) as { labels?: unknown; components?: unknown }) : {};
     const names = (v: unknown) => (Array.isArray(v) ? v.map((x) => (typeof x === "string" ? x : String((x as { name?: string })?.name ?? ""))).filter(Boolean) : []);
     const labels = names(source.labels);
     const components = names(source.components);
@@ -221,6 +223,23 @@ async function viaOutbox(o: Extract<JiraOp, { type: "jira-comment" | "jira-repor
  * (`done`) and the error.
  */
 export async function runJiraOps(run: JiraOp[], note: (line: string) => void): Promise<string[]> {
+  // A new ticket's place: its source ticket, else its project (the only one there is, when none is named) — never sent without one;
+  // from no ticket, it takes the labels and components of a ticket on the board you work on (`like`): it lands on that board.
+  if (run.some((o) => o.type === "jira-create")) {
+    const { createTarget, boardTemplate, jiraProjects } = await import("@/lib/todos/create-target");
+    run = run.map((o) => {
+      if (o.type !== "jira-create") return o;
+      // (none named at all: the project most of your tickets are in — as the auto-actions are told)
+      const target = createTarget(o.ticket) ?? (o.ticket.trim() ? null : (jiraProjects()[0] ?? null));
+      if (!target) throw new Error(t("Which Jira project the new ticket goes into isn't known — name the ticket it comes from, or its project."));
+      return { ...o, ticket: target, ...(target.includes("-") ? {} : { like: boardTemplate(target) ?? undefined }) };
+    });
+  }
+  // (who it goes to by their full name — "Oliver" as the todo says it is the Oliver Zeff knows: Jira finds a person by it)
+  if (run.some((o) => (o.type === "jira-assign" || o.type === "jira-create") && o.assignee)) {
+    const { fullNameOf } = await import("@/plugins/people/full-name");
+    run = await Promise.all(run.map(async (o) => ((o.type === "jira-assign" || o.type === "jira-create") && o.assignee ? { ...o, assignee: await fullNameOf(o.assignee) } : o)));
+  }
   // Comments and reports are Zeff operations: into Zeff's Jira mirror and its outbox, sent now — and by the sync, should Jira not answer now.
   if (run.some((o) => o.type === "jira-comment" || o.type === "jira-report")) {
     const done: string[] = [];
@@ -249,7 +268,7 @@ export async function runJiraOps(run: JiraOp[], note: (line: string) => void): P
         : o.type === "jira-assign"
           ? { type: "assign" as const, ticket: o.ticket, assignee: o.assignee }
           : o.type === "jira-create"
-            ? { type: "create" as const, ticket: o.ticket, summary: o.summary, body: o.body, assignee: o.assignee, issueTypes: issueTypesFor(o.issueType, o.ticket), browseUrl: getJiraTicket(o.ticket)?.url ?? undefined }
+            ? { type: "create" as const, ticket: o.ticket, like: (o as { like?: string }).like, summary: o.summary, body: o.body, assignee: o.assignee, issueTypes: issueTypesFor(o.issueType, o.ticket), browseUrl: getJiraTicket(o.ticket)?.url ?? getJiraTicket((o as { like?: string }).like ?? "")?.url ?? undefined }
             : { type: "comment" as const, ticket: o.ticket, body: (o as { body: string }).body },
     );
     const done = await runJiraPortOps(ops);

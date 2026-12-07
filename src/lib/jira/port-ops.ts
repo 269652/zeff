@@ -11,7 +11,7 @@ export type PortOp =
   | { type: "assign"; ticket: string; assignee: string }
   | { type: "assign-as-jira-names"; ticket: string; assignee: string }
   | { type: "comment"; ticket: string; body: string }
-  | { type: "create"; ticket: string; summary: string; body: string; assignee?: string; issueTypes: string[]; browseUrl?: string };
+  | { type: "create"; ticket: string; /** From no ticket (ticket: its project): the ticket whose labels and components put it on its board. */ like?: string; summary: string; body: string; assignee?: string; issueTypes: string[]; browseUrl?: string };
 
 /**
  * Whether the plugin does the changes now: it is on and its driver is there — and no token is set in Zeff Secrets (with one, Zeff talks to

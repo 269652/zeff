@@ -13,14 +13,19 @@ async function sendTeamsMessage(to: string, body: string): Promise<SentTeams> {
   return runDriver(
     "teams",
     "Teams",
-    async (call) => resultToPayload(await call("teams_send", { to, text: body })) as SentTeams,
+    async (call) => {
+      const r = resultToPayload(await call("teams_send", { to, text: body }));
+      // (only its answer says it went: who it went to — anything else is no "sent")
+      if (!r || typeof r !== "object" || !(r as SentTeams).to) throw new Error(typeof r === "string" ? r.replace(/^Error:\s*/, "") : t("Teams gave no answer — the message may not have gone out."));
+      return r as SentTeams;
+    },
     180000,
   );
 }
 
 /** Send it — kept (its link, a badge) and named on the todo, so it's known it went out. */
 export async function runTeamsMessage(op: Extract<TodoOp, { type: "teams-message" }>): Promise<ActionResult> {
-      const r = await sendTeamsMessage(op.to, op.body);
+      const r = await sendTeamsMessage(await (await import("@/plugins/people/full-name")).fullNameOf(op.to), op.body);
       // The sent message kept (its link, a badge) and named on the todo — so it's known it went out.
       if (r.message) saveTeamsMessages([r.message]);
       const at = formatDateTime(r.message?.sentAt ?? Date.now());

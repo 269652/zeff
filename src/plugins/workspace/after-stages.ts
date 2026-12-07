@@ -636,8 +636,9 @@ async function follow(rowId: number, stage: AfterStage, step: StageStep, st: Ste
   }
   if (step.kind === "agent") {
     const verdict = jobs.verdictOf(report);
-    const ok = verdict === "pass" || verdict === null;
-    setStep(rowId, key, { s: ok ? "done" : "failed", note: firstLine(report) || (ok ? t("Done.") : t("Not passed.")), run: st.run });
+    // (only its "Urteil: FREIGEGEBEN" passes it — a report without a verdict is an agent that didn't finish: cut off, or unsure)
+    const ok = verdict === "pass";
+    setStep(rowId, key, { s: ok ? "done" : "failed", note: verdict === null ? t("No verdict — the agent didn't finish its check: {line}", { line: firstLine(report) || "—" }) : firstLine(report) || (ok ? t("Done.") : t("Not passed.")), run: st.run });
     jobs.jobLog(rowId, `${stage.name}: ${step.name} ${ok ? "✓" : `✗ (${verdict})`} (W-${st.run})`);
     return true;
   }

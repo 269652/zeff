@@ -1,5 +1,6 @@
 "use client";
 
+import { deployWait, waitLabel } from "../deploy-wait";
 import { useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
@@ -54,6 +55,10 @@ export function JobCard({ rowId, panel, todosShown = false }: { rowId?: number; 
   if (panel.state === "Plan prüfen") yours.push({ icon: "📝", label: t("Check the plan") });
   if (panel.state === "Zur Prüfung") yours.push({ icon: "👀", label: t("To review"), title: panel.team?.note });
   if (delivery) yours.push({ icon: "⚡", label: t("Delivery ready"), title: panel.delivery?.text });
+  // (a stage step waiting outside — the pipeline, the deploy to test: not yours, said apart; the merge it waits for is yours)
+  const waitStep = panel.after?.steps.find((s) => deployWait(s));
+  const waits = waitStep ? deployWait(waitStep) : null;
+  if (waits === "merge") yours.push({ icon: "⎇", label: t("Waits for your merge"), title: waitStep?.note });
 
   // What it does right now: its last step while it works; else what it waits for.
   const doing = busy && panel.activity?.length ? latestLine(panel.activity) : working && panel.worker?.status === "queued" ? t("Waiting for a free worker") : null;
@@ -101,7 +106,7 @@ export function JobCard({ rowId, panel, todosShown = false }: { rowId?: number; 
           </a>
         )
       )}
-      {(yours.length > 0 || steps.length > 0 || (!todosShown && todos.length > 0) || reports.length > 0 || !!panel.team?.rounds) && (
+      {(yours.length > 0 || (!!waits && waits !== "merge") || steps.length > 0 || (!todosShown && todos.length > 0) || reports.length > 0 || !!panel.team?.rounds) && (
         <div className="flex flex-wrap items-center gap-1 pr-4">
           {yours.map((b) => (
             <span
@@ -112,6 +117,11 @@ export function JobCard({ rowId, panel, todosShown = false }: { rowId?: number; 
               <span aria-hidden>{b.icon}</span> {b.label}
             </span>
           ))}
+          {waits && waits !== "merge" && (
+            <span className={`${chip} bg-sky-50 text-sky-800 ring-1 ring-sky-200 ring-dashed dark:bg-sky-950/40 dark:text-sky-300 dark:ring-sky-800`} title={waitStep?.note}>
+              <span aria-hidden>⏳</span> {waitLabel(waits, t)}
+            </span>
+          )}
           {steps.length > 0 && (
             <span className={quiet} title={t("The plan's steps done")}>
               📝 {steps.filter((s) => s.done).length}/{steps.length}

@@ -39,7 +39,7 @@ import { keysMatch } from "../view-keys";
 import { themeStyle } from "../view-theme";
 import { loadViewSettingsAction, saveViewSettingAction } from "../actions";
 import { settingValue, type SettingDecl } from "../view-settings";
-import { FlowData, reloadFlowData, runFlowButton, settleButton, transitionButton, TransitionsBlock } from "./view-flows";
+import { clickRun, FlowData, reloadFlowData, runFlowButton, settleButton, transitionButton, TransitionsBlock } from "./view-flows";
 import { WidgetBlock } from "./widget-node";
 import { useBlockDefs } from "./use-blocks";
 import { AppWidget } from "./app-widget";
@@ -368,11 +368,13 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
   const propOf = (id: string): Property | undefined => schema.properties.find((p) => p.id === id);
 
   /** What a button does (and the events it sends after it). */
-  const run = async (a0: Record<string, string>): Promise<void> => {
+  /** True: a run=/do= went through; false: it failed (said in a notice) — what a button shows after its click. */
+  const run = async (a0: Record<string, string>): Promise<boolean | void> => {
     // (an element without action= — a tick box, an icon button, a pill, an option — does what its other attributes say: run=, do=, state=, href=)
     const a = a0.action ? a0 : { ...a0, action: a0.run ? "run" : a0.do ? "do" : a0.state ? "state" : a0.href ? "url" : "" };
-    await doRun(a);
+    const ok = await doRun(a);
     if (a.emit) await fire(a.emit);
+    return ok;
   };
   const emitDepth = useRef(0);
   /** An event: every <on event=…> does its action (a handler may send events too — at most 8 deep). */
@@ -385,7 +387,7 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
       emitDepth.current--;
     }
   };
-  const doRun = async (a: Record<string, string>) => {
+  const doRun = async (a: Record<string, string>): Promise<boolean | void> => {
     if (a.confirm && !confirmAction(a.confirm)) return;
     const rowId = a.row ? Number(a.row) : null;
     const row = rowId ? byId.get(rowId) : undefined;
@@ -488,8 +490,8 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
           return await runFlowButton(a, { row: rowId, setData, setState, reload: () => (props.reload(), app.reload()), t });
         case "do": {
           // One of Zeff's own actions, done by you (actions/flows.ts runUserAction): the row it stands in goes along as `row`.
-          const r = await runUserAction(a.do, { ...(rowId ? { row: rowId } : {}), ...parseWith(a.with) });
-          if (!r.ok) return void toast(r.error, { tone: "error" });
+          const r = await clickRun("do", a.do, parseWith(a.with), rowId);
+          if (!r.ok) return (toast(r.error, { tone: "error" }), false);
           // (what didn't work of it — a mail its server didn't archive — said as an error)
           const failed = (r.output as { failed?: unknown } | null)?.failed;
           if (Array.isArray(failed) && failed.length) toast(failed.map(String).join(" · "), { tone: "error" });
@@ -508,7 +510,7 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
           reloadFlowData();
           props.reload();
           app.reload();
-          return;
+          return true;
         }
         case "transition":
           return await transitionButton(a, { row: rowId, reload: () => (props.reload(), app.reload()), t });
@@ -526,6 +528,7 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
       }
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), { tone: "error" });
+      return false;
     }
   };
 

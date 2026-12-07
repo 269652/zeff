@@ -289,12 +289,24 @@ export function TransitionsBlock({ row, history, reload }: { row: number; histor
   );
 }
 
-/** A button's run=: the flow run, its output into data.<into>; what it says when it is through. */
-export async function runFlowButton(a: Record<string, string>, v: { row: number | null; setData: SetData; setState: (k: string, v: string) => void; reload: () => void; t: ReturnType<typeof useT> }): Promise<void> {
-  const r = await runFlowAction(a.run, parseWith(a.with), v.row ? { row: v.row } : {});
-  if (!r.ok) return void toast(r.error, { tone: "error" });
+/**
+ * A click's run= / do= asked of the server's route (api/workspace/data, click): side by side with the page's reads — a server action would
+ * wait behind every one still running (Next runs one browser's actions one after the other). The server action when the route can't be reached.
+ */
+export function clickRun(kind: "flow" | "do", name: string, input: Record<string, unknown>, row?: number | null): Promise<Awaited<ReturnType<typeof runFlowAction>>> {
+  const viaAction = () => (kind === "do" ? runUserAction(name, { ...(row ? { row } : {}), ...input }) : runFlowAction(name, input, row ? { row } : {})) as Promise<Awaited<ReturnType<typeof runFlowAction>>>;
+  if (typeof fetch === "undefined") return viaAction();
+  return fetch("/api/workspace/data", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind, name, input, click: true, ...(row ? { row } : {}) }) })
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+    .catch(viaAction);
+}
+
+/** A button's run=: the flow run, its output into data.<into>; what it says when it is through. False: it failed (said in a notice). */
+export async function runFlowButton(a: Record<string, string>, v: { row: number | null; setData: SetData; setState: (k: string, v: string) => void; reload: () => void; t: ReturnType<typeof useT> }): Promise<boolean> {
+  const r = await clickRun("flow", a.run, parseWith(a.with), v.row);
+  if (!r.ok) return (toast(r.error, { tone: "error" }), false);
   const res = r;
-  if (res.status === "failed") return void toast(res.error ?? v.t("The flow failed."), { tone: "error" });
+  if (res.status === "failed") return (toast(res.error ?? v.t("The flow failed."), { tone: "error" }), false);
   if (a.into) v.setData(a.into, { [a.into]: res.output, [`${a.into}_status`]: res.status === "waiting" ? "waiting" : "ok" });
   if (res.status === "waiting") toast(res.waiting?.kind === "approve" ? v.t("It waits for your approval: {title}", { title: res.waiting.title ?? "" }) : v.t("It goes on later."), { ms: 6000 });
   else if (a.done) toast(a.done, { tone: "ok" });
@@ -305,6 +317,7 @@ export async function runFlowButton(a: Record<string, string>, v: { row: number 
   // (fill="selected=row": fields of its output into states; then="a=1; b=": states set after it worked)
   settleButton(a, res.output, v.setState);
   v.reload();
+  return true;
 }
 
 /** A button's transition=: the row moves on (a note asked for when note=true). */

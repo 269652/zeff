@@ -7,6 +7,7 @@ import type { BlockEnv } from "./view-blocks";
 import { SidebarFrame } from "@/components/SidebarFrame";
 import { CopyButton } from "@/components/CopyButton";
 import { TodoCheck } from "@/components/TodoCheck";
+import { withClickFeedback } from "./click-feedback";
 import { BookIcon, CalendarIcon, CheckIcon, ChevronIcon, CollapseIcon, ExpandIcon, PencilIcon, ClockIcon, CloseIcon, FlagIcon, NoteIcon, PaperclipIcon, SparkIcon, ToBottomIcon, ToTopIcon } from "@/components/icons";
 
 /**
@@ -375,7 +376,8 @@ export function listBlock(n: Node, key: string | number, kids0: Kids, env: Block
     const keys = siblingKeys(nodes);
     return nodes.map((c, i) => (typeof c === "string" ? c : <Fragment key={keys[i]}>{kids0([c])}</Fragment>));
   };
-  const go = (e?: React.SyntheticEvent) => (e?.stopPropagation(), env.run(a));
+  // (one that runs something: a ring on it at once, then ✓ or ✗ — click-feedback.ts)
+  const go = (e?: React.SyntheticEvent) => (e?.stopPropagation(), withClickFeedback(a, e?.currentTarget as Element | undefined, () => env.run(a)));
   switch (n.t) {
     case "sidebarframe": {
       const side = items(n).find((c) => c.t === "sidebar");

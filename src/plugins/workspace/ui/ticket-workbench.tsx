@@ -1,5 +1,6 @@
 "use client";
 
+import { waitLabel } from "../deploy-wait";
 import { AcList } from "./ac-list";
 import { JobChat } from "./job-chat-box";
 import Link from "next/link";
@@ -163,7 +164,7 @@ export function StageRail({ groups, working }: { groups: Workbench["groups"]; wo
   const now = groups.find((g) => g.state === "now");
   return (
     <div className="space-y-1">
-      <Rail stages={groups} working={working && now?.name === "Umsetzung"} big />
+      <Rail stages={groups.map((g) => (g.state === "now" && !g.waits ? { ...g, waits: g.steps.find((s) => s.state === "now")?.waits } : g))} working={working && now?.name === "Umsetzung"} big />
       {now && now.steps.length > 0 && (
         <div className="flex items-center gap-2 rounded-lg bg-violet-50/60 px-2 py-1 ring-1 ring-violet-200 dark:bg-violet-950/20 dark:ring-violet-900">
           <span className="shrink-0 text-[11px] font-semibold tracking-wide text-violet-700 uppercase dark:text-violet-300">{now.name}</span>
@@ -174,7 +175,7 @@ export function StageRail({ groups, working }: { groups: Workbench["groups"]; wo
   );
 }
 
-/** One line of stages or steps: done, now (working, asking), next. */
+/** One line of stages or steps: done, now (working, asking, waiting outside), next. */
 function Rail({ stages, working, big = false }: { stages: Workbench["stages"]; working: boolean; big?: boolean }) {
   const t = useT();
   return (
@@ -186,16 +187,23 @@ function Rail({ stages, working, big = false }: { stages: Workbench["stages"]; w
             aria-current={s.state === "now" ? "step" : undefined}
             className={`flex items-center gap-1 rounded-full whitespace-nowrap ring-1 ${big ? "px-3 py-1 text-sm font-semibold" : "px-2 py-0.5 text-[11px] font-medium"} ${
               s.state === "now"
-                ? s.asking
+                ? s.asking || s.waits === "merge"
                   ? "bg-amber-100 text-amber-900 ring-amber-400 dark:bg-amber-950 dark:text-amber-200"
-                  : "bg-violet-600 text-white ring-violet-600"
+                  : s.waits
+                    ? "bg-sky-50 text-sky-800 ring-sky-300 ring-dashed dark:bg-sky-950/40 dark:text-sky-300 dark:ring-sky-800"
+                    : "bg-violet-600 text-white ring-violet-600"
                 : s.state === "done"
                   ? "bg-emerald-50 text-emerald-800 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-900"
                   : "bg-white text-zinc-500 ring-zinc-200 dark:bg-zinc-950 dark:text-zinc-500 dark:ring-zinc-800"
             }`}
           >
             {s.state === "done" && <span aria-hidden>✓</span>}
-            {s.state === "now" && working && !s.asking && <span className="zeff-spinner zeff-spinner-sweep inline-block size-2.5 rounded-full border-2 border-current border-t-transparent" aria-hidden />}
+            {s.state === "now" && s.waits && (
+              <span aria-hidden title={waitLabel(s.waits, t)}>
+                {s.waits === "merge" ? "⎇" : "⏳"}
+              </span>
+            )}
+            {s.state === "now" && working && !s.asking && !s.waits && <span className="zeff-spinner zeff-spinner-sweep inline-block size-2.5 rounded-full border-2 border-current border-t-transparent" aria-hidden />}
             {s.state === "now" && s.asking && <span aria-hidden>❓</span>}
             {s.name}
             {s.verdict === "changes" && s.state !== "now" && <span className="text-rose-600" title={t("changes needed")}>✗</span>}
@@ -203,7 +211,7 @@ function Rail({ stages, working, big = false }: { stages: Workbench["stages"]; w
             {s.jira && (
               <span
                 className={`ml-0.5 max-w-28 truncate rounded-full px-1.5 text-[10px] leading-4 font-medium ${
-                  s.state === "now" && !s.asking ? "bg-white/20 text-white" : s.jiraHere ? "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300" : "bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400"
+                  s.state === "now" && !s.asking && !s.waits ? "bg-white/20 text-white" : s.jiraHere ? "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300" : "bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400"
                 }`}
                 title={s.jiraHere ? t("Jira is here: {status}", { status: s.jira }) : t("Jira column: {status}", { status: s.jira })}
               >

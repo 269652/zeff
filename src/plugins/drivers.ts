@@ -54,7 +54,8 @@ export async function runDriver<T>(id: DriverId, label: string, body: (call: Dri
     const { invokeLambda } = await import("@/plugins/workspace/lambdas/run");
     return body(async (tool, args) => {
       const r = await invokeLambda(name, { tool, args }, { asDriver: true });
-      if (!r.ok) return { content: [{ type: "text", text: `Error: ${r.error}` }], isError: true };
+      // (a failure thrown, as the built-in's stdio session does — handed back as text, a caller took it for its answer: "sent" when nothing went)
+      if (!r.ok) throw new Error(String(r.error ?? "").replace(/^Error:\s*/, "") || `${tool} returned an error`);
       return { content: [{ type: "text", text: typeof r.result === "string" ? r.result : JSON.stringify(r.result) }] };
     });
   }

@@ -218,8 +218,11 @@ async function review(opts: { ai?: TeamsReviewAi; me?: string[]; now?: number })
       if (!todo.outcome) added++;
       // The ticket it would be: its draft on the todo — proposed (one click creates it).
       const c = td.create;
-      const target = (c?.ticket ?? "").trim().toUpperCase();
-      if (c?.summary?.trim() && c.body?.trim() && (tickets.known.has(target) || tickets.projects.includes(target)) && !todo.ops.some((o) => o.type === "jira-create")) {
+      // (a source ticket Jira's copy here knows, else its project — a draft isn't lost for a key the AI named a little off)
+      const { createTarget, jiraProjects } = await import("@/lib/todos/create-target");
+      const named = (c?.ticket ?? "").trim().toUpperCase();
+      const target = tickets.known.has(named) ? named : createTarget(named, ticket, [...new Set([...tickets.projects, ...jiraProjects()])]);
+      if (c?.summary?.trim() && c.body?.trim() && target && !todo.ops.some((o) => o.type === "jira-create")) {
         const op = { type: "jira-create" as const, ticket: target, summary: c.summary.trim().slice(0, 250), issueType: c.issueType?.trim() || "Task", body: c.body.trim().slice(0, 20000) };
         store.setTodoOps(todo.id, [...todo.ops, op], undefined, true);
         if (!todo.autoOpsWhy) {

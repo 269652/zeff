@@ -100,9 +100,18 @@ test("stages after review: their columns between Zur Prüfung and Fertig; the st
     await j.settleJobs(deps);
     assert.equal(st.stepStates(id)["testing.look"]?.s, "failed");
     assert.equal(j.stateOf(id), "Testing");
-    // … started again by you: it passes this time
+    // … started again by you: cut off before its verdict — not passed
     await st.stepAction(id, "testing.look", "retry");
     await tick(() => calls.instructions.length === 2);
+    const cut = st.stepStates(id)["testing.look"]!.run!;
+    w.setCell(id, j.stepProp("testing", "look"), "Die Prüfung wurde begonnen, konnte aber nicht abgeschlossen werden.");
+    runs.get(cut)!.status = "done";
+    await j.settleJobs(deps);
+    assert.equal(st.stepStates(id)["testing.look"]?.s, "failed", "a report without a verdict doesn't pass");
+    assert.match(st.stepStates(id)["testing.look"]?.note ?? "", /verdict/);
+    // … and again: it passes this time
+    await st.stepAction(id, "testing.look", "retry");
+    await tick(() => calls.instructions.length === 3);
     const again = st.stepStates(id)["testing.look"]!.run!;
     w.setCell(id, j.stepProp("testing", "look"), "Alles da.\n\nUrteil: FREIGEGEBEN");
     runs.get(again)!.status = "done";
@@ -125,9 +134,9 @@ test("stages after review: their columns between Zur Prüfung and Fertig; the st
 
     // moved back into Testing by hand: its steps start over
     j.setState(id, "Testing");
-    await tick(() => st.stepStates(id)["testing.up"]?.s === "done" && calls.instructions.length === 3);
+    await tick(() => st.stepStates(id)["testing.up"]?.s === "done" && calls.instructions.length === 4);
     assert.equal(st.stepStates(id)["testing.tested"], undefined);
-    assert.equal(calls.instructions.length, 3, "its agent runs again");
+    assert.equal(calls.instructions.length, 4, "its agent runs again");
   } finally {
     j.useJobDeps(undefined);
     server.closeAllConnections();

@@ -19,7 +19,7 @@ export async function POST(req: Request) {
   await connection();
   const why = foreignRequest(req);
   if (why) return refused(why);
-  const b = ((await req.json().catch(() => null)) ?? {}) as { kind?: unknown; name?: unknown; input?: unknown; row?: unknown; peek?: unknown };
+  const b = ((await req.json().catch(() => null)) ?? {}) as { kind?: unknown; name?: unknown; input?: unknown; row?: unknown; peek?: unknown; click?: unknown };
   const kind = b.kind === "lambda" || b.kind === "do" ? b.kind : "flow";
   const name = String(b.name ?? "");
   const input = b.input && typeof b.input === "object" && !Array.isArray(b.input) ? (b.input as Record<string, unknown>) : {};
@@ -33,6 +33,12 @@ export async function POST(req: Request) {
     return Response.json(kept ? { hit: true, at: kept.at, answer: kept.answer } : { hit: false });
   }
   const actions = await import("@/plugins/workspace/actions/flows");
+  // click: a button's run= / do= — your click, as its server action does it (not as a view's own read: never kept, never shared), but
+  // side by side with what the page loads — a click doesn't wait behind the page's slow reads.
+  if (b.click === true) {
+    const answer = kind === "do" ? await actions.runUserAction(name, { ...(row ? { row } : {}), ...input }) : kind === "flow" ? await actions.runFlowAction(name, input, { row }) : { ok: false, error: "Not clickable." };
+    return Response.json(answer);
+  }
   const compute = (): Promise<unknown> => (kind === "do" ? actions.runUserAction(name, { ...(row ? { row } : {}), ...input }, { auto: true }).then((r) => (r.ok ? { ok: true as const, status: "done" as const, output: r.output, error: null } : r)) : kind === "lambda" ? actions.runLambdaAction(name, input) : actions.runFlowAction(name, input, { row, auto: true }));
   const answer = (await (kind === "do" ? compute() : cache.inflight(key, compute))) as { ok?: boolean; status?: string };
   if (kind !== "do" && answer?.ok && answer.status === "done") cache.rememberAnswer(key, answer);

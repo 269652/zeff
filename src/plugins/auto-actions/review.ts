@@ -274,6 +274,8 @@ export function reviewTodosForActions(opts: { all?: boolean; ids?: number[] } = 
     const { offerContext } = await import("@/plugins/actions/server");
     const blocks = await todoBlocks(list, sources, board, offerContext);
     const me = myJiraName() ?? "";
+    const { createTarget, isCreateTicketTodo, jiraProjects } = await import("@/lib/todos/create-target");
+    const projects = jiraProjects();
     const today = new Date().toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     const dictionary = opsDictionary(opAvailable);
     const busy = busyTimes();
@@ -297,7 +299,10 @@ export function reviewTodosForActions(opts: { all?: boolean; ids?: number[] } = 
       const text = batch.map((b) => b.text).join("\n\n");
       const book = addressBook(text);
       const accounts = await accountsOf(text);
-      const prompt = autoActionsPrompt({ instructions: fillPrompt("auto-actions", INSTRUCTIONS, { me: me || "der Nutzer", today }) + extraBlock("autoactions"), dictionary, book, accounts, busyLines, todos: text });
+      const where = projects.length
+        ? `\n\nMeine Jira-Projekte: ${projects.join(", ")}. Ein Todo „Ticket … anlegen“ bekommt IMMER eine jira-create (keine Nachricht stattdessen); hat es kein Quell-Ticket, ist ticket der Projektschlüssel (ohne Hinweis: ${projects[0]}).`
+        : "";
+      const prompt = autoActionsPrompt({ instructions: fillPrompt("auto-actions", INSTRUCTIONS, { me: me || "der Nutzer", today }) + where + extraBlock("autoactions"), dictionary, book, accounts, busyLines, todos: text });
       try {
         return [{ batch, answer: (await runAi<Answer>(prompt, SCHEMA, { task: "auto-actions", timeoutMs: 10 * 60000, maxBudgetUsd: 1 })).output }];
       } catch (e) {
@@ -318,8 +323,17 @@ export function reviewTodosForActions(opts: { all?: boolean; ids?: number[] } = 
         // Its actions, by their own rules, of installed plugins — none to myself.
         // (A todo that comes back has its series in the calendar: no appointment for it.)
         // (An agent's follow-up is its work, not a time of mine: no appointment for it either.)
-        const ops: TodoOp[] = withoutAppointments(cleanOps(a?.ops ?? [], t.ticket || ""), !!t.recurrence || !appointmentsAllowed(t))
-          .filter((o) => opAvailable(o.type) && !(o.type === "teams-message" && me && o.to.toLowerCase() === me.toLowerCase()))
+        // (a new ticket goes into its source ticket's project — or the project it names: one without a ticket of its own, from a chat)
+        const raw = (Array.isArray(a?.ops) ? a.ops : []).flatMap((o) => {
+          if ((o as { type?: string })?.type !== "jira-create") return [o];
+          const target = createTarget((o as { ticket?: string }).ticket, t.ticket, projects);
+          return target ? [{ ...(o as object), ticket: target }] : [];
+        });
+        const proposed: TodoOp[] = withoutAppointments(cleanOps(raw, t.ticket || ""), !!t.recurrence || !appointmentsAllowed(t))
+          .filter((o) => opAvailable(o.type) && !(o.type === "teams-message" && me && o.to.toLowerCase() === me.toLowerCase()));
+        // A todo "Ticket anlegen: …" is done by creating it — not by a message about it: without a jira-create, nothing is proposed.
+        const createOnly = opAvailable("jira-create") && isCreateTicketTodo(t.text);
+        const ops: TodoOp[] = (createOnly && !proposed.some((o) => o.type === "jira-create") ? [] : proposed)
           // An appointment into a free time (mine, and the ones placed before it).
           .map((o) =>
             o.type === "calendar-event"
