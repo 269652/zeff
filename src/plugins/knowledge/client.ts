@@ -49,9 +49,15 @@ export const knowledgeLinks = (text: string, ticket: string | null, limit = 40) 
 /** What the knowledge holds about a project (search terms → pages with their abstract and address lines), raw material for a summary. */
 export const knowledgeRepoSources = (terms: string[], limit = 14) =>
   call<{ pages: { id: string; title: string; space: string; url: string; summary: string | null; lines: string[] }[] }>("/api/repo-sources", { method: "POST", body: { terms, limit } }).then((r) => r.pages);
-/** Where the knowledge may hold a system's login (its host's pages, the project's pages about logins — only the lines around the login words). May carry a password: server only, never to a page. */
+/**
+ * A system's login from the knowledge: the accesses the compile found for its host as data (user, password, kind, the page) — and the lines
+ * around login words of pages not compiled that far yet. Carries passwords: server only, never to a page.
+ */
 export const knowledgeLoginSources = (url: string, terms: string[], limit = 8) =>
-  call<{ pages: { id: string; title: string; url: string; host: boolean; lines: string[] }[] }>("/api/logins", { method: "POST", body: { url, terms, limit }, timeoutMs: 15000 }).then((r) => r.pages);
+  call<{
+    accesses?: { system: string; url: string; kind: string; user: string; password: string; note: string; pageId: string; title: string; pageUrl: string }[];
+    pages: { id: string; title: string; url: string; host: boolean; lines: string[] }[];
+  }>("/api/logins", { method: "POST", body: { url, terms, limit }, timeoutMs: 15000 }).then((r) => ({ accesses: r.accesses ?? [], pages: r.pages ?? [] }));
 export const knowledgeAsk = (question: string, history: KnowledgeTurn[]) => call<KnowledgeAnswer>("/api/ask", { method: "POST", body: { question, history }, timeoutMs: 360000 });
 /** Pages by id: compiled in their current version, their abstract and concepts (the Documents plugin's hover cards). */
 export const knowledgePages = (ids: string[]) =>

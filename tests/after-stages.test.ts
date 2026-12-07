@@ -375,13 +375,16 @@ test("a login from the knowledge: the knowledge's lines read, each login tried a
   const repo = saveRepo({ name: "kl", path: dir, gitlabProject: null, boards: [], tickets: [], instructions: "", delivery: "mr" });
   const url = "https://test.kl.example.org";
   kl.useLoginDeps({
-    sources: async () => [{ id: "p1", title: "Testsysteme", url: "https://wiki/p1", host: true, lines: ["Test: https://test.kl.example.org", "htaccess: gast / geheim1", "Alt: https://alt:falsch@test.kl.example.org/"] }],
-    read: async () => [{ user: "gast", password: "geheim1", source: "Testsysteme", sourceUrl: "https://wiki/p1" }],
+    sources: async () => ({
+      accesses: [{ system: "Test", url: "https://test.kl.example.org", kind: "basic-auth", user: "gast", password: "geheim1", note: "", pageId: "p1", title: "Testsysteme", pageUrl: "https://wiki/p1" }],
+      pages: [{ id: "p1", title: "Testsysteme", url: "https://wiki/p1", host: true, lines: ["Alt: https://alt:falsch@test.kl.example.org/"] }],
+    }),
     status: async (_u, login) => (!login ? 401 : login.user === "gast" && login.password === "geheim1" ? 200 : 401),
   });
   try {
     const s = await kl.findLogins(url, repo.id);
-    assert.deepEqual(s.found.map((f) => [f.user, f.works]), [["gast", true], ["alt", false]], "the one that opens it first; the one written into an address read without the AI");
+    assert.deepEqual(s.found.map((f) => [f.user, f.works]), [["gast", true]], "what the compile extracted, tried: only what opens it is offered");
+    assert.deepEqual(kl.loginsByPattern([{ title: "x", url: "", lines: ["Credentials:", "anna / a/b%c{d)", "Zugang (bob:geh!m)", "User: carl", "PW: 1,2"] }], "h").map((p) => [p.user, p.password]), [["anna", "a/b%c{d)"], ["bob", "geh!m"], ["carl", "1,2"]], "the usual ways a page writes a login, read without the AI");
     assert.doesNotMatch(JSON.stringify(s), /geheim1|falsch/, "no password leaves the server");
     const env = kl.useFoundLogin(s.found[0].token, repo.id);
     assert.equal(env.user, "gast");

@@ -11,6 +11,12 @@ import { db, endRun, startRun } from "./db";
 
 export const ENTITY_TYPES = ["system", "component", "service", "project", "person", "team", "customer", "process", "term", "ticket", "document", "environment"] as const;
 
+/** What an access is to (the basic auth in front of a site, a CMS's or an app's login, a server's, a database's …). */
+export const ACCESS_KINDS = ["basic-auth", "cms", "app", "ssh", "ftp", "database", "vpn", "api", "other"] as const;
+
+/** What a compile extracts: a page compiled with an older one is compiled again (the pages got new fields — attributes, accesses). */
+export const COMPILE_VERSION = 2;
+
 /** What the pages may say about the owner, as figures (profile.ts). */
 export const PROFILE_KEYS = ["net_income", "rent"] as const;
 
@@ -19,7 +25,9 @@ type Extracted = {
     id: string;
     summary: string;
     concepts: string[];
-    entities: { name: string; type: string; aliases?: string[]; summary?: string }[];
+    entities: { name: string; type: string; aliases?: string[]; summary?: string; /** What the page says about it as data. */ attributes?: { key: string; value: string }[] }[];
+    /** The access data on the page (logins, basic auth, accounts). */
+    accesses?: { system?: string; url?: string; kind?: string; user?: string; password?: string; note?: string }[];
     relations: { from: string; rel: string; to: string; fact?: string }[];
     /** What the page says about the owner, as figures (profile.ts). */
     profile?: { key: string; period: string; amount: number; text?: string }[];
@@ -41,7 +49,21 @@ const SCHEMA = {
           concepts: { type: "array", items: { type: "string" } },
           entities: {
             type: "array",
-            items: { type: "object", required: ["name", "type"], properties: { name: { type: "string" }, type: { type: "string", enum: [...ENTITY_TYPES] }, aliases: { type: "array", items: { type: "string" } }, summary: { type: "string" } } },
+            items: {
+              type: "object",
+              required: ["name", "type"],
+              properties: {
+                name: { type: "string" },
+                type: { type: "string", enum: [...ENTITY_TYPES] },
+                aliases: { type: "array", items: { type: "string" } },
+                summary: { type: "string" },
+                attributes: { type: "array", items: { type: "object", required: ["key", "value"], properties: { key: { type: "string" }, value: { type: "string" } } } },
+              },
+            },
+          },
+          accesses: {
+            type: "array",
+            items: { type: "object", required: ["system", "url", "kind", "user", "password"], properties: { system: { type: "string" }, url: { type: "string" }, kind: { type: "string", enum: [...ACCESS_KINDS] }, user: { type: "string" }, password: { type: "string" }, note: { type: "string" } } },
           },
           relations: {
             type: "array",
@@ -61,6 +83,8 @@ const INSTRUCTIONS = `Du baust die Wissensbasis eines Menschen aus seinen Seiten
 - summary: 2–4 Sätze, worum es geht und was man daraus wissen muss (Sprache der Seite).
 - concepts: 10–25 Begriffe, unter denen man die Seite suchen würde — Synonyme, Oberbegriffe, deutsche UND englische Wörter, Abkürzungen ausgeschrieben, Fachbegriffe (z. B. "Bestelllink", "order link", "Publikation", "publication", "TYPO3", "Fluid-Template").
 - entities: die wichtigen Dinge der Seite — Systeme, Komponenten, Services, Projekte, Personen, Teams, Kunden, Prozesse, Fachbegriffe, Tickets (z. B. PROJ-123), Dokumente, Umgebungen (Test, Live …). Name so, wie er üblich heißt; aliases für andere Schreibweisen; summary ein Satz, was es ist.
+  attributes: was die Seite über die Entität als DATEN sagt, je ein key/value — Schlüssel kurz, klein, englisch, immer gleich benannt: url (eine Adresse, vollständig mit https://), env (prod | stage | test | dev), cms, backend, frontend, technology, version, hosting, repository, owner, contact, email, phone, team, customer, project, ticket, start, end, date, location, role … (ein Schlüssel kann mehrmals vorkommen: zwei Adressen, zwei Werte). Werte wörtlich von der Seite, kurz. Eine Umgebung (Test, Stage, Live eines Systems) ist eine eigene Entität vom Typ environment mit ihrer url und env.
+- accesses: JEDE Zugangsangabe der Seite (Login, Benutzer/Passwort, .htaccess/HTTP-Basic-Auth vor einer Seite, CMS-Backend-Konto, SSH, FTP, Datenbank, VPN, API-Key) — system: wofür (Name der Entität, z. B. die Umgebung), url: die Adresse, für die er gilt (vollständig, so wie auf der Seite; keine: ""), kind: basic-auth (Schutz vor einer Website/einem Testsystem), cms, app, ssh, ftp, database, vpn, api, other; user und password WÖRTLICH, Zeichen für Zeichen (auch Sonderzeichen, nichts kürzen oder maskieren; kein Passwort: ""); note: kurz, was sonst dazu gesagt wird. Keine: eine leere Liste. Zugangsdaten gehören NUR hierher — nie in summary, concepts, attributes oder relations.
 - relations: wie die Entitäten zusammenhängen (from/to: Namen aus entities; rel kurz, z. B. "nutzt", "gehört zu", "verantwortet", "läuft auf", "ersetzt", "dokumentiert"); fact: der Satz der Seite, der es belegt.
 - profile: nur bei Seiten über MEINE Finanzen (Kontoauszug eines Monats, Gehaltsabrechnung, Leistungsbescheid) — Kennzahlen über mich je Monat (period "YYYY-MM", amount in Euro, text: woraus, kurz):
   - net_income: was in dem Monat an Einkommen kam — Lohn/Gehalt, Sozialleistungen (Kindergeld, Arbeitslosengeld, Wohngeld, Rente), regelmäßige Einkünfte (Honorar, Miete, Unterhalt). NICHT: Umbuchungen zwischen meinen eigenen Konten, Unterkonten, Spartöpfen, Pockets oder Aufladungen; Erstattungen und Rückbuchungen; Geld von Familie oder Freunden. Bei einem Monat, der noch läuft: keins.
@@ -83,6 +107,33 @@ export const keyOf = (name: string) =>
     .trim();
 
 type PageRow = { id: string; title: string; space: string; body: string; version: number };
+
+/** An address's host, in lower case ("" without one) — what an access is found by. "test.example.org/x" counts as an address too. */
+export function hostOf(url: string): string {
+  const u = url.trim();
+  if (!u) return "";
+  try {
+    return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(u) ? u : `https://${u}`).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+/** An entity in the search: its name, aliases, summary — and what is known of it as data (its attributes, never an access). */
+export function indexEntity(id: number): void {
+  const d = db();
+  d.prepare("delete from entities_fts where entity_id = ?").run(id);
+  const ent = d.prepare("select name, aliases, summary from entities where id = ?").get(id) as { name: string; aliases: string; summary: string } | undefined;
+  if (!ent) return;
+  const attrs = (d.prepare("select distinct key, value from entity_attrs where entity_id = ? order by key").all(id) as { key: string; value: string }[]).map((a) => `${a.key}: ${a.value}`).join("; ");
+  let aliases: string[] = [];
+  try {
+    aliases = JSON.parse(ent.aliases) as string[];
+  } catch {
+    aliases = [];
+  }
+  d.prepare("insert into entities_fts (name, aliases, summary, entity_id) values (?, ?, ?, ?)").run(ent.name, aliases.join(", "), [ent.summary, attrs].filter(Boolean).join(" · "), id);
+}
 
 function batches(list: PageRow[]): PageRow[][] {
   const out: PageRow[][] = [];
@@ -120,6 +171,8 @@ export function savePage(page: PageRow, x: Extracted["pages"][number]): void {
       if ((PROFILE_KEYS as readonly string[]).includes(f.key) && /^\d{4}-(0[1-9]|1[0-2])$/.test(String(f.period)) && Number.isFinite(amount) && amount > 0 && amount < 1e7) fact.run(f.key, f.period, Math.round(amount * 100) / 100, String(f.text ?? "").slice(0, 300), page.id, now);
     }
     d.prepare("delete from entity_pages where page_id = ?").run(page.id);
+    d.prepare("delete from entity_attrs where page_id = ?").run(page.id);
+    d.prepare("delete from accesses where page_id = ?").run(page.id);
     const concepts = [...new Set((x.concepts ?? []).map((c) => c.trim()).filter(Boolean))].slice(0, 40).join(", ");
     d.prepare("update pages set summary = ?, concepts = ?, compiled_version = ?, compiled_at = ? where id = ?").run(x.summary ?? "", concepts, page.version, now, page.id);
     d.prepare("update chunks_fts set concepts = ? where page_id = ?").run(concepts, page.id);
@@ -149,12 +202,27 @@ export function savePage(page: PageRow, x: Extracted["pages"][number]): void {
       const aliases = [...new Set([...had, ...(e.aliases ?? []), ...(into ? [e.name] : [])].map((a) => a.trim()).filter((a) => a && keyOf(a) !== key))].slice(0, 30);
       d.prepare("update entities set aliases = ? where id = ?").run(JSON.stringify(aliases), row.id);
       d.prepare("insert or ignore into entity_pages (entity_id, page_id) values (?, ?)").run(row.id, page.id);
+      const attr = d.prepare("insert or ignore into entity_attrs (entity_id, key, value, page_id) values (?, ?, ?, ?)");
+      for (const a of e.attributes ?? []) {
+        const k = String(a.key ?? "").toLowerCase().trim().replace(/[^a-z0-9_]+/g, "_").slice(0, 40);
+        const v = String(a.value ?? "").trim().slice(0, 500);
+        // (a password never as an attribute — the AI was told so; a key that says it is one is left out all the same)
+        if (k && v && !/pass|secret|token|kennwort|pwd/.test(k)) attr.run(row.id, k, v, page.id);
+      }
       ids.set(key, row.id);
       ids.set(own, row.id);
       for (const a of aliases) ids.set(keyOf(a), row.id);
-      d.prepare("delete from entities_fts where entity_id = ?").run(row.id);
-      const ent = d.prepare("select name, aliases, summary from entities where id = ?").get(row.id) as { name: string; aliases: string; summary: string };
-      d.prepare("insert into entities_fts (name, aliases, summary, entity_id) values (?, ?, ?, ?)").run(ent.name, (JSON.parse(ent.aliases) as string[]).join(", "), ent.summary, row.id);
+      indexEntity(row.id);
+    }
+    const acc = d.prepare("insert into accesses (page_id, entity_id, system, url, host, kind, user, secret, note) values (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+    for (const a of x.accesses ?? []) {
+      const user = String(a.user ?? "").trim().slice(0, 200);
+      const secret = String(a.password ?? "").slice(0, 500);
+      if (!user && !secret) continue;
+      const url = String(a.url ?? "").trim().slice(0, 500);
+      const system = String(a.system ?? "").trim().slice(0, 200);
+      const kind = (ACCESS_KINDS as readonly string[]).includes(String(a.kind)) ? String(a.kind) : "other";
+      acc.run(page.id, ids.get(keyOf(system)) ?? null, system, url, hostOf(url), kind, user, secret, String(a.note ?? "").trim().slice(0, 300));
     }
     const rel = d.prepare("insert or ignore into relations (src, dst, rel, fact, page_id) values (?, ?, ?, ?, ?)");
     for (const r of x.relations ?? []) {
@@ -182,6 +250,12 @@ export const compileStopping = () => !!state.__knowledgeCompile && !!state.__kno
 export function compilePages(maxBatches = 250): Promise<CompileResult> {
   if (state.__knowledgeCompile) return state.__knowledgeCompile;
   const run = (async (): Promise<CompileResult> => {
+    // (compiled with an older compile: once again, all of them — they get what this one extracts more)
+    const was = (db().prepare("select value from settings where key = 'compileVersion'").get() as { value: string } | undefined)?.value;
+    if (Number(was) !== COMPILE_VERSION) {
+      markForRecompile();
+      db().prepare("insert into settings (key, value) values ('compileVersion', ?) on conflict(key) do update set value = excluded.value").run(String(COMPILE_VERSION));
+    }
     const runId = startRun("compile");
     const todo = db().prepare("select id, title, space, body, version from pages where compiled_version is null or compiled_version <> version order by updated_at desc").all() as PageRow[];
     const all = batches(todo);

@@ -254,3 +254,39 @@ export function loginSources(url: string, terms: string[], limit = 8): LoginSour
   }
   return out.sort((a, b) => Number(b.host) - Number(a.host)).slice(0, limit);
 }
+
+export type AccessHit = { system: string; url: string; kind: string; user: string; password: string; note: string; pageId: string; title: string; pageUrl: string };
+
+/**
+ * The accesses the compile found for an address, from the data alone (no AI, no text read): those given for its host — and those of an
+ * entity (an environment, a system) whose address (attribute url) is on that host. Basic auth first. Carries passwords: only for
+ * /api/logins, behind the server's token.
+ */
+export function accessesFor(url: string): AccessHit[] {
+  let host = "";
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return [];
+  }
+  if (!host) return [];
+  // (the entities whose address is on the host: their attribute url — read as a host the same way)
+  const owners = (db().prepare("select entity_id, value from entity_attrs where key = 'url' and instr(lower(value), ?) > 0").all(host) as { entity_id: number; value: string }[])
+    .filter((a) => {
+      try {
+        return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(a.value) ? a.value : `https://${a.value}`).hostname.toLowerCase() === host;
+      } catch {
+        return false;
+      }
+    })
+    .map((a) => a.entity_id);
+  const rows = db()
+    .prepare(
+      `select a.system, a.url, a.kind, a.user, a.secret password, a.note, a.page_id pageId, p.title, p.url pageUrl
+         from accesses a join pages p on p.id = a.page_id
+        where a.host = ? ${owners.length ? `or (a.host = '' and a.entity_id in (${owners.map(() => "?").join(",")}))` : ""}`,
+    )
+    .all(host, ...owners) as AccessHit[];
+  const rank = (k: string) => (k === "basic-auth" ? 0 : k === "other" ? 1 : 2);
+  return rows.sort((a, b) => rank(a.kind) - rank(b.kind));
+}

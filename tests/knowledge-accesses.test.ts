@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+process.env.KNOWLEDGE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-k-"));
+
+test("compiling as data: an entity's attributes (searchable, on its page) and the page's accesses — found by an address's host without AI, never in the search or on the entity", async () => {
+  const { db } = await import("../knowledge/lib/db");
+  const d = db();
+  const now = "2026-12-07T00:00:00.000Z";
+  d.prepare("insert into pages (id, space, title, url, body, fetched_at, version) values ('d1', 'BMGSUPPORT', 'Digitas (INTERN)', 'https://wiki/d1', 'x', ?, 1), ('d2', 'BMGSUPPORT', 'Umgebungen', 'https://wiki/d2', 'y', ?, 1)").run(now, now);
+  const { savePage } = await import("../knowledge/lib/compile");
+  const { accessesFor, searchEntities } = await import("../knowledge/lib/search");
+  const { entityDetail } = await import("../knowledge/lib/graph");
+  const page = (id: string) => d.prepare("select id, title, space, body, version from pages where id = ?").get(id) as { id: string; title: string; space: string; body: string; version: number };
+  savePage(page("d1"), {
+    id: "d1",
+    summary: "Zugänge der Digitas.",
+    concepts: [],
+    entities: [{ name: "BMG Test", type: "environment", attributes: [{ key: "url", value: "https://test.bmg.example.org/" }, { key: "env", value: "test" }, { key: "cms", value: "TYPO3" }, { key: "password", value: "nie" }] }],
+    relations: [],
+    accesses: [
+      { system: "BMG Test", url: "https://test.bmg.example.org/typo3", kind: "basic-auth", user: "bmg", password: "a/b%c{d)", note: "htaccess" },
+      { system: "BMG Test", url: "", kind: "cms", user: "redakteur", password: "r3d", note: "" },
+      { system: "Anderes", url: "https://other.example.org", kind: "basic-auth", user: "x", password: "y" },
+    ],
+  });
+  // by the host — the basic auth first; the CMS login without an address through its entity, whose address is on the host
+  assert.deepEqual(accessesFor("https://test.bmg.example.org/").map((a) => [a.user, a.password, a.kind, a.title]), [["bmg", "a/b%c{d)", "basic-auth", "Digitas (INTERN)"], ["redakteur", "r3d", "cms", "Digitas (INTERN)"]]);
+  assert.deepEqual(accessesFor("https://nowhere.example.org/"), []);
+  // the entity: its data on its page and in the search — a password never (not as an attribute, not from the accesses)
+  const e = searchEntities("TYPO3", 5).find((x) => x.name === "BMG Test");
+  assert.ok(e, "found by an attribute's value");
+  const detail = entityDetail(e!.id)!;
+  assert.deepEqual(detail.attributes.map((a) => [a.key, a.value]), [["cms", "TYPO3"], ["env", "test"], ["url", "https://test.bmg.example.org/"]]);
+  assert.doesNotMatch(JSON.stringify(detail), /a\/b%c|r3d|"nie"/);
+  // compiled again: the page's accesses replaced, not added to
+  savePage(page("d1"), { id: "d1", summary: "s", concepts: [], entities: [], relations: [], accesses: [{ system: "", url: "test.bmg.example.org", kind: "basic-auth", user: "bmg2", password: "neu" }] });
+  assert.deepEqual(accessesFor("https://test.bmg.example.org/").map((a) => a.user), ["bmg2"], "an address without https:// is one too");
+  // a page gone: its accesses go
+  d.prepare("delete from pages where id = 'd1'").run();
+  assert.deepEqual(accessesFor("https://test.bmg.example.org/"), []);
+});

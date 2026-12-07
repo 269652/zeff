@@ -43,6 +43,8 @@ export type EntityDetail = {
   aliases: string[];
   relations: EntityRelation[];
   pages: { id: string; title: string; space: string; url: string; summary: string | null }[];
+  /** What the pages say about it as data (its address, environment, CMS …), each with its page. Never an access. */
+  attributes: { key: string; value: string; pageId: string }[];
 };
 
 /** An entity in full: what it is, every relation (with the entity on the other end and the page it comes from), the pages that name it. */
@@ -78,6 +80,7 @@ export function entityDetail(id: number): EntityDetail | null {
     aliases,
     relations: rows.map((r) => ({ other: { id: r.oid, name: r.oname, type: r.otype }, rel: r.rel, fact: r.fact, dir: r.dir, pageId: r.page_id, pageTitle: r.page_title })),
     pages,
+    attributes: d.prepare("select key, value, page_id pageId from entity_attrs where entity_id = ? order by key, value").all(id) as EntityDetail["attributes"],
   };
 }
 

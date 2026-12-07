@@ -123,6 +123,31 @@ create table if not exists entity_merge_proposals (
   status text not null default 'pending',
   created_at text not null
 );
+-- What the pages say about an entity as data (compile.ts): its address, environment, CMS, backend, contact … — key and value, with the
+-- page it is from (gone with it). Searchable with the entity (entities_fts), shown with it.
+create table if not exists entity_attrs (
+  entity_id integer not null references entities(id) on delete cascade,
+  key text not null,
+  value text not null,
+  page_id text not null references pages(id) on delete cascade,
+  primary key (entity_id, key, value, page_id)
+);
+create index if not exists entity_attrs_kv on entity_attrs(key, value);
+-- The access data a page holds (a login, the basic auth in front of a test system, a CMS account …), as data, found by its address
+-- (host). Given only through /api/logins (behind the server's token) — never in a summary, an answer, a search or an entity's page.
+create table if not exists accesses (
+  id integer primary key,
+  page_id text not null references pages(id) on delete cascade,
+  entity_id integer references entities(id) on delete set null,
+  system text not null default '',
+  url text not null default '',
+  host text not null default '',
+  kind text not null default 'other',
+  user text not null default '',
+  secret text not null default '',
+  note text not null default ''
+);
+create index if not exists accesses_host on accesses(host);
 create table if not exists runs (
   id integer primary key,
   kind text not null,

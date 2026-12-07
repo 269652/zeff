@@ -1,4 +1,4 @@
-import { ENTITY_TYPES, compileRunning, keyOf } from "./compile";
+import { ENTITY_TYPES, compileRunning, indexEntity, keyOf } from "./compile";
 import { db, endRun, getSettings, startRun } from "./db";
 import { ai, backendFor } from "./llm";
 
@@ -363,6 +363,9 @@ export function mergeEntities(keep: number, ids: number[], name: string, type: s
       ).run(r.id, keep, r.id, keep, r.id, r.id);
       d.prepare("delete from relations where src = ? or dst = ?").run(r.id, r.id);
       d.prepare("update entity_keys set entity_id = ? where entity_id = ?").run(keep, r.id);
+      // (its data and accesses: the one that stays has them now)
+      d.prepare("insert or ignore into entity_attrs (entity_id, key, value, page_id) select ?, key, value, page_id from entity_attrs where entity_id = ?").run(keep, r.id);
+      d.prepare("update accesses set entity_id = ? where entity_id = ?").run(keep, r.id);
       d.prepare("delete from entities_fts where entity_id = ?").run(r.id);
       d.prepare("delete from entities where id = ?").run(r.id);
       d.prepare("insert into entity_merges (into_id, into_name, from_name, from_type, reason, at) values (?, ?, ?, ?, ?, ?)").run(keep, finalName, r.name, r.type, reason, now);
@@ -374,8 +377,7 @@ export function mergeEntities(keep: number, ids: number[], name: string, type: s
     const isEntityKey = d.prepare("select 1 from entities where key = ?");
     for (const k of new Set([target.key, ...rows.map((r) => r.key), ...aliases.map(keyOf)])) if (k && k !== key && k.length <= 80 && !isEntityKey.get(k)) pointKey.run(k, keep, now);
     d.prepare("delete from entity_keys where key = ?").run(key);
-    d.prepare("delete from entities_fts where entity_id = ?").run(keep);
-    d.prepare("insert into entities_fts (name, aliases, summary, entity_id) values (?, ?, ?, ?)").run(finalName, aliases.join(", "), summary, keep);
+    indexEntity(keep);
   })();
   return merged;
 }

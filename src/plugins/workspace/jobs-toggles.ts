@@ -89,7 +89,7 @@ const DRAFT =
   "Schreib die Testanleitung für das Jira-Ticket, geprüft auf dem Testsystem: Beginne mit „*Bereit zum Testen auf dem Testsystem.*“, dann je Akzeptanzkriterium eine Zeile mit dem Link zur Seite auf dem Testsystem (vollständige URL als Markdown-Link), was man dort tut und was man sieht, wenn es stimmt. Öffne jeden Link selbst und prüf, dass es dort so ist — was nicht stimmt, schreib dazu. Mach dabei Screenshots vom Testsystem (siehe unten) und führ sie im Feld unter „## Screenshots“ mit je einer Zeile auf, was sie zeigen.";
 
 /** Testing (deployed and answering, the test guide for Jira, tested by you) and Abnahme (accepted) — what the switch puts in. */
-function defaultAfter(): AfterStage[] {
+export function defaultAfter(): AfterStage[] {
   return [
     {
       id: "testing",
