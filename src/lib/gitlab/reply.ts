@@ -94,6 +94,30 @@ export async function openGitlabMr(
   return r;
 }
 
+export type PipelineView = { id: number; status: string; sha: string; ref: string; url: string; at: string; jobs: { stage: string; name: string; status: string; url: string; allowFailure: boolean }[] };
+
+/** What deploy-state.mjs reads: a ticket's change on its way to test. */
+export type DeployState = {
+  main: string;
+  mrs: { iid: number; state: string; title: string; url: string; source: string; target: string; mergedAt: string | null; sha: string | null; head: string | null }[];
+  env: { name: string; url: string | null } | null;
+  deployed: { sha: string; ref: string; at: string } | null;
+  contained: boolean | null;
+  /** The pipeline that carries it on: merged — the default branch's that holds the merge; open — the merge request's own. Its jobs in order. */
+  pipeline: PipelineView | null;
+};
+
+/** Where a ticket's change stands on its way to test — read from GitLab (its API with a token, else in the automation Chrome). Read only. */
+export async function gitlabDeployState(v: { project: string; branches?: string[]; ticket?: string; env?: string; iid?: number }): Promise<DeployState> {
+  if (driverOf("gitlab") === "api") return (await import("./api")).deployStateApi(v);
+  const base = getGitlabSettings().baseUrl.replace(/\/+$/, "");
+  const { resultToPayload } = await import("@/lib/mcp/stdio");
+  const out = await runDriver("gitlab", "GitLab", async (call) => resultToPayload(await call("gitlab_deploy_state", { baseUrl: base, project: v.project, branches: v.branches ?? [], ticket: v.ticket ?? "", env: v.env ?? "", iid: v.iid ?? 0 })), 120000);
+  const r = answerOf(out) as DeployState & { error?: string };
+  if (r?.error) throw new Error(r.error);
+  return r;
+}
+
 /** Merge an open merge request (project, !iid) — through GitLab's API in the automation Chrome (gitlab_merge_mr). */
 export async function mergeGitlabMr(project: string, iid: number, opts: { dryRun?: boolean } = {}): Promise<{ url: string; state?: string; already?: boolean }> {
   if (driverOf("gitlab") === "api") return (await import("./api")).mergeMr(project, iid, !!opts.dryRun);

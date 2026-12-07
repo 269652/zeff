@@ -269,6 +269,17 @@ export async function resolveThread(noteUrl: string, resolved: boolean, dryRun: 
   return { resolvable: true, resolved };
 }
 
+/** Where a ticket's change stands on its way to test (deploy-state.mjs), with the token. Read only. */
+export async function deployStateApi(v: { project: string; branches?: string[]; ticket?: string; env?: string; iid?: number }): Promise<import("./reply").DeployState> {
+  const { deployState } = await import("./deploy-state.mjs");
+  const r = (await deployState({ project: v.project, branches: v.branches ?? [], ticket: v.ticket ?? "", env: v.env ?? "", iid: v.iid ?? 0 }, async (path: string) => {
+    const res = await request(path.replace(/^\/api\/v4/, ""));
+    return { status: res.status, body: res.status >= 200 && res.status < 300 ? res.body : null };
+  })) as import("./reply").DeployState & { error?: string };
+  if (r.error) throw new Error(r.error === "signin" ? t("GitLab doesn't accept the token (expired or revoked) — connect again on the GitLab page.") : r.error);
+  return r;
+}
+
 /** A merge request merged (dryRun: only checked). */
 export async function mergeMr(project: string, iid: number, dryRun: boolean): Promise<{ url: string; state?: string; already?: boolean }> {
   const mr = (await get(mrBase(project, iid))) as Mr;

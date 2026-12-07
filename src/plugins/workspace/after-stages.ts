@@ -39,17 +39,33 @@ export type StepState = {
   /** reachable: the test system's address or login is missing (or wrong) — the card asks for it, for the project `repo`. */
   setup?: boolean;
   repo?: number;
+  /** reachable: where the change stands in GitLab — its merge request, the pipeline carrying it on. */
+  deploy?: DeployView;
+  /** agent: a login it needs and hasn't got — the card asks for it (kept for an environment of the project `repo`), then the step runs again. */
+  login?: { repo: number; env: string; kind: string; url: string };
+};
+/** A ticket's change on its way to test, as the card shows it: the merge request (merge it there while it is open) and its pipeline. */
+export type DeployView = {
+  /** Where the code is kept: GitLab (project path) or GitHub (owner/repo). */
+  host: "gitlab" | "github";
+  project: string;
+  main: string;
+  mr: { iid: number; url: string; title: string; state: string } | null;
+  pipeline: import("@/lib/gitlab/reply").PipelineView | null;
 };
 /** A stage's steps on the card. */
 export type StageView = {
   stage: string;
-  steps: { key: string; name: string; kind: StageStep["kind"]; s: StepStatus; note?: string; run?: number; todo?: number; suggest?: "on" | "back"; instruction?: string; heard?: StepState["heard"]; assignee?: string; comment?: string; people?: string[]; /** reachable: the test system's address or login wanted — the form for it. */ setup?: ReturnType<typeof setupOf> }[];
+  steps: { key: string; name: string; kind: StageStep["kind"]; s: StepStatus; note?: string; run?: number; todo?: number; suggest?: "on" | "back"; instruction?: string; heard?: StepState["heard"]; assignee?: string; comment?: string; people?: string[]; /** reachable: the test system's address or login wanted — the form for it. */ setup?: ReturnType<typeof setupOf>; /** reachable: the merge request and its pipeline. */ deploy?: DeployView; /** An agent's step at work: what it does (its log's last steps). */ activity?: import("./worker-activity").ActivityStep[]; /** A login the agent asked for — the form for it, the project's environments to keep it in. */ login?: NonNullable<StepState["login"]> & { envs: { id: string; label: string; kind: string }[] } }[];
   next: string;
   /** Where a job goes back into implementation (feedback asking for changes). */
   back: string;
 };
 
 const RECHECK_MS = 2 * 60_000;
+/** While its pipeline runs: looked at more often. */
+const PIPELINE_RECHECK_MS = 30_000;
+const RUNNING_PIPELINE = /^(created|waiting_for_resource|preparing|pending|running|scheduled)$/;
 
 export const afterStages = (dbId: number): AfterStage[] => getDatabase(dbId)?.schema.agents?.after ?? [];
 
@@ -119,6 +135,8 @@ export function stageView(rowId: number, dbId: number, state: string | null | un
         ...(st?.suggest ? { suggest: st.suggest, instruction: st.instruction ?? "" } : {}),
         ...(st?.heard?.length ? { heard: st.heard } : {}),
         ...(st?.setup ? { setup: setupOf(st.repo) } : {}),
+        ...(st?.deploy ? { deploy: st.deploy } : {}),
+        ...(st?.login && st.s !== "done" ? { login: { ...st.login, envs: listEnvironments(st.login.repo).map((e) => ({ id: e.id, label: e.label, kind: e.kind })) } } : {}),
         ...(step.kind === "handoff" ? { assignee: st?.assignee ?? step.assignee ?? "", comment: step.comment ?? "", people } : {}),
       };
     }),
@@ -155,7 +173,7 @@ async function repoOfTicket(ticket: string): Promise<{ id: number; name: string 
 }
 
 /** A test system to look at: its address and the login in front of it (none: no login known). */
-type TestAccess = { url: string; user: string | null; password: string | null; repoId: number | null };
+type TestAccess = { url: string; user: string | null; password: string | null; repoId: number | null; envId?: string };
 
 /**
  * The test system of the ticket's repo: the project's own test environment (with its login) — else the address the knowledge plugin
@@ -166,7 +184,7 @@ async function testSystem(ticket: string): Promise<TestAccess | null> {
   if (!repo) return null;
   const { environmentAccess } = await import("@/lib/repo-environments");
   const env = environmentAccess(repo.id, "test");
-  if (env) return { url: env.url, user: env.user, password: env.password, repoId: repo.id };
+  if (env) return { url: env.url, user: env.user, password: env.password, repoId: repo.id, envId: env.envId };
   try {
     const { getRepoSystems } = await import("@/plugins/knowledge/repo-systems-store");
     const url = getRepoSystems(repo.id)?.systems?.find((s) => s.env === "test")?.url;
@@ -213,7 +231,7 @@ async function reachable(url: string, expect: string, login: TestAccess | null =
 }
 // ---- what an agent of a step is told
 
-async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep, sys: TestAccess | null, shotsDir: string | null): Promise<string> {
+async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep, sys: TestAccess | null, shotsDir: string | null, briefing: string | null = null): Promise<string> {
   const row = getPage(rowId)!;
   const db = getDatabase(row.dbId!)!;
   const ticket = await jobs.linkedTicket(rowId);
@@ -231,6 +249,9 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
     return text ? ["", `#### ${x.name}`, text] : st?.note ? ["", `#### ${x.name}`, st.note] : [];
   });
   const draft = step.kind === "jira-draft";
+  // (the environment's other logins — the CMS backend's …: given like the basic auth, never to be written down)
+  const { environmentLogins } = await import("@/lib/repo-environments");
+  const logins = sys?.repoId && sys.envId ? environmentLogins(sys.repoId, sys.envId) : [];
   return [
     `## ${stage.name}: ${step.name} — Auftrag aus dem Workspace „${db.page.title}“, Zeile ${rowId}`,
     `**${row.title}**`,
@@ -238,6 +259,8 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
     "",
     "Die Umsetzung ist geprüft und gemergt — es geht jetzt um den Stand auf dem Testsystem, nicht um den Code.",
     ...(sys ? [`Testsystem: ${sys.url}`, ...(sys.user ? [`Es steht hinter einem Login (HTTP Basic Auth, Benutzer „${sys.user}“) — öffne es im Browser so, mit dem Login in der Adresse: ${urlWithLogin(sys.url, sys)}`, "Das Passwort ist vertraulich: schreib es in keinen Bericht, keinen Kommentar, keinen Screenshot-Namen und keine Datei — in Links für Menschen steht nur die Adresse ohne Login."] : [])] : []),
+    ...(logins.length ? ["", "### Weitere Zugänge dieser Umgebung (vertraulich: nie in Bericht, Kommentar, Datei oder Screenshot)", ...logins.map((l) => `- ${l.label} (${l.kind}): ${l.url ?? sys?.url ?? ""} — Benutzer „${l.user}“${l.password ? `, Passwort „${l.password}“` : " — kein Passwort hinterlegt"}`)] : []),
+    ...(briefing ? ["", "### Briefing des Projekts", briefing] : []),
     ...(result ? ["", "### Was der Umsetzer berichtet", result] : []),
     ...(reports.length ? ["", "### Berichte der Prüfer", ...reports] : []),
     ...(howto ? ["", "### Die Testanleitung (lokal) der Prüfer", howto] : []),
@@ -253,7 +276,9 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
       : `- Schreib mit workspace_update_row (row: ${rowId}) ins Feld „${field}“ deinen Bericht (Markdown): was du gemacht und gefunden hast. Beende ihn mit einer Zeile „Urteil: FREIGEGEBEN“ (der Schritt ist erledigt), „Urteil: ÄNDERUNGEN NÖTIG“ (etwas stimmt nicht — sag was) oder „Urteil: BLOCKIERT“ (du kannst es nicht zu Ende bringen — sag, was du brauchst).`,
     ...(shotsDir ? ["", (await import("./job-shots")).shotsInstruction(shotsDir)] : []),
     "- Den Status der Zeile änderst du nicht — Zeff bringt die Karte weiter.",
-    "- Fehlt dir etwas (ein Zugang, das Testsystem antwortet nicht): ruf todo_needs_input mit deiner Frage auf und warte.",
+    "- Prüf so, wie es das Projekt verlangt (siehe Briefing): bei einem CMS wie TYPO3 meldest du dich im Backend an, legst eine Testseite bzw. ein Testelement mit dem Geänderten an und prüfst es dann im Frontend — nicht nur, ob die Startseite lädt.",
+    "- Fehlt dir ein Zugang (z. B. zum Backend): schreib in deinen Bericht eine eigene Zeile „Zugang fehlt: <backend|frontend|app|other> <Adresse, wo man sich anmeldet>“ und ende mit „Urteil: BLOCKIERT“ — Zeff fragt den Nutzer danach und startet dich mit dem Zugang neu. Rate keine Passwörter.",
+    "- Fehlt dir sonst etwas (das Testsystem antwortet nicht …): ruf todo_needs_input mit deiner Frage auf und warte.",
   ]
     .join("\n")
     .trim();
@@ -355,6 +380,65 @@ async function branchOf(rowId: number): Promise<string> {
   return String((await jobs.jobPanels([{ id: row.id, cells: row.props }]))[row.id]?.links?.branch?.name ?? "");
 }
 
+/** Where a deploy state is read: the code host of each of the ticket's projects (its repo, and the job's when that is another). */
+async function codeHostsOf(rowId: number, ticket: string): Promise<{ host: "gitlab" | "github"; project: string }[]> {
+  const { listRepos: repos, repoForTicket } = await import("@/lib/repos");
+  const all = repos();
+  const runId = jobs.runOf(getPage(rowId)?.props[jobs.JOB.run]);
+  const runRepo = runId ? (await import("@/lib/work/store")).getRun(runId)?.repo : null;
+  const picked = [repoForTicket(ticket, all)?.repo, all.find((r) => r.path === runRepo)].filter((r): r is NonNullable<typeof r> => !!r);
+  const { githubRepoOf } = await import("@/lib/github/deploy-state");
+  const out: { host: "gitlab" | "github"; project: string }[] = [];
+  for (const r of picked) {
+    const gh = r.gitlabProject ? null : githubRepoOf(r.path);
+    const h = r.gitlabProject ? { host: "gitlab" as const, project: r.gitlabProject } : gh ? { host: "github" as const, project: gh } : null;
+    if (h && !out.some((o) => o.host === h.host && o.project === h.project)) out.push(h);
+  }
+  return out;
+}
+
+/** A deploy state read where its code is kept. */
+export async function readDeployState(host: "gitlab" | "github", project: string, v: { branches?: string[]; ticket?: string; iid?: number }) {
+  if (host === "github") return (await import("@/lib/github/deploy-state")).githubDeployState({ repo: project, ...v });
+  return (await import("@/lib/gitlab/reply")).gitlabDeployState({ project, ...v });
+}
+
+/**
+ * Where the ticket's change stands in GitLab or GitHub (no AI): its merge request (by the job's branch, else by the ticket's key) in the ticket's
+ * project — and in the job's, when that is another —, merged into main?, the pipeline that carries the merge on through?, and where GitLab
+ * knows the test environment, whether its last deployment holds the merge. `wait`: not on test yet — `note` says why (`failed`: the
+ * pipeline failed). No GitLab or no merge request found: not in the way (said in `note`), the test system decides.
+ */
+async function deployOf(rowId: number, ticket: string): Promise<{ wait: boolean; failed?: boolean; note: string; view?: DeployView }> {
+  if (process.env.NODE_ENV === "test") return { wait: false, note: "" };
+  const hosts = await codeHostsOf(rowId, ticket);
+  if (!hosts.length) return { wait: false, note: "" };
+  const branch = await branchOf(rowId);
+  const errors: string[] = [];
+  for (const { host, project } of hosts) {
+    let s: Awaited<ReturnType<typeof readDeployState>>;
+    try {
+      s = await readDeployState(host, project, { branches: branch ? [branch] : [], ticket });
+    } catch (e) {
+      errors.push((e as Error).message || String(e));
+      continue;
+    }
+    const mr = s.mrs.find((m) => m.state === "merged" && m.target === s.main) ?? s.mrs.find((m) => m.state === "opened") ?? null;
+    if (!mr) continue;
+    const view: DeployView = { host, project, main: s.main, mr: { iid: mr.iid, url: mr.url, title: mr.title, state: mr.state }, pipeline: s.pipeline };
+    const p = s.pipeline;
+    const jobsDone = p ? `${p.jobs.filter((j) => !RUNNING_PIPELINE.test(j.status) && j.status !== "manual").length}/${p.jobs.length}` : "";
+    if (mr.state === "opened") return { wait: true, view, note: t("!{iid} isn't merged into {main} yet — merge it; then {main}'s pipeline carries it on.", { iid: mr.iid, main: s.main }) };
+    if (!p) return { wait: true, view, note: t("!{iid} is merged — {main}'s pipeline hasn't started yet.", { iid: mr.iid, main: s.main }) };
+    if (RUNNING_PIPELINE.test(p.status)) return { wait: true, view, note: t("!{iid} is merged — {main}'s pipeline runs ({done} jobs done).", { iid: mr.iid, main: s.main, done: jobsDone }) };
+    if (p.status === "failed" || p.status === "canceled") return { wait: true, failed: true, view, note: t("!{iid} is merged — but {main}'s pipeline {status}.", { iid: mr.iid, main: s.main, status: p.status === "failed" ? t("failed") : t("was canceled") }) };
+    if (s.env && s.deployed && s.contained === false) return { wait: true, view, note: t("{env} still runs {sha} ({at}) — the merge isn't deployed there yet.", { env: s.env.name, sha: s.deployed.sha.slice(0, 8), at: s.deployed.at.slice(0, 16).replace("T", " ") }) };
+    return { wait: false, view, note: s.env && s.contained ? t("!{iid} merged and deployed to {env}", { iid: mr.iid, env: s.env.name }) : t("!{iid} merged, {main}'s pipeline ✓", { iid: mr.iid, main: s.main }) };
+  }
+  if (errors.length) return { wait: true, note: t("{host} couldn't be read: {error}", { host: hosts[0].host === "github" ? "GitHub" : "GitLab", error: errors[0].slice(0, 200) }) };
+  return { wait: false, note: t("No merge request for {ticket} found in {host}.", { ticket: ticket || "—", host: hosts.map((h) => (h.host === "github" ? "GitHub" : "GitLab")).join("/") }) };
+}
+
 async function moveStep(rowId: number, stage: AfterStage, step: StageStep, st: StepState | undefined, d: jobs.JobDeps): Promise<boolean> {
   const key = keyOf(stage, step);
   const ticket = (await jobs.linkedTicket(rowId)).key?.trim().toUpperCase() || String(getPage(rowId)?.props.ticketkey ?? "").trim().toUpperCase() || "";
@@ -367,7 +451,14 @@ async function moveStep(rowId: number, stage: AfterStage, step: StageStep, st: S
       return false;
     case "reachable": {
       // (looked at again every two minutes until it answers — a deployment takes its time)
-      if (st?.at && Date.now() - Date.parse(st.at) < RECHECK_MS && st.s === "waiting") return false;
+      const every = st?.deploy?.pipeline && RUNNING_PIPELINE.test(st.deploy.pipeline.status) ? PIPELINE_RECHECK_MS : RECHECK_MS;
+      if (st?.at && Date.now() - Date.parse(st.at) < every && st.s === "waiting") return false;
+      // First GitLab, no AI: the merge request merged into main, main's pipeline through — only then is it worth looking at test
+      const gl = await deployOf(rowId, ticket);
+      if (gl.wait) {
+        setStep(rowId, key, { s: gl.failed ? "failed" : "waiting", note: gl.note, ...(gl.view ? { deploy: gl.view } : {}) });
+        return st?.s !== (gl.failed ? "failed" : "waiting") || st?.note !== gl.note;
+      }
       const branch = /\{branch\}/.test(`${step.url ?? ""}${step.expect ?? ""}`) ? await branchOf(rowId) : "";
       const sys = step.url ? await loginFor(fill(step.url, { ticket, branch }), ticket) : await testSystem(ticket);
       if (!sys) {
@@ -376,7 +467,7 @@ async function moveStep(rowId: number, stage: AfterStage, step: StageStep, st: S
         return st?.s !== "failed";
       }
       const r = await reachable(sys.url, step.expect ? fill(step.expect, { ticket, branch }) : "", sys);
-      setStep(rowId, key, { s: r.ok ? "done" : "waiting", note: r.note, ...(r.needsLogin ? { setup: true, ...(sys.repoId ? { repo: sys.repoId } : {}) } : {}) });
+      setStep(rowId, key, { s: r.ok ? "done" : "waiting", note: gl.note ? `${gl.note} · ${r.note}` : r.note, ...(gl.view ? { deploy: gl.view } : {}), ...(r.needsLogin ? { setup: true, ...(sys.repoId ? { repo: sys.repoId } : {}) } : {}) });
       // (a login wanted: the knowledge asked for it in the background — what it found, tried, is offered on the card)
       if (r.needsLogin) lookForLogin(sys.url, sys.repoId ?? null);
       if (r.ok) jobs.jobLog(rowId, `${stage.name}: ${step.name} ✓ — ${r.note}`);
@@ -414,9 +505,11 @@ async function start(rowId: number, stage: AfterStage, step: StageStep, ticket: 
   const row = getPage(rowId)!;
   const db = getDatabase(row.dbId!)!;
   const sys = await testSystem(ticket);
+  // (the project's briefing — written once by the AI from all it has configured, when there is none yet)
+  const briefing = sys?.repoId ? ((await (await import("@/lib/repo-briefing")).ensureBriefing(sys.repoId))?.text ?? null) : null;
   const { newShotsDir } = await import("./job-shots");
   const shotsDir = step.kind === "jira-draft" ? newShotsDir(rowId) : null;
-  const instruction = await stepInstruction(rowId, stage, step, sys, shotsDir);
+  const instruction = await stepInstruction(rowId, stage, step, sys, shotsDir, briefing);
   // (the implementer's folder when it is still there: the agent may run the thing; else no folder — the test system is what it looks at)
   const implId = jobs.runOf(row.props[jobs.JOB.implRun]) ?? jobs.runOf(row.props[jobs.JOB.run]);
   const impl = implId ? d.run(implId) : undefined;
@@ -465,6 +558,19 @@ async function follow(rowId: number, stage: AfterStage, step: StageStep, st: Ste
     }
     report = said.trim();
     if (report) setCell(rowId, field, report);
+  }
+  // A login it needs: the card asks you for it (kept for the project's environment), then it runs again
+  const wants = /^[\s*>-]*Zugang fehlt:?\s*(backend|frontend|app|other)?\s*(https?:\/\/\S+)?/im.exec(report);
+  if (wants) {
+    const sys = await testSystem(ticket);
+    if (sys?.repoId) {
+      const env = sys.envId ?? listEnvironments(sys.repoId).find((e) => e.kind === "test")?.id ?? "";
+      const kind = wants[1]?.toLowerCase() ?? "backend";
+      const url = (wants[2] ?? "").replace(/[).,;]+$/, "");
+      setStep(rowId, key, { s: "waiting", note: t("The agent needs a login: {what} — enter it, it is kept for the project and the step runs again.", { what: `${kind}${url ? ` ${url}` : ""}` }), run: st.run, login: { repo: sys.repoId, env, kind, url } });
+      jobs.jobLog(rowId, `${stage.name}: ${step.name} — needs a login (${kind} ${url})`);
+      return true;
+    }
   }
   if (step.kind === "agent") {
     const verdict = jobs.verdictOf(report);
@@ -605,7 +711,7 @@ const firstLine = (s: string) => s.split("\n").map((l) => l.replace(/^[#>*\s-]+/
 // ---- your hand on a step
 
 /** A step ticked off, taken back, started anew or skipped by you. */
-export type StepWhat = "tick" | "untick" | "retry" | "skip" | "handoff" | "on" | "back" | "wait";
+export type StepWhat = "tick" | "untick" | "retry" | "skip" | "handoff" | "on" | "back" | "wait" | "merge";
 export async function stepAction(rowId: number, key: string, what: StepWhat, v: { assignee?: string; comment?: string; instruction?: string } = {}): Promise<string | void> {
   const row = getPage(rowId);
   if (!row?.dbId) throw new Error("Not a job.");
@@ -631,6 +737,20 @@ export async function stepAction(rowId: number, key: string, what: StepWhat, v: 
     jobs.jobLog(rowId, `${x.stage.name}: ${step.name} — ${ticket} → ${who} (by you)`);
     void settleAfter(rowId, row.dbId, await jobs.jobDeps()).catch((e) => jobs.jobLog(rowId, "the stage couldn't go on", e));
     return done.join(" · ") || t("Handed to {who} in Jira.", { who });
+  }
+  // The merge request the check waits for, merged by you — then looked at again at once (main's pipeline)
+  if (what === "merge") {
+    const mr = st?.deploy?.mr;
+    if (!st?.deploy || !mr || mr.state !== "opened") throw new Error(t("No open merge request to merge here."));
+    const r = st.deploy.host === "github" ? await (await import("@/lib/github/deploy-state")).mergeGithubPr(st.deploy.project, mr.iid) : await (await import("@/lib/gitlab/reply")).mergeGitlabMr(st.deploy.project, mr.iid);
+    setStep(rowId, key, { ...st, s: "waiting", at: undefined, note: t("!{iid} merged — {main}'s pipeline starts.", { iid: mr.iid, main: st.deploy.main }), deploy: { ...st.deploy, mr: { ...mr, state: "merged" }, pipeline: null } });
+    // (looked at again right away: the recheck's clock set back)
+    const all = stepStates(rowId);
+    if (all[key]) all[key].at = new Date(0).toISOString();
+    setCell(rowId, jobs.JOB.steps, JSON.stringify(all), { unlogged: true });
+    jobs.jobLog(rowId, `${x.stage.name}: ${step.name} — !${mr.iid} merged (by you) ${r.url}`);
+    void settleAfter(rowId, row.dbId, await jobs.jobDeps()).catch((e) => jobs.jobLog(rowId, "the stage couldn't go on", e));
+    return r.already ? t("!{iid} was already merged", { iid: mr.iid }) : t("!{iid} merged: {url}", { iid: mr.iid, url: r.url });
   }
   // The feedback's suggestion taken: on (the step done — the stage goes on), back into implementation with the wishes, or waiting on.
   if (what === "on" || what === "back" || what === "wait") {

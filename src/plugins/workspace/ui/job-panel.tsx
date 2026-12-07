@@ -1,5 +1,6 @@
 "use client";
 
+import { PipelineProgress } from "./pipeline-progress";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
@@ -559,6 +560,7 @@ export function JobPanel({ rowId, panel, todosShown = false, noStage = false }: 
               ) : (
                 <DeliverySteps rowId={rowId} d={d} jira={panel.jira} busy={busy} running={running} held={!!panel.uncommitted?.length} onRun={(at) => void deliver(at)} />
               )}
+              {panel.mrPipeline && <PipelineProgress host={panel.mrPipeline.host} project={panel.mrPipeline.project} iid={panel.mrPipeline.iid} merged={panel.mrPipeline.merged} />}
               {panel.jira && d.status === "open" && <JiraShots rowId={rowId} jira={panel.jira} />}
               {(delivered.length > 0 || panel.links?.branch?.url || panel.links?.mr || panel.jira?.url) && (
                 <div className="space-y-0.5 border-t border-indigo-100 pt-1.5 dark:border-indigo-900">

@@ -382,7 +382,7 @@ export async function moveJobAction(rowId: number, column: string) {
 /** A step of a stage after review: ticked off, taken back, started anew or skipped by you. */
 export async function stageStepAction(rowId: number, key: string, what: import("../after-stages").StepWhat, v: { assignee?: string; comment?: string; instruction?: string } = {}) {
   return run(async () => {
-    if (!["tick", "untick", "retry", "skip", "handoff", "on", "back", "wait"].includes(what)) throw new Error("No such step action.");
+    if (!["tick", "untick", "retry", "skip", "handoff", "on", "back", "wait", "merge"].includes(what)) throw new Error("No such step action.");
     const str = (x: unknown) => (typeof x === "string" ? x.slice(0, 6000) : undefined);
     const said = await (await import("../after-stages")).stepAction(Number(rowId), String(key), what, { assignee: str(v?.assignee), comment: str(v?.comment), instruction: str(v?.instruction) });
     return { said: said ?? "" };
@@ -487,5 +487,74 @@ export async function useFoundLoginAction(token: string, repoId: number, envId?:
     const env = useFoundLogin(String(token), Number(repoId), envId ? String(envId) : null);
     if (rowId) await (await import("../after-stages")).recheckReachable(Number(rowId)).catch(() => undefined);
     return { env };
+  });
+}
+
+const deployCache = new Map<string, { at: number; v: Promise<unknown> }>();
+/** Where a merge request and its pipeline stand now (the card's live view while the pipeline runs) — read where its code is kept; a few seconds kept. */
+export async function deployStateAction(host: "gitlab" | "github", project: string, iid: number) {
+  return run(async () => {
+    if (host !== "gitlab" && host !== "github") throw new Error("No such code host.");
+    const key = `${host}|${project}|${iid}`;
+    const had = deployCache.get(key);
+    if (!had || Date.now() - had.at > 8000) deployCache.set(key, { at: Date.now(), v: (await import("../after-stages")).readDeployState(host, String(project), { iid: Number(iid) || 0 }) });
+    const s = (await deployCache.get(key)!.v.catch((e) => {
+      deployCache.delete(key);
+      throw e;
+    })) as import("@/lib/gitlab/reply").DeployState;
+    const mr = s.mrs.find((m) => m.iid === Number(iid)) ?? s.mrs[0] ?? null;
+    return { main: s.main, mr: mr ? { iid: mr.iid, url: mr.url, title: mr.title, state: mr.state } : null, pipeline: s.pipeline };
+  });
+}
+
+/**
+ * A login of a project's environment kept (the CMS backend's, an app's …) — yours to enter; the password goes straight into the Secrets
+ * store. `rowId`/`stepKey`: the stage step that asked for it runs again with it.
+ */
+export async function saveEnvLoginAction(repoId: number, envId: string, login: { id?: string; kind?: string; label?: string; url?: string; user: string }, password = "", rowId?: number, stepKey?: string) {
+  return run(async () => {
+    const { saveEnvironmentLogin } = await import("@/lib/repo-environments");
+    const str = (x: unknown, max: number) => (typeof x === "string" ? x.slice(0, max) : undefined);
+    const env = saveEnvironmentLogin(Number(repoId), String(envId), { id: str(login?.id, 40), kind: str(login?.kind, 20), label: str(login?.label, 60), url: str(login?.url, 500), user: String(login?.user ?? "") }, password ? String(password) : undefined);
+    if (rowId && stepKey) await (await import("../after-stages")).stepAction(Number(rowId), String(stepKey), "retry");
+    return { env };
+  });
+}
+
+export async function deleteEnvLoginAction(repoId: number, envId: string, loginId: string) {
+  return run(async () => {
+    (await import("@/lib/repo-environments")).deleteEnvironmentLogin(Number(repoId), String(envId), String(loginId));
+    return {};
+  });
+}
+
+/** A project's briefing as kept (none yet: null). */
+export async function repoBriefingAction(repoId: number) {
+  return run(async () => ({ briefing: (await import("@/lib/repo-briefing")).getBriefing(Number(repoId)) }));
+}
+
+/** The briefing changed by you, or written anew by the AI from everything the project has configured. */
+export async function saveRepoBriefingAction(repoId: number, text: string | null) {
+  return run(async () => {
+    const b = await import("@/lib/repo-briefing");
+    return { briefing: text === null ? await b.buildBriefing(Number(repoId), { force: true }) : b.setBriefing(Number(repoId), String(text), "you") };
+  });
+}
+
+/** What the project's codebase tells its agents — instructions, skills, agents, prompts (name, path, what for). */
+export async function repoAgentDocsAction(repoId: number) {
+  return run(async () => {
+    const repo = (await import("@/lib/repos")).listRepos().find((r) => r.id === Number(repoId));
+    if (!repo) throw new Error(t("No such project."));
+    return { docs: (await import("@/lib/agent-docs")).agentDocs(repo.path) };
+  });
+}
+
+/** One of them, its text (only a document agentDocs lists). */
+export async function repoAgentDocAction(repoId: number, file: string) {
+  return run(async () => {
+    const repo = (await import("@/lib/repos")).listRepos().find((r) => r.id === Number(repoId));
+    if (!repo) throw new Error(t("No such project."));
+    return { text: (await import("@/lib/agent-docs")).agentDocText(repo.path, String(file)) };
   });
 }

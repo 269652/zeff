@@ -282,6 +282,8 @@ export type JobPanel = {
   ticket?: string;
   todos?: import("@/lib/items/shared").ExtraTodo[];
   links?: JobLinks;
+  /** The job's merge request and the pipeline carrying it on, shown live where it is merged (GitLab). */
+  mrPipeline?: { host: "gitlab" | "github"; project: string; iid: number; merged: boolean };
   /** The report for the Jira ticket (job-shots.ts): the QA's screenshots, whether the merge request is merged (then it may go), and when it went. */
   jira?: { ticket: string; url: string | null; shots: string[]; merged: boolean; reported: { at: string; status: "waiting" | "sent" | "failed"; done: string; error: string | null } | null; /** The comment the delivery's report step posts (its text as it stands; `edited`: yours — posted as you wrote it). */ draft?: { body: string; edited: boolean }; /** Screenshots you took out of the report. */ removed?: string[] };
   /** Changed files not committed where the job's branch is checked out — its push is held until they are (the agent can clean up). */
@@ -336,7 +338,11 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
     if (rowDb && state) {
       const st = await import("./after-stages");
       const view = st.stageView(r.id, rowDb, state);
-      if (view) panel.after = view;
+      if (view) {
+        // (an agent's step at work: what it does, from its log — as the worker's own activity shows)
+        for (const s of view.steps) if (s.run && s.s === "running") s.activity = await recentActivity(s.run);
+        panel.after = view;
+      }
       const move = st.jiraMoveOffer(r.id);
       if (move) panel.jiraMove = move;
       const jira = st.jiraOfJob(r.id);
@@ -446,6 +452,8 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
         mrs: mrs.filter((m) => !project || m.project === project),
       });
       if (links.branch || links.mr) panel.links = links;
+      const mrIid = Number(/(\d+)$/.exec(links.mr?.label ?? "")?.[1]);
+      if (project && mrIid && !/closed/i.test(links.mr?.state ?? "")) panel.mrPipeline = { host: "gitlab", project, iid: mrIid, merged: /merged/i.test(links.mr?.state ?? "") };
       // (to the Jira ticket: once the work is checked — its screenshots, and whether the merge request is merged)
       if (ticket && afterReview) {
         const { latestShots, jiraReportState } = await import("./job-shots");

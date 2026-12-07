@@ -81,6 +81,7 @@ async function read(event, context) {
     icon: "🦊",
     folder: "",
     files: ["driver.mjs"],
+    helpers: ["src/lib/gitlab/deploy-state.mjs"],
     what: "Your merge requests, their comments and your branches — read through GitLab's pages in the automation Chrome.",
     description: "Reads your GitLab merge requests, their comments and your branches into Zeff — through GitLab in the account's automation Chrome. Replies, merges, opened merge requests and resolved threads go through the same scraper. Its scraper is a lambda you (or the AI) can mend when GitLab changes. (Connected through GitLab's API with a token or sign-in? That reading is still Zeff's — switch only when it is the automation Chrome.)",
     read: `const DAYS = 90;
@@ -165,7 +166,11 @@ for (const c of CHATS) {
   fs.rmSync(path.join(dir, "lambdas"), { recursive: true, force: true });
   fs.mkdirSync(lam, { recursive: true });
   const builtin = path.join(ROOT, "src", "plugins", c.id);
-  for (const f of ("files" in c ? c.files : ["driver.mjs", "adapter.mjs"])) fs.writeFileSync(path.join(lam, f), ported(fs.readFileSync(path.join(builtin, f), "utf8"), f));
+  // (the helper files beside it: its imports of lib/ made local)
+  const helpers: string[] = "helpers" in c ? (c.helpers as string[]) : [];
+  for (const h of helpers) fs.copyFileSync(path.join(ROOT, h), path.join(lam, path.basename(h)));
+  const local = (text: string) => helpers.reduce((t, h) => t.split(`"../../lib/${h.replace(/^src\/lib\//, "")}"`).join(`"./${path.basename(h)}"`), text);
+  for (const f of ("files" in c ? c.files : ["driver.mjs", "adapter.mjs"])) fs.writeFileSync(path.join(lam, f), ported(local(fs.readFileSync(path.join(builtin, f), "utf8")), f));
   if (fs.existsSync(path.join(builtin, "contract.json"))) fs.copyFileSync(path.join(builtin, "contract.json"), path.join(lam, "contract.json"));
   fs.writeFileSync(
     path.join(lam, "index.mjs"),

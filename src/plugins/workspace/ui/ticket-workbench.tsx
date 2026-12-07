@@ -15,7 +15,7 @@ import type { TimelineItem, TimelineKind, Workbench } from "../ticket-workbench"
 import { WS_CHANGED } from "./ChatPanel";
 import { JobPanel } from "./job-panel";
 import { StageSteps } from "./stage-steps";
-import { RepoEnvironments } from "./repo-environments";
+import { AgentDocs, RepoBriefing, RepoEnvironments } from "./repo-environments";
 import { useLiveJobs } from "./live-jobs";
 
 /**
@@ -81,6 +81,16 @@ export function TicketWorkbench({ rowId }: { rowId: number }) {
           {wb.repo && (
             <Box title={`🌐 ${t("Environments of {project}", { project: wb.repo.name })}`} open={false}>
               <RepoEnvironments repoId={wb.repo.id} />
+            </Box>
+          )}
+          {wb.repo && (
+            <Box title={`🧭 ${t("Briefing of {project}", { project: wb.repo.name })}`} open={false}>
+              <RepoBriefing repoId={wb.repo.id} />
+            </Box>
+          )}
+          {wb.repo && (
+            <Box title={`🤖 ${t("Skills and instructions for agents in {project}", { project: wb.repo.name })}`} open={false}>
+              <AgentDocs repoId={wb.repo.id} />
             </Box>
           )}
         </div>
@@ -152,11 +162,11 @@ export function StageRail({ groups, working }: { groups: Workbench["groups"]; wo
   const t = useT();
   const now = groups.find((g) => g.state === "now");
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-1">
       <Rail stages={groups} working={working && now?.name === "Umsetzung"} big />
       {now && now.steps.length > 0 && (
-        <div className="flex items-start gap-2 rounded-lg bg-violet-50/60 px-2 py-1.5 ring-1 ring-violet-200 dark:bg-violet-950/20 dark:ring-violet-900">
-          <span className="mt-1 shrink-0 text-[11px] font-semibold tracking-wide text-violet-700 uppercase dark:text-violet-300">{now.name}</span>
+        <div className="flex items-center gap-2 rounded-lg bg-violet-50/60 px-2 py-1 ring-1 ring-violet-200 dark:bg-violet-950/20 dark:ring-violet-900">
+          <span className="shrink-0 text-[11px] font-semibold tracking-wide text-violet-700 uppercase dark:text-violet-300">{now.name}</span>
           <Rail stages={now.steps} working={working} />
         </div>
       )}
@@ -168,11 +178,10 @@ export function StageRail({ groups, working }: { groups: Workbench["groups"]; wo
 function Rail({ stages, working, big = false }: { stages: Workbench["stages"]; working: boolean; big?: boolean }) {
   const t = useT();
   return (
-    <ol className={`flex items-start gap-0 overflow-x-auto pb-1 ${big ? "" : "text-[11px]"}`} aria-label={t("Stages")}>
+    <ol className={`flex items-center gap-0 overflow-x-auto ${big ? "" : "text-[11px]"}`} aria-label={t("Stages")}>
       {stages.map((s, i) => (
-        <li key={s.name} className="flex shrink-0 items-start">
-          {i > 0 && <span aria-hidden className={`mt-3 h-0.5 w-4 sm:w-6 ${s.state === "next" ? "bg-zinc-200 dark:bg-zinc-800" : "bg-emerald-400 dark:bg-emerald-600"}`} />}
-          <span className="flex flex-col items-center gap-0.5">
+        <li key={s.name} className="flex shrink-0 items-center">
+          {i > 0 && <span aria-hidden className={`h-0.5 w-4 sm:w-6 ${s.state === "next" ? "bg-zinc-200 dark:bg-zinc-800" : "bg-emerald-400 dark:bg-emerald-600"}`} />}
           <span
             aria-current={s.state === "now" ? "step" : undefined}
             className={`flex items-center gap-1 rounded-full whitespace-nowrap ring-1 ${big ? "px-3 py-1 text-sm font-semibold" : "px-2 py-0.5 text-[11px] font-medium"} ${
@@ -190,12 +199,17 @@ function Rail({ stages, working, big = false }: { stages: Workbench["stages"]; w
             {s.state === "now" && s.asking && <span aria-hidden>❓</span>}
             {s.name}
             {s.verdict === "changes" && s.state !== "now" && <span className="text-rose-600" title={t("changes needed")}>✗</span>}
-          </span>
-          {s.jira && (
-            <span className={`max-w-28 truncate text-[10px] leading-tight ${s.jiraHere ? "font-semibold text-sky-700 dark:text-sky-300" : "text-zinc-400"}`} title={s.jiraHere ? t("Jira is here: {status}", { status: s.jira }) : t("Jira column: {status}", { status: s.jira })}>
-              Jira · {s.jira}
-            </span>
-          )}
+            {/* (its Jira column inside the badge — no line of its own under it) */}
+            {s.jira && (
+              <span
+                className={`ml-0.5 max-w-28 truncate rounded-full px-1.5 text-[10px] leading-4 font-medium ${
+                  s.state === "now" && !s.asking ? "bg-white/20 text-white" : s.jiraHere ? "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300" : "bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400"
+                }`}
+                title={s.jiraHere ? t("Jira is here: {status}", { status: s.jira }) : t("Jira column: {status}", { status: s.jira })}
+              >
+                Jira · {s.jira}
+              </span>
+            )}
           </span>
         </li>
       ))}

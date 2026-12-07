@@ -362,6 +362,34 @@ test("a project's environments from its settings: the flow keeps address and use
   assert.equal(envs.listEnvironments(repo.id).length, 0);
 });
 
+test("an environment's other logins (the CMS backend's …): kept one by one, the password in the Secrets store — kept when the environment changes, gone with it", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { saveRepo } = await import("@/lib/repos");
+  const envs = await import("@/lib/repo-environments");
+  const { getSecret } = await import("@/lib/secrets/store");
+  const { secrets } = await import("@/plugins/work/secrets");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-repo-"));
+  fs.mkdirSync(path.join(dir, ".git"));
+  const repo = saveRepo({ name: "logins", path: dir, gitlabProject: null, boards: [], tickets: [], instructions: "", delivery: "mr" });
+  const env = envs.saveEnvironment(repo.id, { kind: "test", label: "Test", url: "https://test.example.org", user: "basic" }, "b1");
+  const v = envs.saveEnvironmentLogin(repo.id, env.id, { kind: "backend", label: "TYPO3", url: "/typo3", user: "redakteur" }, "r1");
+  assert.equal(v.logins.length, 1);
+  assert.equal(v.logins[0].url, "https://test.example.org/typo3", "its address against the environment's");
+  assert.equal(v.logins[0].hasPassword, true);
+  assert.equal(JSON.stringify(v).includes("r1"), false, "a page never sees the password");
+  assert.equal(getSecret(envs.loginSecretName(repo.id, env.id, v.logins[0].id)), "r1");
+  // (the environment changed: its logins stay)
+  envs.saveEnvironment(repo.id, { id: env.id, kind: "test", label: "Test", url: "https://test.example.org", user: "basic" });
+  const agent = envs.environmentLogins(repo.id, env.id);
+  assert.deepEqual(agent.map((l) => [l.kind, l.user, l.password]), [["backend", "redakteur", "r1"]], "the agent gets it with its password");
+  assert.ok(secrets().some((s) => s.name === envs.loginSecretName(repo.id, env.id, v.logins[0].id)), "the Secrets page has a line for it");
+  assert.ok(secrets().some((s) => s.name === "GITHUB_TOKEN"), "and one for GitHub");
+  envs.deleteEnvironment(repo.id, env.id);
+  assert.equal(getSecret(envs.loginSecretName(repo.id, env.id, v.logins[0].id)), "", "gone with its environment");
+});
+
 test("a login from the knowledge: the knowledge's lines read, each login tried against the address — what works offered without its password, taken into the project's environment", async () => {
   const fs = await import("node:fs");
   const os = await import("node:os");

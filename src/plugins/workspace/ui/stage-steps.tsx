@@ -7,7 +7,10 @@ import { moveJiraAsBoardAction, stageStepAction } from "../actions";
 import type { StepWhat } from "../after-stages";
 import type { JobPanel as JobPanelData } from "../jobs";
 import { WS_CHANGED } from "./ChatPanel";
-import { EnvForm } from "./repo-environments";
+import { EnvForm, LoginForm } from "./repo-environments";
+import { PipelineProgress } from "./pipeline-progress";
+import { ActivityList } from "./activity-list";
+import { latestLine } from "../worker-activity";
 
 /** The offer's button: take the ticket over, move it, or both. */
 export function jiraOfferLabel(m: NonNullable<JobPanelData["jiraMove"]>, t: (s: string, v?: Record<string, string | number>) => string): string {
@@ -113,9 +116,35 @@ export function StageSteps({ rowId, after, jiraMove }: { rowId: number; after?: 
                     )}
                     <span className="ml-1.5 text-xs text-zinc-400">{kindLabel(s.kind)}</span>
                     {s.note && <span className="block text-xs [overflow-wrap:anywhere] text-zinc-500">{s.note}</span>}
+                    {state === "running" && !!s.activity?.length && (
+                      <details className="mt-0.5 text-xs text-zinc-600 dark:text-zinc-400">
+                        <summary className="cursor-pointer truncate text-violet-700/80 dark:text-violet-300/80">{latestLine(s.activity)}</summary>
+                        <span className="mt-1 block max-h-64 overflow-auto rounded bg-zinc-50 p-1.5 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
+                          <ActivityList steps={s.activity} />
+                        </span>
+                      </details>
+                    )}
+                    {s.kind === "reachable" && s.deploy?.mr && state !== "skipped" && (
+                      <span className="mt-1 flex flex-col text-zinc-700 dark:text-zinc-300">
+                        <span className="flex flex-wrap items-center gap-1.5 text-xs">
+                          <a href={s.deploy.mr.url} target="_blank" rel="noreferrer" className="truncate underline" title={s.deploy.mr.title}>
+                            {s.deploy.host === "github" ? "#" : "!"}
+                            {s.deploy.mr.iid} {s.deploy.mr.title.slice(0, 70)} ↗
+                          </a>
+                          <span className={`rounded px-1 ${s.deploy.mr.state === "merged" ? "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200"}`}>{s.deploy.mr.state === "merged" ? t("merged into {main}", { main: s.deploy.main }) : t("open")}</span>
+                          {s.deploy.mr.state === "opened" && (
+                            <button type="button" className="btn btn-primary btn-sm" disabled={!!busy} aria-busy={busy === `${s.key}:merge` || undefined} onClick={() => void step(s.key, "merge", "waiting")}>
+                              {busy === `${s.key}:merge` ? t("Merging …") : `⎇ ${t("Merge into {main}", { main: s.deploy.main })}`}
+                            </button>
+                          )}
+                        </span>
+                        <PipelineProgress host={s.deploy.host} project={s.deploy.project} iid={s.deploy.mr.iid} initial={s.deploy.pipeline} merged={s.deploy.mr.state === "merged"} />
+                      </span>
+                    )}
                     {s.kind === "reachable" && s.setup && state !== "done" && (
                       <EnvForm repoId={s.setup.repo} rowId={rowId} compact env={{ ...(s.setup.envId ? { id: s.setup.envId } : {}), kind: "test", label: "Test", url: s.setup.url, user: s.setup.user, hasPassword: s.setup.hasPassword }} logins={s.setup.logins} />
                     )}
+                    {s.login && state === "waiting" && <LoginForm repoId={s.login.repo} envId={s.login.env} envs={s.login.envs} kind={s.login.kind} url={s.login.url} rowId={rowId} stepKey={s.key} />}
                     {s.kind === "handoff" && state === "waiting" && <Handoff s={s} busy={!!busy} onGo={(v) => void step(s.key, "handoff", "running", v)} />}
                     {s.kind === "feedback" && state === "waiting" && <Feedback s={s} next={after.next} back={after.back} busy={busy} onGo={(what, v) => void step(s.key, what, what === "wait" ? "waiting" : "done", v)} />}
                   </span>
