@@ -273,7 +273,7 @@ async function pauseForBuild(apps, { sync = false } = {}) {
  * The database a build opens (pages rendered at build time): a copy of the live one, made now — the build's workers opening the live
  * one held its lock for seconds at a time ("database is locked" in the running pages' and the sync host's writes). Null: none to copy.
  */
-function buildDatabase() {
+async function buildDatabase() {
   const live = path.join(ROOT, "data", "zeff.db");
   if (!fs.existsSync(live)) return null;
   const dir = path.join(ROOT, ".deploy-db");
@@ -282,17 +282,18 @@ function buildDatabase() {
   const Database = createRequire(import.meta.url)("better-sqlite3");
   const src = new Database(live, { readonly: true, fileMustExist: true });
   try {
-    fs.writeFileSync(path.join(dir, "zeff.db"), src.serialize());
+    // (page by page — SQLite's online backup: a database over a gigabyte doesn't fit in memory at once, as serialize() needed it)
+    await src.backup(path.join(dir, "zeff.db"));
   } finally {
     src.close();
   }
   return path.join(dir, "zeff.db");
 }
 
-function build(label, app) {
+async function build(label, app) {
   const envFile = path.join(app, "next-env.d.ts");
   const before = fs.existsSync(envFile) ? fs.readFileSync(envFile, "utf8") : null;
-  const db = app === ROOT ? buildDatabase() : null;
+  const db = app === ROOT ? await buildDatabase() : null;
   // (Without the checks: without the build's own type check too — next.config.ts, ZEFF_SKIP_TYPECHECK.)
   const status = exec(label, "npx", ["next", "build", "--webpack", ...(app === ROOT ? [] : [path.relative(ROOT, app)])], {
     ZEFF_DIST_DIR: STAGE,
@@ -434,7 +435,7 @@ async function main() {
     clearStage(ROOT);
     run("Integrationen", "node", ["scripts/integrations.mjs"]);
     log("⚠ Ohne Typecheck (auch nicht im Build), Lint und Tests (--sync-host).");
-    build("Build (Sync-Host)", ROOT);
+    await build("Build (Sync-Host)", ROOT);
     copyForSyncHost(ROOT);
     // (The pages' stage emptied again — its cache stays for the next build.)
     clearStage(ROOT);
@@ -458,8 +459,8 @@ async function main() {
     run("Tests", "npm", ["test", "--silent"]);
   } else log("⚠ Ohne Typecheck, Lint und Tests (--skip-checks).");
   // (The types were checked just above — the build doesn't check them a second time.)
-  build("Build", ROOT);
-  if (args.has("--knowledge")) build("Build (Wissens-Server)", apps[1]);
+  await build("Build", ROOT);
+  if (args.has("--knowledge")) await build("Build (Wissens-Server)", apps[1]);
   // The sync host (once there is one, or with --sync the first time): its copy of the build, before the pages' swap moves it away.
   const hostWanted = !args.has("--no-sync") && (args.has("--sync") || syncWasLive);
   if (hostWanted) {
