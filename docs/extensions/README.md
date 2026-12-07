@@ -1,5 +1,7 @@
 # Zeff's extensions
 
+For an overview with features and screenshots of every plugin, see [EXTENSIONS.md](../../EXTENSIONS.md).
+
 Almost everything Zeff does comes from an **extension** (a built-in plugin): the todo list, the inbox, the calendar,
 each mail or chat service, the AI backends, Learn, time tracking. You switch them on and off on
 **Menu → Plugins**; an extension you switch off takes its pages, syncs and menu entries with it, while the data it
