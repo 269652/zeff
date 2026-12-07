@@ -66,11 +66,46 @@ export function JobCard({ rowId, panel, todosShown = false }: { rowId?: number; 
   const steps = panel.planSteps ?? [];
   const todos = panel.todos ?? [];
   const reports = panel.team?.reports ?? [];
-  const chip = "inline-flex max-w-full items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] leading-tight";
-  const quiet = `${chip} bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300`;
+  const chip = "inline-flex max-w-full items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium leading-tight";
+  const waitsOutside = !!waits && waits !== "merge";
+
+  // Where it stands — one quiet line of text, no boxes: Jira's status, the plan, each checker's verdict (only its mark coloured), the rounds.
+  const facts: { key: string; node: React.ReactNode; title?: string }[] = [];
+  if (!offer && panel.jiraAt)
+    facts.push({
+      key: "jira",
+      title: t("{ticket} in Jira: {status}", { ticket: panel.jiraAt.ticket, status: panel.jiraAt.status }),
+      node: (
+        <a href={panel.jiraAt.url ?? undefined} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="hover:text-sky-700 hover:underline dark:hover:text-sky-300">
+          Jira: {panel.jiraAt.status}
+        </a>
+      ),
+    });
+  if (steps.length > 0) facts.push({ key: "plan", title: t("The plan's steps done"), node: <>📝 {steps.filter((s) => s.done).length}/{steps.length}</> });
+  if (!todosShown && todos.length > 0) facts.push({ key: "todos", title: t("The ticket's todos done"), node: <>☑ {todos.filter((x) => x.status === "done").length}/{todos.length}</> });
+  for (const r of reports) {
+    // (no verdict that counts now: its last one — the work changed since — shown faded, with when it was given)
+    const v = r.verdict ?? r.was?.verdict;
+    const earlier = !r.verdict && !!r.was;
+    const mark = r.now ? "⏳" : v === "pass" ? "✓" : v === "changes" ? "✗" : r.stale ? "…" : "·";
+    const markTone = r.now || earlier || r.stale ? "" : v === "pass" ? "font-semibold text-emerald-600 dark:text-emerald-400" : v === "changes" ? "font-semibold text-rose-600 dark:text-rose-400" : "";
+    const verdict = v === "pass" ? t("approved") : v === "changes" ? t("changes needed") : t("no verdict");
+    const when = r.was?.at ? new Date(r.was.at).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }) : null;
+    const said = r.now ? t("checking now") : earlier ? (when ? t("{verdict} on {when} — changed since, not checked again", { verdict, when }) : t("{verdict} earlier — changed since, not checked again", { verdict })) : r.stale ? t("to be checked again") : verdict;
+    facts.push({
+      key: `r:${r.name}`,
+      title: `${r.name}: ${said}`,
+      node: (
+        <span className={earlier ? "opacity-60" : ""}>
+          {r.name} <span className={markTone}>{mark}</span>
+        </span>
+      ),
+    });
+  }
+  if (panel.team?.rounds) facts.push({ key: "rounds", title: t("Rounds sent back to the implementer"), node: <>↻ {panel.team.rounds}</> });
 
   return (
-    <div className="mt-1.5 space-y-1">
+    <div className="mt-1.5 space-y-1.5">
       {(panel.worker || doing) && (
         <div className="flex min-w-0 items-center gap-1.5">
           {panel.worker && <WorkerBadge worker={panel.worker} />}
@@ -81,77 +116,49 @@ export function JobCard({ rowId, panel, todosShown = false }: { rowId?: number; 
           )}
         </div>
       )}
-      {offer && rowId ? (
-        <button
-          type="button"
-          disabled={jiraBusy}
-          aria-busy={jiraBusy || undefined}
-          onClick={(e) => void takeJira(e)}
-          title={offer.from ? t("In Jira now: {status}", { status: offer.from }) : undefined}
-          className={`${chip} cursor-pointer bg-sky-100 font-medium text-sky-900 ring-1 ring-sky-300 hover:bg-sky-200 disabled:cursor-wait disabled:opacity-60 dark:bg-sky-950 dark:text-sky-200 dark:ring-sky-800`}
-        >
-          {jiraBusy ? <span className="zeff-spinner inline-block size-2.5 rounded-full border-2 border-current border-t-transparent" aria-hidden /> : <span aria-hidden>⇢</span>} {offer.ticket}: {jiraOfferLabel(offer, t)}
-        </button>
-      ) : (
-        panel.jiraAt && (
-          <a
-            href={panel.jiraAt.url ?? undefined}
-            target="_blank"
-            rel="noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            title={t("{ticket} in Jira: {status}", { ticket: panel.jiraAt.ticket, status: panel.jiraAt.status })}
-            className={`${chip} bg-sky-50 text-sky-800 ring-1 ring-sky-200 hover:bg-sky-100 dark:bg-sky-950/40 dark:text-sky-300 dark:ring-sky-900`}
-          >
-            Jira · {panel.jiraAt.status}
-          </a>
-        )
-      )}
-      {(yours.length > 0 || (!!waits && waits !== "merge") || steps.length > 0 || (!todosShown && todos.length > 0) || reports.length > 0 || !!panel.team?.rounds) && (
+      {/* What wants something: yours (amber, a failure red), the Jira move offered, what it waits for outside (sky, dashed) */}
+      {(yours.length > 0 || waitsOutside || (!!offer && !!rowId)) && (
         <div className="flex flex-wrap items-center gap-1 pr-4">
           {yours.map((b) => (
             <span
               key={b.label}
-              className={`${chip} font-medium ${b.tone === "red" ? "bg-red-100 text-red-800 ring-1 ring-red-300 dark:bg-red-950 dark:text-red-300 dark:ring-red-800" : "bg-amber-100 text-amber-900 ring-1 ring-amber-300 dark:bg-amber-950 dark:text-amber-200 dark:ring-amber-800"}`}
+              className={`${chip} ${b.tone === "red" ? "bg-red-50 text-red-800 ring-1 ring-red-200 dark:bg-red-950 dark:text-red-300 dark:ring-red-900" : "bg-amber-50 text-amber-900 ring-1 ring-amber-200 dark:bg-amber-950 dark:text-amber-200 dark:ring-amber-900"}`}
               title={b.title}
             >
               <span aria-hidden>{b.icon}</span> {b.label}
             </span>
           ))}
-          {waits && waits !== "merge" && (
+          {waitsOutside && (
             <span className={`${chip} bg-sky-50 text-sky-800 ring-1 ring-sky-200 ring-dashed dark:bg-sky-950/40 dark:text-sky-300 dark:ring-sky-800`} title={waitStep?.note}>
-              <span aria-hidden>⏳</span> {waitLabel(waits, t)}
+              <span aria-hidden>⏳</span> {waitLabel(waits!, t)}
             </span>
           )}
-          {steps.length > 0 && (
-            <span className={quiet} title={t("The plan's steps done")}>
-              📝 {steps.filter((s) => s.done).length}/{steps.length}
-            </span>
+          {offer && rowId && (
+            <button
+              type="button"
+              disabled={jiraBusy}
+              aria-busy={jiraBusy || undefined}
+              onClick={(e) => void takeJira(e)}
+              title={offer.from ? t("In Jira now: {status}", { status: offer.from }) : undefined}
+              className={`${chip} cursor-pointer bg-sky-100 text-sky-900 ring-1 ring-sky-300 hover:bg-sky-200 disabled:cursor-wait disabled:opacity-60 dark:bg-sky-950 dark:text-sky-200 dark:ring-sky-800`}
+            >
+              {jiraBusy ? <span className="zeff-spinner inline-block size-2.5 rounded-full border-2 border-current border-t-transparent" aria-hidden /> : <span aria-hidden>⇢</span>} {offer.ticket}: {jiraOfferLabel(offer, t)}
+            </button>
           )}
-          {!todosShown && todos.length > 0 && (
-            <span className={quiet} title={t("The ticket's todos done")}>
-              ☑ {todos.filter((x) => x.status === "done").length}/{todos.length}
+        </div>
+      )}
+      {facts.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pr-4 text-[11px] leading-tight text-zinc-500 dark:text-zinc-400">
+          {facts.map((f, i) => (
+            <span key={f.key} className="inline-flex items-center gap-1.5" title={f.title}>
+              {i > 0 && (
+                <span aria-hidden className="text-zinc-300 dark:text-zinc-600">
+                  ·
+                </span>
+              )}
+              {f.node}
             </span>
-          )}
-          {reports.map((r) => {
-            // (no verdict that counts now: its last one — the work changed since — shown faded, with when it was given)
-            const v = r.verdict ?? r.was?.verdict;
-            const earlier = !r.verdict && !!r.was;
-            const mark = r.now ? "⏳" : v === "pass" ? "✓" : v === "changes" ? "✗" : r.stale ? "…" : "·";
-            const tone = r.now || earlier || r.stale ? quiet : v === "pass" ? `${chip} bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300` : v === "changes" ? `${chip} bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300` : quiet;
-            const verdict = v === "pass" ? t("approved") : v === "changes" ? t("changes needed") : t("no verdict");
-            const when = r.was?.at ? new Date(r.was.at).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }) : null;
-            const said = r.now ? t("checking now") : earlier ? (when ? t("{verdict} on {when} — changed since, not checked again", { verdict, when }) : t("{verdict} earlier — changed since, not checked again", { verdict })) : r.stale ? t("to be checked again") : verdict;
-            return (
-              <span key={r.name} className={`${tone} ${earlier ? "opacity-70" : ""}`} title={`${r.name}: ${said}`}>
-                {r.name} {mark}
-              </span>
-            );
-          })}
-          {!!panel.team?.rounds && (
-            <span className={quiet} title={t("Rounds sent back to the implementer")}>
-              ↻ {panel.team.rounds}
-            </span>
-          )}
+          ))}
         </div>
       )}
     </div>

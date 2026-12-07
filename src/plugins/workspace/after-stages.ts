@@ -861,7 +861,12 @@ export async function stepAction(rowId: number, key: string, what: StepWhat, v: 
   if (what === "tick") setStep(rowId, key, { s: "done", note: t("Ticked off by you.") });
   else if (what === "untick") setStep(rowId, key, { s: "open" });
   else if (what === "skip") setStep(rowId, key, { s: "skipped", note: t("Skipped by you.") });
-  else setStep(rowId, key, null);
+  else if (step.kind === "reachable" && st && st.s !== "done") {
+    // "Check now": what it showed stays (the merge request, the pipeline, the deploy) while it is looked at again — at once, its clock set back
+    const all = stepStates(rowId);
+    all[key] = { ...st, s: "waiting", at: new Date(0).toISOString() };
+    setCell(rowId, jobs.JOB.steps, JSON.stringify(all), { unlogged: true });
+  } else setStep(rowId, key, null);
   jobs.jobLog(rowId, `${x.stage.name}: ${step.name} — ${what} (by you)`);
   // (what follows — the next step, the next stage — at once, not at the scheduler's next turn)
   void settleAfter(rowId, row.dbId, await jobs.jobDeps()).catch((e) => jobs.jobLog(rowId, "the stage couldn't go on", e));
