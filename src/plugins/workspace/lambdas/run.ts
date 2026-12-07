@@ -43,12 +43,13 @@ const RUNNER = () => path.join(/*turbopackIgnore: true*/ process.cwd(), "src", "
 const MAX_BODY = 5_000_000;
 /**
  * How many run at once — per lane, so what you look at never waits behind the background: "view" (what a screen reads: its <data lambda>),
- * "driver" (a connector's session in Chrome — a mail sync takes minutes) and "background" (the rest: flows on a schedule, AI steps).
+ * "driver" (a connector's session in Chrome for something you asked: a deploy checked, a message sent), "sync" (a connector's session a
+ * sync flow runs — a mail sync takes minutes; never in the way of what you asked) and "background" (the rest: flows on a schedule, AI steps).
  * One lane: a view waited for minutes while four long syncs held every place.
  */
-type Lane = "view" | "driver" | "background";
-const PARALLEL: Record<Lane, number> = { view: 4, driver: 3, background: 4 };
-const lanes: Record<Lane, { running: number; queue: (() => void)[] }> = { view: { running: 0, queue: [] }, driver: { running: 0, queue: [] }, background: { running: 0, queue: [] } };
+type Lane = "view" | "driver" | "sync" | "background";
+const PARALLEL: Record<Lane, number> = { view: 4, driver: 3, sync: 3, background: 4 };
+const lanes: Record<Lane, { running: number; queue: (() => void)[] }> = { view: { running: 0, queue: [] }, driver: { running: 0, queue: [] }, sync: { running: 0, queue: [] }, background: { running: 0, queue: [] } };
 const slot = async (lane: Lane) => {
   const l = lanes[lane];
   if (l.running >= PARALLEL[lane]) await new Promise<void>((res) => l.queue.push(res));
@@ -263,11 +264,11 @@ function takeSandboxed(runner: string, dir: string, memoryMb: number): ChildProc
 }
 
 /** A lambda run with this event — and noted as one use (lib/usage: its name, how long, whether it failed; never the event or the result). */
-export async function runLambda(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean; /** How it was started (a view reading its data: "view") and from which Workspace page (its number) — for what is noted only. */ via?: string; page?: string } = {}): Promise<LambdaRun> {
+export async function runLambda(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean; /** How it was started (a view reading its data: "view") and from which Workspace page (its number) — for what is noted only. */ via?: string; page?: string; /** A sync's driver session: its own lane (slot). */ background?: boolean } = {}): Promise<LambdaRun> {
   return noted({ kind: "lambda", name: l.manifest.name, via: opts.via ?? "", ref: opts.page }, () => runLambdaNow(l, event, opts), (r) => !r.ok);
 }
 
-async function runLambdaNow(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean; via?: string }): Promise<LambdaRun> {
+async function runLambdaNow(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean; via?: string; background?: boolean }): Promise<LambdaRun> {
   const t0 = Date.now();
   // What the AI wrote is inert until you switch it on (the Studio tries it out as it is in the editor: that never comes here held).
   if (l.held) return { ok: false, error: `The function “${l.manifest.name}” was written by the AI and is switched off — look at it in the Studio (Functions) and switch it on there.`, logs: [], ms: 0 };
@@ -279,7 +280,7 @@ async function runLambdaNow(l: Lambda, event: unknown, opts: { resolve?: (host: 
   const secrets = secretsFor(l.manifest, l.plugin);
   const { dir, install } = await materialize(l);
   if (!install.ok) return { ok: false, error: `Its dependencies couldn't be installed: ${install.log}`, logs: [], ms: Date.now() - t0 };
-  const release = await slot(driver ? "driver" : opts.via === "view" ? "view" : "background");
+  const release = await slot(driver ? (opts.background ? "sync" : "driver") : opts.via === "view" ? "view" : "background");
   try {
     // (a driver: the account's automation Chrome and where uv is — worked out here, the Promise below isn't async)
     const driverExtra = driver ? await driverJob() : {};
@@ -343,7 +344,7 @@ export async function lookupDetails(name: string, id: string, language: string, 
 }
 
 /** Any lambda run, its output checked (a lookup's by its mode, a function's against its schema). */
-export async function invokeLambda(name: string, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean } = {}): Promise<LambdaRun & { problems?: string[] }> {
+export async function invokeLambda(name: string, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean; /** A sync's driver session: its own lane. */ background?: boolean } = {}): Promise<LambdaRun & { problems?: string[] }> {
   const l = getLambda(name);
   if (!l) throw new Error(`There is no lambda “${name}”.`);
   const r = await runLambda(l, event, opts);

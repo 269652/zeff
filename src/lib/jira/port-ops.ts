@@ -76,7 +76,7 @@ export async function runJiraPortCalls(calls: PortCall[]): Promise<PortCallResul
 export async function runJiraPortTool(tool: string, event: Record<string, unknown>): Promise<unknown> {
   jiraOff();
   const { invokeLambda } = await import("@/plugins/workspace/lambdas/run");
-  const r = await invokeLambda("jira.driver", { tool, ...event }, { asDriver: true });
+  const r = await invokeLambda("jira.driver", { tool, ...event }, { asDriver: true, background: true });
   if (!r.ok) throw new Error(r.error);
   return r.result;
 }

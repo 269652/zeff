@@ -49,7 +49,27 @@ function readFolder(folder: string): Lambda | null {
   }
 }
 
-/** Zeff's own lambdas (the installed plugins'), as they come. */
+/**
+ * A folder's files as they are now (names, sizes, times) — what says whether it must be read again. Looked at, not read: reading every
+ * plugin's every file each few seconds held the server for seconds.
+ */
+function folderSign(folder: string): string {
+  const parts: string[] = [];
+  for (const f of fs.readdirSync(folder)) {
+    if (f !== "lambda.json" && !/\.(mjs|js|json|txt|md)$/.test(f)) continue;
+    const s = fs.statSync(path.join(folder, f));
+    parts.push(`${f}:${s.size}:${s.mtimeMs}`);
+  }
+  const shared = path.join(folder, "..", "_lib.mjs");
+  if (fs.existsSync(shared)) {
+    const s = fs.statSync(shared);
+    parts.push(`_lib:${s.size}:${s.mtimeMs}`);
+  }
+  return parts.join("|");
+}
+const folders = new Map<string, { sign: string; lambda: Lambda | null }>();
+
+/** Zeff's own lambdas (the installed plugins'), as they come — a folder read again only when its files changed. */
 export function builtinLambdas(): Map<string, Lambda> {
   if (cache && Date.now() - cache.at < 5000) return cache.list;
   const list = new Map<string, Lambda>();
@@ -63,8 +83,19 @@ export function builtinLambdas(): Map<string, Lambda> {
       continue;
     }
     for (const n of names) {
-      const l = readFolder(path.join(dir, n));
-      if (l) list.set(l.manifest.name, { ...l, plugin: c.plugin });
+      const folder = path.join(dir, n);
+      let sign = "";
+      try {
+        sign = folderSign(folder);
+      } catch {
+        // (gone meanwhile: read as before — it says what's wrong)
+      }
+      let kept = folders.get(folder);
+      if (!kept || !sign || kept.sign !== sign) {
+        kept = { sign, lambda: readFolder(folder) };
+        folders.set(folder, kept);
+      }
+      if (kept.lambda) list.set(kept.lambda.manifest.name, { ...kept.lambda, plugin: c.plugin });
     }
   }
   cache = { at: Date.now(), list };
@@ -110,7 +141,14 @@ export function listLambdas(): Lambda[] {
   return [...out.values()].sort((a, b) => Number(b.builtin) - Number(a.builtin) || a.manifest.name.localeCompare(b.manifest.name));
 }
 
-export const getLambda = (name: string): Lambda | null => listLambdas().find((l) => l.manifest.name === name) ?? null;
+/** One lambda by its name — as listLambdas has it, without reading all of them (each run asks this). */
+export function getLambda(name: string): Lambda | null {
+  const builtin = builtinLambdas().get(name) ?? null;
+  const r = db().prepare("select * from ws_lambdas where name = ?").get(name) as Row | undefined;
+  const l = r ? fromRow(r) : null;
+  if (l && l.manifest.name === name && (!l.builtin || builtin)) return l.builtin ? { ...l, plugin: builtin?.plugin } : l;
+  return builtin;
+}
 
 /**
  * A lambda saved: a new one of yours, a change of yours, or a change of a built-in (kept beside Zeff's). What it was before is kept as

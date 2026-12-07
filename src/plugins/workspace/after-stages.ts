@@ -439,7 +439,8 @@ const when = (iso: string) => new Date(iso).toLocaleString("de-DE", { day: "2-di
 async function rolledOutAt(sys: TestAccess): Promise<string | null> {
   const { basicAuth } = await import("@/lib/repo-environments");
   try {
-    const res = await fetch(sys.url, { headers: basicAuth(sys), signal: AbortSignal.timeout(15_000), redirect: "follow" });
+    // (not from a cache on the way — a CMS's own page cache may still hand out the page as it was: the files themselves are asked below)
+    const res = await fetch(sys.url, { headers: { ...basicAuth(sys), "cache-control": "no-cache", pragma: "no-cache" }, signal: AbortSignal.timeout(15_000), redirect: "follow", cache: "no-store" });
     if (!res.ok) return null;
     const html = await res.text();
     const assets = [...html.matchAll(/(?:src|href)="([^"]+\.(?:css|js)(?:\?[^"]*)?)"/g)].map((m) => m[1]);
@@ -449,13 +450,17 @@ async function rolledOutAt(sys: TestAccess): Promise<string | null> {
       const ts = Number(/[?&](\d{10})(?:$|&)/.exec(a)?.[1]);
       if (ts > 1_500_000_000 && ts < now + 3600) newest = Math.max(newest, ts);
     }
-    // (no cache buster: what the server says of its first files)
-    if (!newest)
-      for (const a of assets.filter((x) => !/^https?:\/\//.test(x) || x.startsWith(new URL(sys.url).origin)).slice(0, 3)) {
-        const h = await fetch(new URL(a, sys.url), { method: "HEAD", headers: basicAuth(sys), signal: AbortSignal.timeout(10_000) }).catch(() => null);
-        const lm = h?.headers.get("last-modified");
-        if (lm && !Number.isNaN(Date.parse(lm))) newest = Math.max(newest, Date.parse(lm) / 1000);
-      }
+    // What the server says of its files themselves (Last-Modified) — always: a page the CMS keeps in its cache carries the cache
+    // busters of the deploy before, while the files on the server are already the new ones. The newest of both counts.
+    const own = assets.filter((x) => !/^https?:\/\//.test(x) || x.startsWith(new URL(sys.url).origin)).slice(0, 6);
+    const heads = await Promise.all(
+      own.map((a) => fetch(new URL(a.replace(/\?.*$/, ""), sys.url), { method: "HEAD", headers: { ...basicAuth(sys), "cache-control": "no-cache" }, signal: AbortSignal.timeout(10_000), cache: "no-store" }).catch(() => null)),
+    );
+    for (const h of heads) {
+      const lm = h?.ok ? h.headers.get("last-modified") : null;
+      const at = lm ? Date.parse(lm) / 1000 : NaN;
+      if (!Number.isNaN(at) && at < now + 3600) newest = Math.max(newest, at);
+    }
     return newest ? new Date(newest * 1000).toISOString() : null;
   } catch {
     return null;
@@ -468,14 +473,20 @@ async function deployOf(rowId: number, ticket: string): Promise<{ wait: boolean;
   if (!hosts.length) return { wait: false, note: "" };
   const branch = await branchOf(rowId);
   const errors: string[] = [];
-  for (const { host, project } of hosts) {
-    let s: Awaited<ReturnType<typeof readDeployState>>;
-    try {
-      s = await readDeployState(host, project, { branches: branch ? [branch] : [], ticket });
-    } catch (e) {
-      errors.push((e as Error).message || String(e));
+  // (every project asked at once — a few seconds each; looked at in their order as before)
+  const reads = hosts.map(({ host, project }) =>
+    readDeployState(host, project, { branches: branch ? [branch] : [], ticket }).then(
+      (s) => ({ s, error: null as string | null }),
+      (e: unknown) => ({ s: null, error: (e as Error)?.message || String(e) }),
+    ),
+  );
+  for (const [i, { host, project }] of hosts.entries()) {
+    const read = await reads[i];
+    if (!read.s) {
+      errors.push(read.error ?? "?");
       continue;
     }
+    const s = read.s;
     const mr = s.mrs.find((m) => m.state === "merged" && m.target === s.main) ?? s.mrs.find((m) => m.state === "opened") ?? null;
     if (!mr) continue;
     const view: DeployView = { host, project, main: s.main, mr: { iid: mr.iid, url: mr.url, title: mr.title, state: mr.state }, pipeline: s.pipeline, mergedAt: mr.mergedAt };

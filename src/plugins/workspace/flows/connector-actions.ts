@@ -56,7 +56,8 @@ CONNECTOR_ACTIONS.push({
     const { getLambda } = await import("../lambdas/store");
     if (getLambda(name)?.manifest.kind !== "driver") throw new Error(`There is no driver “${name}”.`);
     const { invokeLambda } = await import("../lambdas/run");
-    const r = await invokeLambda(name, i.event && typeof i.event === "object" ? i.event : {}, { asDriver: true });
+    // (a sync flow's session: its own lane — a long mail sync never holds what you asked of a driver)
+    const r = await invokeLambda(name, i.event && typeof i.event === "object" ? i.event : {}, { asDriver: true, background: true });
     if (!r.ok) throw new Error(r.error);
     return r.result;
   },
