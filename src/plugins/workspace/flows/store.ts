@@ -1,6 +1,6 @@
 import { getSqlite } from "@/db";
 import { emitChange } from "@/lib/events";
-import { createPage, getPage, inTemplates } from "../store";
+import { createPage } from "../store";
 import { normalizeFlow, type FlowDef, type FlowPermissions } from "./types";
 import { grandfathered } from "./needs";
 import { keepPartVersion } from "../part-versions";
@@ -11,8 +11,11 @@ import { keepPartVersion } from "../part-versions";
  * the secrets flows use (API keys), which never leave the server: a run's log shows them as •••. Server only.
  */
 
+/** (Set up once per connection: a schema statement each time — this runs several times a second — made SQLite prepare every query anew.) */
+const setUp = new WeakSet<object>();
 function db() {
   const d = getSqlite();
+  if (setUp.has(d)) return d;
   d.exec(`
     create table if not exists ws_flows (page_id integer primary key, name text not null unique, def text not null, enabled integer not null default 1, last_run_at text, next_run_at text);
     create table if not exists ws_flow_runs (id integer primary key autoincrement, page_id integer not null, name text not null, trigger text not null, status text not null, input text not null default '{}', output text, error text, def text not null, journal text not null default '{}', log text not null default '[]', waiting text, wake_at text, dry integer not null default 0, started_at text not null, ended_at text);
@@ -23,6 +26,7 @@ function db() {
   // (A run's sign of life — each step done keeps it: a run "running" that hasn't moved for long was cut off, and is taken up again.)
   if (!(d.prepare("pragma table_info(ws_flow_runs)").all() as { name: string }[]).some((c) => c.name === "touched_at")) d.exec("alter table ws_flow_runs add column touched_at text");
   keepWhatWasOpen(d);
+  setUp.add(d);
   return d;
 }
 
@@ -98,12 +102,54 @@ export function flowByName(name: string): Flow | null {
   return r ? toFlow(r) : null;
 }
 
-/** Every flow (not those in your templates, not archived). */
+/** A flow as its row says it, parsed once for as long as the row is the same (the schedules ask for every flow several times a second). */
+const parsed = new Map<string, Flow>();
+const toFlowKept = (r: FRow): Flow => {
+  const key = JSON.stringify([r.page_id, r.name, r.enabled, r.last_run_at, r.next_run_at, r.def]);
+  let f = parsed.get(key);
+  if (!f) {
+    if (parsed.size > 2000) parsed.clear();
+    f = toFlow(r);
+    parsed.set(key, f);
+  }
+  return f;
+};
+
+/**
+ * Every flow (not those in your templates, not archived). One query with the pages' few fields it needs (not each page whole), the way up
+ * to a template walked once per page — the schedule and the watches ask this several times a second: it must not hold the server.
+ */
 export function listFlows(): (Flow & { title: string; parentId: number | null })[] {
-  return (db().prepare("select * from ws_flows order by name").all() as FRow[]).flatMap((r) => {
-    const page = getPage(r.page_id);
-    return page && !page.archivedAt && !inTemplates(page.id) ? [{ ...toFlow(r), title: page.title, parentId: page.parentId }] : [];
-  });
+  const d = db();
+  const rows = d
+    .prepare("select f.*, p.title as p_title, p.parent_id as p_parent, p.archived_at as p_archived from ws_flows f join ws_pages p on p.id = f.page_id order by f.name")
+    .all() as (FRow & { p_title: string; p_parent: number | null; p_archived: string | null })[];
+  // (inTemplates, with what it found on the way kept: the flows share their parents)
+  const up = d.prepare("select parent_id, db_id, template from ws_pages where id = ?");
+  const known = new Map<number, boolean>();
+  const templated = (start: number): boolean => {
+    const path: number[] = [];
+    let id: number | null = start;
+    let found = false;
+    for (let i = 0; id && i < 50; i++) {
+      const k = known.get(id);
+      if (k !== undefined) {
+        found = k;
+        break;
+      }
+      path.push(id);
+      const p = up.get(id) as { parent_id: number | null; db_id: number | null; template: number } | undefined;
+      if (!p) break;
+      if (p.template && p.db_id === null) {
+        found = true;
+        break;
+      }
+      id = p.db_id ?? p.parent_id;
+    }
+    for (const x of path) known.set(x, found);
+    return found;
+  };
+  return rows.flatMap((r) => (r.p_archived || templated(r.page_id) ? [] : [{ ...toFlowKept(r), title: r.p_title, parentId: r.p_parent }]));
 }
 
 const stored = (f: FlowDef) => JSON.stringify({ ...f, name: undefined, enabled: undefined });
