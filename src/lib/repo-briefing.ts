@@ -99,7 +99,7 @@ export async function briefingSources(repoId: number): Promise<string> {
     repo.gitlabProject ? `GitLab: ${repo.gitlabProject}` : "",
     repo.instructions ? `## Hinweise im Projekt\n${repo.instructions}` : "",
     `## Umgebungen`,
-    ...envs.map((e) => [`- ${e.label} (${e.kind}): ${e.url}`, e.user ? `  HTTP Basic Auth: Benutzer ${e.user}${e.hasPassword ? " (Passwort hinterlegt)" : " (kein Passwort)"}` : "", e.cms ? `  CMS: ${e.cms}` : "", e.backend ? `  Backend: ${e.backend}` : "", ...e.logins.map((l) => `  Login ${l.label} (${l.kind}): Benutzer ${l.user}${l.url ? ` an ${l.url}` : ""}${l.hasPassword ? " (Passwort hinterlegt)" : " (kein Passwort)"}`), e.notes ? `  Notiz: ${e.notes}` : ""].filter(Boolean).join("\n")),
+    ...envs.map((e) => [`- ${e.label} (${e.kind}): ${e.url}`, e.user ? `  HTTP Basic Auth: Benutzer ${e.user}${e.hasPassword ? " (Passwort hinterlegt)" : " (kein Passwort)"}` : "", e.cms ? `  CMS: ${e.cms}` : "", e.backend ? `  Backend: ${e.backend}${e.backendUser ? ` — eigene HTTP Basic Auth: Benutzer ${e.backendUser}${e.hasBackendPassword ? " (Passwort hinterlegt)" : " (kein Passwort)"}` : ""}` : "", ...e.logins.map((l) => `  Login ${l.label} (${l.kind}): Benutzer ${l.user}${l.url ? ` an ${l.url}` : ""}${l.hasPassword ? " (Passwort hinterlegt)" : " (kein Passwort)"}`), e.notes ? `  Notiz: ${e.notes}` : ""].filter(Boolean).join("\n")),
     systems.length ? `## Systeme aus dem Wissen\n${systems.join("\n")}` : "",
     dir ? `## Der Code (${dir})\nOrdner: ${top.join(", ")}` : "",
     ...(dir ? [stackOf(dir).join("\n")] : []),

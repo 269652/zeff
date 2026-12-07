@@ -448,11 +448,11 @@ export async function repoEnvironmentsAction(repoId: number) {
  * One environment of a code project kept (yours to enter — its address, the login in front of it). `password` empty: the one kept stays;
  * `clearPassword`: it is removed. A stage step waiting for it is checked again at once.
  */
-export async function saveRepoEnvironmentAction(repoId: number, env: { id?: string; kind?: string; label?: string; url: string; user?: string; backend?: string; cms?: string; notes?: string }, password = "", clearPassword = false, rowId?: number) {
+export async function saveRepoEnvironmentAction(repoId: number, env: { id?: string; kind?: string; label?: string; url: string; user?: string; backend?: string; backendUser?: string; cms?: string; notes?: string }, password = "", clearPassword = false, rowId?: number, backendPassword = "") {
   return run(async () => {
     const { saveEnvironment } = await import("@/lib/repo-environments");
     const kind = ["test", "stage", "prod", "dev", "other"].includes(String(env?.kind)) ? (env.kind as import("@/lib/repo-environments").EnvKind) : "test";
-    const saved = saveEnvironment(Number(repoId), { ...env, kind, url: String(env?.url ?? "") }, clearPassword ? "" : password ? String(password) : undefined);
+    const saved = saveEnvironment(Number(repoId), { ...env, kind, url: String(env?.url ?? "") }, clearPassword ? "" : password ? String(password) : undefined, backendPassword ? String(backendPassword) : undefined);
     // (the card's check that asked for it: again now)
     if (rowId) {
       const st = await import("../after-stages");
@@ -473,20 +473,50 @@ export async function deleteRepoEnvironmentAction(repoId: number, envId: string)
  * The knowledge asked for the login of a project's system (its address): each login it holds, tried against the address — what the
  * page gets is who and where from and whether it opens it, never a password (that stays on the server under the token).
  */
-export async function findEnvLoginAction(repoId: number, url: string) {
+export async function findEnvLoginAction(repoId: number, url: string, mode: "basic" | "form" = "basic", auto = false) {
   return run(async () => {
     const { findLogins } = await import("@/plugins/knowledge/env-logins");
-    return { search: await findLogins(String(url), Number(repoId) || null) };
+    // (asked by itself, as a login form opens: a recent search is given again)
+    return { search: await findLogins(String(url), Number(repoId) || null, { mode: mode === "form" ? "form" : "basic", ...(auto ? { maxAgeMs: 6 * 3600_000 } : {}) }) };
   });
 }
 
-/** A found login taken into the project's environment (its password into the Secrets store); the card's check looks again. */
-export async function useFoundLoginAction(token: string, repoId: number, envId?: string | null, rowId?: number) {
+/**
+ * A found login taken into the project's environment (its password into the Secrets store) — where `target` says: the basic auth of its
+ * address or its backend, or a login on a page. Then the card's check looks again, or the step that asked for it (`stepKey`) runs again.
+ */
+export async function useFoundLoginAction(token: string, repoId: number, envId?: string | null, rowId?: number, target?: import("@/plugins/knowledge/env-logins").LoginTarget, stepKey?: string) {
   return run(async () => {
     const { useFoundLogin } = await import("@/plugins/knowledge/env-logins");
-    const env = useFoundLogin(String(token), Number(repoId), envId ? String(envId) : null);
-    if (rowId) await (await import("../after-stages")).recheckReachable(Number(rowId)).catch(() => undefined);
+    const tg = target && typeof target === "object" && ("login" in target || "basic" in target) ? target : undefined;
+    const env = useFoundLogin(String(token), Number(repoId), envId ? String(envId) : null, tg);
+    if (rowId) await afterLoginKept(Number(rowId), stepKey);
     return { env };
+  });
+}
+
+/** A login kept for the card that asked: the step that wanted it runs again — else its reachability checks look again. */
+async function afterLoginKept(rowId: number, stepKey?: string) {
+  const st = await import("../after-stages");
+  if (stepKey) await st.stepAction(rowId, String(stepKey), "retry").catch(() => undefined);
+  else await st.recheckReachable(rowId).catch(() => undefined);
+}
+
+/**
+ * The HTTP basic auth of an environment's address (`frontend`) or of its backend (`backend`) kept — yours to enter, the password straight
+ * into the Secrets store; the rest of the environment as it is. `rowId`/`stepKey`: the card's step that asked for it, again.
+ */
+export async function saveEnvBasicAuthAction(repoId: number, envId: string, which: "frontend" | "backend", user: string, password = "", rowId?: number, stepKey?: string) {
+  return run(async () => {
+    const { listEnvironments, saveEnvironment } = await import("@/lib/repo-environments");
+    const env = listEnvironments(Number(repoId)).find((e) => e.id === String(envId));
+    if (!env) throw new Error(t("No such environment."));
+    const u = String(user ?? "").trim();
+    if (!u) throw new Error(t("A login needs its user."));
+    const pw = password ? String(password) : undefined;
+    const saved = which === "backend" ? saveEnvironment(Number(repoId), { id: env.id, kind: env.kind, url: env.url, backendUser: u }, undefined, pw) : saveEnvironment(Number(repoId), { id: env.id, kind: env.kind, url: env.url, user: u }, pw);
+    if (rowId) await afterLoginKept(Number(rowId), stepKey);
+    return { env: saved };
   });
 }
 

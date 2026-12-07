@@ -1,5 +1,5 @@
 import { t } from "@/lib/i18n/server";
-import { listEnvironments, loginSecretName, secretName } from "@/lib/repo-environments";
+import { backendSecretName, listEnvironments, loginSecretName, secretName } from "@/lib/repo-environments";
 import { listRepos } from "@/lib/repos";
 import type { PluginSecret } from "../secrets";
 
@@ -14,6 +14,10 @@ export const secrets = (): PluginSecret[] => {
       listEnvironments(r.id)
         .filter((e) => e.user)
         .map((e) => ({ name: secretName(r.id, e.id), label: t("Password: {project} · {env}", { project: r.name, env: e.label }), what: t("HTTP basic auth of {url} (user {user})", { url: e.url, user: e.user ?? "" }) })),
+    ), ...listRepos().flatMap((r) =>
+      listEnvironments(r.id)
+        .filter((e) => e.backend && e.backendUser)
+        .map((e) => ({ name: backendSecretName(r.id, e.id), label: t("Password: {project} · {env} · backend", { project: r.name, env: e.label }), what: t("HTTP basic auth of {url} (user {user})", { url: e.backend ?? "", user: e.backendUser ?? "" }) })),
     ), ...listRepos().flatMap((r) =>
       listEnvironments(r.id).flatMap((e) =>
         e.logins.map((l) => ({ name: loginSecretName(r.id, e.id, l.id), label: t("Password: {project} · {env} · {login}", { project: r.name, env: e.label, login: l.label }), what: t("{login} of {url} (user {user})", { login: l.label, url: l.url ?? e.url, user: l.user }) })),

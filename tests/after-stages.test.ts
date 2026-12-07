@@ -347,6 +347,30 @@ test("the test system behind a login: the project's test environment with its HT
   }
 });
 
+test("a test system whose backend has its own address and basic auth: an agent is told each with its own login; without its own, the frontend's", async () => {
+  const envs = await import("@/lib/repo-environments");
+  const st = await import("@/plugins/workspace/after-stages");
+  const { saveRepo } = await import("@/lib/repos");
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-repo-"));
+  fs.mkdirSync(path.join(dir, ".git"));
+  const repo = saveRepo({ name: "split-test", path: dir, gitlabProject: null, boards: [], tickets: ["SPL-1"], instructions: "", delivery: "mr" } as never);
+  envs.saveEnvironment(repo.id, { kind: "test", label: "Test", url: "https://www.test.example", user: "front", backend: "https://red.test.example" }, "f,1");
+  let a = envs.environmentAccess(repo.id)!;
+  assert.deepEqual(a.backend, { url: "https://red.test.example", user: "front", password: "f,1" }, "no own login: the frontend's");
+  envs.saveEnvironment(repo.id, { id: "test", kind: "test", label: "Test", url: "https://www.test.example", user: "front", backend: "https://red.test.example", backendUser: "back" }, undefined, "b/2");
+  a = envs.environmentAccess(repo.id)!;
+  assert.equal(a.password, "f,1", "the frontend's kept");
+  assert.deepEqual(a.backend, { url: "https://red.test.example", user: "back", password: "b/2" });
+  assert.equal(envs.listEnvironments(repo.id)[0].hasBackendPassword, true);
+  const lines = st.testSystemLines(a).join("\n");
+  assert.match(lines, /Frontend\): https:\/\/www\.test\.example\n.*„front“, Passwort „f,1“/);
+  assert.match(lines, /Backend \(CMS\).*https:\/\/red\.test\.example\n.*„back“, Passwort „b\/2“.*https:\/\/back:b%2F2@red\.test\.example/);
+  assert.doesNotMatch(lines, /front:f%2C1@red/, "the frontend's login never on the backend");
+});
+
 test("a project's environments from its settings: the flow keeps address and user — never a password (it would stand in the run); the Secrets page asks for it", async () => {
   const fs = await import("node:fs");
   const os = await import("node:os");
@@ -428,6 +452,52 @@ test("a login from the knowledge: the knowledge's lines read, each login tried a
     assert.equal(env.hasPassword, true);
     assert.equal(getSecret(envs.secretName(repo.id, env.id)), "geheim1");
     assert.throws(() => kl.useFoundLogin(s.found[0].token, repo.id), /no longer held/, "a token is taken once");
+  } finally {
+    kl.useLoginDeps();
+  }
+});
+
+test("every login asked for is looked for in the knowledge: the backend's basic auth tried and kept as the backend's, the CMS login found (not tried) and kept as a login — the rest of the environment untouched", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { saveRepo } = await import("@/lib/repos");
+  const envs = await import("@/lib/repo-environments");
+  const { getSecret } = await import("@/lib/secrets/store");
+  const kl = await import("@/plugins/knowledge/env-logins");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-repo-"));
+  fs.mkdirSync(path.join(dir, ".git"));
+  const repo = saveRepo({ name: "kl2", path: dir, gitlabProject: null, boards: [], tickets: [], instructions: "", delivery: "mr" });
+  const front = "https://www.kl2.example.org";
+  const back = "https://red.kl2.example.org/typo3/";
+  const env0 = envs.saveEnvironment(repo.id, { kind: "test", label: "Test", url: front, user: "vorn", backend: back, cms: "TYPO3", notes: "n" }, "v1");
+  kl.useLoginDeps({
+    sources: async () => ({
+      accesses: [
+        { system: "Red", url: "https://red.kl2.example.org", kind: "basic-auth", user: "hinten", password: "h1", note: "", pageId: "p1", title: "Zugänge", pageUrl: "https://wiki/p1" },
+        { system: "TYPO3", url: "https://red.kl2.example.org/typo3", kind: "backend", user: "redakteur", password: "t3", note: "", pageId: "p1", title: "Zugänge", pageUrl: "https://wiki/p1" },
+      ],
+      pages: [],
+    }),
+    status: async (_u, login) => (!login ? 401 : login.user === "hinten" && login.password === "h1" ? 200 : 401),
+  });
+  try {
+    // the backend's basic auth: tried against its address, kept as the backend's — the frontend's stays
+    const b = await kl.findLogins(back, repo.id);
+    assert.deepEqual(b.found.map((f) => [f.user, f.works]), [["hinten", true]]);
+    let env = kl.useFoundLogin(b.found[0].token, repo.id, env0.id, { basic: "backend" });
+    assert.deepEqual([env.user, env.backendUser, env.backend, env.cms, env.notes, env.hasBackendPassword], ["vorn", "hinten", back, "TYPO3", "n", true]);
+    assert.equal(getSecret(envs.secretName(repo.id, env.id)), "v1", "the frontend's password untouched");
+    assert.equal(getSecret(envs.backendSecretName(repo.id, env.id)), "h1");
+    // the CMS login: not a basic auth — found, not tried, kept as the environment's backend login
+    const f = await kl.findLogins(back, repo.id, { mode: "form" });
+    assert.deepEqual(f.found.map((x) => [x.user, x.works]), [["redakteur", null]]);
+    assert.doesNotMatch(JSON.stringify(f), /t3"|h1/, "no password leaves the server");
+    env = kl.useFoundLogin(f.found[0].token, repo.id, env.id, { login: { kind: "backend", label: "TYPO3", url: back } });
+    assert.deepEqual(env.logins.map((l) => [l.kind, l.user, l.url, l.hasPassword]), [["backend", "redakteur", back, true]]);
+    // a short form (only address and login) keeps the backend, its login, the CMS
+    env = envs.saveEnvironment(repo.id, { id: env.id, kind: "test", url: front, user: "vorn2" });
+    assert.deepEqual([env.user, env.backend, env.backendUser, env.cms, env.logins.length], ["vorn2", back, "hinten", "TYPO3", 1]);
   } finally {
     kl.useLoginDeps();
   }

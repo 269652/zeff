@@ -62,7 +62,7 @@ export type DeployView = {
 /** A stage's steps on the card. */
 export type StageView = {
   stage: string;
-  steps: { key: string; name: string; kind: StageStep["kind"]; s: StepStatus; note?: string; run?: number; todo?: number; suggest?: "on" | "back"; instruction?: string; heard?: StepState["heard"]; assignee?: string; comment?: string; people?: string[]; /** reachable: the test system's address or login wanted — the form for it. */ setup?: ReturnType<typeof setupOf>; /** reachable: the merge request and its pipeline. */ deploy?: DeployView; /** An agent's step at work: what it does (its log's last steps). */ activity?: import("./worker-activity").ActivityStep[]; /** A login the agent asked for — the form for it, the project's environments to keep it in. */ login?: NonNullable<StepState["login"]> & { envs: { id: string; label: string; kind: string }[] } }[];
+  steps: { key: string; name: string; kind: StageStep["kind"]; s: StepStatus; note?: string; run?: number; todo?: number; suggest?: "on" | "back"; instruction?: string; heard?: StepState["heard"]; assignee?: string; comment?: string; people?: string[]; /** reachable: the test system's address or login wanted — the form for it. */ setup?: ReturnType<typeof setupOf>; /** reachable: the merge request and its pipeline. */ deploy?: DeployView; /** An agent's step at work: what it does (its log's last steps). */ activity?: import("./worker-activity").ActivityStep[]; /** A login the agent (or Zeff before it) asked for — the form for it, the project's environments to keep it in; a basic auth: who is kept for it (no password). */ login?: NonNullable<StepState["login"]> & { envs: { id: string; label: string; kind: string }[]; basic?: { user: string; hasPassword: boolean } } }[];
   next: string;
   /** Where a job goes back into implementation (feedback asking for changes). */
   back: string;
@@ -144,11 +144,19 @@ export function stageView(rowId: number, dbId: number, state: string | null | un
         ...(st?.heard?.length ? { heard: st.heard } : {}),
         ...(st?.setup ? { setup: setupOf(st.repo) } : {}),
         ...(st?.deploy ? { deploy: st.deploy } : {}),
-        ...(st?.login && st.s !== "done" ? { login: { ...st.login, envs: listEnvironments(st.login.repo).map((e) => ({ id: e.id, label: e.label, kind: e.kind })) } } : {}),
+        ...(st?.login && st.s !== "done" ? { login: loginView(st.login) } : {}),
         ...(step.kind === "handoff" ? { assignee: st?.assignee ?? step.assignee ?? "", comment: step.comment ?? "", people } : {}),
       };
     }),
   };
+}
+
+/** A login asked for, as the card shows it: the environments to keep it in; a basic auth — who is kept for it now (no password). */
+function loginView(l: NonNullable<StepState["login"]>): NonNullable<StageView["steps"][number]["login"]> {
+  const envs = listEnvironments(l.repo);
+  const env = envs.find((e) => e.id === l.env);
+  const basic = !env ? undefined : l.kind === "basic-backend" ? { user: env.backendUser ?? env.user ?? "", hasPassword: env.backendUser ? env.hasBackendPassword : env.hasPassword } : l.kind === "basic-frontend" ? { user: env.user ?? "", hasPassword: env.hasPassword } : undefined;
+  return { ...l, envs: envs.map((e) => ({ id: e.id, label: e.label, kind: e.kind })), ...(basic ? { basic } : {}) };
 }
 
 /** Whom a ticket can go to: the people its project's tickets are assigned to (the most frequent first), you left out. */
@@ -181,7 +189,7 @@ async function repoOfTicket(ticket: string): Promise<{ id: number; name: string 
 }
 
 /** A test system to look at: its address and the login in front of it (none: no login known). */
-type TestAccess = { url: string; user: string | null; password: string | null; repoId: number | null; envId?: string };
+type TestAccess = { url: string; user: string | null; password: string | null; repoId: number | null; envId?: string; /** Its backend (the CMS): own address, own basic auth. */ backend?: { url: string; user: string | null; password: string | null } | null };
 
 /**
  * The test system of the ticket's repo: the project's own test environment (with its login) — else the address the knowledge plugin
@@ -192,7 +200,7 @@ async function testSystem(ticket: string): Promise<TestAccess | null> {
   if (!repo) return null;
   const { environmentAccess } = await import("@/lib/repo-environments");
   const env = environmentAccess(repo.id, "test");
-  if (env) return { url: env.url, user: env.user, password: env.password, repoId: repo.id, envId: env.envId };
+  if (env) return { url: env.url, user: env.user, password: env.password, repoId: repo.id, envId: env.envId, backend: env.backend };
   try {
     const { getRepoSystems } = await import("@/plugins/knowledge/repo-systems-store");
     const url = getRepoSystems(repo.id)?.systems?.find((s) => s.env === "test")?.url;
@@ -205,15 +213,26 @@ async function testSystem(ticket: string): Promise<TestAccess | null> {
 /** The login for an address: the project's test login when the address is on that system. */
 async function loginFor(url: string, ticket: string): Promise<TestAccess> {
   const sys = await testSystem(ticket);
-  const same = (() => {
+  const on = (base: string | undefined) => {
     try {
-      return !!sys && new URL(sys.url).host === new URL(url).host;
+      return !!base && new URL(base).host === new URL(url).host;
     } catch {
       return false;
     }
-  })();
-  return same && sys ? { ...sys, url } : { url, user: null, password: null, repoId: sys?.repoId ?? null };
+  };
+  if (sys && on(sys.url)) return { ...sys, url };
+  // (an address on its backend: the backend's basic auth)
+  if (sys?.backend && on(sys.backend.url)) return { ...sys, url, user: sys.backend.user, password: sys.backend.password };
+  return { url, user: null, password: null, repoId: sys?.repoId ?? null };
 }
+
+const sameHost = (a: string, b: string) => {
+  try {
+    return new URL(a).host === new URL(b).host;
+  } catch {
+    return false;
+  }
+};
 
 /** Whether a page answers — and, with `expect`, says that. With a login: sent along (HTTP basic auth). 401: the login is missing or wrong. */
 async function reachable(url: string, expect: string, login: TestAccess | null = null): Promise<{ ok: boolean; note: string; needsLogin?: boolean }> {
@@ -237,7 +256,36 @@ async function reachable(url: string, expect: string, login: TestAccess | null =
     return { ok: r.ok, note: r.ok ? t("{url} answers ({status})", { url, status: String(r.status) }) : r.status ? t("{url} answers {status}", { url, status: String(r.status) }) : t("{url} doesn't answer", { url }) };
   }
 }
+/**
+ * Before an agent goes to the test system: the HTTP basic auths in front of it — the frontend's, the backend's — tried. One that the address
+ * refuses (401): which, and where (the card asks for it). Null: both open it, or it couldn't be told (no answer — the agent goes anyway).
+ */
+async function basicAuthRefused(sys: TestAccess): Promise<{ kind: "basic-frontend" | "basic-backend"; url: string; note: string } | null> {
+  const backend = sys.backend && sys.backend.url !== sys.url ? sys.backend : null;
+  const [front, back] = await Promise.all([reachable(sys.url, "", sys), backend ? reachable(backend.url, "", { ...sys, ...backend }) : Promise.resolve(null)]);
+  if (front.needsLogin) return { kind: "basic-frontend", url: sys.url, note: front.note };
+  if (back?.needsLogin && backend) return { kind: "basic-backend", url: backend.url, note: back.note };
+  return null;
+}
+
 // ---- what an agent of a step is told
+
+/**
+ * The test system as an agent is told it: the frontend's address and, when the backend has its own, the backend's — each with the HTTP
+ * basic auth in front of it (in the address, and as user and password for a browser's own login such as Playwright's httpCredentials).
+ */
+export function testSystemLines(sys: Pick<TestAccess, "url" | "user" | "password" | "backend">): string[] {
+  const one = (what: string, url: string, a: { user: string | null; password: string | null }) =>
+    a.user
+      ? [`${what}: ${url}`, `  davor HTTP Basic Auth — Benutzer „${a.user}“, Passwort „${a.password ?? ""}“ (exakt so, Zeichen für Zeichen; z. B. Playwright httpCredentials). Mit dem Login in der Adresse: ${urlWithLogin(url, a)}`]
+      : [`${what}: ${url}`, "  ohne HTTP Basic Auth (fragt sie doch danach: „Zugang fehlt: frontend|backend <Adresse>“)"];
+  const backend = sys.backend && sys.backend.url !== sys.url ? sys.backend : null;
+  return [
+    ...one(backend ? "Testsystem (Frontend)" : "Testsystem", sys.url, sys),
+    ...(backend ? one("Backend (CMS) des Testsystems — eine eigene Adresse mit eigener Basic Auth; die Basic Auth des Frontends gilt dort NICHT", backend.url, backend) : []),
+    ...(sys.user || backend?.user ? ["Die Passwörter sind vertraulich: schreib sie in keinen Bericht, keinen Kommentar, keinen Screenshot-Namen und keine Datei — in Links für Menschen steht nur die Adresse ohne Login."] : []),
+  ];
+}
 
 async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep, sys: TestAccess | null, shotsDir: string | null, briefing: string | null = null): Promise<string> {
   const row = getPage(rowId)!;
@@ -266,8 +314,8 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
     ...ticket.lines,
     "",
     "Die Umsetzung ist geprüft und gemergt — es geht jetzt um den Stand auf dem Testsystem, nicht um den Code.",
-    ...(sys ? [`Testsystem: ${sys.url}`, ...(sys.user ? [`Es steht hinter einem Login (HTTP Basic Auth, Benutzer „${sys.user}“) — öffne es im Browser so, mit dem Login in der Adresse: ${urlWithLogin(sys.url, sys)}`, "Das Passwort ist vertraulich: schreib es in keinen Bericht, keinen Kommentar, keinen Screenshot-Namen und keine Datei — in Links für Menschen steht nur die Adresse ohne Login."] : [])] : []),
-    ...(logins.length ? ["", "### Weitere Zugänge dieser Umgebung (vertraulich: nie in Bericht, Kommentar, Datei oder Screenshot)", ...logins.map((l) => `- ${l.label} (${l.kind}): ${l.url ?? sys?.url ?? ""} — Benutzer „${l.user}“${l.password ? `, Passwort „${l.password}“` : " — kein Passwort hinterlegt"}`)] : []),
+    ...(sys ? testSystemLines(sys) : []),
+    ...(logins.length ? ["", "### Weitere Zugänge dieser Umgebung (vertraulich: nie in Bericht, Kommentar, Datei oder Screenshot)", ...logins.map((l) => `- ${l.label} (${l.kind}): ${l.url ?? (l.kind === "backend" ? sys?.backend?.url : null) ?? sys?.url ?? ""} — Benutzer „${l.user}“${l.password ? `, Passwort „${l.password}“` : " — kein Passwort hinterlegt"}${l.kind === "backend" && sys?.backend?.user ? " (das ist der Login im Backend selbst — davor steht die HTTP Basic Auth des Backends, siehe oben)" : ""}`)] : []),
     ...(briefing ? ["", "### Briefing des Projekts", briefing] : []),
     ...(result ? ["", "### Was der Umsetzer berichtet", result] : []),
     ...(reports.length ? ["", "### Berichte der Prüfer", ...reports] : []),
@@ -285,7 +333,7 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
     ...(shotsDir ? ["", (await import("./job-shots")).shotsInstruction(shotsDir)] : []),
     "- Den Status der Zeile änderst du nicht — Zeff bringt die Karte weiter.",
     "- Prüf so, wie es das Projekt verlangt (siehe Briefing): bei einem CMS wie TYPO3 meldest du dich im Backend an, legst eine Testseite bzw. ein Testelement mit dem Geänderten an und prüfst es dann im Frontend — nicht nur, ob die Startseite lädt.",
-    "- Fehlt dir ein Zugang (z. B. zum Backend): schreib in deinen Bericht eine eigene Zeile „Zugang fehlt: <backend|frontend|app|other> <Adresse, wo man sich anmeldet>“ und ende mit „Urteil: BLOCKIERT“ — Zeff fragt den Nutzer danach und startet dich mit dem Zugang neu. Rate keine Passwörter.",
+    "- Fehlt dir ein Zugang oder geht einer nicht, den du bekommen hast: schreib in deinen Bericht eine eigene Zeile „Zugang fehlt: <art> <Adresse>“ (fehlt) bzw. „Zugang falsch: <art> <Adresse>“ (abgelehnt) und ende mit „Urteil: BLOCKIERT“ — Zeff fragt den Nutzer danach (und sucht ihn im Wissen) und startet dich mit dem Zugang neu. <art>: basic-frontend (HTTP Basic Auth vor dem Testsystem), basic-backend (HTTP Basic Auth vor dem Backend), backend (die Anmeldung im CMS-Backend selbst, z. B. TYPO3), frontend (eine Anmeldung auf der Website), app, other. Probier nicht herum und rate keine Passwörter: ein 401 ist die Basic Auth, eine abgelehnte Anmeldemaske der Login dahinter.",
     "- Fehlt dir sonst etwas (das Testsystem antwortet nicht …): ruf todo_needs_input mit deiner Frage auf und warte.",
   ]
     .join("\n")
@@ -540,7 +588,10 @@ async function moveStep(rowId: number, stage: AfterStage, step: StageStep, st: S
         return st?.s !== "failed";
       }
       const r = await reachable(sys.url, step.expect ? fill(step.expect, { ticket, branch }) : "", sys);
-      setStep(rowId, key, { s: r.ok ? "done" : "waiting", note: gl.note ? `${gl.note} · ${r.note}` : r.note, ...(gl.view ? { deploy: gl.view } : {}), ...(r.needsLogin ? { setup: true, ...(sys.repoId ? { repo: sys.repoId } : {}) } : {}) });
+      // (an address on the backend refusing its login: the backend's basic auth is asked for, not the test system's)
+      const onBackend = r.needsLogin && !!sys.repoId && !!sys.envId && !!sys.backend && sameHost(sys.url, sys.backend.url) && !sameHost(sys.url, (await testSystem(ticket))?.url ?? "");
+      const ask = !r.needsLogin ? {} : onBackend ? { login: { repo: sys.repoId!, env: sys.envId!, kind: "basic-backend", url: sys.backend!.url } } : { setup: true, ...(sys.repoId ? { repo: sys.repoId } : {}) };
+      setStep(rowId, key, { s: r.ok ? "done" : "waiting", note: gl.note ? `${gl.note} · ${r.note}` : r.note, ...(gl.view ? { deploy: gl.view } : {}), ...ask });
       // (a login wanted: the knowledge asked for it in the background — what it found, tried, is offered on the card)
       if (r.needsLogin) lookForLogin(sys.url, sys.repoId ?? null);
       if (r.ok) jobs.jobLog(rowId, `${stage.name}: ${step.name} ✓ — ${r.note}`);
@@ -578,6 +629,16 @@ async function start(rowId: number, stage: AfterStage, step: StageStep, ticket: 
   const row = getPage(rowId)!;
   const db = getDatabase(row.dbId!)!;
   const sys = await testSystem(ticket);
+  // (a basic auth in front of the test system missing or wrong: asked for first — an agent can't do anything there without it)
+  if (sys?.repoId && sys.envId && process.env.NODE_ENV !== "test") {
+    const refused = await basicAuthRefused(sys);
+    if (refused) {
+      setStep(rowId, keyOf(stage, step), { s: "waiting", note: refused.note, login: { repo: sys.repoId, env: sys.envId, kind: refused.kind, url: refused.url } });
+      lookForLogin(refused.url, sys.repoId);
+      jobs.jobLog(rowId, `${stage.name}: ${step.name} — needs a login (${refused.kind} ${refused.url})`);
+      return true;
+    }
+  }
   // (the project's briefing — written once by the AI from all it has configured, when there is none yet)
   const briefing = sys?.repoId ? ((await (await import("@/lib/repo-briefing")).ensureBriefing(sys.repoId))?.text ?? null) : null;
   const { newShotsDir } = await import("./job-shots");
@@ -633,14 +694,19 @@ async function follow(rowId: number, stage: AfterStage, step: StageStep, st: Ste
     if (report) setCell(rowId, field, report);
   }
   // A login it needs: the card asks you for it (kept for the project's environment), then it runs again
-  const wants = /^[\s*>-]*Zugang fehlt:?\s*(backend|frontend|app|other)?\s*(https?:\/\/\S+)?/im.exec(report);
+  // ("Zugang falsch": one it was given doesn't work — asked for the same way)
+  const wants = /^[\s*>-]*Zugang (?:fehlt|falsch):?\s*(basic-frontend|basic-backend|backend|frontend|app|other)?\s*(https?:\/\/\S+)?/im.exec(report);
   if (wants) {
     const sys = await testSystem(ticket);
     if (sys?.repoId) {
       const env = sys.envId ?? listEnvironments(sys.repoId).find((e) => e.kind === "test")?.id ?? "";
       const kind = wants[1]?.toLowerCase() ?? "backend";
-      const url = (wants[2] ?? "").replace(/[).,;]+$/, "");
+      const named = (wants[2] ?? "").replace(/[).,;]+$/, "");
+      // (a basic auth: the address it is in front of — the backend's, the test system's — when the agent named none)
+      const url = named || (kind === "basic-backend" ? (sys.backend?.url ?? "") : kind === "basic-frontend" ? sys.url : kind === "backend" ? (sys.backend?.url ?? "") : "");
       setStep(rowId, key, { s: "waiting", note: t("The agent needs a login: {what} — enter it, it is kept for the project and the step runs again.", { what: `${kind}${url ? ` ${url}` : ""}` }), run: st.run, login: { repo: sys.repoId, env, kind, url } });
+      // (the knowledge looked in by itself — what it holds is offered on the card)
+      if (url) lookForLogin(url, sys.repoId, kind.startsWith("basic-") ? "basic" : "form");
       jobs.jobLog(rowId, `${stage.name}: ${step.name} — needs a login (${kind} ${url})`);
       return true;
     }
@@ -970,15 +1036,16 @@ export async function recheckReachable(rowId: number): Promise<void> {
 
 const LOGIN_SEARCH_MS = 6 * 3600_000;
 const looking = new Set<string>();
-function lookForLogin(url: string, repoId: number | null): void {
-  if (looking.has(url) || process.env.NODE_ENV === "test") return;
-  looking.add(url);
-  void findLogins(url, repoId, { maxAgeMs: LOGIN_SEARCH_MS })
+function lookForLogin(url: string, repoId: number | null, mode: "basic" | "form" = "basic"): void {
+  const k = `${mode}|${url}`;
+  if (looking.has(k) || process.env.NODE_ENV === "test") return;
+  looking.add(k);
+  void findLogins(url, repoId, { maxAgeMs: LOGIN_SEARCH_MS, mode })
     .then(async (s) => {
       if (s.found.length) (await import("@/lib/events")).emitChange?.("workspace");
     })
     .catch(() => undefined)
-    .finally(() => looking.delete(url));
+    .finally(() => looking.delete(k));
 }
 
 /** The form a check that asks for the test system shows: the project, and its test environment as kept (no password). */

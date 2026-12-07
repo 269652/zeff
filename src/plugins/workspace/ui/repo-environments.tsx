@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { deleteEnvLoginAction, deleteRepoEnvironmentAction, findEnvLoginAction, repoAgentDocAction, repoAgentDocsAction, repoBriefingAction, repoEnvironmentsAction, saveEnvLoginAction, saveRepoBriefingAction, saveRepoEnvironmentAction, useFoundLoginAction } from "../actions";
-import type { LoginSearch } from "@/plugins/knowledge/env-logins";
+import { deleteEnvLoginAction, deleteRepoEnvironmentAction, findEnvLoginAction, repoAgentDocAction, repoAgentDocsAction, repoBriefingAction, repoEnvironmentsAction, saveEnvBasicAuthAction, saveEnvLoginAction,saveRepoBriefingAction, saveRepoEnvironmentAction, useFoundLoginAction } from "../actions";
+import type { LoginSearch, LoginTarget } from "@/plugins/knowledge/env-logins";
 import { WS_CHANGED } from "./ChatPanel";
 
 /**
@@ -13,23 +13,27 @@ import { WS_CHANGED } from "./ChatPanel";
  */
 
 type Login = { id: string; kind: string; label: string; url?: string; user: string; hasPassword: boolean };
-type Env = { id: string; kind: string; label: string; url: string; user?: string; backend?: string; cms?: string; notes?: string; hasPassword: boolean; logins?: Login[] };
+type Env = { id: string; kind: string; label: string; url: string; user?: string; backend?: string; backendUser?: string; cms?: string; notes?: string; hasPassword: boolean; hasBackendPassword?: boolean; logins?: Login[] };
 const LOGIN_KINDS = ["backend", "frontend", "app", "other"] as const;
 const KINDS = ["test", "stage", "prod", "dev", "other"] as const;
 
 /** One environment's form: new or as kept. `onSaved` after it is kept. `rowId`: the card whose check is looked at again with it. */
 export function EnvForm({ repoId, env, rowId, compact = false, logins, onSaved, onCancel }: { repoId: number; env?: Partial<Env>; rowId?: number; compact?: boolean; /** What the knowledge already found for its login (the card's check asked in the background). */ logins?: LoginSearch; onSaved?: () => void; onCancel?: () => void }) {
   const t = useT();
-  const [v, setV] = useState({ kind: env?.kind ?? "test", label: env?.label ?? "", url: env?.url ?? "", user: env?.user ?? "", backend: env?.backend ?? "", cms: env?.cms ?? "", notes: env?.notes ?? "" });
+  const [v, setV] = useState({ kind: env?.kind ?? "test", label: env?.label ?? "", url: env?.url ?? "", user: env?.user ?? "", backend: env?.backend ?? "", backendUser: env?.backendUser ?? "", cms: env?.cms ?? "", notes: env?.notes ?? "" });
   const [password, setPassword] = useState("");
+  const [backendPassword, setBackendPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setV((x) => ({ ...x, [k]: e.target.value }));
   const save = async () => {
     setBusy(true);
     try {
-      const r = await saveRepoEnvironmentAction(repoId, { ...(env?.id ? { id: env.id } : {}), ...v }, password, false, rowId);
+      // (the short form asks only for the address and its login: the backend, CMS and notes kept stay as they are)
+      const fields = compact ? { kind: v.kind, label: v.label, url: v.url, user: v.user } : v;
+      const r = await saveRepoEnvironmentAction(repoId, { ...(env?.id ? { id: env.id } : {}), ...fields }, password, false, rowId, backendPassword);
       if (!r.ok) return toast(r.error, { tone: "error" });
       setPassword("");
+      setBackendPassword("");
       toast(rowId ? t("Kept for the project — checking again …") : t("Kept for the project."), { tone: "ok" });
       onSaved?.();
       window.dispatchEvent(new Event(WS_CHANGED));
@@ -63,10 +67,22 @@ export function EnvForm({ repoId, env, rowId, compact = false, logins, onSaved, 
             <input className={`${field} flex-1`} value={v.backend} onChange={set("backend")} placeholder={t("Backend (address)")} aria-label={t("Backend (address)")} />
             <input className={`${field} flex-1`} value={v.cms} onChange={set("cms")} placeholder={t("CMS (e.g. TYPO3)")} aria-label={t("CMS (e.g. TYPO3)")} />
           </span>
+          {/^https?:\/\/./.test(v.backend.trim()) && (
+            <span className="flex flex-wrap gap-1">
+              <input className={`${field} flex-1`} value={v.backendUser} onChange={set("backendUser")} placeholder={t("Backend's own login user (HTTP basic auth) — empty: the one above")} aria-label={t("Backend's login user (HTTP basic auth)")} autoComplete="off" />
+              <input className={`${field} flex-1`} type="password" value={backendPassword} onChange={(e) => setBackendPassword(e.target.value)} placeholder={env?.hasBackendPassword ? t("Password kept — type to change") : t("Password")} aria-label={t("Backend's password (HTTP basic auth)")} autoComplete="new-password" disabled={!v.backendUser.trim()} />
+            </span>
+          )}
           <textarea className="input min-h-12 text-xs" value={v.notes} onChange={set("notes")} placeholder={t("Notes (what agents should know about it)")} aria-label={t("Notes")} />
         </>
       )}
-      {/^https?:\/\/./.test(v.url.trim()) && <KnowledgeLogin repoId={repoId} url={v.url.trim()} envId={env?.id ?? null} rowId={rowId} initial={logins} onUsed={onSaved} />}
+      {/^https?:\/\/./.test(v.url.trim()) && <KnowledgeLogin repoId={repoId} url={v.url.trim()} envId={env?.id ?? null} rowId={rowId} initial={logins} onUsed={onSaved} auto={!!rowId || !env?.hasPassword} />}
+      {!compact && env?.id && /^https?:\/\/./.test(v.backend.trim()) && (
+        <span className="flex flex-col gap-0.5">
+          <span className="text-[11px] text-zinc-500">{t("The backend's login (HTTP basic auth):")}</span>
+          <KnowledgeLogin repoId={repoId} url={v.backend.trim()} envId={env.id} target={{ basic: "backend" }} onUsed={onSaved} auto={!env.hasBackendPassword} />
+        </span>
+      )}
       <span className="flex flex-wrap gap-1">
         <button type="button" className="btn btn-primary btn-sm" disabled={busy || !v.url.trim()} aria-busy={busy || undefined} onClick={() => void save()}>
           {rowId ? t("Keep and check again") : t("Keep")}
@@ -115,6 +131,12 @@ export function RepoEnvironments({ repoId }: { repoId: number }) {
               {e.url}
             </a>
             {e.user && <span className="text-xs text-zinc-500">🔐 {e.user}{e.hasPassword ? "" : ` — ${t("no password")}`}</span>}
+            {e.backend && (
+              <span className="min-w-0 truncate text-xs text-zinc-500">
+                · {t("Backend")} {e.backend}
+                {e.backendUser ? ` 🔐 ${e.backendUser}${e.hasBackendPassword ? "" : ` — ${t("no password")}`}` : ""}
+              </span>
+            )}
             {e.cms && <span className="text-xs text-zinc-500">· {e.cms}</span>}
             <span className="flex-1" />
             <button type="button" className="btn btn-sm" onClick={() => setEditing(e.id)}>
@@ -170,24 +192,37 @@ export function RepoEnvironments({ repoId }: { repoId: number }) {
  * The login of an environment from the knowledge: what it holds for the address (any source compiled into it), each login tried against it —
  * "Use it" takes it into the project (the password goes straight into the Secrets store on the server; this page never has it).
  */
-export function KnowledgeLogin({ repoId, url, envId, rowId, initial, onUsed }: { repoId: number; url: string; envId: string | null; rowId?: number; initial?: LoginSearch; onUsed?: () => void }) {
+export function KnowledgeLogin({ repoId, url, envId, rowId, stepKey, initial, onUsed, mode = "basic", target, auto = true }: { repoId: number; url: string; envId: string | null; rowId?: number; /** The card's step that asked for it: it runs again with it. */ stepKey?: string; initial?: LoginSearch; onUsed?: () => void; /** basic: the HTTP basic auth in front of the address (each found one tried); form: a login on a page (a CMS backend's) — found, not tried. */ mode?: "basic" | "form"; /** Where a found login goes (default: the environment's basic auth). */ target?: LoginTarget; /** Asked by itself when it opens (a recent search given again). */ auto?: boolean }) {
   const t = useT();
   const [search, setSearch] = useState<LoginSearch | null>(initial ?? null);
   const [busy, setBusy] = useState<string | null>(null);
-  const ask = async () => {
-    setBusy("search");
-    try {
-      const r = await findEnvLoginAction(repoId, url);
-      if (!r.ok) return toast(r.error, { tone: "error" });
-      setSearch(r.search);
-    } finally {
-      setBusy(null);
-    }
-  };
+  const ask = useCallback(
+    async (byItself = false) => {
+      setBusy("search");
+      try {
+        const r = await findEnvLoginAction(repoId, url, mode, byItself);
+        if (!r.ok) return byItself ? undefined : toast(r.error, { tone: "error" });
+        setSearch(r.search);
+      } finally {
+        setBusy(null);
+      }
+    },
+    [repoId, url, mode],
+  );
+  // (every login asked for: the knowledge is looked in by itself — once the address is one; again when it changes)
+  const [asked, setAsked] = useState<string | null>(initial ? url : null);
+  useEffect(() => {
+    if (!auto || asked === url) return;
+    const at = setTimeout(() => {
+      setAsked(url);
+      void ask(true);
+    }, 600);
+    return () => clearTimeout(at);
+  }, [auto, asked, url, ask]);
   const use = async (token: string) => {
     setBusy(token);
     try {
-      const r = await useFoundLoginAction(token, repoId, envId, rowId);
+      const r = await useFoundLoginAction(token, repoId, envId, rowId, target, stepKey);
       if (!r.ok) return toast(r.error, { tone: "error" });
       toast(rowId ? t("Login taken from the knowledge — checking again …") : t("Login taken from the knowledge."), { tone: "ok" });
       setSearch(null);
@@ -224,7 +259,7 @@ export function KnowledgeLogin({ repoId, url, envId, rowId, initial, onUsed }: {
       {search?.note && !found.some((f) => f.works) && <span className="text-zinc-500">{search.note}</span>}
       {!found.some((f) => f.works) && (
         <span>
-          <button type="button" className="btn btn-sm" disabled={!!busy} aria-busy={busy === "search" || undefined} onClick={(e) => (e.stopPropagation(), void ask())}>
+          <button type="button" className="btn btn-sm" disabled={!!busy} aria-busy={busy === "search" || undefined} onClick={(e) => (e.stopPropagation(), void ask(false))}>
             {busy === "search" ? t("Asking the knowledge …") : search ? t("Ask the knowledge again") : `🔎 ${t("Find the login in the knowledge")}`}
           </button>
         </span>
@@ -283,6 +318,20 @@ export function LoginForm({ repoId, envId, envs, login, kind, url, rowId, stepKe
         <input className={`${field} flex-1`} value={v.user} onChange={set("user")} placeholder={t("User")} aria-label={t("User")} autoComplete="off" />
         <input className={`${field} flex-1`} type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={login?.hasPassword ? t("Password kept — type to change") : t("Password")} aria-label={t("Password")} autoComplete="new-password" />
       </span>
+      {/* (what the knowledge holds for it — looked in by itself) */}
+      {v.env && /^https?:\/\/./.test((v.url || url || "").trim()) && (
+        <KnowledgeLogin
+          repoId={repoId}
+          url={(v.url || url || "").trim()}
+          envId={v.env}
+          rowId={rowId}
+          stepKey={stepKey}
+          mode="form"
+          target={{ login: { ...(login ? { id: login.id } : {}), kind: v.kind, label: v.label || kindLabel(v.kind), url: v.url || url || "" } }}
+          onUsed={onSaved}
+          auto={!!stepKey || !login?.hasPassword}
+        />
+      )}
       <span className="flex flex-wrap gap-1">
         <button type="button" className="btn btn-primary btn-sm" disabled={busy || !v.user.trim() || !v.env} aria-busy={busy || undefined} onClick={() => void save()}>
           {stepKey ? t("Keep and run the step again") : t("Keep")}
@@ -292,6 +341,50 @@ export function LoginForm({ repoId, envId, envs, login, kind, url, rowId, stepKe
             {t("Cancel")}
           </button>
         )}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * The HTTP basic auth in front of an environment's address (`frontend`) or its backend (`backend`) — a card's step asked for it (missing, or
+ * it didn't open the address). The knowledge is looked in by itself; what you enter goes straight into the Secrets store.
+ */
+export function BasicAuthForm({ repoId, envId, which, url, user, hasPassword, rowId, stepKey }: { repoId: number; envId: string; which: "frontend" | "backend"; url: string; user?: string; hasPassword?: boolean; rowId?: number; stepKey?: string }) {
+  const t = useT();
+  const [u, setU] = useState(user ?? "");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const r = await saveEnvBasicAuthAction(repoId, envId, which, u, password, rowId, stepKey);
+      if (!r.ok) return toast(r.error, { tone: "error" });
+      setPassword("");
+      toast(stepKey ? t("Login kept for the project — the step runs again.") : t("Kept for the project."), { tone: "ok" });
+      window.dispatchEvent(new Event(WS_CHANGED));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const field = "input input-sm min-w-0";
+  return (
+    <span className="mt-1 flex flex-col gap-1 rounded-md bg-zinc-50 p-2 text-zinc-700 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:text-zinc-300 dark:ring-zinc-800">
+      <span className="text-xs">
+        {which === "backend" ? t("HTTP basic auth of the backend") : t("HTTP basic auth of the test system")}:{" "}
+        <a href={url} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline dark:text-indigo-400">
+          {url}
+        </a>
+      </span>
+      <span className="flex flex-wrap gap-1">
+        <input className={`${field} flex-1`} value={u} onChange={(e) => setU(e.target.value)} placeholder={t("Login user (HTTP basic auth)")} aria-label={t("Login user (HTTP basic auth)")} autoComplete="off" />
+        <input className={`${field} flex-1`} type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={hasPassword ? t("Password kept — type to change") : t("Password")} aria-label={t("Password")} autoComplete="new-password" />
+      </span>
+      <KnowledgeLogin repoId={repoId} url={url} envId={envId} rowId={rowId} stepKey={stepKey} target={{ basic: which }} />
+      <span>
+        <button type="button" className="btn btn-primary btn-sm" disabled={busy || !u.trim()} aria-busy={busy || undefined} onClick={() => void save()}>
+          {stepKey ? t("Keep and run the step again") : t("Keep and check again")}
+        </button>
       </span>
     </span>
   );

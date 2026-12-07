@@ -7,7 +7,7 @@ import { moveJiraAsBoardAction, stageStepAction } from "../actions";
 import type { StepWhat } from "../after-stages";
 import type { JobPanel as JobPanelData } from "../jobs";
 import { WS_CHANGED } from "./ChatPanel";
-import { EnvForm, LoginForm } from "./repo-environments";
+import { BasicAuthForm, EnvForm, LoginForm } from "./repo-environments";
 import { PipelineProgress } from "./pipeline-progress";
 import { ActivityList } from "./activity-list";
 import { latestLine } from "../worker-activity";
@@ -145,7 +145,13 @@ export function StageSteps({ rowId, after, jiraMove }: { rowId: number; after?: 
                     {s.kind === "reachable" && s.setup && state !== "done" && (
                       <EnvForm repoId={s.setup.repo} rowId={rowId} compact env={{ ...(s.setup.envId ? { id: s.setup.envId } : {}), kind: "test", label: "Test", url: s.setup.url, user: s.setup.user, hasPassword: s.setup.hasPassword }} logins={s.setup.logins} />
                     )}
-                    {s.login && state === "waiting" && <LoginForm repoId={s.login.repo} envId={s.login.env} envs={s.login.envs} kind={s.login.kind} url={s.login.url} rowId={rowId} stepKey={s.key} />}
+                    {s.login &&
+                      state === "waiting" &&
+                      (s.login.kind === "basic-frontend" || s.login.kind === "basic-backend" ? (
+                        <BasicAuthForm repoId={s.login.repo} envId={s.login.env} which={s.login.kind === "basic-backend" ? "backend" : "frontend"} url={s.login.url} user={s.login.basic?.user} hasPassword={s.login.basic?.hasPassword} rowId={rowId} stepKey={s.key} />
+                      ) : (
+                        <LoginForm repoId={s.login.repo} envId={s.login.env} envs={s.login.envs} kind={s.login.kind} url={s.login.url} rowId={rowId} stepKey={s.key} />
+                      ))}
                     {s.kind === "handoff" && state === "waiting" && <Handoff s={s} busy={!!busy} onGo={(v) => void step(s.key, "handoff", "running", v)} />}
                     {s.kind === "feedback" && state === "waiting" && <Feedback s={s} next={after.next} back={after.back} busy={busy} onGo={(what, v) => void step(s.key, what, what === "wait" ? "waiting" : "done", v)} />}
                   </span>

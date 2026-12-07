@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { currentAccountId } from "@/db/accounts";
 import { t } from "@/lib/i18n/server";
-import { basicAuth, listEnvironments, saveEnvironment, type RepoEnvView } from "@/lib/repo-environments";
+import { basicAuth, listEnvironments, saveEnvironment, saveEnvironmentLogin, type RepoEnvView } from "@/lib/repo-environments";
 import { listRepos } from "@/lib/repos";
 import { knowledgeLoginSources } from "./client";
 
@@ -20,7 +20,14 @@ export type LoginSearch = { url: string; at: string; found: FoundLogin[]; /** Th
 const HOLD_MS = 6 * 3600_000;
 const held = new Map<string, { account: string; url: string; user: string; password: string; at: number }>();
 const searches = new Map<string, LoginSearch>();
-const keyOf = (url: string) => `${currentAccountId()}|${originOf(url)}`;
+/**
+ * What a login is for: `basic` — the HTTP basic auth in front of an address (each found one tried against it); `form` — a login on a page
+ * behind it (a CMS backend's, an app's): found, not tried (a form can't be tried without signing in).
+ */
+export type LoginMode = "basic" | "form";
+const keyOf = (url: string, mode: LoginMode = "basic") => `${currentAccountId()}|${mode}|${mode === "form" ? url.replace(/[?#].*$/, "") : originOf(url)}`;
+/** Words a compiled access has for an HTTP basic auth (its kind) — the rest is a login on a page. */
+const BASIC_KIND = /basic|htaccess|http|htpasswd|verzeichnisschutz|server/i;
 
 function originOf(url: string): string {
   try {
@@ -87,7 +94,8 @@ export function useLoginDeps(d?: Partial<typeof deps>): void {
  * The knowledge asked for the login of an address (of a project: its name, GitLab project, Jira projects help find its pages), each found
  * login tried. `maxAgeMs`: a search that recent is given again (the card asks on each look; the AI reads only now and then).
  */
-export async function findLogins(url: string, repoId: number | null, opts: { maxAgeMs?: number } = {}): Promise<LoginSearch> {
+export async function findLogins(url: string, repoId: number | null, opts: { maxAgeMs?: number; mode?: LoginMode } = {}): Promise<LoginSearch> {
+  if (opts.mode === "form") return findFormLogins(url, repoId, opts.maxAgeMs);
   const key = keyOf(url);
   const last = searches.get(key);
   if (last && opts.maxAgeMs && Date.now() - Date.parse(last.at) < opts.maxAgeMs && last.found.every((f) => held.has(f.token))) return last;
@@ -139,20 +147,87 @@ export async function findLogins(url: string, repoId: number | null, opts: { max
   return done({ found, note: works ? t("{n} login(s) found in the knowledge — tried: it opens {host}.", { n: works, host }) : t("Logins found in the knowledge, but none opens {host}.", { host }) });
 }
 
+/**
+ * A login on a page (a CMS backend's, an app's) from the knowledge: the accesses the compile found for the host that aren't a basic auth,
+ * then the usual ways a page writes one. Not tried — offered as found, the ones whose address is the page's own first.
+ */
+async function findFormLogins(url: string, repoId: number | null, maxAgeMs?: number): Promise<LoginSearch> {
+  const key = keyOf(url, "form");
+  const last = searches.get(key);
+  if (last && maxAgeMs && Date.now() - Date.parse(last.at) < maxAgeMs && last.found.every((f) => held.has(f.token))) return last;
+  let host = "";
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    throw new Error(t("The address isn't one (https://…)."));
+  }
+  const done = (v: Omit<LoginSearch, "url" | "at">): LoginSearch => {
+    const s = { url, at: new Date().toISOString(), ...v };
+    searches.set(key, s);
+    return s;
+  };
+  const repo = repoId ? listRepos().find((r) => r.id === repoId) : null;
+  const terms = repo ? (await import("./repo-systems")).termsOf(repo) : [];
+  let src: Awaited<ReturnType<typeof knowledgeLoginSources>>;
+  try {
+    src = await deps.sources(url, terms);
+  } catch (e) {
+    const m = e instanceof Error ? e.message : String(e);
+    return done({ found: [], note: /404|not found/i.test(m) ? t("The knowledge server can't be asked for logins yet — it needs an update (deploy with the knowledge servers).") : m });
+  }
+  const path = (() => {
+    try {
+      return new URL(url).pathname.replace(/\/+$/, "");
+    } catch {
+      return "";
+    }
+  })();
+  const seen = new Set<string>();
+  const pairs = [
+    ...src.accesses
+      .filter((a) => a.user && a.password && !BASIC_KIND.test(a.kind ?? ""))
+      // (its own page's address first: …/typo3 for the backend)
+      .sort((a, b) => Number(!!path && (b.url ?? "").includes(path)) - Number(!!path && (a.url ?? "").includes(path)))
+      .map((a) => ({ user: a.user, password: a.password, source: a.title, sourceUrl: a.pageUrl })),
+    ...loginsByPattern(src.pages, host),
+  ].filter((p) => !seen.has(`${p.user}\u0000${p.password}`) && seen.add(`${p.user}\u0000${p.password}`));
+  if (!pairs.length) return done({ found: [], note: t("The knowledge names no login for {host}.", { host }) });
+  const account = currentAccountId();
+  const found: FoundLogin[] = pairs.slice(0, 5).map((p) => {
+    const token = randomUUID();
+    held.set(token, { account, url, user: p.user, password: p.password, at: Date.now() });
+    return { token, user: p.user, source: p.source, sourceUrl: p.sourceUrl, works: null };
+  });
+  return done({ found, note: t("{n} login(s) found in the knowledge — not tried: a sign-in page can't be tried without signing in.", { n: found.length }) });
+}
+
 /** The last search for an address (none yet: null) — what a card shows without asking again. */
-export const lastLoginSearch = (url: string): LoginSearch | null => searches.get(keyOf(url)) ?? null;
+export const lastLoginSearch = (url: string, mode: LoginMode = "basic"): LoginSearch | null => searches.get(keyOf(url, mode)) ?? null;
+
+/**
+ * Where a found login goes: the basic auth of the environment's address (`frontend`, the default) or of its backend (`backend`), or one of
+ * its logins on a page (`login`: the CMS backend's … — made when its id is new).
+ */
+export type LoginTarget = { basic: "frontend" | "backend" } | { login: { id?: string; kind: string; label?: string; url?: string } };
 
 /**
  * A found login taken into the project: into its environment `envId` — or the one on the same address, or a new test environment for it.
  * The password goes into the Secrets store; the page only ever had its token.
  */
-export function useFoundLogin(token: string, repoId: number, envId?: string | null): RepoEnvView {
+export function useFoundLogin(token: string, repoId: number, envId?: string | null, target: LoginTarget = { basic: "frontend" }): RepoEnvView {
   const h = held.get(token);
   if (!h || h.account !== currentAccountId()) throw new Error(t("That login is no longer held — search the knowledge again."));
   const envs = listEnvironments(repoId);
   const origin = originOf(h.url);
-  const env = (envId ? envs.find((e) => e.id === envId) : null) ?? envs.find((e) => originOf(e.url) === origin);
-  const saved = env ? saveEnvironment(repoId, { ...env, user: h.user }, h.password) : saveEnvironment(repoId, { kind: "test", label: "Test", url: origin, user: h.user }, h.password);
+  const env = (envId ? envs.find((e) => e.id === envId) : null) ?? envs.find((e) => originOf(e.url) === origin || (!!e.backend && originOf(e.backend) === origin));
+  let saved: RepoEnvView;
+  if ("login" in target) {
+    if (!env) throw new Error(t("No such environment."));
+    saved =saveEnvironmentLogin(repoId, env.id, { ...target.login, user: h.user }, h.password);
+  } else if (target.basic === "backend") {
+    if (!env) throw new Error(t("No such environment."));
+    saved = saveEnvironment(repoId, { id: env.id, kind: env.kind, url: env.url, backend: env.backend ?? origin, backendUser: h.user }, undefined, h.password);
+  } else saved = env ? saveEnvironment(repoId, { id: env.id, kind: env.kind, url: env.url, user: h.user }, h.password) : saveEnvironment(repoId, { kind: "test", label: "Test", url: origin, user: h.user }, h.password);
   held.delete(token);
   for (const [k, s] of searches) if (s.found.some((f) => f.token === token)) searches.delete(k);
   return saved;
