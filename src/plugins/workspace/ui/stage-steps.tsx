@@ -138,6 +138,7 @@ export function StageSteps({ rowId, after, jiraMove }: { rowId: number; after?: 
                             </button>
                           )}
                         </span>
+                        <DeployPhases d={s.deploy} done={state === "done"} />
                         <PipelineProgress host={s.deploy.host} project={s.deploy.project} iid={s.deploy.mr.iid} initial={s.deploy.pipeline} merged={s.deploy.mr.state === "merged"} />
                       </span>
                     )}
@@ -173,6 +174,38 @@ export function StageSteps({ rowId, after, jiraMove }: { rowId: number; after?: 
 }
 
 type StepView = NonNullable<JobPanelData["after"]>["steps"][number];
+
+/** Where the change is on its way to test, as a chain: merged → main's pipeline → deployed to test (waited for — hourly, say) → test answers. */
+function DeployPhases({ d, done }: { d: NonNullable<StepView["deploy"]>; done: boolean }) {
+  const t = useT();
+  const merged = d.mr?.state === "merged";
+  const p = d.pipeline?.status ?? "";
+  const pipeOk = merged && p === "success";
+  const pipeRuns = merged && /^(created|waiting_for_resource|preparing|pending|running|scheduled)$/.test(p);
+  const rolled = !!d.rollout?.done || (done && pipeOk);
+  const at = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString(undefined, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");
+  const phases: { label: string; s: "done" | "now" | "open" | "failed"; title?: string }[] = [
+    { label: t("Merged"), s: merged ? "done" : "now", title: merged ? at(d.mergedAt) : undefined },
+    { label: t("Pipeline"), s: !merged ? "open" : pipeOk ? "done" : p === "failed" || p === "canceled" ? "failed" : "now" },
+    { label: t("Deploy to test"), s: !pipeOk ? "open" : rolled ? "done" : "now", title: d.rollout?.at ? t("Test was deployed {at}", { at: at(d.rollout.at) }) : undefined },
+    { label: t("Test answers"), s: done ? "done" : rolled ? "now" : "open" },
+  ];
+  const look = (s: string) => (s === "done" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" : s === "now" ? "bg-violet-100 text-violet-800 ring-1 ring-violet-300 dark:bg-violet-950 dark:text-violet-200 dark:ring-violet-800" : s === "failed" ? "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300" : "bg-zinc-100 text-zinc-500 dark:bg-zinc-800");
+  return (
+    <span className="mt-1 flex flex-wrap items-center gap-1 text-[11px]">
+      {phases.map((x, i) => (
+        <span key={x.label} className="inline-flex items-center gap-1">
+          {i > 0 && <span className="text-zinc-300">→</span>}
+          <span className={`rounded px-1.5 py-0.5 ${look(x.s)}`} title={x.title}>
+            {x.s === "done" ? "✓ " : x.s === "now" ? (pipeRuns && i === 1 ? "⟳ " : "⏳ ") : x.s === "failed" ? "✗ " : ""}
+            {x.label}
+            {i === 2 && x.s === "now" && d.rollout?.at ? ` · ${t("test: {at}", { at: at(d.rollout.at) })}` : ""}
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+}
 
 /** The ticket to a colleague: who as suggested (yours to change — the project's people to pick from), a comment with it, then out. */
 function Handoff({ s, busy, onGo }: { s: StepView; busy: boolean; onGo: (v: { assignee: string; comment: string }) => void }) {

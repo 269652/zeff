@@ -43,6 +43,8 @@ export type StepState = {
   deploy?: DeployView;
   /** agent: a login it needs and hasn't got — the card asks for it (kept for an environment of the project `repo`), then the step runs again. */
   login?: { repo: number; env: string; kind: string; url: string };
+  /** reachable: done before the code host was looked at — looked at once since. */
+  gitChecked?: boolean;
 };
 /** A ticket's change on its way to test, as the card shows it: the merge request (merge it there while it is open) and its pipeline. */
 export type DeployView = {
@@ -52,6 +54,10 @@ export type DeployView = {
   main: string;
   mr: { iid: number; url: string; title: string; state: string } | null;
   pipeline: import("@/lib/gitlab/reply").PipelineView | null;
+  /** When it was merged. */
+  mergedAt?: string | null;
+  /** Waiting for the deploy to test (outside GitLab — a server's own, hourly …): when the test system was last deployed (its files' times), and whether that holds the merge. */
+  rollout?: { done: boolean; at: string | null; url: string };
 };
 /** A stage's steps on the card. */
 export type StageView = {
@@ -65,6 +71,8 @@ export type StageView = {
 const RECHECK_MS = 2 * 60_000;
 /** While its pipeline runs: looked at more often. */
 const PIPELINE_RECHECK_MS = 30_000;
+/** Waiting for the deploy to test (hourly, say): looked at every five minutes. */
+const ROLLOUT_RECHECK_MS = 5 * 60_000;
 const RUNNING_PIPELINE = /^(created|waiting_for_resource|preparing|pending|running|scheduled)$/;
 
 export const afterStages = (dbId: number): AfterStage[] => getDatabase(dbId)?.schema.agents?.after ?? [];
@@ -347,6 +355,19 @@ export async function settleAfter(rowId: number, dbId: number, d: jobs.JobDeps):
     for (const step of x.stage.steps) {
       const key = keyOf(x.stage, step);
       const st = stepStates(rowId)[key];
+      // (a test check passed before it looked at GitLab/GitHub — only "it answers": looked at once more, the merge and its pipeline too)
+      if (step.kind === "reachable" && st?.s === "done" && !st.deploy && !st.gitChecked && process.env.NODE_ENV !== "test") {
+        const ticket = (await jobs.linkedTicket(rowId)).key?.trim().toUpperCase() || String(getPage(rowId)?.props.ticketkey ?? "").trim().toUpperCase() || "";
+        const gl = await deployOf(rowId, ticket);
+        if (gl.wait) {
+          setStep(rowId, key, { s: gl.failed ? "failed" : "waiting", note: gl.note, ...(gl.view ? { deploy: gl.view } : {}) });
+          // (what failed after it looked at a test system without the change: starts over once it is there)
+          for (const later of x.stage.steps.slice(x.stage.steps.indexOf(step) + 1)) if (stepStates(rowId)[keyOf(x.stage, later)]?.s === "failed") setStep(rowId, keyOf(x.stage, later), null);
+          jobs.jobLog(rowId, `${x.stage.name}: ${step.name} — looked at again: ${gl.note}`);
+          return true;
+        }
+        setStep(rowId, key, { ...st, gitChecked: true, ...(gl.view ? { deploy: gl.view } : {}), note: gl.note ? `${gl.note} · ${st.note ?? ""}` : st.note });
+      }
       if (st?.s === "done" || st?.s === "skipped") continue;
       moved = (await moveStep(rowId, x.stage, step, st, d)) || moved;
       const now = stepStates(rowId)[key]?.s;
@@ -409,6 +430,38 @@ export async function readDeployState(host: "gitlab" | "github", project: string
  * knows the test environment, whether its last deployment holds the merge. `wait`: not on test yet — `note` says why (`failed`: the
  * pipeline failed). No GitLab or no merge request found: not in the way (said in `note`), the test system decides.
  */
+const when = (iso: string) => new Date(iso).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+/**
+ * When a system was last deployed, as its pages show it (null: they don't): the times its stylesheets and scripts carry — a CMS's cache
+ * buster (TYPO3's ?1796634378: the file's time), else what the server says of them (Last-Modified). The newest counts.
+ */
+async function rolledOutAt(sys: TestAccess): Promise<string | null> {
+  const { basicAuth } = await import("@/lib/repo-environments");
+  try {
+    const res = await fetch(sys.url, { headers: basicAuth(sys), signal: AbortSignal.timeout(15_000), redirect: "follow" });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const assets = [...html.matchAll(/(?:src|href)="([^"]+\.(?:css|js)(?:\?[^"]*)?)"/g)].map((m) => m[1]);
+    const now = Date.now() / 1000;
+    let newest = 0;
+    for (const a of assets) {
+      const ts = Number(/[?&](\d{10})(?:$|&)/.exec(a)?.[1]);
+      if (ts > 1_500_000_000 && ts < now + 3600) newest = Math.max(newest, ts);
+    }
+    // (no cache buster: what the server says of its first files)
+    if (!newest)
+      for (const a of assets.filter((x) => !/^https?:\/\//.test(x) || x.startsWith(new URL(sys.url).origin)).slice(0, 3)) {
+        const h = await fetch(new URL(a, sys.url), { method: "HEAD", headers: basicAuth(sys), signal: AbortSignal.timeout(10_000) }).catch(() => null);
+        const lm = h?.headers.get("last-modified");
+        if (lm && !Number.isNaN(Date.parse(lm))) newest = Math.max(newest, Date.parse(lm) / 1000);
+      }
+    return newest ? new Date(newest * 1000).toISOString() : null;
+  } catch {
+    return null;
+  }
+}
+
 async function deployOf(rowId: number, ticket: string): Promise<{ wait: boolean; failed?: boolean; note: string; view?: DeployView }> {
   if (process.env.NODE_ENV === "test") return { wait: false, note: "" };
   const hosts = await codeHostsOf(rowId, ticket);
@@ -425,7 +478,7 @@ async function deployOf(rowId: number, ticket: string): Promise<{ wait: boolean;
     }
     const mr = s.mrs.find((m) => m.state === "merged" && m.target === s.main) ?? s.mrs.find((m) => m.state === "opened") ?? null;
     if (!mr) continue;
-    const view: DeployView = { host, project, main: s.main, mr: { iid: mr.iid, url: mr.url, title: mr.title, state: mr.state }, pipeline: s.pipeline };
+    const view: DeployView = { host, project, main: s.main, mr: { iid: mr.iid, url: mr.url, title: mr.title, state: mr.state }, pipeline: s.pipeline, mergedAt: mr.mergedAt };
     const p = s.pipeline;
     const jobsDone = p ? `${p.jobs.filter((j) => !RUNNING_PIPELINE.test(j.status) && j.status !== "manual").length}/${p.jobs.length}` : "";
     if (mr.state === "opened") return { wait: true, view, note: t("!{iid} isn't merged into {main} yet — merge it; then {main}'s pipeline carries it on.", { iid: mr.iid, main: s.main }) };
@@ -433,7 +486,16 @@ async function deployOf(rowId: number, ticket: string): Promise<{ wait: boolean;
     if (RUNNING_PIPELINE.test(p.status)) return { wait: true, view, note: t("!{iid} is merged — {main}'s pipeline runs ({done} jobs done).", { iid: mr.iid, main: s.main, done: jobsDone }) };
     if (p.status === "failed" || p.status === "canceled") return { wait: true, failed: true, view, note: t("!{iid} is merged — but {main}'s pipeline {status}.", { iid: mr.iid, main: s.main, status: p.status === "failed" ? t("failed") : t("was canceled") }) };
     if (s.env && s.deployed && s.contained === false) return { wait: true, view, note: t("{env} still runs {sha} ({at}) — the merge isn't deployed there yet.", { env: s.env.name, sha: s.deployed.sha.slice(0, 8), at: s.deployed.at.slice(0, 16).replace("T", " ") }) };
-    return { wait: false, view, note: s.env && s.contained ? t("!{iid} merged and deployed to {env}", { iid: mr.iid, env: s.env.name }) : t("!{iid} merged, {main}'s pipeline ✓", { iid: mr.iid, main: s.main }) };
+    if (s.env && s.contained) return { wait: false, view, note: t("!{iid} merged and deployed to {env}", { iid: mr.iid, env: s.env.name }) };
+    // GitLab doesn't know the deploy (it runs elsewhere — hourly from main …): the test system itself says when it was deployed last
+    const sys = await testSystem(ticket);
+    if (sys && mr.mergedAt) {
+      const at = await rolledOutAt(sys);
+      view.rollout = { done: !!at && at >= mr.mergedAt, at, url: sys.url };
+      if (at && at < mr.mergedAt) return { wait: true, view, note: t("{main}'s pipeline ✓ — waiting for the deploy to test: it still runs what was deployed {at} (merged {merged}).", { main: s.main, at: when(at), merged: when(mr.mergedAt) }) };
+      if (at) return { wait: false, view, note: t("!{iid} merged, deployed to test {at}", { iid: mr.iid, at: when(at) }) };
+    }
+    return { wait: false, view, note: t("!{iid} merged, {main}'s pipeline ✓", { iid: mr.iid, main: s.main }) };
   }
   if (errors.length) return { wait: true, note: t("{host} couldn't be read: {error}", { host: hosts[0].host === "github" ? "GitHub" : "GitLab", error: errors[0].slice(0, 200) }) };
   return { wait: false, note: t("No merge request for {ticket} found in {host}.", { ticket: ticket || "—", host: hosts.map((h) => (h.host === "github" ? "GitHub" : "GitLab")).join("/") }) };
@@ -451,7 +513,7 @@ async function moveStep(rowId: number, stage: AfterStage, step: StageStep, st: S
       return false;
     case "reachable": {
       // (looked at again every two minutes until it answers — a deployment takes its time)
-      const every = st?.deploy?.pipeline && RUNNING_PIPELINE.test(st.deploy.pipeline.status) ? PIPELINE_RECHECK_MS : RECHECK_MS;
+      const every = st?.deploy?.pipeline && RUNNING_PIPELINE.test(st.deploy.pipeline.status) ? PIPELINE_RECHECK_MS : st?.deploy?.rollout && !st.deploy.rollout.done ? ROLLOUT_RECHECK_MS : RECHECK_MS;
       if (st?.at && Date.now() - Date.parse(st.at) < every && st.s === "waiting") return false;
       // First GitLab, no AI: the merge request merged into main, main's pipeline through — only then is it worth looking at test
       const gl = await deployOf(rowId, ticket);
