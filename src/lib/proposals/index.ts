@@ -28,6 +28,8 @@ export function proposalsDb(): Database.Database {
     create index if not exists proposals_status on proposals (status, source);
     create index if not exists proposals_subject on proposals (source, subject_ref);
   `);
+  // ("Later": an open one out of sight until then — added after the table was made)
+  if (!(d.prepare("pragma table_info(proposals)").all() as { name: string }[]).some((c) => c.name === "snooze_until")) d.exec("alter table proposals add column snooze_until text");
   ready.add(d);
   return d;
 }
@@ -128,10 +130,14 @@ export function proposalByHash(source: string, inputHash: string): Proposal | nu
   return r ? toProposal(r) : null;
 }
 
-/** A source's open proposals (or all sources'), the surest first — about one subject only, or those whose subject starts so. */
-export function openProposals(source?: string, opts: { subjectRef?: string; subjectPrefix?: string } = {}): Proposal[] {
+/** A source's open proposals (or all sources'), the surest first — about one subject only, or those whose subject starts so. One put off ("Later") is left out until its time, unless `snoozed`. */
+export function openProposals(source?: string, opts: { subjectRef?: string; subjectPrefix?: string; snoozed?: boolean } = {}): Proposal[] {
   const where = ["status = 'open'"];
   const args: unknown[] = [];
+  if (!opts.snoozed) {
+    where.push("(snooze_until is null or snooze_until <= ?)");
+    args.push(now());
+  }
   if (source) {
     where.push("source = ?");
     args.push(source);
@@ -159,6 +165,16 @@ export function expireProposals(ids: number[]): number {
     for (const id of ids) n += st.run(at, at, id).changes;
   })();
   return n;
+}
+
+/** An open proposal put off: out of the review queue (and the lists of open ones) for `days` (1–90), then back as it was. */
+export function snoozeProposal(id: number, days = 3): { until: string } {
+  const p = getProposal(Number(id));
+  if (!p) throw new Error(t("This proposal isn't there any more."));
+  if (p.status !== "open") throw new Error(t("This proposal was decided already."));
+  const until = new Date(Date.now() + Math.max(1, Math.min(90, Math.floor(days) || 3)) * 864e5).toISOString();
+  proposalsDb().prepare("update proposals set snooze_until = ?, updated_at = ? where id = ?").run(until, now(), p.id);
+  return { until };
 }
 
 /** The registered sources of the installed plugins. */
@@ -197,6 +213,8 @@ export async function decide(id: number, verdict: ProposalVerdict): Promise<{ pr
       key: `proposal:${p.id}`,
     };
     recordFeedback({ ...base, ...(src.feedback?.(p, verdict) ?? {}) });
+    // (a hint that showed it on its page is over with it — lib/hints, key "proposal.<id>")
+    (await import("@/lib/hints")).clearHint(`proposal.${p.id}`);
     emitChange("todos");
     return { proposal: { ...p, status: verdict, decidedAt: at }, ...(out ?? {}) };
   } finally {

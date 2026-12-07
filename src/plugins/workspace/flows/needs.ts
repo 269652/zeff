@@ -1,40 +1,31 @@
+import { COMMAND_GRANT, mayNotText, type PERMISSIONS, type PermissionKey } from "./permissions";
 import type { FlowPermissions } from "./types";
 
 /**
  * What an action asks of the flow that runs it, and how the flow's permissions answer — the one place that says it (the engine and the
  * capabilities run every action through actions.ts runAction, which asks here before the action's code runs).
  *
- * A FLAG is held or not: ai, send, create, money, todos, hints, assistant. `api` is a COMMAND — something of Zeff's apps that changes
+ * A FLAG is held or not: ai, send, create, money, todos, hints, assistant, proposals. `api` is a COMMAND — something of Zeff's apps that changes
  * what they keep (a booking of time, the bank's settings, a code session): a flow may run it when it was granted by its name
  * (permissions.commands: "time.entry-add", or its family "time.*") or holds `api` (every command). The needs with a name of their
  * own — a web address, a database, a store, a sign-in, a driver, a source, a part of Zeff's structure — the action asks itself, with
  * its input: only it knows which one. Client-safe.
  */
 
-/** The needs a flow holds or doesn't — asked before the action's code runs. */
-export const FLAG_NEEDS = ["ai", "send", "create", "money", "todos", "hints", "assistant"] as const;
+/** The needs a flow holds or doesn't — asked before the action's code runs (each a flag of permissions.ts). */
+export const FLAG_NEEDS = ["ai", "send", "create", "money", "todos", "hints", "assistant", "proposals"] as const satisfies readonly FlagPermission[];
 export type FlagNeed = (typeof FLAG_NEEDS)[number];
+type FlagPermission = { [K in PermissionKey]: (typeof PERMISSIONS)[K]["shape"] extends { kind: "flag" } ? K : never }[PermissionKey];
 const isFlag = (n: string): n is FlagNeed => (FLAG_NEEDS as readonly string[]).includes(n);
 
-const MAY_NOT: Record<FlagNeed | "api", string> = {
-  ai: "use the AI",
-  send: "send anything out",
-  create: "make databases",
-  money: "book money",
-  todos: "change todos",
-  hints: "leave hints on pages",
-  assistant: "hand requests to the assistant",
-  api: "call that plugin method",
-};
-
 /** What a flow is told when it lacks a flag (or `api`, asked by an action for a part of what it does). */
-export const refusal = (need: FlagNeed | "api"): string => `This flow may not ${MAY_NOT[need]} — grant it under the flow's permissions (${need}).`;
+export const refusal = (need: FlagNeed | "api"): string => `This flow may not ${mayNotText(need)} — grant it under the flow's permissions (${need}).`;
 
 /** What a flow is told when it wasn't granted a command. */
 export const commandRefusal = (name: string): string => `This flow may not run “${name}” — grant it under the flow's permissions (commands: ${name} — or api, for every command).`;
 
 /** How a command is named in permissions.commands: its name, or its family with ".*". */
-export const COMMAND_GRANT = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)*(\.\*)?$/;
+export { COMMAND_GRANT };
 
 /** Whether a command was granted by its name ("time.entry-add") or by its family ("time.*": the names that start with "time."). */
 export function commandGranted(commands: readonly string[] | undefined, name: string): boolean {

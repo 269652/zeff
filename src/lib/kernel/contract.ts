@@ -125,7 +125,7 @@ export const KERNEL_CONTRACT = {
   ],
 
   /** What a flow can ask for (`permissions`, a package's `requested`; workspace/flows/types.ts FlowPermissions — told in flows/reference.ts). */
-  flowPermissions: ["ai", "api", "assistant", "commands", "create", "driver", "fs", "hints", "maxSteps", "meta", "money", "oauth", "pref", "runTimeoutMs", "secret", "send", "sql", "sqlMaxRows", "sqlWrite", "store", "sync", "todos", "web", "write"],
+  flowPermissions: ["ai", "api", "assistant", "commands", "create", "docker", "driver", "fs", "hints", "maxSteps", "meta", "money", "oauth", "pref", "programs", "proposals", "runTimeoutMs", "secret", "send", "sql", "sqlMaxRows", "sqlWrite", "store", "sync", "todos", "web", "write"],
 
   /** What a flow's event trigger can wait for (workspace/flows/types.ts EVENTS). */
   flowEvents: ["form.submitted", "ledger.changed", "page.added", "page.changed", "page.removed", "row.added", "row.changed", "row.removed", "signal", "transition"],

@@ -81,6 +81,26 @@ export function registerFlowTools(server: McpServer, h: Helpers): void {
   );
 
   server.registerTool(
+    "workspace_kit",
+    {
+      title: "What this Zeff can be built from — and what stands in the way",
+      description:
+        "Read off what is there now: every action a flow step can call (by group), the kinds of steps, the permissions, the view language's tags, the field types, the functions, the apps in the menu, the installed apps, the AIs, and this computer (Docker, the programs found — cli.run / docker.run —, the Notebook's languages). With health: also what of what is built needs a repair or the user's word (failing flows, flows waiting for permissions, functions still off, apps whose checks fail). Read it before pitching or building something big: build only from what is here.",
+      inputSchema: z.object({ parts: z.array(z.enum(["actions", "steps", "permissions", "tags", "fields", "functions", "apps", "packages", "ai", "machine"])).max(10).optional(), health: z.boolean().optional() }),
+      annotations: { readOnlyHint: true, idempotentHint: true },
+    },
+    async ({ parts, health }: { parts?: string[]; health?: boolean }) =>
+      h.run(async () => {
+        const { kitCatalog } = await import("../kit-catalog");
+        const c = await kitCatalog(parts);
+        if (!health) return h.ok(c.text);
+        const { kitHealth } = await import("../kit-health");
+        const { findings } = await kitHealth();
+        return h.ok(`${c.text}\n\nWHAT STANDS IN THE WAY (${findings.length}):\n${findings.map((f) => `- ${f.title}: ${f.why} → ${f.fix} (${f.href})${f.error ? ` — last error: ${f.error}` : ""}`).join("\n") || "- nothing"}`);
+      }),
+  );
+
+  server.registerTool(
     "workspace_flows",
     {
       title: "The flows",

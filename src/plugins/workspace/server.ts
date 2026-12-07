@@ -54,6 +54,7 @@ import { blockTodoDone } from "./task-lists";
 import { todoDone } from "./todo-engine";
 // What external plugins bring to the extension points from their manifests (formula functions, Kennzahlen, row badges, tab menus).
 import "./ext-points";
+import "./kit-proposals"; // (what flows propose: a group of the review queue per app — lib/proposals)
 import { refCardProviders } from "@/lib/refs/point";
 import { PAGE_REF_CARD } from "./ref-card";
 import { accountTag, scheduledTasks } from "@/lib/plugin-kit/scheduled-tasks";

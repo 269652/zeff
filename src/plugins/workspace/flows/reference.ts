@@ -1,5 +1,6 @@
 import { differencesText, filterSignatures } from "../view-filters";
 import { FLOW_FILTERS } from "./expr";
+import { PERMISSION_NOTES } from "./permissions";
 import { EVENTS, NODE_KINDS, type FlowNodeKind, type FlowPermissions } from "./types";
 
 /**
@@ -31,33 +32,8 @@ export const NODE_NOTES: Record<FlowNodeKind, string> = {
   tx: "{ kind: tx, nodes } — its nodes as one database transaction: their writes (core.sql.exec, core.pref.set) are kept together or not at all; only nodes that never wait may stand inside (no http, ai, ask, approve, wait, parallel, call, script)",
 };
 
-/** What a flow can ask for (`permissions`) — and what it is for. */
-export const PERMISSION_NOTES: Record<keyof FlowPermissions, string> = {
-  web: "['api.example.com' | '*.example.org' | '*'] — the web addresses it may fetch",
-  write: "[database id | '@pkg.iN'] | 'all' — the databases it may write",
-  create: "true — may make databases (db.ensure), and write the ones it made",
-  ai: "true — may use the AI",
-  send: "true — may send things out of Zeff (mail, messages)",
-  api: "true — may run every command of Zeff's apps (see commands) and call plugin methods not marked safe for automations",
-  commands: "['time.entry-add' | 'time.*'] — the commands of Zeff's apps it may run, each by its name or a family: the actions the catalog marks “a command” (they change what an app keeps). Ask for exactly the ones the steps name; api allows all",
-  sync: "['gcalendar'] — the sources it may read into Zeff",
-  store: "['<plugin>.<store>'] — the plugins' stores it may read and write",
-  oauth: "['<plugin>.<id>'] — the sign-ins it may use",
-  driver: "['name'] — the driver functions it may run (a scraper in the automation browser)",
-  money: "true — may book money (payments, what a payment settles)",
-  todos: "true — may mark todos done",
-  hints: "true — may leave hints on pages of Zeff (hint.put)",
-  assistant: "true — may hand a request to the Workspace assistant (assistant.run), who makes and changes pages, views and flows with all its tools; what it makes that runs code stays switched off, and the run can be undone as one",
-  meta: "['read', 'pages', 'databases', 'schema:<id>', 'blocks', 'flows', 'plugins', 'delete'] — the parts of Zeff's structure it may read or change (meta.*)",
-  sql: "['table'] — the tables core.sql.query may read",
-  sqlWrite: "['table'] — the tables core.sql.exec may change",
-  sqlMaxRows: "N — the rows a query gives at most (5000; up to 50000)",
-  fs: "[{ root: '/absolute/folder', write, maxEntries, maxBytes }] — the folders core.fs.* may reach",
-  secret: "['NAME'] — the secrets core.http may put into a header (never readable by the flow)",
-  pref: "['finances.*'] — the preferences it may read and write",
-  runTimeoutMs: "N — the most milliseconds one run may take",
-  maxSteps: "N — the most nodes one run may take (500)",
-};
+/** What a flow can ask for (`permissions`) — and what it is for: declared with each permission (permissions.ts). */
+export { PERMISSION_NOTES };
 
 export function flowReference(): string {
   return [

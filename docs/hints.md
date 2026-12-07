@@ -31,6 +31,10 @@ It answers `{ id, shown }` — `shown: false` when you closed this hint before. 
 The flow needs the permission **`hints`** (`"permissions": { "hints": true }`; a package asks for it under `requested`, and
 you see it before you switch the package on). A dry run leaves no hint.
 
+A hint only says something. When the flow wants your answer (take it on or not), it puts a **proposal** instead
+(`proposal.put` with `page` and `ref`, permission `proposals`). The proposal waits in the review queue, and the hint on its page
+(key `proposal.<id>`) leads there. It goes away by itself once you decided the proposal.
+
 ## What you can count on
 
 - **Closed stays closed.** A hint you closed doesn't come back when its flow puts it again — a flow that looks every week

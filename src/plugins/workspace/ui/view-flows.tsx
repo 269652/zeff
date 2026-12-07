@@ -17,6 +17,24 @@ export { parseWith };
 
 export type SetData = (name: string, patch: Record<string, unknown>) => void;
 
+/**
+ * What a button does with the view's states once it worked — the same for run=, do=, the assistant and state=: fill="k=field, …" puts
+ * fields of its answer into states (a.b for one deeper — fill="selected=row" picks the row a flow made), then="k=v; …" sets states
+ * as written (then="note=" empties a box).
+ */
+export function settleButton(a: Record<string, string>, answer: unknown, setState: (k: string, v: string) => void): void {
+  const out = answer && typeof answer === "object" ? (answer as Record<string, unknown>) : {};
+  const at = (path: string): unknown => (path in out ? out[path] : path.split(".").reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined), out));
+  for (const [k, field] of Object.entries(parseWith(a.fill))) {
+    const v = at(String(field));
+    setState(k, v === undefined || v === null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
+  }
+  for (const pair of (a.then ?? "").split(";")) {
+    const i = pair.indexOf("=");
+    if (i > 0) setState(pair.slice(0, i).trim(), pair.slice(i + 1).trim());
+  }
+}
+
 type FlowAnswer = Awaited<ReturnType<typeof runFlowAction>>;
 
 /**
@@ -284,11 +302,8 @@ export async function runFlowButton(a: Record<string, string>, v: { row: number 
   else if (typeof (res.output as { message?: unknown } | null)?.message === "string" && (res.output as { message: string }).message) toast((res.output as { message: string }).message, { tone: "ok" });
   const goTo = (res.output as { href?: unknown } | null)?.href;
   if (typeof goTo === "string" && goTo.startsWith("/workspace/")) window.location.assign(goTo);
-  // (then="a=1; b=": states set after it worked)
-  for (const pair of (a.then ?? "").split(";")) {
-    const i = pair.indexOf("=");
-    if (i > 0) v.setState(pair.slice(0, i).trim(), pair.slice(i + 1).trim());
-  }
+  // (fill="selected=row": fields of its output into states; then="a=1; b=": states set after it worked)
+  settleButton(a, res.output, v.setState);
   v.reload();
 }
 

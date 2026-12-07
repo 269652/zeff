@@ -16,7 +16,8 @@ process.env.FAKE_CLAUDE_PROMPT_FILE = PROMPT_FILE;
  * The Introspection plugin (zeff-plugins/plugins/introspection-ext), built from the kit: its function reads what Zeff notes about
  * its use — names and counts — and says what is used, what never is, what fails, what is slow, what is clicked again and again;
  * its flow leaves a hint on the page where something is slow, asks the AI (given names and numbers only — never a row's own
- * title) and keeps each suggestion as a row to accept or dismiss, never twice; the review queue shows them; its view renders.
+ * title) and proposes each suggestion — on its page and in the review queue, to take on, put off or dismiss, never twice; what
+ * stands in the way of what is built waits there as a repair; taken on, either is a row to pitch and build; its view renders.
  */
 const skip = skipWithoutRepo("introspection-ext");
 const pkgFile = () => JSON.parse(fs.readFileSync(path.join(repoPlugin("introspection-ext"), "introspection.package.json"), "utf8"));
@@ -133,7 +134,24 @@ test("what the AI is given: names and numbers — a row's own title never, a pag
   assert.ok(!o.brief.includes("Anna"), "a row's title is somebody's name: not said");
 });
 
-test("looking for suggestions: a hint on the slow page, the AI's suggestions as rows — never twice, a dismissed one stays dismissed", { skip }, async () => {
+/** What waits for your word, as the Introspection page reads it (the flow behind its <data name="w">). */
+type Waiting = { suggestions: { id: number; key: string; title: string; why: string; detail: string; kind: string; effort: string; href: string }[]; repairs: { id: number; key: string; title: string; why: string; detail: string; kind: string; href: string }[]; later: number };
+async function waiting(): Promise<Waiting> {
+  const { runFlow } = await import("@/plugins/workspace/flows/engine");
+  const r = await runFlow("introspection.waiting", {}, { trigger: { kind: "manual" } });
+  assert.equal(r.status, "done", String(r.error));
+  return r.output as Waiting;
+}
+
+/** The rows of Introspection's database: what was taken on (and what 0.2 kept). */
+async function rowsNow() {
+  const { findDatabase } = await import("@/plugins/workspace/api");
+  const w = await import("@/plugins/workspace/store");
+  const db = w.rowsOf(findDatabase("@introspection-ext.i2")!)!;
+  return db.rows.map((r) => ({ id: r.id, title: r.title, key: String(r.cells.pkey ?? ""), status: db.schema.properties.find((x) => x.id === "pstatus")!.options!.find((o) => o.id === r.cells.pstatus)?.name, kind: db.schema.properties.find((x) => x.id === "pkind")!.options!.find((o) => o.id === r.cells.pkind)?.name, what: String(r.cells.pwhat ?? ""), why: String(r.cells.pwhy ?? "") }));
+}
+
+test("looking for suggestions: a hint on the slow page, the AI's suggestions waiting for your word — on the page and in the review queue; never twice, a dismissed one stays dismissed", { skip }, async () => {
   const p = await world();
   const { runFlow } = await import("@/plugins/workspace/flows/engine");
   const answer = (keys: string[]) =>
@@ -148,29 +166,98 @@ test("looking for suggestions: a hint on the slow page, the AI's suggestions as 
   const prompt = fs.readFileSync(PROMPT_FILE, "utf8");
   assert.match(prompt, /calendar\.refresh: 36 clicks/);
   assert.ok(!prompt.includes("Anna"));
-  // (the suggestions are rows, their key made a plain name)
-  const { findDatabase } = await import("@/plugins/workspace/api");
-  const w = await import("@/plugins/workspace/store");
-  const db = w.rowsOf(findDatabase("@introspection-ext.i2")!)!;
-  const rows = () => w.rowsOf(findDatabase("@introspection-ext.i2")!)!.rows.map((r) => ({ id: r.id, title: r.title, key: String(r.cells.pkey ?? ""), status: db.schema.properties.find((x) => x.id === "pstatus")!.options!.find((o) => o.id === r.cells.pstatus)?.name }));
-  assert.deepEqual(rows().map((r) => [r.key, r.status]).sort(), [["hide-altes-projekt", "New"], ["refresh-calendar-by-clock", "New"]]);
+  // (they wait for your word, their key made a plain name — no row yet: a row is what you took on)
+  const w1 = await waiting();
+  assert.deepEqual(w1.suggestions.map((s) => s.key).sort(), ["hide-altes-projekt", "refresh-calendar-by-clock"]);
+  const refresh = w1.suggestions.find((s) => s.key === "refresh-calendar-by-clock")!;
+  assert.deepEqual([refresh.title, refresh.kind, refresh.effort, refresh.detail, refresh.why], ["Titel Refresh Calendar by clock", "Automation", "Small", "Run it by the clock every hour.", "36 clicks on 6 days."]);
+  assert.deepEqual(await rowsNow(), []);
   // (the hint stands on the page that waits, with the way to the overview)
   const hints = (await import("@/lib/hints")).hintsFor("/workspace/[id]", String(p.finanzen));
   assert.equal(hints.length, 1);
   assert.deepEqual([hints[0].href, hints[0].source], ["/workspace/introspection", "introspection.suggest"]);
-  // (the review queue shows the new ones; its buttons decide)
-  const { invokeLambda } = await import("@/plugins/workspace/lambdas/run");
-  const queue = await invokeLambda("introspection.review", {});
-  assert.equal(queue.ok && (queue.result as unknown[]).length, 2);
-  const one = rows().find((r) => r.key === "hide-altes-projekt")!;
-  const act = await runFlow("introspection.review-act", { item: String(one.id), action: "dismiss" }, { trigger: { kind: "manual" } });
-  assert.deepEqual([act.status, act.output], ["done", { message: "Dismissed." }], String(act.error));
-  // (asked again — the AI is told what was suggested, and says one of them once more: no second row, the dismissed one stays so)
+  // (the review queue shows them, under the app's own heading; its buttons decide them as the page's do)
+  const { reviewItems, reviewAct } = await import("@/lib/review");
+  const queue = (await reviewItems()).items.filter((i) => i.source === "kit.introspection-ext.suggestions");
+  assert.deepEqual(queue.map((i) => i.title).sort(), ["Titel Refresh Calendar by clock", "Titel hide-altes-projekt"]);
+  assert.equal(queue[0].kind, "Suggestions for your Zeff");
+  const hide = w1.suggestions.find((s) => s.key === "hide-altes-projekt")!;
+  const act = await runFlow("introspection.decide", { id: hide.id, verdict: "dismissed" }, { trigger: { kind: "button" } });
+  assert.equal(act.status, "done", String(act.error));
+  await reviewAct(`kit.introspection-ext.suggestions:${refresh.id}`, "later");
+  const w2 = await waiting();
+  assert.deepEqual([w2.suggestions.length, w2.later], [0, 1], "one dismissed, one put off");
+  // (asked again — the AI is told what was suggested, and says one of them once more: not twice, the dismissed one stays so)
   answer(["hide-altes-projekt", "start-page-finanzen"]);
   const second = await runFlow("introspection.suggest", { days: 30 }, { trigger: { kind: "manual" } });
   assert.deepEqual(second.output, { message: "1 new suggestions.", added: 1 });
-  assert.match(fs.readFileSync(PROMPT_FILE, "utf8"), /hide-altes-projekt \[Dismissed\]/);
-  assert.deepEqual(rows().map((r) => [r.key, r.status]).sort(), [["hide-altes-projekt", "Dismissed"], ["refresh-calendar-by-clock", "New"], ["start-page-finanzen", "New"]]);
+  const told = fs.readFileSync(PROMPT_FILE, "utf8");
+  assert.match(told, /hide-altes-projekt \[Dismissed\]/);
+  assert.match(told, /refresh-calendar-by-clock \[New\]/);
+  const w3 = await waiting();
+  assert.deepEqual(w3.suggestions.map((s) => s.key), ["start-page-finanzen"]);
+  // (“Pitch it …”: taken on, it is a row under “Accepted — still to do” — and the flow names it, for the button to open it)
+  const took = await runFlow("introspection.decide", { id: w3.suggestions[0].id, verdict: "accepted" }, { trigger: { kind: "button" } });
+  assert.equal(took.status, "done", String(took.error));
+  const row = (await rowsNow()).find((r) => r.key === "start-page-finanzen")!;
+  assert.deepEqual([row.title, row.status, row.kind, row.what], ["Titel start-page-finanzen", "Accepted", "Automation", "Run it by the clock every hour."]);
+  assert.deepEqual(took.output, { message: "Taken on — it is under “Accepted — still to do”.", row: row.id });
+  assert.deepEqual((await waiting()).suggestions, []);
+  assert.equal((await reviewItems()).items.some((i) => i.source === "kit.introspection-ext.suggestions"), false);
+});
+
+test("what stands in the way: a flow that fails waits as a repair — with a hint on its page; taken on, it is a row to pitch; repaired, it goes by itself", { skip }, async () => {
+  await world();
+  const s = await import("@/plugins/workspace/flows/store");
+  const { runFlow } = await import("@/plugins/workspace/flows/engine");
+  const failing = s.createFlow({ name: "mine.breaks", title: "Breaks", permissions: {}, nodes: [{ id: "x", kind: "fail", message: "Nope." }] });
+  for (let i = 0; i < 3; i++) await runFlow(failing, {});
+  const check = await runFlow("introspection.check", {}, { trigger: { kind: "manual" } });
+  assert.equal(check.status, "done", String(check.error));
+  const w = await waiting();
+  const fix = w.repairs.find((r) => r.key === "health.flow-fails.mine.breaks")!;
+  assert.ok(fix, JSON.stringify(w.repairs));
+  assert.deepEqual([fix.title, fix.kind, fix.href], ["The flow “Breaks” fails", "Repair", `/studio?flow=${failing.pageId}`]);
+  assert.match(fix.why, /^3 of 3 runs of mine\.breaks failed/);
+  // (a hint on the flow's own page, to the review queue)
+  const hints = (await import("@/lib/hints")).hintsFor("/workspace/[id]", String(failing.pageId));
+  assert.deepEqual(hints.map((h) => [h.text, h.href]), [["The flow “Breaks” fails", "/heute#review"]]);
+  // (taken on: a row of kind Repair — what would help, where, and the last error, for the pitch)
+  const took = await runFlow("introspection.decide", { id: fix.id, verdict: "accepted" }, { trigger: { kind: "button" } });
+  assert.equal(took.status, "done", String(took.error));
+  const row = (await rowsNow()).find((r) => r.key === "health.flow-fails.mine.breaks")!;
+  assert.deepEqual([row.kind, row.status], ["Repair", "Accepted"]);
+  assert.match(row.what, new RegExp(`Where: /studio\\?flow=${failing.pageId}`));
+  assert.match(row.why, /The last error: Nope\./);
+  assert.equal((await import("@/lib/hints")).hintsFor("/workspace/[id]", String(failing.pageId)).length, 0, "decided: its hint is gone");
+  // (another one that went away by itself — the flow switched off — goes from the page at the next look)
+  const waits = s.createFlow({ name: "mine.waits", title: "Waits", permissions: {}, requested: { ai: true }, nodes: [{ id: "r", kind: "return", value: 1 }] });
+  await runFlow("introspection.check", {}, { trigger: { kind: "manual" } });
+  assert.ok((await waiting()).repairs.some((r) => r.key === "health.flow-waits.mine.waits"));
+  s.saveFlow(waits.pageId, { ...s.flowByName("mine.waits")!, permissions: { ai: true } });
+  await runFlow("introspection.check", {}, { trigger: { kind: "manual" } });
+  assert.equal((await waiting()).repairs.some((r) => r.key === "health.flow-waits.mine.waits"), false);
+});
+
+test("a suggestion 0.2 kept as a row: carried to the review queue at the next look — taken on, it is that row", { skip }, async () => {
+  await world();
+  const { findDatabase } = await import("@/plugins/workspace/api");
+  const w = await import("@/plugins/workspace/store");
+  const { runFlow } = await import("@/plugins/workspace/flows/engine");
+  const dbId = findDatabase("@introspection-ext.i2")!;
+  const schema = w.rowsOf(dbId)!.schema;
+  const opt = (prop: string, name: string) => schema.properties.find((x) => x.id === prop)!.options!.find((o) => o.name === name)!.id;
+  const old = w.addRow(dbId, { title: "Put Finanzen first", cells: { pstatus: opt("pstatus", "New"), pkind: opt("pkind", "Setting"), pkey: "finanzen-first", pwhat: "Move it to the top of the menu.", pwhy: "Opened every morning." } });
+  process.env.FAKE_CLAUDE_OUTPUT = JSON.stringify({ suggestions: [] });
+  const look = await runFlow("introspection.suggest", { days: 30 }, { trigger: { kind: "manual" } });
+  assert.equal(look.status, "done", String(look.error));
+  const carried = (await waiting()).suggestions.find((x) => x.key === "finanzen-first")!;
+  assert.deepEqual([carried.title, carried.kind, carried.detail], ["Put Finanzen first", "Setting", "Move it to the top of the menu."]);
+  assert.equal((await rowsNow()).find((r) => r.id === old)!.status, "Proposed", "the row stays, out of the page's lists");
+  const took = await runFlow("introspection.decide", { id: carried.id, verdict: "accepted" }, { trigger: { kind: "button" } });
+  assert.deepEqual(took.output, { message: "Taken on — it is under “Accepted — still to do”.", row: old });
+  assert.equal((await rowsNow()).find((r) => r.id === old)!.status, "Accepted");
+  assert.equal((await rowsNow()).filter((r) => r.key === "finanzen-first").length, 1, "no second row");
 });
 
 test("the overview's view renders — with what the function gives, and with nothing noted", { skip }, async () => {
@@ -183,11 +270,24 @@ test("the overview's view renders — with what the function gives, and with not
   const db = w.rowsOf(dbId)!;
   const template = db.schema.views.find((v) => v.type === "app")!.template!;
   const o = await overview();
-  const render = (dataO: unknown) => renderView(template, { rows: db.rows, props: db.schema.properties, titleName: db.schema.titleName, state: {}, app: {}, db: { id: dbId, title: "Introspection" }, now: new Date(), data: { o: dataO } } as never);
+  const waits: Waiting = {
+    suggestions: [{ id: 41, key: "refresh-calendar-by-clock", title: "Titel Refresh Calendar by clock", why: "36 clicks on 6 days.", detail: "Run it by the clock every hour.", kind: "Automation", effort: "Small", href: "" }],
+    repairs: [{ id: 42, key: "health.flow-fails.mine.breaks", title: "The flow “Breaks” fails", why: "3 of 3 runs of mine.breaks failed in the last 14 days.", detail: "Open its last failed run.", kind: "Repair", href: "/studio?flow=7" }],
+    later: 2,
+  };
+  const render = (dataO: unknown) => renderView(template, { rows: db.rows, props: db.schema.properties, titleName: db.schema.titleName, state: {}, app: {}, db: { id: dbId, title: "Introspection" }, now: new Date(), data: { o: dataO, w: waits } } as never);
   const full = render(o);
   assert.deepEqual(full.errors, []);
   const text = full.nodes.map((n) => vnodeToString(n)).join(" ");
-  for (const word of ["Finanzen", "Altes Projekt", "mail.sync", "finance.balances", "calendar.refresh", "Titel Refresh Calendar by clock"]) assert.ok(text.includes(word), `the view shows ${word}`);
+  for (const word of ["Finanzen", "Altes Projekt", "mail.sync", "finance.balances", "calendar.refresh", "Titel Refresh Calendar by clock", "What stands in the way", "The flow “Breaks” fails", "2 put off for later"]) assert.ok(text.includes(word), `the view shows ${word}`);
+  // (its buttons decide through the app's own flow; “Pitch it …” and “Have it repaired …” open the row it becomes)
+  const flat: { t: string; a: Record<string, string> }[] = [];
+  const walk = (ns: unknown[]) => ns.forEach((n) => typeof n !== "string" && (flat.push(n as never), walk((n as { c: unknown[] }).c)));
+  walk(full.nodes);
+  const pitch = flat.find((n) => n.t === "button" && n.a.label === "Pitch it …" && n.a.run === "introspection.decide")!;
+  assert.deepEqual([pitch.a.with, pitch.a.fill, pitch.a.emit, pitch.a.row], ["id=41, verdict=accepted", "selected=row", "decided", undefined]);
+  assert.ok(flat.some((n) => n.t === "button" && n.a.label === "Have it repaired …" && n.a.with === "id=42, verdict=accepted" && n.a.fill === "selected=row"));
+  assert.ok(flat.some((n) => n.t === "button" && n.a.label === "Later" && n.a.with === "id=41, verdict=later"));
   const none = render({ ...o, empty: true });
   assert.deepEqual(none.errors, []);
   assert.match(none.nodes.map((n) => vnodeToString(n)).join(" "), /Nothing noted yet/);
@@ -226,6 +326,9 @@ test("what you need, pitched — and pitched again with what you said; nothing i
   const first = fs.readFileSync(PROMPT_FILE, "utf8");
   assert.match(first, /What \(the person's own words\): A place to keep which books I lent to whom/);
   assert.match(first, /Zeff is built from a kit/);
+  // (the kit as it is here, read off — not described from memory: the actions by group, the permissions, this computer)
+  assert.match(first, /THE KIT ON THIS COMPUTER[\s\S]*cli\.run[\s\S]*PERMISSIONS a flow asks for[\s\S]*THIS COMPUTER \(/);
+  assert.ok(first.length < 40_000, `the prompt stays short enough: ${first.length}`);
   assert.match(first, /calendar\.refresh: 36 clicks/);
   assert.ok(!first.includes("Anna"));
 
@@ -337,7 +440,7 @@ test("the workbench: a pitched suggestion shows its pitch, the order and “Buil
   const o = await overview();
   const draw = (selected: number) => {
     const db = w.rowsOf(dbId)!;
-    const r = renderView(template, { rows: db.rows, props: db.schema.properties, titleName: db.schema.titleName, state: { selected: String(selected), note: "" }, app: {}, db: { id: dbId, title: "Introspection" }, now: new Date(), data: { o } } as never);
+    const r = renderView(template, { rows: db.rows, props: db.schema.properties, titleName: db.schema.titleName, state: { selected: String(selected), note: "" }, app: {}, db: { id: dbId, title: "Introspection" }, now: new Date(), data: { o, w: { suggestions: [], repairs: [], later: 0 } } } as never);
     assert.deepEqual(r.errors, []);
     const flat: { t: string; a: Record<string, string> }[] = [];
     const walk = (ns: unknown[]) => ns.forEach((n) => typeof n !== "string" && (flat.push(n as never), walk((n as { c: unknown[] }).c)));

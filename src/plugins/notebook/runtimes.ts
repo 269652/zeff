@@ -1,3 +1,4 @@
+import { cleanEnv } from "@/lib/machine";
 import { getPref, setPref } from "@/lib/prefs";
 import { installedLanguages, languageById, type KernelLanguage, type Where } from "./languages";
 
@@ -103,9 +104,5 @@ export async function resolveLanguage(id: string): Promise<{ lang: KernelLanguag
 
 /** What a session on this computer may see of the environment: the system's basics and the toolchains' homes — no tokens, keys or Zeff's own settings. */
 export function kernelEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
-  const keep = /^(PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|TEMP|TMP|TMPDIR|HOME|HOMEDRIVE|HOMEPATH|USERPROFILE|USERNAME|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES(\(X86\))?|COMMONPROGRAMFILES(\(X86\))?|OS|NUMBER_OF_PROCESSORS|PROCESSOR_\w+|LANG|LC_\w+|TZ|CARGO_HOME|RUSTUP_HOME|PYTHONHOME|PYTHONPATH|VIRTUAL_ENV|NVM_\w+|NODE_PATH|SSL_CERT_FILE|HTTPS?_PROXY|NO_PROXY)$/i;
-  const secret = /(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|API_?KEY|PRIVATE)/i;
-  const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && keep.test(k) && !secret.test(k)) env[k] = v;
-  return { ...env, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1", MPLBACKEND: "Agg", ...extra } as unknown as NodeJS.ProcessEnv;
+  return cleanEnv({ PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1", MPLBACKEND: "Agg", ...extra });
 }
