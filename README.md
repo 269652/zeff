@@ -85,6 +85,9 @@ agents that take todos over in your own repos, and a **Studio** to build whateve
   a booking — happens on your click. A test enforces it.
 - 🤖 **Agents that actually work.** Claude Code, Codex and Copilot run on your todos with live sessions, worktrees,
   diffs and delivery — and they can ask you when they need a decision.
+- 🚦 **A ticket to done, not just to code.** One page per ticket: merged and deployed to test, checked there by an agent,
+  test instructions drafted for Jira, handed to a colleague, feedback watched —
+  the [ticket workbench](docs/extensions/workspace.md#the-ticket-workbench-from-ready-to-done).
 - 🔒 **Privacy you can see.** Every source and database carries a sensitivity (open, personal, secret) that the AI,
   the knowledge server, agents and MCP all respect.
 - 🧩 **A channel is a plugin.** Each source that feeds your todos is one: install more from a
@@ -104,6 +107,11 @@ agents that take todos over in your own repos, and a **Studio** to build whateve
     <td width="50%"><img src="docs/screenshots/inbox.png" alt="The inbox: Gmail and WhatsApp in one list, a tab per channel"><br><b>Every inbox, one place</b> — mail and chats in one list, a tab per channel.</td>
   </tr>
 </table>
+
+<p align="center">
+  <img src="docs/screenshots/ticket-workbench.png" width="900" alt="The ticket workbench: a ticket in the Testing stage, its merge request merged and the pipeline running, the steps still to come and the ticket's timeline"><br>
+  <b>Ticket workbench</b> — from merged to accepted: each step on one page, with everything that happened to the ticket beside it.
+</p>
 
 <table>
   <tr>
@@ -148,7 +156,7 @@ with what it does, how to set it up, its settings and **screenshots** — follow
 
 | Extension | Highlights |
 | --- | --- |
-| [**Workspace**](docs/extensions/workspace.md) | Pages and databases in a block editor · table, board, list, gallery, calendar, timeline, chart · formulas with units · **tables that transform** (table → transform → result, with data-flow marks, protection and a "calculated" look) · panels and *Wrap* · widgets the AI builds · pipelines, automations, agents · views of your own |
+| [**Workspace**](docs/extensions/workspace.md) | Pages and databases in a block editor · table, board, list, gallery, calendar, timeline, chart · formulas with units · **tables that transform** (table → transform → result, with data-flow marks, protection and a "calculated" look) · panels and *Wrap* · widgets the AI builds · pipelines, automations, agents · a [ticket workbench](docs/extensions/workspace.md#the-ticket-workbench-from-ready-to-done) from agent to acceptance · views of your own |
 | [**Notebook**](docs/extensions/notebook.md) | **Code cells in any page**: Python, Node.js, Rust — each language a plugin, **Docker containers by default** · inputs and a returned output other blocks and widgets use · read and write Zeff **behind permissions you grant** (asked while the cell runs) · `sharedStorage` across languages · **`.znb`**: a Jupyter notebook with Zeff's blocks on top · a sticky *Run all* |
 | [**Studio**](docs/extensions/studio.md) *(beta)* | Flows on a canvas · sandboxed Node.js lambdas with a web IDE · lifecycles · apps in one click · permissions you grant |
 | [**Lookups**](docs/extensions/lookups.md) | Type a title, pick a suggestion: films, books, Wikipedia, web results become rows |

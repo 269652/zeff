@@ -27,7 +27,7 @@ without rebuilding Zeff) are documented separately in [docs/plugins](../plugins/
 | Extension | What it is | Default |
 | --- | --- | --- |
 | [Todos](todos.md) | The todo list, Today and Tickets: what to do, derived from your mails, chats and tickets — each with its source, reason and a ready action | on |
-| [Workspace](workspace.md) | Pages, databases, boards, flows and routines — Zeff's notebook and the home of collections | on |
+| [Workspace](workspace.md) | Pages, databases, boards, flows and routines — Zeff's notebook and the home of collections. With agent boards: the [ticket workbench](workspace.md#the-ticket-workbench-from-ready-to-done), a ticket's way from Ready through review, test and acceptance to done | on |
 | [Notebook](notebook.md) | Code blocks in pages that run Python, Node.js or Rust (Docker by default), and `.znb` files — Jupyter notebooks with Zeff's blocks; each language is a plugin of its own | on (running code off) |
 | [Notebook · Python](notebook.md#plugins) · [Node.js](notebook.md#plugins) · [Rust](notebook.md#plugins) | The languages of the Notebook, each its own plugin: install only those you want | on |
 | [Calendar](calendar.md) | One calendar for everything — Zeff's own calendars and your sources' (Outlook, Google) — plus the meetings your todos propose | on |

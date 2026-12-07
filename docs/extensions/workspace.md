@@ -328,6 +328,50 @@ The *Automations* and *Automation runs* databases list every routine (what start
 every run with its steps. Everything an AI answer, an automation run or a bulk edit did can be undone as a whole under
 **Workspace settings → History** (kept 30 days, the last 40).
 
+#### The ticket workbench: from Ready to done
+
+A ticket handed to an agent board doesn't end when the code is written. Open its row (or its card) and the **workbench**
+shows the whole way on one page: where the ticket stands, the one thing to do next, and everything that happened to it.
+
+![The ticket workbench for the demo ticket SHOP-567: the ticket's Jira fields and booked time, a green "Tools ready" line, the stages Umsetzung → Testing → Abnahme → Fertig with Testing's five steps below, the merge request !285 merged into main with its pipeline running at 10 of 12 jobs, and the timeline of comments, agent runs, code changes and booked time on the right](../screenshots/ticket-workbench.png)
+
+**From top to bottom:**
+
+- **The ticket** — key, type, Jira status, priority, assignee, sprint, booked time and the agent board it is on, with
+  *Open in Jira* and *Focus* (full screen, nothing around it).
+- **Tool lights** — what the agents need for this ticket (MCP servers the project asks for, such as Figma, and Zeff's
+  Jira connection): green, yellow (not checked yet) or red. *Check again* connects to each of them.
+- **The way** — *Umsetzung* (implementation), your stages after review, *Fertig* (done). The current stage shows its
+  steps; each stage can name the Jira column it belongs to.
+- **Next step** — what is waiting for you or running now: approve a plan, answer a question, deliver, or the steps of
+  the current stage.
+- **Acceptance criteria** (read from the ticket's description, with the checker's verdict for each), the description,
+  and the project's environments, briefing and instructions for agents.
+- **Timeline** — one list of Jira comments and status changes, scope changes, agent runs, code changes, review
+  verdicts, merge requests, todos and booked time, filtered by kind. *Check comments* has the AI read the open comments
+  and offers to send the job back when one asks for changes.
+
+**Stages after review.** Switch them on in the agent board's menu (*Stages after review*). A job waits in *Zur Prüfung*
+until its merge request is merged, then goes through the stages in order, each a column of the board. You get *Testing*
+and *Abnahme* (acceptance) to start with:
+
+| Step | What happens |
+| --- | --- |
+| *Auf Test deployt* (check) | Zeff asks GitLab or GitHub, without AI: is the merge request merged into main, has main's pipeline run through, does the test environment hold the merge? Then: does the test system answer (and, if you like, show a given text)? The card shows where the change is (*Merged → Pipeline → Deploy to test → Test answers*) and the pipeline live, stage by stage, and has a **Merge** button while the request is open |
+| *Auf Test prüfen* (agent) | An agent opens the test system and checks each acceptance criterion. If it lacks a login, the card asks you for it and starts it again |
+| *Testanleitung in Jira* (Jira draft) | An agent writes the test instructions with links and screenshots. It waits as a draft; you read, change and post it |
+| *An Kollegen weitergeben* (hand over) | Zeff suggests who tests it; you pick the person and hand the ticket over in Jira |
+| *Auf Rückmeldung warten* (feedback) | Answers in Jira, Teams and mail are read by the AI, which suggests *on to the next stage* or *back to implementation* with the wishes. You decide |
+| *Abgenommen* (by you) | A tick |
+
+A step runs when the one before it is done; you can run it again or skip it, and move a card back or on by hand at any
+time. **Change them as you like:** *Stages (n)* in the board's menu renames, adds and removes stages, and you drag their
+steps into place and edit what each agent is told. *Jira columns (n)* says which Jira status belongs to which column:
+when Jira is behind, the card offers the move; only if you choose *By itself* there does Zeff move the ticket forward
+without a click.
+
+The picture above is made from invented data: `node e2e/ticket-demo.mjs` takes it again on a throwaway server.
+
 #### Flows
 
 Flows are what [Studio](studio.md) apps do: a sequence of nodes (an action, set, if, switch, for each, parallel,
