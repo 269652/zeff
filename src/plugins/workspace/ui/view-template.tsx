@@ -39,7 +39,7 @@ import { keysMatch } from "../view-keys";
 import { themeStyle } from "../view-theme";
 import { loadViewSettingsAction, saveViewSettingAction } from "../actions";
 import { settingValue, type SettingDecl } from "../view-settings";
-import { FlowData, reloadFlowData, runFlowButton, transitionButton, TransitionsBlock } from "./view-flows";
+import { FlowData, reloadFlowData, runFlowButton, settleButton, transitionButton, TransitionsBlock } from "./view-flows";
 import { WidgetBlock } from "./widget-node";
 import { useBlockDefs } from "./use-blocks";
 import { AppWidget } from "./app-widget";
@@ -419,11 +419,7 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
         case "state":
           if (a.state) setState(a.state, a.value ?? "");
           // (then="a=1; b=": more states set with it — a field filled as its editor opens)
-          for (const pair of (a.then ?? "").split(";")) {
-            const i = pair.indexOf("=");
-            if (i > 0) setState(pair.slice(0, i).trim(), pair.slice(i + 1).trim());
-          }
-          return;
+          return settleButton({ then: a.then ?? "" }, null, setState);
         case "pop": {
           if (!a.state) return;
           let list: unknown[] = [];
@@ -485,10 +481,7 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
           const undoId = r.undoId;
           // (no into=: the answer is said — and what it changed can be taken back from the notice)
           const undo = undoId && !a.into ? () => void undoAction(undoId).then((u) => (u.ok ? (props.reload(), app.reload()) : toast(u.error, { tone: "error" }))) : undefined;
-          for (const pair of (a.then ?? "").split(";")) {
-            const i = pair.indexOf("=");
-            if (i > 0) setState(pair.slice(0, i).trim(), pair.slice(i + 1).trim());
-          }
+          settleButton(a, { reply: r.reply, undo: r.undoId ?? "", changed: r.changed }, setState);
           return toast(r.reply || t("Done."), { tone: "ok", ...(undo ? { ms: 12000, action: { label: t("Undo"), run: undo } } : {}) });
         }
         case "run":
@@ -501,9 +494,7 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
           const failed = (r.output as { failed?: unknown } | null)?.failed;
           if (Array.isArray(failed) && failed.length) toast(failed.map(String).join(" · "), { tone: "error" });
           if (a.into) setData(a.into, { [a.into]: r.output, [`${a.into}_status`]: "ok", [`${a.into}_error`]: null });
-          // fill="body=text, to=to": fields of the answer into the view's state (a draft into the reply's boxes)
           const out = (r.output && typeof r.output === "object" ? r.output : {}) as Record<string, unknown>;
-          for (const [k, field] of Object.entries(parseWith(a.fill))) setState(k, String(out[String(field)] ?? ""));
           // (a link it gives — a draft opened in Outlook — opens; what it did is said)
           if (typeof out.href === "string" && /^https?:\/\//.test(out.href)) window.open(out.href, "_blank", "noopener");
           else if (typeof out.href === "string" && out.href.startsWith("/workspace/")) router.push(out.href);
@@ -511,11 +502,8 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
           // (undo='{…}': the notice offers Undo — the same action with this input)
           const undo = a.undo ? () => void runUserAction(a.do, { ...(rowId ? { row: rowId } : {}), ...parseWith(a.undo) }).then((u) => (u.ok ? (props.reload(), app.reload()) : toast(u.error, { tone: "error" }))) : undefined;
           if (a.done) toast(a.done, { tone: "ok", ...(undo ? { action: { label: t("Undo"), run: undo } } : {}) });
-          // (then="a=1; b=": states set after it worked)
-          for (const pair of (a.then ?? "").split(";")) {
-            const i = pair.indexOf("=");
-            if (i > 0) setState(pair.slice(0, i).trim(), pair.slice(i + 1).trim());
-          }
+          // (fill="body=text, to=to": fields of the answer into the view's state — a draft into the reply's boxes; then="a=1; b=": states set after it worked)
+          settleButton(a, r.output, setState);
           // (what it changed may be what a <data> reads — another database's rows: read again)
           reloadFlowData();
           props.reload();

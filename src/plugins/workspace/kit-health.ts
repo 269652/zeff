@@ -1,0 +1,128 @@
+import { getSqlite } from "@/db";
+import { t } from "@/lib/i18n/server";
+
+/**
+ * What of what is built stands in the way — found in Zeff's own records, so that whoever looks (a plugin's flow, the assistant) can
+ * propose a repair where it is needed: flows that failed lately, flows that wait for permissions they ask for, functions the AI wrote
+ * that nothing may run yet, installed apps whose own checks fail. Each finding has a stable key (the same finding is the same
+ * proposal), names and numbers in `why` — never what a run was given or answered — and the last error apart (`error`: for a repair,
+ * not for a brief). In the person's language (they are proposed to them). Server only.
+ */
+
+export type HealthFinding = {
+  key: string;
+  kind: "flow-fails" | "flow-waits" | "function-held" | "app-checks";
+  title: string;
+  why: string;
+  /** Where to look at it (a page of Zeff). */
+  href: string;
+  /** The page it is about, for a hint there. */
+  page?: string;
+  ref?: string;
+  /** What would help, in words. */
+  fix: string;
+  /** The last error, cut short (only for a repair: it may name what a run handled). */
+  error?: string;
+};
+
+const FAIL_MIN = 2;
+const FAIL_RATE = 0.2;
+
+export async function kitHealth(o: { days?: number; now?: Date } = {}): Promise<{ findings: HealthFinding[]; counts: Record<HealthFinding["kind"], number> }> {
+  const days = Math.max(1, Math.min(90, Math.floor(o.days ?? 14)));
+  const since = new Date((o.now ?? new Date()).getTime() - days * 864e5).toISOString();
+  const findings: HealthFinding[] = [];
+
+  // Flows that failed: at least twice, and in at least a fifth of their runs (a try-out — a dry run — doesn't count).
+  const { listFlows } = await import("./flows/store");
+  const { stillAsked } = await import("./flows/needs");
+  // (listing them makes the flows' tables when there are none yet)
+  const flows = listFlows();
+  const runs = (() => {
+    try {
+      return getSqlite()
+        .prepare("select name, page_id, count(*) n, sum(case when status = 'failed' then 1 else 0 end) fails, max(case when status = 'failed' then id end) last_failed from ws_flow_runs where dry = 0 and started_at >= ? group by name, page_id")
+        .all(since) as { name: string; page_id: number; n: number; fails: number; last_failed: number | null }[];
+    } catch {
+      return [];
+    }
+  })();
+  for (const r of runs) {
+    if (r.fails < FAIL_MIN || r.fails / r.n < FAIL_RATE) continue;
+    const flow = flows.find((f) => f.pageId === r.page_id);
+    const last = r.last_failed ? (getSqlite().prepare("select error from ws_flow_runs where id = ?").get(r.last_failed) as { error: string | null } | undefined)?.error : null;
+    findings.push({
+      key: `health.flow-fails.${r.name}`,
+      kind: "flow-fails",
+      title: t("The flow “{name}” fails", { name: flow?.title || r.name }),
+      why: t("{fails} of {n} runs of {name} failed in the last {days} days.", { fails: r.fails, n: r.n, name: r.name, days }),
+      href: `/studio?flow=${r.page_id}`,
+      page: "/workspace/[id]",
+      ref: String(r.page_id),
+      fix: t("Open its last failed run, see the step that failed — or let the assistant repair it (Repair with the AI on the flow's page)."),
+      ...(last ? { error: String(last).replace(/\s+/g, " ").slice(0, 200) } : {}),
+    });
+  }
+
+  // Flows that ask for a permission nobody granted yet: what needs it fails until then.
+  for (const f of flows) {
+    if (f.enabled === false) continue;
+    const open = stillAsked(f.permissions, f.requested);
+    const keys = Object.keys(open);
+    if (!keys.length) continue;
+    findings.push({
+      key: `health.flow-waits.${f.name}`,
+      kind: "flow-waits",
+      title: t("The flow “{name}” waits for permissions", { name: f.title || f.name }),
+      why: t("It asks for {what} — the steps that need them fail until you grant them.", { what: keys.join(", ") }),
+      href: `/studio?flow=${f.pageId}`,
+      page: "/workspace/[id]",
+      ref: String(f.pageId),
+      fix: t("Look at what it asks for on its Permissions tab and grant it — or take the step that needs it out."),
+    });
+  }
+
+  // Functions the AI wrote: kept, but nothing may run them until you switch them on.
+  try {
+    const { listLambdas } = await import("./lambdas/store");
+    for (const l of listLambdas().filter((x) => x.held)) {
+      findings.push({
+        key: `health.function-held.${l.manifest.name}`,
+        kind: "function-held",
+        title: t("The function “{name}” is switched off", { name: l.manifest.label || l.manifest.name }),
+        why: t("The assistant wrote {name}; nothing runs it until you switch it on — what calls it fails meanwhile.", { name: l.manifest.name }),
+        href: `/studio?lambda=${encodeURIComponent(l.manifest.name)}`,
+        fix: t("Read what it does and may reach in the Studio, then switch it on — or remove it."),
+      });
+    }
+  } catch {
+    /* (no functions) */
+  }
+
+  // Installed apps whose own checks failed when they were last installed or updated.
+  try {
+    const { listInstalled } = await import("./package-registry");
+    for (const p of listInstalled()) {
+      const tests = p.history.at(-1)?.tests ?? [];
+      const failed = tests.filter((x) => !x.ok);
+      if (!failed.length) continue;
+      findings.push({
+        key: `health.app-checks.${p.id}`,
+        kind: "app-checks",
+        title: t("The app “{name}” fails {n} of its own checks", { name: p.name, n: failed.length }),
+        why: t("{n} of {all} checks of {name} {version} failed: {which}.", { n: failed.length, all: tests.length, name: p.name, version: p.version, which: failed.map((x) => x.name).slice(0, 4).join("; ") }),
+        href: `/workspace/${p.rootId}`,
+        page: "/workspace/[id]",
+        ref: String(p.rootId),
+        fix: t("Open the app's page: its History says what changed; the assistant can repair it (Repair with the AI)."),
+        error: failed.map((x) => x.detail).join(" · ").slice(0, 200),
+      });
+    }
+  } catch {
+    /* (no packages) */
+  }
+
+  const counts = { "flow-fails": 0, "flow-waits": 0, "function-held": 0, "app-checks": 0 } as Record<HealthFinding["kind"], number>;
+  for (const f of findings) counts[f.kind]++;
+  return { findings, counts };
+}

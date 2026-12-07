@@ -334,8 +334,11 @@ Flows are what [Studio](studio.md) apps do: a sequence of nodes (an action, set,
 try/catch, a JavaScript script in a sandbox, *ask* you a question, *approve*, *wait*, call another flow, return,
 fail). Actions include web requests and page reading, CSS/regex extraction, AI extract / ask / classify, lookups
 (TMDB, books …), lambdas, reading and writing databases, moving a row along its lifecycle, adding a todo and sending a
-signal. A flow has inputs, permissions (which web domains, which databases it may write, which commands of Zeff's apps
-it may run — each by its name —, whether it may use the AI or send anything), triggers (by hand, a schedule, a row event, a form sent, a transition) and keeps a journal of each
+signal; on this computer, starting a program (`cli.run`) or running a container (`docker.run`) in the folders granted;
+proposing something for you to take on, put off or dismiss (`proposal.put` / `proposal.sync`: in the review queue,
+and as a hint on its page; accepting runs a flow of the same app); and reading off the kit and what stands in its way
+(`kit.catalog`, `kit.health`). A flow has inputs, permissions (which web domains, which databases it may write, which commands of Zeff's apps
+it may run — each by its name —, which programs and container images, whether it may use the AI, propose or send anything), triggers (by hand, a schedule, a row event, a form sent, a transition) and keeps a journal of each
 run, so a run that waits goes on where it stopped. The runs are a queue that survives Zeff stopping: each step done is kept
 at once (its output in the journal, a sign of life), and a run cut off mid-way (Zeff stopped or crashed, the computer slept) is
 taken up again within a minute of a quiet quarter hour — the steps done read from the journal, not done twice; the actions that
@@ -794,6 +797,7 @@ What an app is made of can be changed while Zeff runs, by you or the AI, and eve
 | Routines | `workspace_routines`, `workspace_routine_runs`, `workspace_run_routine`, `agent_report` |
 | Blocks | `workspace_block_docs`, `workspace_blocks`, `workspace_save_block` (with its flows; checked on a database's rows before anything is kept), `workspace_delete_block` |
 | Flows & lifecycles | `workspace_flows`, `workspace_read_flow`, `workspace_save_flow`, `workspace_run_flow`, `workspace_flow_runs`, `workspace_flow_docs`, `workspace_set_lifecycle`, `workspace_transition` |
+| The kit | `workspace_kit` (what can be built from now — actions by group, steps, permissions, tags, fields, functions, apps, AIs, this computer; with `health: true` also what stands in the way) |
 | Lambdas (the Studio's functions) | `workspace_lambdas`, `workspace_lambda_docs`, `workspace_lambda_source`, `workspace_save_lambda` (saved switched off: you switch it on), `workspace_restore_lambda` |
 | Apps as plugins | `workspace_app_as_plugin` (a page and what is below it as a plugin folder with its lambdas, checked, versioned, switched off) |
 | Questions | `zeff_ask`, `zeff_ask_result` |

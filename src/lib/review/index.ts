@@ -2,7 +2,7 @@ import "@/plugins/contributions";
 import { errorMessage } from "@/lib/errors";
 import { t } from "@/lib/i18n/server";
 import { TRUST_REVIEW } from "@/lib/trust/review";
-import { decide, openProposals, proposalSourceList } from "@/lib/proposals";
+import { decide, openProposals, proposalSourceList, snoozeProposal } from "@/lib/proposals";
 import { reviewLinks, reviewSources, type ReviewEntry, type ReviewSource } from "./point";
 
 /**
@@ -53,10 +53,13 @@ async function proposalReviewSources(): Promise<(ReviewSource & { plugin: string
           actions: [
             { id: "yes", label: words.yes, primary: true },
             { id: "no", label: words.no },
+            { id: "later", label: t("Later") },
           ],
         }));
       },
       act: async (id, action) => {
+        // (Later: out of the queue for three days, then back — nothing is decided)
+        if (action === "later") return (snoozeProposal(Number(id), 3), t("Put off for three days."));
         if (action !== "yes" && action !== "no") throw new Error(t("Unknown action: {action}", { action }));
         return (await decide(Number(id), action === "yes" ? "accepted" : "dismissed")).message;
       },

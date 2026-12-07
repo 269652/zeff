@@ -10,33 +10,8 @@ import { kernelEnv, networkAllowed, memoryLimit } from "./runtimes";
  * Docker), as a program on this computer with a cleaned environment. Server only.
  */
 
-const run = (cmd: string, args: string[], timeout = 15000): Promise<{ ok: boolean; out: string }> =>
-  new Promise((resolve) => execFile(cmd, args, { timeout, windowsHide: true, maxBuffer: 4_000_000 }, (err, out, errOut) => resolve({ ok: !err, out: `${out}${errOut}`.trim() })));
-
-let docker: { at: number; up: boolean; version: string } | null = null;
-
-/** Whether a Docker daemon answers (looked at every 20 seconds). */
-export async function dockerStatus(force = false): Promise<{ up: boolean; version: string }> {
-  if (!force && docker && Date.now() - docker.at < 20_000) return docker;
-  const r = await run("docker", ["info", "--format", "{{.ServerVersion}}"], 8000);
-  docker = { at: Date.now(), up: r.ok && /^\d/.test(r.out), version: r.ok ? r.out.split("\n")[0] : "" };
-  return docker;
-}
-
-/** The image there, or pulled (its progress said to `note`). */
-export async function ensureImage(image: string, note: (t: string) => void): Promise<void> {
-  if (!/^[\w][\w./:@-]{0,200}$/.test(image)) throw new Error(`Not an image name: ${image.slice(0, 60)}`);
-  if ((await run("docker", ["image", "inspect", image], 15000)).ok) return;
-  note(`Pulling the image ${image} (the first time only) …\n`);
-  await new Promise<void>((resolve, reject) => {
-    const p = spawn("docker", ["pull", "--quiet", image], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
-    let err = "";
-    p.stderr.on("data", (c: Buffer) => (err += c.toString()));
-    p.on("error", reject);
-    p.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`docker pull ${image} failed: ${err.trim().slice(-300)}`))));
-  });
-  note("Image ready.\n");
-}
+/** Whether Docker answers, an image there or pulled: the kernel's (lib/machine), shared with the flows' docker.run. */
+export { dockerStatus, ensureImage } from "@/lib/machine";
 
 function killTree(proc: ChildProcess): void {
   if (!proc.pid || proc.exitCode !== null) return;

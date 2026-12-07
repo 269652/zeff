@@ -18,7 +18,7 @@ import { getCapability, listCapabilities, PRIMITIVES, primitiveAction, resolveAc
  * that no longer matches the row is reported as drift. Server only.
  */
 
-const PRIMITIVE = /^(sql|pref|db|rows|store|http|web|extract|fs|files|ai|prompts|time|lambda|meta|fn|api|driver|log|clock)\./;
+const PRIMITIVE = /^(sql|pref|db|rows|store|http|web|extract|fs|files|ai|prompts|time|lambda|meta|fn|api|driver|log|clock|machine|cli|docker|proposal|kit)\./;
 const VENDOR = /^(jira|gitlab|teams|bank|gcal|connector|localai|signal|chrome|login|session|board|knowledge|gmail|outlook|whatsapp)\.|^messages\.save$|^workspace\.after-sync$/;
 
 export type ActionClass = "primitive" | "read" | "command" | "vendor";

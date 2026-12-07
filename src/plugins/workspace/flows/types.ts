@@ -6,8 +6,7 @@
  * The definitions and their normalization; client-safe.
  */
 
-import { metaOf } from "@/lib/widgets/bridge";
-import { COMMAND_GRANT } from "./needs";
+import { normalizePermissions } from "./permissions";
 
 export const FIELD_TYPES = ["text", "number", "boolean", "json", "list", "date", "url", "db", "row"] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
@@ -146,6 +145,12 @@ export type FlowPermissions = {
   pref?: string[];
   /** Most nodes one run may take (default 500). */
   maxSteps?: number;
+  /** May propose things to you (proposal.put): they wait in the review queue — and as a hint on their page — until you decide. */
+  proposals?: boolean;
+  /** The programs of this computer it may start (cli.run), each by its name ("git", "ffmpeg") — they work only in its fs folders. */
+  programs?: string[];
+  /** The container images it may run (docker.run): "python:3.12-slim", or "python:*" for every tag — they mount only its fs folders. */
+  docker?: string[];
 };
 
 export type FlowTrigger =
@@ -293,47 +298,8 @@ export function normalizeNodes(raw: unknown, depth = 0, ids = new Set<string>())
   return out;
 }
 
-/** The connectors' drivers a flow can be allowed to read into Zeff (FlowPermissions.sync). */
-/** A plugin's store by its full name: "<plugin>.<store>". */
-export const STORE_NAME = /^[a-z][a-z0-9-]{0,39}.[a-z][a-z0-9_]{0,39}$/;
-export const DRIVER_NAME = /^[a-z0-9_-]+(\.[a-z0-9_-]+)*$/;
-
-/** What a sync flow may keep in Zeff (each source its own; "documents": files into the documents — documents.add — a plugin of its own, ADP World say). */
-export const SYNC_SOURCES = ["gcalendar", "teams", "whatsapp", "signal", "outlook-mail", "gmail", "imap-mail", "gitlab", "jira", "documents"];
-
-function normalizePermissions(raw: unknown): FlowPermissions {
-  const o = obj(raw);
-  const web = Array.isArray(o.web) ? [...new Set(o.web.map(str).filter((d) => d === "*" || /^(\*\.)?[a-z0-9.-]+\.[a-z]{2,}$/i.test(d)).map((d) => d.toLowerCase()))] : [];
-  // (a database by its id — or a package's own by its place in it, "@my-pkg.i3", whatever id it got when installed)
-  const writeOne = (x: unknown): number | string | undefined => (typeof x === "string" && /^@[a-z0-9][a-z0-9.-]*\.i\d+$/.test(x.trim()) ? x.trim() : posInt(x));
-  const write = o.write === "all" ? ("all" as const) : Array.isArray(o.write) ? [...new Set(o.write.map(writeOne).filter((n): n is number | string => !!n))] : [];
-  return {
-    ...(web.length ? { web } : {}),
-    ...(write === "all" || write.length ? { write } : {}),
-    ...(o.create === true ? { create: true } : {}),
-    ...(o.ai === true ? { ai: true } : {}),
-    ...(o.send === true ? { send: true } : {}),
-    ...(o.api === true ? { api: true } : {}),
-    ...(Array.isArray(o.commands) && o.commands.map(str).some((x) => COMMAND_GRANT.test(x)) ? { commands: [...new Set(o.commands.map(str).filter((x) => COMMAND_GRANT.test(x)))].sort().slice(0, 300) } : {}),
-    ...(o.money === true ? { money: true } : {}),
-    ...(o.todos === true ? { todos: true } : {}),
-    ...(o.hints === true ? { hints: true } : {}),
-    ...(o.assistant === true ? { assistant: true } : {}),
-    ...(Array.isArray(o.sync) && o.sync.map(str).filter((x) => SYNC_SOURCES.includes(x)).length ? { sync: [...new Set(o.sync.map(str).filter((x) => SYNC_SOURCES.includes(x)))] } : {}),
-    ...(Array.isArray(o.store) && o.store.map(str).filter((x) => STORE_NAME.test(x)).length ? { store: [...new Set(o.store.map(str).filter((x) => STORE_NAME.test(x)))] } : {}),
-    ...(Array.isArray(o.oauth) && o.oauth.map(str).filter((x) => STORE_NAME.test(x)).length ? { oauth: [...new Set(o.oauth.map(str).filter((x) => STORE_NAME.test(x)))] } : {}),
-    ...(Array.isArray(o.driver) && o.driver.map(str).filter((x) => DRIVER_NAME.test(x)).length ? { driver: [...new Set(o.driver.map(str).filter((x) => DRIVER_NAME.test(x)))] } : {}),
-    ...(metaOf(o.meta).length ? { meta: metaOf(o.meta) } : {}),
-    ...(Array.isArray(o.sql) && o.sql.map(str).some((x) => /^[a-z_][a-z0-9_]*$/i.test(x)) ? { sql: [...new Set(o.sql.map(str).filter((x) => /^[a-z_][a-z0-9_]*$/i.test(x)))] } : {}),
-    ...(Array.isArray(o.pref) && o.pref.map(str).some((x) => /^[\w.-]+\*?$/.test(x)) ? { pref: [...new Set(o.pref.map(str).filter((x) => /^[\w.-]+\*?$/.test(x)))] } : {}),
-    ...(Array.isArray(o.sqlWrite) && o.sqlWrite.map(str).some((x) => /^[a-z_][a-z0-9_]*$/i.test(x)) ? { sqlWrite: [...new Set(o.sqlWrite.map(str).filter((x) => /^[a-z_][a-z0-9_]*$/i.test(x)))] } : {}),
-    ...(Array.isArray(o.fs) && o.fs.some((x) => typeof obj(x).root === "string" && str(obj(x).root)) ? { fs: o.fs.filter((x) => str(obj(x).root)).slice(0, 8).map((x) => ({ root: str(obj(x).root), ...(obj(x).write === true ? { write: true } : {}), ...(posInt(obj(x).maxEntries) ? { maxEntries: Math.min(5000, posInt(obj(x).maxEntries)!) } : {}), ...(posInt(obj(x).maxBytes) ? { maxBytes: Math.min(10_000_000, posInt(obj(x).maxBytes)!) } : {}) })) } : {}),
-    ...(Array.isArray(o.secret) && o.secret.map(str).some((x) => /^[A-Za-z0-9_]+$/.test(x)) ? { secret: [...new Set(o.secret.map(str).filter((x) => /^[A-Za-z0-9_]+$/.test(x)))] } : {}),
-    ...(posInt(o.sqlMaxRows) ? { sqlMaxRows: Math.min(50_000, posInt(o.sqlMaxRows)!) } : {}),
-    ...(posInt(o.runTimeoutMs) ? { runTimeoutMs: Math.min(3_600_000, posInt(o.runTimeoutMs)!) } : {}),
-    ...(posInt(o.maxSteps) ? { maxSteps: Math.min(20000, posInt(o.maxSteps)!) } : {}),
-  };
-}
+/** A plugin's store by its full name: "<plugin>.<store>" — the names a permission takes are declared with it (permissions.ts). */
+export { STORE_NAME, DRIVER_NAME, SYNC_SOURCES } from "./permissions";
 
 /** ledger.changed: the money ledger's payments to a thing changed (name: its kind — "case", "debt"; value: its ref, "case:12"). */
 /** page.added / page.changed / page.removed: any page (a document, a database, a row's page) made, its title, text, icon, cover or place changed, moved to the trash (field: what changed). */

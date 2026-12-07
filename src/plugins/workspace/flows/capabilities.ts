@@ -36,7 +36,7 @@ const FS_MAX = 1_000_000;
 const FS_ENTRIES = 1000;
 
 /** A path inside one of the flow's fs roots (symlinks resolved — nothing leaves a root; write: the root must allow it), with that root's limits. Zeff's own data folder is never reachable, whatever is granted. */
-function inRootOf(ctx: ActionCtx, raw: string, write: boolean): { path: string; maxEntries: number; maxBytes: number } {
+export function inRootOf(ctx: Pick<ActionCtx, "perms">, raw: string, write: boolean): { path: string; maxEntries: number; maxBytes: number } {
   const roots = ctx.perms.fs ?? [];
   if (!raw.trim()) throw new Error("fs: no path.");
   const p = path.resolve(raw);

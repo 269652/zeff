@@ -87,8 +87,13 @@ flows call it — and a start:
   **lookup source** (then a `<lookup>` in a view can search it).
 - **Permissions** — what the flow may reach: **The web** (domains, `*` for any public address; your own network
   stays out of reach), **Databases it may write**, **Make databases**, **The AI** (costs), **Sending out** (POST/PUT/
-  DELETE requests, mail, messages), **Every plugin method**, **Most steps per run**. When the AI wrote the flow, what
-  it *asked for* shows here under **The AI asks for**, with **Grant** / **Refuse**.
+  DELETE requests, mail, messages), **Proposals** (suggest something for you to accept in the review queue),
+  **Every plugin method**, **Most steps per run**. **This computer**: the folders it may read and, ticked, change;
+  the **programs** it may start (`cli.run`, each by its name); the **containers** it may run (`docker.run`, an image
+  by its name, `python:*` for every tag). *More rights* holds the rest: tables, preferences, secrets for a header,
+  limits. The tab is drawn from the one table of permissions (`flows/permissions.ts`), so a new permission shows
+  here by itself. When the AI wrote the flow, what it *asked for* shows here under **The AI asks for**, with
+  **Grant** / **Refuse**.
 - **JSON** — the whole definition, editable.
 - **Runs** — the run console (below).
 

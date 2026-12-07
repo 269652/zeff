@@ -129,6 +129,63 @@ How Introspection uses them — its page, *Something you need?* or *Pitch it* on
 
 Tested in `tests/build-on-the-fly.test.ts` (the kernel's pieces) and `tests/introspection-ext.test.ts` (the plugin, with a stand-in AI).
 
+## Towards an agentic Zeff: the computer, proposals, and the kit read off
+
+Zeff is meant to take whole errands off your hands: on this computer, with its programs and Docker, and on its own initiative
+where that helps, but always under your word. Four generic pieces bring the kit there. None of them knows a plugin, and the
+Introspection plugin is again composed from them.
+
+- **One table of permissions** ([flows/permissions.ts](../src/plugins/workspace/flows/permissions.ts)). Each permission a flow
+  can ask for is declared once there: its shape (a switch, a list of names, a number), the note the AI reads, the label and help
+  you read, and where it stands on the Permissions tab. The cleaning of what is stored, the refusal ("it may not …"), the
+  reference and the Studio's Permissions tab ([FlowPermissions.tsx](../src/plugins/studio/ui/FlowPermissions.tsx)) all follow
+  from it. A new permission is one entry. What was stored before is read exactly as before. Three are new: `programs`,
+  `docker` and `proposals`.
+- **This computer** ([lib/machine.ts](../src/lib/machine.ts), [flows/machine-actions.ts](../src/plugins/workspace/flows/machine-actions.ts)).
+  `cli.run` starts a program granted by name (`programs`). It runs without a shell, so an argument is never a command, and only
+  in a folder of the flow's `fs`. Without a folder it gets a scratch folder that is removed afterwards. It runs with a time limit
+  that kills the whole process tree, with capped output, and without Zeff's secrets in its environment. `docker.run` runs an
+  image granted by name (`docker`, `python:*` for every tag) in a container that is removed afterwards. It mounts only folders of
+  `fs`, read-only unless granted, and runs without capabilities and without network unless the step asks for it and the flow may
+  reach the whole web. `machine.status` says what is there. A dry run runs nothing.
+- **Proposals from flows** ([kit-proposals.ts](../src/plugins/workspace/kit-proposals.ts), [flows/proposal-actions.ts](../src/plugins/workspace/flows/proposal-actions.ts)).
+  `proposal.put` lets anything built from the kit suggest something, in the same store and review queue as everything else Zeff
+  proposes. The same key is the same proposal, and a dismissed one is never proposed again. *Later* puts it off for three days.
+  Every decision goes to the learning ledger. With a page it is also a hint there.
+  `proposal.sync` is a detector's whole current set: what went away goes away. `proposal.list` and `proposal.decide` give an
+  app's own view the same buttons. Accepting runs a flow **of the same app** with the proposal as its input (and its row);
+  what that flow says is the answer, and a row it names comes back. That rule keeps a click in the queue from running another
+  app's flow.
+- **The kit read off** ([kit-catalog.ts](../src/plugins/workspace/kit-catalog.ts), [kit-health.ts](../src/plugins/workspace/kit-health.ts)).
+  `kit.catalog` (and the assistant's `workspace_kit`) list what can be built from now: every action by group, the kinds of steps,
+  the permissions, the view language's tags, the field types, the functions, the apps, the AIs, and this computer (Docker, the
+  programs found, the Notebook's languages). `kit.health` lists what stands in the way of what is built: flows that fail or wait
+  for a permission, functions the AI wrote that are still off, apps whose own checks fail. It gives names and numbers, never
+  what a run handled, and each finding has a stable key, ready for `proposal.sync`. The assistant is told to read `workspace_kit`
+  before it pitches or builds something big, and to build only from what it lists.
+
+A view's button keeps what a flow answered: `fill="selected=row"` puts fields of the answer into states. A `do=` button already
+could, and now a `run=`, the assistant and `state=` do the same (`settleButton` in `ui/view-flows.tsx`). That is how *Pitch it …*
+on a proposal opens the row that accepting it made.
+
+How Introspection (0.3.0) uses them: its suggestions are proposals now, on its page and in the review queue alike (take it on,
+later, dismiss), and the AI is told what was proposed before, decided or not. Every morning, and with each look,
+`introspection.check` turns `kit.health` into **repairs**. Taken on, a suggestion or a repair is a row to pitch and build as
+before. The pitch is given `kit.catalog`'s text instead of a description of the kit kept by hand, so it promises only what can be
+built on this computer. Its own review-queue source (a function and a flow) is gone. Suggestions that 0.2 kept as rows are
+carried over at the next look.
+
+Tested in `tests/agentic-kit.test.ts` and `tests/introspection-ext.test.ts`.
+
+**Still to do on the way** (from the survey that led here):
+
+- one registry per kind of part, as permissions have now: the view language's tags (their attributes, notes and drawing), the
+  kinds of flow steps, the filters;
+- one table of what each sandbox may reach (flows, server functions and Notebook cells, widgets, meta): today each surface keeps
+  its own list;
+- the assistant's MCP tools as an extension point, so that a plugin can add a tool without TypeScript;
+- routines (`core.scheduledTasks`) merged into flows. This needs the owner's agreement first.
+
 ## One pipe for views and flows
 
 `value | filter | filter(…)` is written the same way in a card, a view and a flow, and each had grown its own filters: a view

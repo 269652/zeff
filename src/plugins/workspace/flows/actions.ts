@@ -4,6 +4,7 @@ import { extensionPoint } from "@/lib/plugin-kit/extension-point";
 import type { FieldSpec, FlowPermissions } from "./types";
 import { text } from "./expr";
 import { demand } from "./needs";
+import type { PermissionKey } from "./permissions";
 import { rawRowObject, rowObject } from "./rows";
 // The kernel's mail and message actions (mail.thread, row.op, mail.archive …), contributed as Zeff's own.
 import "./mail-actions";
@@ -20,6 +21,9 @@ import "./file-actions";
 import "./session-actions";
 import "./hint-actions";
 import "./assistant-actions";
+import "./machine-actions";
+import "./proposal-actions";
+import "./kit-actions";
 
 /**
  * The actions a flow's node can call — Zeff's own here (web, extraction, AI, lookups, databases, todos, plugin methods), more
@@ -33,7 +37,8 @@ import "./assistant-actions";
  * `api` — a command, granted by its name (permissions.commands) or with every command (api) — or a need with a name of its own, which
  * the action asks itself with its input (a web address, a database, a store, a sign-in, a driver, a source, a part of the structure …).
  */
-export type Need = "web" | "write" | "ai" | "send" | "api" | "create" | "money" | "todos" | "hints" | "assistant" | "sync" | "store" | "oauth" | "driver" | "meta" | "pref" | "sql" | "fs";
+/** What an action can need: a permission of the registry (permissions.ts) — the flags and api asked before it runs, the rest asked by the action. */
+export type Need = Exclude<PermissionKey, "commands" | "sqlWrite" | "sqlMaxRows" | "secret" | "runTimeoutMs" | "maxSteps">;
 
 /** meta.read / meta.run: the operation's permission is one of the flow's (Zeff's structure); a dry run changes nothing. */
 async function runMeta(i: Record<string, unknown>, ctx: ActionCtx, change: boolean): Promise<unknown> {
