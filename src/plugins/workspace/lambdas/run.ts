@@ -41,15 +41,21 @@ async function driverJob(): Promise<{ cdp: string; chromeHelper: string; command
 
 const RUNNER = () => path.join(/*turbopackIgnore: true*/ process.cwd(), "src", "plugins", "workspace", "lambdas", "runner.mjs");
 const MAX_BODY = 5_000_000;
-const PARALLEL = 4;
-let running = 0;
-const queue: (() => void)[] = [];
-const slot = async () => {
-  if (running >= PARALLEL) await new Promise<void>((res) => queue.push(res));
-  running++;
+/**
+ * How many run at once — per lane, so what you look at never waits behind the background: "view" (what a screen reads: its <data lambda>),
+ * "driver" (a connector's session in Chrome — a mail sync takes minutes) and "background" (the rest: flows on a schedule, AI steps).
+ * One lane: a view waited for minutes while four long syncs held every place.
+ */
+type Lane = "view" | "driver" | "background";
+const PARALLEL: Record<Lane, number> = { view: 4, driver: 3, background: 4 };
+const lanes: Record<Lane, { running: number; queue: (() => void)[] }> = { view: { running: 0, queue: [] }, driver: { running: 0, queue: [] }, background: { running: 0, queue: [] } };
+const slot = async (lane: Lane) => {
+  const l = lanes[lane];
+  if (l.running >= PARALLEL[lane]) await new Promise<void>((res) => l.queue.push(res));
+  l.running++;
   return () => {
-    running--;
-    queue.shift()?.();
+    l.running--;
+    l.queue.shift()?.();
   };
 };
 
@@ -261,7 +267,7 @@ export async function runLambda(l: Lambda, event: unknown, opts: { resolve?: (ho
   return noted({ kind: "lambda", name: l.manifest.name, via: opts.via ?? "", ref: opts.page }, () => runLambdaNow(l, event, opts), (r) => !r.ok);
 }
 
-async function runLambdaNow(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean }): Promise<LambdaRun> {
+async function runLambdaNow(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean; via?: string }): Promise<LambdaRun> {
   const t0 = Date.now();
   // What the AI wrote is inert until you switch it on (the Studio tries it out as it is in the editor: that never comes here held).
   if (l.held) return { ok: false, error: `The function “${l.manifest.name}” was written by the AI and is switched off — look at it in the Studio (Functions) and switch it on there.`, logs: [], ms: 0 };
@@ -273,7 +279,7 @@ async function runLambdaNow(l: Lambda, event: unknown, opts: { resolve?: (host: 
   const secrets = secretsFor(l.manifest, l.plugin);
   const { dir, install } = await materialize(l);
   if (!install.ok) return { ok: false, error: `Its dependencies couldn't be installed: ${install.log}`, logs: [], ms: Date.now() - t0 };
-  const release = await slot();
+  const release = await slot(driver ? "driver" : opts.via === "view" ? "view" : "background");
   try {
     // (a driver: the account's automation Chrome and where uv is — worked out here, the Promise below isn't async)
     const driverExtra = driver ? await driverJob() : {};
