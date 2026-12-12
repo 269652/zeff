@@ -5,6 +5,7 @@ import { PLUGINS } from "./catalog";
 import { catalogText } from "./catalog-text";
 import { installedPlugins } from "./state";
 import { enabledPlugins } from "@/lib/ext/registry";
+import { packagePage } from "./workspace/package-refs";
 import type { PluginId } from "./catalog";
 
 /** The applications' default order: the four tabs — Today and Todos (the Todos plugin), Workspace, Code —, then the menu's apps (Report, Chat, Mail …). */
@@ -26,8 +27,15 @@ export function allApps(on: Set<PluginId> = installedPlugins(), prefs = getMenuP
   const tr = (s: string) => catalogText(t, s);
   const rank = (id: string) => (TAB_ORDER.includes(id) ? TAB_ORDER.indexOf(id) : TAB_ORDER.length);
   const plugins = PLUGINS.filter((p) => on.has(p.id)).sort((a, b) => rank(a.id) - rank(b.id));
-  // External plugins (src/lib/ext) bring apps the same way: a panel of theirs opened as a page.
-  const external = enabledPlugins().flatMap((p) => p.manifest.contributes.apps.map((a) => ({ href: `/ext/view/${p.id}/${a.panel}`, label: a.label, short: a.short, hint: a.hint || p.manifest.name, pluginName: p.manifest.name })));
+  // External plugins (src/lib/ext) bring apps the same way: a panel of theirs opened as a page — or a page their package made, in the
+  // Workspace (an app made of the kit; there once the package is installed). Their words in the account's language (their own locales).
+  const external = enabledPlugins().flatMap((p) =>
+    p.manifest.contributes.apps.flatMap((a) => {
+      const page = a.page ? packagePage(a.page) : null;
+      const href = a.panel ? `/ext/view/${p.id}/${a.panel}` : page ? `/workspace/${page}` : null;
+      return href ? [{ href, label: tr(a.label), short: tr(a.short), hint: (a.hint && tr(a.hint)) || p.manifest.name, pluginName: p.manifest.name }] : [];
+    }),
+  );
   const seen = new Set<string>();
   const apps: AppView[] = [];
   for (const [list, defaultPlace] of [

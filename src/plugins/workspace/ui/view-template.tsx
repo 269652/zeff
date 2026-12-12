@@ -999,6 +999,7 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
             key={`${key}:${a.undo}`}
             undoId={Number(a.undo)}
             title={a.title || undefined}
+            undoLabel={a.label || undefined}
             open={a.open !== "false"}
             onUndone={() => {
               if (a.undone) void fire(a.undone);

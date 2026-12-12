@@ -350,7 +350,7 @@ test("what you need, pitched — and pitched again with what you said; nothing i
 
   // Not from a suggestion: it says so. An answer without a pitch: nothing is overwritten.
   const loose = await runFlow("introspection.pitch", {}, { trigger: { kind: "manual" } });
-  assert.deepEqual([loose.status, loose.error], ["failed", "Start this from a suggestion on the Introspection page."]);
+  assert.deepEqual([loose.status, loose.error], ["failed", "Start this from a suggestion on the Self Improvement page."]);
   process.env.FAKE_CLAUDE_OUTPUT = JSON.stringify({ pitch: "", asks: [], brief: "" });
   const empty = await runFlow("introspection.pitch", {}, { trigger: { kind: "button" }, row: mine.id });
   assert.equal(empty.status, "failed");
@@ -359,7 +359,7 @@ test("what you need, pitched — and pitched again with what you said; nothing i
   assert.equal(w.tree().length, pagesBefore);
 });
 
-test("built by Zeff's assistant on your click only — what it changed is shown, and taken back as one", { skip }, async () => {
+test("tried by Zeff's assistant on your click only — on trial, steered into the same trial, what it changed shown and rolled back as one", { skip }, async () => {
   await world();
   const { runFlow } = await import("@/plugins/workspace/flows/engine");
   const { flowByName } = await import("@/plugins/workspace/flows/store");
@@ -367,7 +367,7 @@ test("built by Zeff's assistant on your click only — what it changed is shown,
 
   // What the plugin asks for is said before it is switched on — the assistant among it; granted, the build flow has it.
   const { packagePermissions } = await import("@/plugins/workspace/package-life");
-  assert.ok(packagePermissions(pkgFile()).flows.some((x) => /^Build a suggestion: assistant; ai; write: @introspection-ext\.i2$/.test(x)), packagePermissions(pkgFile()).flows.join(" | "));
+  assert.ok(packagePermissions(pkgFile()).flows.some((x) => /^Try a suggestion: assistant; ai; write: @introspection-ext\.i2$/.test(x)), packagePermissions(pkgFile()).flows.join(" | "));
   assert.equal(flowByName("introspection.build")!.permissions.assistant, true);
   assert.equal(flowByName("introspection.pitch")!.permissions.assistant, undefined, "pitching can't build");
 
@@ -383,7 +383,16 @@ test("built by Zeff's assistant on your click only — what it changed is shown,
     cli,
     `import fs from "node:fs";\nimport path from "node:path";\nconst dir = ${JSON.stringify(dir)};\nlet prompt = "";\nprocess.stdin.on("data", (d) => (prompt += d));\nprocess.stdin.on("end", () => {\n  const steps = JSON.parse(fs.readFileSync(path.join(dir, "steps.json"), "utf8"));\n  const nFile = path.join(dir, "n.txt");\n  const n = fs.existsSync(nFile) ? Number(fs.readFileSync(nFile, "utf8")) : 0;\n  fs.writeFileSync(nFile, String(n + 1));\n  fs.writeFileSync(path.join(dir, "prompt-" + n + ".txt"), prompt);\n  process.stdout.write(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "", structured_output: steps[Math.min(n, steps.length - 1)], total_cost_usd: 0.001 }));\n});\n`,
   );
-  fs.writeFileSync(path.join(dir, "steps.json"), JSON.stringify([{ calls: [{ tool: "workspace_create_page", args: { title: "Lending", markdown: "Who has which book." } }], reply: "" }, { calls: [], reply: "I built the page “Lending”." }]));
+  fs.writeFileSync(
+    path.join(dir, "steps.json"),
+    JSON.stringify([
+      { calls: [{ tool: "workspace_create_page", args: { title: "Lending", markdown: "Who has which book." } }], reply: "" },
+      { calls: [], reply: "I built the page “Lending”." },
+      // (steered: the second run)
+      { calls: [{ tool: "workspace_create_page", args: { title: "Lending dates", markdown: "When each book went." } }], reply: "" },
+      { calls: [], reply: "I added a page for the dates." },
+    ]),
+  );
   const realCli = process.env.CLAUDE_CLI;
   process.env.CLAUDE_CLI = cli;
   try {
@@ -395,27 +404,49 @@ test("built by Zeff's assistant on your click only — what it changed is shown,
 
     const build = await runFlow("introspection.build", {}, { trigger: { kind: "button" }, row: mine.id });
     assert.equal(build.status, "done", String(build.error));
-    assert.deepEqual(build.output, { message: "Built — what changed is listed below." });
+    assert.deepEqual(build.output, { message: "On trial — try it; what changed is listed below." });
   } finally {
     process.env.CLAUDE_CLI = realCli;
   }
   // (the assistant got the order, word for word — and nothing else of the row)
   assert.match(fs.readFileSync(path.join(dir, "prompt-0.txt"), "utf8"), /Nutzer: Build a page “Lending” that says who has which book\./);
   const built = (await suggestions()).find((s) => s.id === mine.id)!;
-  assert.equal(built.status, "Built");
+  assert.equal(built.status, "On trial");
   assert.equal(built.result, "I built the page “Lending”.");
   assert.ok(built.undo > 0);
   assert.match(built.made, /^\/workspace\/\d+$/);
   const page = Number(built.made.split("/").pop());
   assert.equal(w.getPage(page)!.title, "Lending");
+  // On trial: its entry of the undo history is held — not dropped among the last 40 — until it is kept or rolled back.
+  const undoMod = await import("@/plugins/workspace/undo");
+  assert.equal(undoMod.undoEntries().find((e) => e.id === built.undo)!.held, true);
+
+  // Steered: the assistant hears what should be different and changes what it built — into the same entry.
+  process.env.CLAUDE_CLI = cli;
+  try {
+    const steer = await runFlow("introspection.build", { steer: "Add a page for the dates as well." }, { trigger: { kind: "button" }, row: mine.id });
+    assert.equal(steer.status, "done", String(steer.error));
+    assert.deepEqual(steer.output, { message: "Steered — still on trial; what changed is listed below." });
+  } finally {
+    process.env.CLAUDE_CLI = realCli;
+  }
+  const asked = fs.readFileSync(path.join(dir, "prompt-2.txt"), "utf8");
+  assert.match(asked, /Add a page for the dates as well\./);
+  assert.match(asked, /do not build it anew/);
+  const steered = (await suggestions()).find((s) => s.id === mine.id)!;
+  assert.deepEqual([steered.status, steered.undo, steered.made, steered.result], ["On trial", built.undo, built.made, "I added a page for the dates."]);
+  assert.match(steered.notes, /Steered: Add a page for the dates as well\./);
+  const dates = w.tree().find((x) => x.title === "Lending dates")!;
 
   // The change card's content: the page it made, under the suggestion's name — and Undo takes the build back, not the suggestion.
   const { undoChanges } = await import("@/plugins/workspace/undo-changes");
   const set = (await undoChanges(built.undo))!;
-  assert.equal(set.label, "Introspection: A lending page for my books");
-  assert.deepEqual(set.changes.map((c) => [c.kind, c.how, c.title]), [["page", "made", "Lending"]]);
-  await (await import("@/plugins/workspace/undo")).undo(built.undo);
+  assert.equal(set.label, "Self Improvement: A lending page for my books");
+  assert.deepEqual(set.changes.map((c) => [c.kind, c.how, c.title]).sort(), [["page", "made", "Lending"], ["page", "made", "Lending dates"]], "the build and what was steered into it");
+  await undoMod.undo(built.undo);
   assert.ok(w.getPage(page)!.archivedAt);
+  assert.ok(w.getPage(dates.id)!.archivedAt, "rolled back as one");
+  assert.equal(undoMod.undoEntries().find((e) => e.id === built.undo)!.held, false, "rolled back: no longer held");
   assert.equal((await suggestions()).find((s) => s.id === mine.id)!.pitch.length > 0, true, "the pitch stays");
 
   // Nothing pitched: nothing to build.
@@ -425,7 +456,37 @@ test("built by Zeff's assistant on your click only — what it changed is shown,
   assert.deepEqual([none.status, none.error], ["failed", "There is no pitch yet — pitch it first."]);
 });
 
-test("the workbench: a pitched suggestion shows its pitch, the order and “Build it”; a built one what changed", { skip }, async () => {
+test("kept: the trial ends — the suggestion is done, its entry of the history no longer held, the change as it is", { skip }, async () => {
+  await world();
+  const { runFlow } = await import("@/plugins/workspace/flows/engine");
+  const { findDatabase } = await import("@/plugins/workspace/api");
+  const w = await import("@/plugins/workspace/store");
+  const undoMod = await import("@/plugins/workspace/undo");
+  const scratch = w.createPage({ title: "Scratch" });
+  const { undoId } = await undoMod.undoable("A trial", () => w.updatePage(scratch, { title: "Scratch on trial" }), "ai", { hold: true });
+  assert.ok(undoId);
+  const row = w.addRow(findDatabase("@introspection-ext.i2")!, { title: "Kept one" });
+  // (s9: “On trial”)
+  w.setCell(row, "pstatus", "s9");
+  w.setCell(row, "pundo", undoId);
+  const kept = await runFlow("introspection.keep", {}, { trigger: { kind: "button" }, row });
+  assert.equal(kept.status, "done", String(kept.error));
+  assert.deepEqual(kept.output, { message: "Kept — it stays as it is." });
+  assert.equal(undoMod.undoEntries().find((e) => e.id === undoId)!.held, false);
+  assert.equal((await suggestions()).find((s) => s.id === row)!.status, "Done");
+  assert.equal(w.getPage(scratch)!.title, "Scratch on trial");
+});
+
+test("in the menu: Self Improvement opens its page", { skip }, async () => {
+  await world();
+  const { allApps } = await import("@/plugins/tabs");
+  const { packagePage } = await import("@/plugins/workspace/package-refs");
+  const app = allApps().find((a) => a.label === "Self Improvement")!;
+  assert.ok(app, allApps().map((a) => a.label).join(", "));
+  assert.deepEqual([app.href, app.place, app.short], [`/workspace/${packagePage("@introspection-ext.i1")}`, "menu", "Improve"]);
+});
+
+test("the workbench: a pitched suggestion shows its pitch, the order and “Try it”; one on trial what changed, Keep, Steer and Roll back", { skip }, async () => {
   await world();
   const { renderView, parseView } = await import("@/plugins/workspace/view-template");
   const { vnodeToString } = await import("@/plugins/workspace/card-template");
@@ -436,11 +497,11 @@ test("the workbench: a pitched suggestion shows its pitch, the order and “Buil
   assert.deepEqual(parseView(template).warnings, [], "nothing in the view is ignored");
   const all = await suggestions();
   const pitchedRow = all.find((s) => s.title === WISH)!;
-  const builtRow = all.find((s) => s.status === "Built")!;
+  const builtRow = all.find((s) => s.status === "On trial")!;
   const o = await overview();
   const draw = (selected: number) => {
     const db = w.rowsOf(dbId)!;
-    const r = renderView(template, { rows: db.rows, props: db.schema.properties, titleName: db.schema.titleName, state: { selected: String(selected), note: "" }, app: {}, db: { id: dbId, title: "Introspection" }, now: new Date(), data: { o, w: { suggestions: [], repairs: [], later: 0 } } } as never);
+    const r = renderView(template, { rows: db.rows, props: db.schema.properties, titleName: db.schema.titleName, state: { selected: String(selected), note: "", steer: "" }, app: {}, db: { id: dbId, title: "Introspection" }, now: new Date(), data: { o, w: { suggestions: [], repairs: [], later: 0 } } } as never);
     assert.deepEqual(r.errors, []);
     const flat: { t: string; a: Record<string, string> }[] = [];
     const walk = (ns: unknown[]) => ns.forEach((n) => typeof n !== "string" && (flat.push(n as never), walk((n as { c: unknown[] }).c)));
@@ -452,7 +513,8 @@ test("the workbench: a pitched suggestion shows its pitch, the order and “Buil
   const buttons = p.flat.filter((n) => n.t === "button");
   const build = buttons.find((b) => b.a.run === "introspection.build")!;
   assert.equal(build.a.row, String(pitchedRow.id));
-  assert.match(build.a.confirm, /Hand this to Zeff's assistant to build\?/);
+  assert.match(build.a.confirm, /Hand this to Zeff's assistant to try it out\?/);
+  assert.equal(build.a.label, "Try it");
   const refine = buttons.find((b) => b.a.run === "introspection.pitch" && b.a.row === String(pitchedRow.id))!;
   assert.equal(refine.a.label, "Refine the pitch");
   assert.equal(refine.a.with, '{"note": ""}');
@@ -461,10 +523,12 @@ test("the workbench: a pitched suggestion shows its pitch, the order and “Buil
   assert.ok(!buttons.some((b) => b.a.action === "assistant"));
 
   const b = draw(builtRow.id);
-  assert.ok(b.text.includes("I built the page “Lending”."));
+  for (const word of ["On trial", "I added a page for the dates.", "Steer it — what should be different?", "Keep, steer or roll back …"]) assert.ok(b.text.includes(word), `on trial it shows “${word}”`);
   const card = b.flat.find((n) => n.t === "changes")!;
-  assert.deepEqual([card.a.undo, card.a.undone], [String(builtRow.undo), "unbuilt"]);
+  assert.deepEqual([card.a.undo, card.a.undone, card.a.label], [String(builtRow.undo), "unbuilt", "Roll back"]);
   // (the status is kept by its option: s5 is “Pitched”)
   assert.ok(b.flat.some((n) => n.t === "on" && n.a.event === "unbuilt" && n.a.action === "set" && n.a.prop === "pstatus" && n.a.value === "s5" && n.a.row === String(builtRow.id)), "taken back: the suggestion is pitched again");
-  assert.ok(!b.flat.some((n) => n.t === "button" && n.a.run === "introspection.build"), "a built one isn't built twice");
+  const again = b.flat.filter((n) => n.t === "button" && n.a.run === "introspection.build");
+  assert.deepEqual(again.map((n) => [n.a.label, n.a.with]), [["Steer", '{"steer": ""}']], "on trial it is steered, not built twice");
+  assert.ok(b.flat.some((n) => n.t === "button" && n.a.run === "introspection.keep" && n.a.row === String(builtRow.id)), "and kept");
 });

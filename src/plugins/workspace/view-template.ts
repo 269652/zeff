@@ -185,8 +185,9 @@ export const VIEW_TAGS: Record<string, TagDef> = {
   girocode: T({ name: "text", iban: "text", bic: "text", amount: "text", purpose: "text" }, true),
   // The change card: what an action that can be undone changed (an answer of the assistant, a build) — each page, view, flow and function
   // with what it was and what it is, the code still switched off with its switch, and Undo. undo: the action's number (the assistant
-  // action's data.<into>.undo, the flow action assistant.run's `undo`); undone: an event sent once it was taken back.
-  changes: T({ undo: "text", title: "text", open: { oneOf: ["true", "false"] }, undone: "text" }, true),
+  // action's data.<into>.undo, the flow action assistant.run's `undo`); undone: an event sent once it was taken back; label: what the button
+  // that takes it back says (Undo all of it; a change on trial: Roll back).
+  changes: T({ undo: "text", title: "text", open: { oneOf: ["true", "false"] }, undone: "text", label: "text" }, true),
   panes: T({ /** lg: side by side only from 1024 px wide (below, one under the other). */ wide: { oneOf: ["md", "lg"] }, /** true: no frames — the columns stand on the page as they are (a full-window app: a sidebar and its content). */ plain: { oneOf: ["true", "false"] } }),
   pane: T({ title: "text", aside: "text", width: "int", flush: { oneOf: ["true", "false"] }, /** true: a « at its top folds it away (a » brings it back), kept in this browser — a sidebar. */ fold: { oneOf: ["true", "false"] } }),
   cover: T({ src: "url", h: "int", title: "text", subtitle: "text" }, true),

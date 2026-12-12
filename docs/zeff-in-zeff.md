@@ -78,7 +78,7 @@ Every part an app is built of keeps its earlier states and can be brought back b
 
 ## Problems: one 🩹 for anything that went wrong
 
-What goes wrong is kept by itself on the **Problems** page (Settings → Problems, `/problems`), once per part and error, counted, with what
+What goes wrong is kept by itself on the **Problems** page (in the menu, with the number that need someone; `/problems`), once per part and error, counted, with what
 the AI needs to repair it: a failed flow run (the step, its log), a function (lambda) that threw (its stack and log), a sync step, a page
 or server call that crashed (its stack, the id the error page shows), a view template that doesn't render. A run that goes well since ends
 it; one that comes back after a repair is marked so. **🩹 Fix with AI** — on the Problems page, on the error page, under a broken view — hands
@@ -111,8 +111,10 @@ an update of Zeff held back is adapted with one click. Tested in `tests/mods.tes
 
 ## Built on the fly: pitched, refined, built — and yours to take back
 
-An app that suits your case can be made while you watch. The kernel brings four generic pieces for it; the Introspection plugin
-(`zeff-plugins/plugins/introspection-ext`) is composed from them and from the kit, with nothing of its own in the kernel.
+An app that suits your case can be made while you watch, and tried before you keep it. The kernel brings five generic pieces for it;
+the Self Improvement plugin (`zeff-plugins/plugins/introspection-ext`, called Introspection before 0.4) is composed from them and
+from the kit, with nothing of its own in the kernel. Its page is in the menu: a plugin's `apps` entry may open a page its package
+brings (`"page": "@introspection-ext.i1"`).
 
 - **A flow may hand a request to the assistant — when you allowed it.** The flow action `assistant.run` gives a request (at most 4000
   characters) to the Workspace assistant, who works it through with all its tools and answers
@@ -125,7 +127,13 @@ An app that suits your case can be made while you watch. The kernel brings four 
   ([undo-changes.ts](../src/plugins/workspace/undo-changes.ts)): every page, database, view, flow, function, block it made or
   changed, what it was and what it is line by line, what a new flow asks to be allowed, and the code that is still switched off with
   its switch — and one button takes all of it back. It stands under every answer of the assistant, and a view draws it with
-  `<changes undo="…"/>` (the number is `undo` of `assistant.run`, or `data.<into>.undo` of a `<button action="assistant" into=…>`).
+  `<changes undo="…"/>` (the number is `undo` of `assistant.run`, or `data.<into>.undo` of a `<button action="assistant" into=…>`);
+  `label="Roll back"` names its button.
+- **A change on trial.** `assistant.run` with `hold: true` keeps its entry of the undo history past the history's last 40 entries
+  and 30 days, until it is undone or kept (the action `assistant.keep` lets it go). `into: <undo>` adds a later run's changes to that
+  entry, which is how a trial is steered: one Undo takes the first build and every change steered into it back
+  ([undo.ts](../src/plugins/workspace/undo.ts): `hold`, `into`, `releaseUndo`). An entry already undone takes nothing more; a later
+  run then gets an entry of its own.
 - **A function the AI writes is switched off.** The assistant reads and writes lambdas now (`workspace_lambdas`,
   `workspace_lambda_docs`, `workspace_lambda_source`, `workspace_save_lambda`, `workspace_restore_lambda`). What it saves must parse
   and export `handler`; it is kept with a version of what was there before and belongs to the answer's Undo — and it is **held**:
@@ -141,16 +149,20 @@ An app that suits your case can be made while you watch. The kernel brings four 
   saved again it is the same plugin one version up with the version before kept in `.versions/`; a new one is switched off until you
   switch it on under Menu → Plugins.
 
-How Introspection uses them — its page, *Something you need?* or *Pitch it* on a suggestion:
+How Self Improvement uses them — its page (Menu → Self Improvement), *Something you need?* or *Pitch it* on a suggestion:
 
 1. **Pitch.** The flow `introspection.pitch` asks the AI what Zeff would build: what you see, what it keeps, what runs by itself,
    what it would ask to be allowed, what it leaves alone — plus the questions still open, and the order for the assistant. It is given
    the suggestion (or your wish, in your words) and the names and counts of what you use, never what is in your pages.
 2. **Refine.** What you answer is kept with the suggestion and goes back with the pitch so far; it pitches again. As often as you like.
    Nothing is built.
-3. **Build.** *Build it* shows the order word for word, asks, and hands it to the assistant through `introspection.build`
-   (`assistant.run`). The suggestion then shows what the assistant said, a link to what it made, and the change card — *Undo all of
-   it* takes the build back and the suggestion is pitched again, ready to be said differently.
+3. **Try.** *Try it* shows the order word for word, asks, and hands it to the assistant through `introspection.build`
+   (`assistant.run` with `hold`). The suggestion is then **on trial**: it shows what the assistant said, *Try it out* (what it made),
+   and the change card. The page lists what is on trial at its top.
+4. **Steer.** What should be different goes back to the assistant through the same flow (`steer`), with the order and what it said
+   before; it changes what it built instead of building anew, and its changes join the trial's entry (`into`). As often as you like.
+5. **Keep or roll back.** *Keep it* (`introspection.keep`: `assistant.keep`) ends the trial and the change stays. *Roll back* on the
+   change card takes the whole trial back, and the suggestion is pitched again, ready to be said differently.
 
 Tested in `tests/build-on-the-fly.test.ts` (the kernel's pieces) and `tests/introspection-ext.test.ts` (the plugin, with a stand-in AI).
 

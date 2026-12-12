@@ -52,6 +52,40 @@ test("undo: an action that changed, made and removed pages is undone as a whole;
   assert.ok(outer.undoId);
 });
 
+test("undo: a change on trial is held past the last 40 until undone or let go; what steers it joins its entry and goes back with it", async () => {
+  (await import("@/plugins/state")).setInstalled("workspace", true);
+  const store = await import("@/plugins/workspace/store");
+  const { undoable, undo, undoEntries, releaseUndo } = await import("@/plugins/workspace/undo");
+  const page = store.createPage({ title: "Before" });
+  const entry = (id: number | null) => undoEntries(500).find((e) => e.id === id);
+
+  const trial = await undoable("Trial", () => store.updatePage(page, { title: "Tried" }), "ai", { hold: true });
+  assert.equal(entry(trial.undoId)!.held, true);
+  // Steered: its changes join the trial's entry — the same number, both pages in it.
+  let made = 0;
+  const steer = await undoable("Steer", () => (made = store.createPage({ title: "Steered in" })), "ai", { into: trial.undoId!, hold: true });
+  assert.equal(steer.undoId, trial.undoId);
+  assert.equal(entry(trial.undoId)!.pages, 2);
+  // Many actions later the held one is still there; one that wasn't held is gone.
+  const plain = await undoable("Plain", () => store.updatePage(page, { icon: "📄" }));
+  for (let i = 0; i < 45; i++) await undoable(`Filler ${i}`, () => store.createPage({ title: `F${i}` }));
+  assert.ok(entry(trial.undoId), "held");
+  assert.equal(entry(plain.undoId), undefined, "not held: one of the last 40 no more");
+  // Rolled back as one: the title as before, what steering made in the trash; no longer held.
+  await undo(trial.undoId!);
+  assert.equal(store.getPage(page)!.title, "Before");
+  assert.notEqual(store.getPage(made)!.archivedAt, null);
+  assert.equal(entry(trial.undoId)!.held, false);
+  // An undone entry takes nothing more: what comes 'into' it is an entry of its own.
+  const late = await undoable("Late", () => store.updatePage(page, { title: "Later" }), "ai", { into: trial.undoId! });
+  assert.notEqual(late.undoId, trial.undoId);
+  // Kept: let go — once.
+  const kept = await undoable("Kept", () => store.updatePage(page, { title: "Kept" }), "ai", { hold: true });
+  assert.equal(releaseUndo(kept.undoId!), true);
+  assert.equal(releaseUndo(kept.undoId!), false);
+  assert.equal(entry(kept.undoId)!.held, false);
+});
+
 test("undo: bulk actions and the AI's tool calls come with an entry; a routine run is one entry; the history lists them", async () => {
   (await import("@/plugins/state")).setInstalled("workspace", true);
   const store = await import("@/plugins/workspace/store");

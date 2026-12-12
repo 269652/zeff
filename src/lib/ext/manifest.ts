@@ -85,7 +85,12 @@ const panel = z.object({
 });
 
 const app = z.object({
-  panel: shortId.describe("The id of one of the plugin's panels (workPanels) this entry opens."),
+  panel: shortId.optional().describe("The id of one of the plugin's panels (workPanels) this entry opens. Or page."),
+  page: z
+    .string()
+    .regex(/^@[a-z0-9][a-z0-9.-]*\.i\d+$/, 'a page of one of its packages: "@<package id>.i<n>"')
+    .optional()
+    .describe('A page one of its packages (workspacePackages) brings, as "@<package id>.i<n>": opened as it is in the Workspace — an app made of the kit. Or panel.'),
   label: z.string().min(1).max(30).describe("Its name in the menu."),
   short: z.string().min(1).max(12).describe("Its name in the header, when you put it there."),
   hint: z.string().max(80).default("").describe("A line under the name in the menu."),
@@ -523,7 +528,9 @@ export const manifestSchema = z
       });
     }
     m.contributes.apps.forEach((a, i) => {
-      if (!m.contributes.workPanels.some((p) => p.id === a.panel)) ctx.addIssue({ code: "custom", path: ["contributes", "apps", i, "panel"], message: `no panel "${a.panel}" in workPanels` });
+      if (!a.panel === !a.page) ctx.addIssue({ code: "custom", path: ["contributes", "apps", i], message: "an app opens a panel or a page — one of the two" });
+      else if (a.panel && !m.contributes.workPanels.some((p) => p.id === a.panel)) ctx.addIssue({ code: "custom", path: ["contributes", "apps", i, "panel"], message: `no panel "${a.panel}" in workPanels` });
+      else if (a.page && !m.contributes.workspacePackages.length) ctx.addIssue({ code: "custom", path: ["contributes", "apps", i, "page"], message: "a page of its packages, but it has no workspacePackages" });
     });
   });
 

@@ -48,6 +48,12 @@ test("a manifest is checked: ids, permissions the contributions need, paths insi
   assert.match(bad({ contributes: { workCommands: [{ id: "a", label: "A", template: "x" }, { id: "a", label: "B", template: "y" }] } }), /twice/);
   assert.match(bad({ permissions: ["root"] }), /permissions/);
   assert.match(bad({ permissions: ["exec"], contributes: { hooks: { "mail.arrived": { command: ["x"] } } } }), /hooks/);
+  // An app in the menu opens a panel or a page its packages bring — one of the two.
+  assert.match(bad({ contributes: { apps: [{ label: "A", short: "A" }] } }), /a panel or a page/);
+  assert.match(bad({ contributes: { workPanels: [{ id: "a", title: "A", entry: "a.html" }], apps: [{ panel: "a", page: "@p-x.i1", label: "A", short: "A" }] } }), /a panel or a page/);
+  assert.match(bad({ contributes: { apps: [{ page: "@p-x.i1", label: "A", short: "A" }] } }), /workspacePackages/);
+  assert.match(bad({ contributes: { workspacePackages: ["p.package.json"], apps: [{ page: "i1", label: "A", short: "A" }] } }), /@<package id>\.i<n>/);
+  assert.ok(parseManifest(JSON.stringify({ ...base, id: "p-x", contributes: { workspacePackages: ["p.package.json"], apps: [{ page: "@p-x.i1", label: "A", short: "A" }] } })).ok, "a page app");
   // Defaults, and rules given as one path.
   const full = parseManifest(JSON.stringify({ ...base, id: "full", permissions: ["prompt"], contributes: { workerRules: "r.md" } }));
   assert.ok(full.ok && full.manifest.contributes.workerRules[0] === "r.md" && full.manifest.version === "0.0.0");

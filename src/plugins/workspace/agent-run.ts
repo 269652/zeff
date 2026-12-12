@@ -32,7 +32,11 @@ export function answerLanguage(): string {
   }
 }
 
-export async function runAssistantRequest(request: string, opts: { page?: number; label?: string; ask?: Parameters<typeof workspaceChat>[2] } = {}): Promise<AssistantRun> {
+/**
+ * `into`: an earlier run's undo number — what this one changes joins it (one Undo takes both back: a change on trial, steered); `hold`: the
+ * entry is kept until it is undone or let go (undo.ts releaseUndo), beyond the history's last 40 entries and 30 days.
+ */
+export async function runAssistantRequest(request: string, opts: { page?: number; label?: string; ask?: Parameters<typeof workspaceChat>[2]; into?: number; hold?: boolean } = {}): Promise<AssistantRun> {
   const text = String(request ?? "").trim();
   if (!text) throw new Error("request: what the assistant should do.");
   if (text.length > MAX_REQUEST) throw new Error(`The request is too long (${text.length} characters) — the assistant reads at most ${MAX_REQUEST}.`);
@@ -40,7 +44,7 @@ export async function runAssistantRequest(request: string, opts: { page?: number
   if (inAgentScope()) throw new Error("The assistant can't hand a request to itself — this runs when you start it, not when the assistant does.");
   const label = (opts.label?.trim() || `Assistant: ${text.replace(/\s+/g, " ")}`).slice(0, 120);
   // (a flow's order is no chat message of yours — often written in English: the answer comes in Zeff's language)
-  const { value, undoId } = await undoable(label, () => workspaceChat([{ role: "user", text }], opts.page, opts.ask, undefined, answerLanguage()), "ai");
+  const { value, undoId } = await undoable(label, () => workspaceChat([{ role: "user", text }], opts.page, opts.ask, undefined, answerLanguage()), "ai", { ...(opts.into ? { into: opts.into } : {}), ...(opts.hold ? { hold: true } : {}) });
   let made: AssistantRun["made"] = [];
   if (undoId) {
     const set = await (await import("./undo-changes")).undoChanges(undoId);

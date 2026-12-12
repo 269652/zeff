@@ -60,9 +60,7 @@ Zeff has a **construction kit**: pages, databases, views, flows, functions and w
 are put together from it and packaged as plugins. You switch on what you use, get more from the
 [marketplace](https://github.com/269652/zeff-plugins), or build what is missing, by hand or by asking the AI.
 
-Because Zeff's AI builds with the same blocks, **Zeff can improve and build on itself**: with the Introspection plugin it notices what you repeat by
-hand or what keeps failing, pitches something better, and builds it once you say yes. One click undoes it.
-[How far that goes today](docs/zeff-in-zeff.md).
+Because Zeff's AI builds with the same blocks, **Zeff can repair and improve itself**, as the next section shows.
 
 **➡️ [See every plugin with its features and screenshots](EXTENSIONS.md)**
 
@@ -72,6 +70,25 @@ hand or what keeps failing, pitches something better, and builds it once you say
     <td width="50%"><img src="docs/screenshots/inbox.png" alt="The inbox: Gmail and WhatsApp in one list, a tab per channel"><br><b>Every inbox, one place</b>: mail and chats in one list.</td>
   </tr>
 </table>
+
+## Zeff repairs and improves itself
+
+Two pages in the menu, for everyone who uses Zeff, not only for developers:
+
+- 🩹 **Problems.** Whatever went wrong is kept there once, with what is needed to repair it: a flow or function that failed, a
+  sync that broke, a page that crashed, a view that doesn't render. **Fix with AI** hands it to Zeff's assistant, which repairs what is
+  made of the kit (views, flows, functions) as one change you can undo. A change to a prompt or to how the agents board works waits
+  as a proposal for a person to apply; what only Zeff's own code can fix is written up for the developer. The number beside
+  *Problems* in the menu says how many need someone.
+- 🌱 **Self Improvement.** Ideas for what could be better: the AI pitches them from how you use Zeff (what you never open, what
+  fails, what is slow, what you click again and again), and you add your own in your words. Refine a pitch together, then
+  **Try it**: Zeff's assistant builds it **on trial**, right in your Zeff. Use it, **Steer** it with what should be different, then
+  **Keep it**, or **Roll back**, which takes the build and every change steered into it back in one click. It comes with the Self
+  Improvement plugin.
+
+Nothing is changed without your click. A repair hands the AI the error and its log; Self Improvement tells it only names and counts
+of what you use, never what your pages say.
+[How far that goes today](docs/zeff-in-zeff.md).
 
 ## Get it
 

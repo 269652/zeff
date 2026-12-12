@@ -140,20 +140,28 @@ Views of your own, shown in a sandboxed frame (see [panels](panels.md)).
 
 ### `apps`
 
-Entries in Zeff's menu (*Apps*) that open one of the plugin's panels as a page of its own — not tied to Work.
-Each names a panel declared in `workPanels` (any `placement`); you can move the entry into the header with
-*Menu → Customize*, like a built-in app's.
+Entries in Zeff's menu (*Apps*) that open a page of their own, not tied to Work: one of the plugin's panels, or a page its
+package brings (an app made of the kit). You can move the entry into the header with *Menu → Customize*, like a built-in
+app's. Its words are translated by the plugin's own `locales`.
 
 | Field | Meaning |
 | --- | --- |
-| `panel` | the `id` of a panel in `workPanels` |
+| `panel` | the `id` of a panel in `workPanels` (any `placement`), or: |
+| `page` | a page one of its `workspacePackages` brings, as `"@<package id>.i<n>"`: opened in the Workspace. The entry shows once the package is installed. |
 | `label` | its name in the menu (up to 30 characters) |
 | `short` | its name in the header (up to 12) |
 | `hint` | a line under the name (optional, up to 80) |
 
+Each entry has a `panel` or a `page`, never both.
+
 ```json
 "workPanels": [{ "id": "board", "title": "Team board", "entry": "board.html" }],
 "apps": [{ "panel": "board", "label": "Team board", "short": "Team", "hint": "Who works on what" }]
+```
+
+```json
+"workspacePackages": ["introspection.package.json"],
+"apps": [{ "page": "@introspection-ext.i1", "label": "Self Improvement", "short": "Improve", "hint": "Ideas from the AI and yours" }]
 ```
 
 ### `workerMcpServers`
