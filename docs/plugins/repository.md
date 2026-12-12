@@ -29,7 +29,9 @@ date). The last listing of each source is kept in `<plugins>/.catalog/`, so Brow
 4. It is merged with what was changed here (below) and written into the plugins folder as `<id>/`; where it came from is kept
    (`<plugins>/.origin/<id>.json`: repository, folder, commit, files).
 5. It is registered at once (the plugins folder is read on every look) and comes in **switched off**. *Switch on* names what it asks for
-   first, grants it, and installs its app (its workspace package) when it brings one; a built-in's port switches the port's way.
+   first, grants it, and installs its app (its workspace package) when it brings one and it isn't there; the switch under Plugins →
+   Installed does the same, and an update installs it for a plugin that is on without its app ever set up in the account (an app removed
+   there stays removed until the plugin is switched on again: `src/lib/ext/plugin-app.ts`). A built-in's port switches the port's way.
 6. It is written into **packages.json**, so the update notes follow it. A built-in switched to its port is recorded too — also a port put
    into the plugins folder by hand, when its files are exactly what a source's catalog describes.
 
@@ -66,7 +68,9 @@ repository, so the file stays what this Zeff has. What following it did is in `<
 Every half hour (and on "Check now" under Plugins → Sources) Zeff fetches each source and compares: a plugin installed from there
 with a newer version — or the same version with other commits — becomes an **update note**. The note shows on every page (bottom
 right, `src/components/ext/PluginUpdates.tsx`): the plugin, `from → to`, the commits since your version that touched its folder, and
-**Update** / **Later** (this version isn't offered again; a newer one is). The notes are kept in `<plugins>/.updates.json`.
+**Update** / **Later** (this version isn't offered again; a newer one is). The notes are kept in `<plugins>/.updates.json`. A note goes
+as soon as its plugin is installed again — from the note, Browse or the Sources —, and the check of every source follows behind the
+answer; fetches of one repository wait for each other.
 
 ## Merging, the way git does
 

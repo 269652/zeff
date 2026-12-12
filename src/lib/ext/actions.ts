@@ -16,9 +16,11 @@ export async function setExtPluginEnabledAction(id: string, on: boolean): Promis
     setEnabled(plugin.id, !!on);
     // The programs it needs and lacks, installed along with it (Poppler with documents-ext).
     if (on) await (await import("@/lib/programs-with-plugin")).installProgramsFor([plugin.id]);
+    // Its app, as when it is switched on from Browse (without it, the menu entry it brings has nothing to open).
+    const app = on ? await (await import("@/lib/ext/plugin-app")).setUpOnSwitch(plugin.id) : "";
     // Work's sidebar, the message box's commands, the panels: the whole app may change.
     revalidatePath("/", "layout");
-    return { ok: true, message: on ? t("{name} on.", { name: plugin.manifest.name }) : t("{name} off.", { name: plugin.manifest.name }) };
+    return { ok: true, message: on ? t("{name} on.", { name: plugin.manifest.name }) + app : t("{name} off.", { name: plugin.manifest.name }) };
   } catch (err) {
     return { ok: false, error: errorMessage(err) };
   }

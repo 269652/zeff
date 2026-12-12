@@ -48,7 +48,7 @@ function told(r: import("./sources").InstallReport): string {
   if (r.conflicts.length === 1) return t("{id} {to}: a conflict with what you changed — settle it to finish the update", { id: r.id, to: r.to });
   if (r.conflicts.length) return t("{id} {to}: {n} conflicts with what you changed — settle them to finish the update", { id: r.id, to: r.to, n: r.conflicts.length });
   const what = r.from ? t("{id}: {from} → {to}", { id: r.id, from: r.from, to: r.to }) : t("{id} {to} installed — switch it on to use it", { id: r.id, to: r.to });
-  const app = r.app ? ` · ${t("its app {from} → {to}", { from: r.app.from, to: r.app.to })}` : "";
+  const app = r.app?.made ? ` · ${t("its app “{name}” is in the Workspace", { name: r.app.made })}` : r.app ? ` · ${t("its app {from} → {to}", { from: r.app.from, to: r.app.to })}` : "";
   const merged = r.merged.length ? ` · ${t("merged with your changes: {files}", { files: r.merged.join(", ") })}` : "";
   const kept = r.kept.length ? ` · ${t("kept as you changed them: {files}", { files: r.kept.join(", ") })}` : "";
   const signed = r.verified?.signed ? ` · ${t("signed ({key})", { key: r.verified.signed })}` : "";
@@ -69,8 +69,11 @@ export async function installFromSourceAction(sourceId: string, pluginId: string
     const sync = await import("./packages-sync");
     // (packages.json says what this Zeff has: the plugin and where it came from)
     if (!r.conflicts.length) sync.rememberInPackages(r.id);
-    await sync.checkForUpdates().catch(() => {});
+    // (its note goes at once — storedUpdates leaves out an update made; the check of every source follows behind the answer)
+    sync.checkForUpdatesSoon();
     done();
+    // (its app may be new in the menu)
+    if (r.app) revalidatePath("/", "layout");
     return { ok: true, message: told(r), conflicts: r.conflicts };
   } catch (e) {
     return { ok: false, error: errorMessage(e) };
@@ -242,19 +245,7 @@ export async function switchOnPluginAction(pluginId: string): Promise<Res<{ mess
       return { ok: true, message: t("It runs as a plugin now; your settings came along.") };
     }
     reg.setEnabled(id, true);
-    let app = "";
-    if (plugin.manifest.contributes.workspacePackages.length) {
-      try {
-        const life = await import("@/plugins/workspace/package-life");
-        const pkg = !life.getInstalled(id) ? await life.offeredPackage(id) : null;
-        if (pkg) {
-          await life.installTracked(pkg, null, { allow: true });
-          app = ` · ${t("its app “{name}” is in the Workspace", { name: pkg.name ?? id })}`;
-        }
-      } catch (e) {
-        app = ` · ${t("its app wasn't installed: {error}", { error: errorMessage(e) })}`;
-      }
-    }
+    const app = await (await import("./plugin-app")).setUpOnSwitch(id);
     revalidatePath("/", "layout");
     return { ok: true, message: t("{name} on.", { name: plugin.manifest.name }) + app };
   } catch (e) {

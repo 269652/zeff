@@ -147,7 +147,7 @@ app's. Its words are translated by the plugin's own `locales`.
 | Field | Meaning |
 | --- | --- |
 | `panel` | the `id` of a panel in `workPanels` (any `placement`), or: |
-| `page` | a page one of its `workspacePackages` brings, as `"@<package id>.i<n>"`: opened in the Workspace. The entry shows once the package is installed. |
+| `page` | a page one of its `workspacePackages` brings, as `"@<package id>.i<n>"`: opened in the Workspace. The entry shows once the package is installed — switching the plugin on installs it. |
 | `label` | its name in the menu (up to 30 characters) |
 | `short` | its name in the header (up to 12) |
 | `hint` | a line under the name (optional, up to 80) |

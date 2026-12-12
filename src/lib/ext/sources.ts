@@ -501,7 +501,8 @@ export type InstallReport = {
   merged: string[];
   /** Conflicts waiting for the person — then nothing was written yet. */
   conflicts: string[];
-  app?: { from: string; to: string; changes: number; kept: number } | null;
+  /** Its app brought up to date — or set up now (`made`: its name; it was on without it here: plugin-app.ts). */
+  app?: { from: string; to: string; changes: number; kept: number; made?: string } | null;
   /** What was checked of the download: its content hash, whether the repository's catalog says the same (null: it names none), the signature's key. */
   verified?: { hash: string; catalog: boolean | null; signed: string | null; files: number; bytes: number };
 };
@@ -625,6 +626,13 @@ async function finish(pluginId: string, dest: string, plans: FilePlan[], to: Pen
     }
   } catch {
     // (no workspace: no app to update)
+  }
+  // On here without its app ever set up (switched on before it was): set up now — its menu entry opens it.
+  try {
+    const made = await (await import("./plugin-app")).setUpPluginApp(pluginId);
+    if (made) return { from: "", to: made.version, changes: 0, kept: 0, made: made.name };
+  } catch (e) {
+    console.warn(`[plugins] the app of ${pluginId} wasn't set up:`, e instanceof Error ? e.message : e);
   }
   return null;
 }

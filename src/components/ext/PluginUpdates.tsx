@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { toast } from "@/components/Toaster";
 import { useT } from "@/components/I18nProvider";
 import { installFromSourceAction, pluginUpdatesAction, putOffUpdateAction, type UpdatesView } from "@/lib/ext/source-actions";
@@ -10,8 +10,8 @@ import { MergeResolver } from "./MergeResolver";
 /**
  * The update notes, on every page: a newer version of a plugin was published in its repository (found by the half-hourly check, or when
  * packages.json changed) — what it brings (the commits since your version), Update on a click (merged with what you changed here), or
- * Later (this version isn't offered again). An update waiting for its conflicts says so and opens the merge. Asked every five minutes and
- * when the tab comes back.
+ * Later (this version isn't offered again). An update waiting for its conflicts says so and opens the merge. Asked every five minutes, when
+ * the tab comes back and on another page; a note goes as soon as its update is made (several at once, each "Working …" on its own).
  */
 const EVERY = 5 * 60_000;
 
@@ -20,7 +20,8 @@ export function PluginUpdates() {
   const router = useRouter();
   const [view, setView] = useState<UpdatesView | null>(null);
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
+  const pathname = usePathname();
+  const [busy, setBusy] = useState<Set<string>>(() => new Set());
   const [merging, setMerging] = useState<string | null>(null);
   const [notes, setNotes] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -52,16 +53,25 @@ export function PluginUpdates() {
     };
   }, [load]);
 
+  // (updated somewhere else — Browse, the Sources: its note is gone on the next page)
+  const moved = useRef(false);
+  useEffect(() => {
+    if (moved.current) void load();
+    moved.current = true;
+  }, [pathname, load]);
+
   const updates = view?.updates ?? [];
   if (!updates.length && !merging) return null;
   const update = async (u: (typeof updates)[number]) => {
     if (u.conflicts.length || !u.sourceId) return setMerging(u.id);
-    setBusy(u.id);
+    setBusy((b) => new Set(b).add(u.id));
     const r = await installFromSourceAction(u.sourceId, u.id);
-    setBusy(null);
+    setBusy((b) => new Set([...b].filter((id) => id !== u.id)));
     if (!r.ok) return void toast(r.error, { tone: "error", ms: 12000 });
     toast(r.message, { tone: "ok", ms: 12000 });
     if (r.conflicts.length) setMerging(u.id);
+    // (made: its note goes now, not after the next look)
+    else setView((v) => v && { ...v, updates: v.updates.filter((x) => x.id !== u.id) });
     await load();
     router.refresh();
   };
@@ -130,8 +140,8 @@ export function PluginUpdates() {
                       </ul>
                     )}
                     <div className="mt-2 flex gap-2">
-                      <button type="button" className="btn btn-primary btn-sm" disabled={busy === u.id} onClick={() => void update(u)}>
-                        {busy === u.id ? t("Working …") : u.conflicts.length ? t("Settle the conflicts") : t("Update")}
+                      <button type="button" className="btn btn-primary btn-sm" disabled={busy.has(u.id)} onClick={() => void update(u)}>
+                        {busy.has(u.id) ? t("Working …") : u.conflicts.length ? t("Settle the conflicts") : t("Update")}
                       </button>
                       {!u.conflicts.length && (
                         <button type="button" className="btn btn-sm" onClick={() => void later(u)}>

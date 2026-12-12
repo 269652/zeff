@@ -41,9 +41,23 @@ export const gitTarget = (url: string): string => {
 /** Where the bare copy of a repository is kept. */
 export const mirrorDir = (root: string, url: string): string => path.join(root, ".sources", `${crypto.createHash("sha1").update(gitTarget(url).toLowerCase()).digest("hex").slice(0, 16)}.git`);
 
+// One fetch of a copy at a time: two at once (the half-hourly check, an Update, the check after it) would fight over git's locks.
+const g = globalThis as { __zeffGitFetching?: Map<string, Promise<unknown>> };
+const fetching = () => (g.__zeffGitFetching ??= new Map());
+
 /** The repository fetched (cloned the first time): its branch's newest commit. No branch: the repository's own default. */
 export async function fetchRepo(root: string, url: string, branch?: string, token?: string): Promise<{ dir: string; branch: string; sha: string }> {
   const dir = mirrorDir(root, url);
+  const mine = (fetching().get(dir) ?? Promise.resolve()).catch(() => {}).then(() => fetchNow(dir, url, branch, token));
+  fetching().set(dir, mine);
+  try {
+    return await mine;
+  } finally {
+    if (fetching().get(dir) === mine) fetching().delete(dir);
+  }
+}
+
+async function fetchNow(dir: string, url: string, branch?: string, token?: string): Promise<{ dir: string; branch: string; sha: string }> {
   if (!fs.existsSync(path.join(dir, "HEAD"))) {
     fs.mkdirSync(path.dirname(dir), { recursive: true });
     await run(["clone", "--bare", "--quiet", gitTarget(url), dir], { token });

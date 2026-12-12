@@ -105,6 +105,8 @@ export function forgetInPackages(id: string): void {
 
 /** Every source checked now: the plugins with a newer version there (from where they came), and those whose update waits for conflicts. */
 export async function checkForUpdates(): Promise<UpdateNote[]> {
+  // (when it began: an update made while it runs is newer than what it found — storedUpdates)
+  const at = new Date().toISOString();
   const out: UpdateNote[] = [];
   for (const st of await checkAll({ fresh: true })) {
     for (const p of st.plugins) {
@@ -123,15 +125,38 @@ export async function checkForUpdates(): Promise<UpdateNote[]> {
     if (at) at.conflicts = open;
     else out.push({ id: m.pluginId, name: m.pluginId, from: m.from.version, to: m.to.version, sourceId: "", source: m.to.url, notes: [], conflicts: open });
   }
-  writeJson(updatesFile(), { at: new Date().toISOString(), updates: out });
+  writeJson(updatesFile(), { at, updates: out });
   return out;
 }
 
-/** The notes found at the last check, without those put off ("later") for this version in this account. */
+/**
+ * The notes found at the last check, without those put off ("later") for this version in this account, and without those already made —
+ * updated here since (from the note, Browse or the Sources) or taken out: the check after an update needs a while, the note goes at once.
+ */
 export function storedUpdates(): { at: string | null; updates: UpdateNote[] } {
   const r = readJson<{ at: string | null; updates: UpdateNote[] }>(updatesFile(), { at: null, updates: [] });
   const later = getPref<Record<string, string>>("ext.updates.later", {});
-  return { at: r.at, updates: r.updates.filter((u) => u.conflicts.length > 0 || later[u.id] !== u.to) };
+  const here = new Set(scanPlugins().plugins.map((p) => p.id));
+  // (installed since the check: what it found is had — a newer one still there, the next check says so)
+  const made = (u: UpdateNote) => !u.id.startsWith("mod:") && !u.conflicts.length && (!here.has(u.id) || (!!r.at && (origin(u.id)?.at ?? "") > r.at));
+  return { at: r.at, updates: r.updates.filter((u) => !made(u) && (u.conflicts.length > 0 || later[u.id] !== u.to)) };
+}
+
+// The check after an Update runs behind the answer (a check of every source takes seconds): one at a time, and one more when asked meanwhile.
+const gc = globalThis as { __zeffUpdatesCheck?: { running: boolean; again: boolean } };
+export function checkForUpdatesSoon(): void {
+  const c = (gc.__zeffUpdatesCheck ??= { running: false, again: false });
+  if (c.running) return void (c.again = true);
+  c.running = true;
+  void checkForUpdates()
+    .catch((e) => console.warn("[packages] checking for updates failed:", e instanceof Error ? e.message : e))
+    .finally(() => {
+      c.running = false;
+      if (c.again) {
+        c.again = false;
+        checkForUpdatesSoon();
+      }
+    });
 }
 
 /** “Later”: this version of the plugin isn't offered again (a newer one is). */

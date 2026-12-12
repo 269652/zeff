@@ -96,6 +96,25 @@ test("packages.json followed: listed plugins installed from a local git reposito
   delete process.env.ZEFF_PACKAGES_FILE;
 });
 
+test("an update made: its note goes at once, before the check of every source; fetches of one repository wait for each other", async () => {
+  process.env.ZEFF_PACKAGES_FILE = path.join(tmp, "packages-notes.json");
+  const pf = await import("@/lib/ext/packages-file");
+  const sync = await import("@/lib/ext/packages-sync");
+  const src = await import("@/lib/ext/sources");
+  const c = makeRepo("note-plugins", { "plugins/greet/zeff-plugin.json": manifest("greet", "1.0.0") });
+  pf.writePackagesFile({ sources: { notes: { url: c } }, plugins: { greet: { source: "notes", path: "plugins/greet" } } });
+  await sync.applyPackagesFile();
+  commit(c, { "plugins/greet/zeff-plugin.json": manifest("greet", "1.1.0") }, "greet: a new version");
+  const note = (await sync.checkForUpdates()).find((n) => n.id === "greet")!;
+  assert.equal(note.to, "1.1.0");
+  assert.ok(sync.storedUpdates().updates.some((n) => n.id === "greet"));
+  // Two looks at the repository and the Update, all at once (the half-hourly check, Browse, the note): each fetch waits for the one before.
+  const [s1, s2, r] = await Promise.all([src.checkSource(note.sourceId, { fresh: true }), src.checkSource(note.sourceId, { fresh: true }), src.installFromSource(note.sourceId, "greet")]);
+  assert.deepEqual([s1.error, s2.error, r.to], [undefined, undefined, "1.1.0"]);
+  assert.equal(sync.storedUpdates().updates.some((n) => n.id === "greet"), false, "made: its note is gone before the next check");
+  delete process.env.ZEFF_PACKAGES_FILE;
+});
+
 test("a three-way merge of one file: theirs, mine, both merged, a conflict, gone", async () => {
   const { planFile } = await import("@/lib/ext/merge3");
   const B = (s: string | null) => (s === null ? null : Buffer.from(s));
