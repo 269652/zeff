@@ -1,5 +1,5 @@
 import { slowJson } from "@/lib/slow-response";
-import { lookupSearchAction } from "@/plugins/workspace/actions";
+import { lookupSearchAction } from "@/plugins/workspace/actions/lookups";
 
 /**
  * POST /api/workspace/lookup — what a view's <lookup> asks. A route, not an action: a page's actions run one after the other, and a web

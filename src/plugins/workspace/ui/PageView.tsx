@@ -6,23 +6,30 @@ import { SystemPageBar } from "./system-page";
 import type { JSONContent } from "@tiptap/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "@/components/Toaster";
 import { useT } from "@/components/I18nProvider";
 import { exportNotebookAction, importNotebookAction } from "@/plugins/notebook/server-actions";
 import { AppHistory } from "./app-history";
 import { PackageUpdateNote } from "./package-update-note";
-import { appHistoryAction } from "../actions";
-import { setPageSlugAction, applyRowLayoutAction, archivePageAction, closeRowAction, reopenRowAction, restorePageAction, createPageAction, duplicatePageAction, exportHtmlAction, exportMarkdownAction, exportPackageAction, savePageAsPluginAction, historyAction, makeRoutineAction, restoreVersionAction, saveAsTemplateAction, savePageAction, setTemplateAction, versionAction } from "../actions";
-import type { DatabaseData } from "../actions";
+import { appHistoryAction } from "../actions/versions";
+import { setPageSlugAction } from "../actions/slugs";
+import { applyRowLayoutAction, closeRowAction, reopenRowAction } from "../actions/rows";
+import { archivePageAction, restorePageAction, createPageAction, duplicatePageAction, exportHtmlAction, exportMarkdownAction, exportPackageAction, savePageAsPluginAction, historyAction, restoreVersionAction, saveAsTemplateAction, savePageAction, setTemplateAction, versionAction } from "../actions/pages";
+import { makeRoutineAction } from "../actions/routines";
+import type { DatabaseData } from "../actions/databases";
 import { CRUMB_SLOT, DatabaseView, RowProperties } from "./DatabaseView";
 import { DayEntry } from "./day-entry";
 import { FormPageBody } from "./form-page";
 import type { FormRun } from "../forms";
 import { LinkedPanel } from "./linked-panel";
-import { Editor, type SaveState } from "./Editor";
+// The editor (Tiptap, its extensions, the code highlighter) is the heaviest chunk of the page: loaded as its own chunk, so the
+// page's shell shows and hydrates first — the content is server-rendered either way, the editor takes over when it's there.
+const Editor = lazy(() => import("./Editor").then((m) => ({ default: m.Editor })));
+import type { SaveState } from "./Editor";
 import { COVERS, coverStyle, Dropdown, EmojiPicker, MenuItem, Modal, pickFile, uploadImage } from "./kit";
-import { kindIcon, type PageKind } from "../model";
+import { detailModules, kindIcon, type PageKind } from "../model";
+import { DetailModules } from "./detail-modules";
 
 export type PageViewData = {
   id: number;
@@ -261,6 +268,7 @@ export function PageView({ page, row, database, form, app }: { page: PageViewDat
   const editable = !locked;
   // A database uses the whole width (a board in a narrow column wastes the screen); a page as you set it.
   const appRow = !!(row && app && !row.initial.extras?.rowView);
+  const ticketWorkbench = !!row && detailModules(row.initial.schema, row.initial.extras?.source).includes("workbench");
   const width = "max-w-none";
 
   return (
@@ -686,8 +694,12 @@ export function PageView({ page, row, database, form, app }: { page: PageViewDat
           <DatabaseView initial={database ?? null} dbId={page.id} />
         ) : page.kind === "form" ? (
           form && <FormPageBody initial={form} editable={editable} />
+        ) : ticketWorkbench && row ? (
+          <DetailModules modules={["workbench"]} data={row.initial} rowId={page.id} bare />
         ) : (
-          <Editor key={page.id} pageId={page.id} initial={page.content} rev={page.rev} editable={editable} smallText={smallText} onSave={setStatus} />
+          <Suspense fallback={<LoadingScreen />}>
+            <Editor key={page.id} pageId={page.id} initial={page.content} rev={page.rev} editable={editable} smallText={smallText} onSave={setStatus} />
+          </Suspense>
         )}
 
         {/* (Expanded: the page is the app — its sub-pages stay in the tree.) */}

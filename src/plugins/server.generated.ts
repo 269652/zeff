@@ -29,6 +29,7 @@ import "./revolut/server";
 import "./teams/server";
 import "./timeline/server";
 import "./todos/server";
+import "./typo3/server";
 import "./work/server";
 import "./workspace/server";
 import "./zeiterfassung/server";

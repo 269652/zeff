@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { rich } from "@/lib/i18n/rich";
-import { runSyncAllAction, stopSyncAllAction, syncOverviewAction } from "@/app/actions";
+import { runSyncAllAction, stopSyncAllAction, syncOverviewAction } from "@/app/actions/sync";
 import type { SyncOverview } from "@/lib/sync/shared";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "./Toaster";

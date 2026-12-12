@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "@/components/Toaster";
 import { useT } from "@/components/I18nProvider";
-import { checkLoginAction } from "@/app/actions";
+import { checkLoginAction } from "@/app/actions/services";
 import { importEnvAction, moveSecretsAction, removeSecretAction, saveSecretAction } from "./actions";
 
 export type Row = { name: string; pluginId?: string; plugin: string; updatedAt: string | null; label: string; what: string; secret: boolean; stored: boolean; inEnv: boolean; value: string | null };

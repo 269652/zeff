@@ -2,7 +2,7 @@
 
 import { FormError } from "@/components/FormError";
 import { useState, useTransition } from "react";
-import { setTicketTagsAction } from "@/app/actions";
+import { setTicketTagsAction } from "@/app/actions/entries";
 import { useT } from "@/components/I18nProvider";
 import { TagsField } from "./TagsField";
 

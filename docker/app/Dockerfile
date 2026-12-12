@@ -6,8 +6,8 @@
 #
 #   node scripts/app-docker.mjs --build          (the launcher does it when a service is switched to Docker)
 #
-# The build needs a lot of memory (Next's production build peaks near 12 GB): Docker Desktop's WSL2 limit must allow it
-# (%UserProfile%\.wslconfig, [wsl2] memory=16GB).
+# The pages are built the way `npm run build` does it (scripts/build.mjs: webpack, one worker, a heap of 4 GB): 8 GB of memory for
+# Docker are enough. (Turbopack's build took more than 16 GB and brought Docker Desktop down.)
 ARG NODE_VERSION=24
 
 FROM node:${NODE_VERSION}-bookworm AS build
@@ -16,19 +16,17 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 make g++ git ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm npm ci
 COPY . .
-ENV NEXT_TELEMETRY_DISABLED=1 \
-    ZEFF_TURBOPACK_ROOT=/app \
-    NODE_OPTIONS=--max-old-space-size=12288
-RUN node scripts/integrations.mjs \
- && npx next build \
- && npx next build knowledge
+ENV NEXT_TELEMETRY_DISABLED=1
+# (the builds' caches are kept for the next image: an update builds only what changed)
+RUN --mount=type=cache,id=zeff-next,target=/app/.next/cache node scripts/integrations.mjs && node scripts/build.mjs
+RUN --mount=type=cache,id=zeff-next-knowledge,target=/app/knowledge/.next/cache ZEFF_SKIP_TYPECHECK=1 npx next build --webpack knowledge
 # The sync host runs from a build folder of its own (what `npm run deploy` does): a copy without the cache.
 RUN mkdir .next-sync \
  && for f in $(ls -A .next | grep -v -e '^cache$' -e '^dev$'); do cp -r ".next/$f" ".next-sync/$f"; done
-# The builds' caches only speed up the next build — not in the image (over a GB).
-RUN rm -rf .next/cache knowledge/.next/cache
+# (and the empty database the build made: a new Zeff starts with none)
+RUN rm -rf .next/cache knowledge/.next/cache data knowledge/data
 
 FROM node:${NODE_VERSION}-bookworm AS run
 RUN apt-get update \

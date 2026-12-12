@@ -17,7 +17,8 @@ Every page below has two halves:
   points it offers or uses, and its tests.
 
 The screenshots come from Zeff's **demo** (the setup assistant’s *Look around with sample data first*): sample mails and chats, people, appointments,
-the todos Zeff derived from them, and a Learn course on differential geometry a week in. Nothing in the demo is real
+the todos Zeff derived from them, and a Learn course on differential geometry a week in. Where the demo has nothing to show
+(tickets, chats, hours, cases, news …), the pictures add more made-up data (`node e2e/docs-shots.mjs`). Nothing in them is real
 personal data.
 
 New to the code? Read [the plugin system](../plugin-system.md) first — how an extension is declared, how it contributes

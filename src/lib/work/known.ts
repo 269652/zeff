@@ -6,7 +6,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { desc, eq } from "drizzle-orm";
-import { getDb } from "@/db";
+import { getDb, getSqlite } from "@/db";
 import { workReports, workRuns } from "@/db/schema";
 import { getTodo } from "@/lib/todos/store";
 import { parseActivity } from "@/plugins/workspace/worker-activity";
@@ -179,7 +179,8 @@ export function commandsIn(log: string): string[] {
     const cmd = part.trim().replace(/^&\s+/, "").replace(/\s+2>&1$/, "");
     const quotes = (q: string) => cmd.split(q).length % 2 === 1;
     // (a "\n" in it: a piece of a text a command was given, not a command)
-    if (cmd.length > 220 || cmd.includes("$") || cmd.includes("\\n") || !quotes("'") || !quotes('"')) continue;
+    // (the folder itself — "${PWD}:/var/www/html" — is the same in any folder: kept; a container's command is long)
+    if (cmd.length > (/^docker /.test(cmd) ? 600 : 220) || cmd.replace(/\$\{?PWD\}?/g, "").includes("$") || cmd.includes("\\n") || !quotes("'") || !quotes('"')) continue;
     if (!BUILDS.test(cmd) || LOOKING.test(cmd) || SECRET.test(cmd)) continue;
     if (!out.includes(cmd)) out.push(cmd);
   }
@@ -215,7 +216,9 @@ function earlierCommands(repo: string, runId: number): string[] {
     for (const cmd of commandsIn(tail(logPath(r.id), 256 * 1024))) if (!out.includes(cmd)) out.push(cmd);
     if (out.length >= 14) break;
   }
-  return out.slice(0, 14).map((c) => `- \`${c}\``);
+  // (without PHP here, a bare "php …" or "vendor/bin/…" ran in a container — told like this it only fails)
+  const usable = onPath("php") ? out : out.filter((c) => !/^(?:php|phpunit|composer|vendor[\\/])/.test(c));
+  return usable.slice(0, 14).map((c) => `- \`${c}\``);
 }
 
 const list = (json: string | null): string[] => {
@@ -243,11 +246,40 @@ function earlierChecks(ticket: string, runId: number): string[] {
     const head = `**${workRef(r.runId)}** · ${one(getTodo(r.todoId)?.text ?? r.title, 70)}${sha ? ` · begann auf \`${sha.slice(0, 8)}\`` : ""}`;
     const block = [head, ...checks.map((c) => `- ${c}`)];
     size += block.join("\n").length;
-    if (size > 4500 && out.length) break;
+    if (size > 2500 && out.length) break;
     out.push(...block);
     for (const c of checks) said.add(c.toLowerCase());
   }
   return out;
+}
+
+// ---- the repo's test recipe: how its tests and build are started in a run's folder, as a worker found it working
+
+const recipes = () => {
+  const db = getSqlite();
+  db.exec("create table if not exists work_test_recipes (repo text primary key, text text not null, run_id integer, at text not null)");
+  return db;
+};
+const recipeKey = (repo: string) => (process.platform === "win32" ? path.resolve(mainRepoOf(repo)).toLowerCase() : path.resolve(mainRepoOf(repo)));
+
+/** The heading a worker reports a recipe under — and the line that asks for it. */
+export const RECIPE_HEADING = "## Testrezept";
+export const RECIPE_ASK = `Hast du einen funktionierenden Weg gefunden, die Tests oder den Build in deinem Ordner zu starten, der unten nicht schon als Testrezept steht (oder ist das dort falsch geworden): schreib ihn in deine summary unter der Überschrift „${RECIPE_HEADING}“ — die exakten Befehle, die bei dir liefen (je Zeile einer, mit einem Wort, was er prüft; keine Passwörter). Zeff merkt ihn sich für die nächsten Läufe in diesem Repo.`;
+
+/** The recipe a worker reported in its summary ("## Testrezept" up to the next heading of that level), kept for its repo. Whether one was. */
+export function keepRecipe(repo: string | null, runId: number, summary: string | null | undefined): boolean {
+  if (!repo || !summary) return false;
+  const m = /^#{2,3}\s*Testrezept[^\n]*\n([\s\S]*?)(?=^#{1,3} |(?![\s\S]))/m.exec(summary);
+  const text = m?.[1]?.trim();
+  if (!text || text.length < 10 || SECRET.test(text)) return false;
+  recipes().prepare("insert or replace into work_test_recipes (repo, text, run_id, at) values (?, ?, ?, ?)").run(recipeKey(repo), text.slice(0, 3000), runId, new Date().toISOString());
+  return true;
+}
+
+/** The repo's recipe as kept (null: none yet). */
+export function recipeFor(repo: string): { text: string; runId: number | null; at: string } | null {
+  const r = recipes().prepare("select text, run_id, at from work_test_recipes where repo = ?").get(recipeKey(repo)) as { text: string; run_id: number | null; at: string } | undefined;
+  return r ? { text: r.text, runId: r.run_id, at: r.at } : null;
 }
 
 /** The block itself ("" when the run isn't in a git repo). */
@@ -259,9 +291,15 @@ export async function knownAbout(v: { cwd: string; repo: string | null; ticket: 
   const main = first && !samePath(first, v.cwd) && exists(first) ? path.resolve(first) : null;
   const mainState = main ? await checkoutLine(main) : null;
   const section = (title: string, lines: string[]) => (lines.length ? ["", `### ${title}`, ...lines] : []);
+  const recipe = recipeFor(v.repo);
   return [
     "## Was Zeff schon weiß",
     "Beim Start selbst gelesen bzw. aus früheren Läufen. Ermittle das nicht noch einmal — prüf nur nach, was für dein Ergebnis zählt oder sich seitdem geändert haben kann.",
+    // (first: how tests and build run here — a run that had to find it out spent most of its time on it)
+    ...section(
+      `Testrezept: so starten Tests und Build hier (bewährt${recipe?.runId ? ` — ${workRef(recipe.runId)}` : ""}${recipe ? `, ${recipe.at.slice(0, 10)}` : ""})`,
+      recipe ? [recipe.text, "", "Nimm diese Befehle, statt die Umgebung neu zu erkunden. " + RECIPE_ASK] : [RECIPE_ASK],
+    ),
     ...section("Stand der Ordner", [`- Dein Ordner \`${v.cwd}\`: ${here}`, ...(main && mainState ? [`- Haupt-Checkout \`${main}\`: ${mainState}`] : []), ...(await changesLines(v.cwd))]),
     ...section("Umgebung", environmentLines(v.cwd, main)),
     ...section("Befehle, mit denen frühere Läufe in diesem Repo gearbeitet haben (neueste zuerst)", earlierCommands(v.repo, v.runId)),

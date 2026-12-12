@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { before } from "node:test";
 import { setupTempData } from "./helpers";
 
 setupTempData();
+// The registrations the server brings at start (instrumentation imports plugins/contributions): a test brings them itself.
+before(async () => void (await import("@/plugins/contributions")));
 
 const ctx = { ticket: "PROJ-306" };
 
@@ -51,4 +53,16 @@ test("zeff-do: an instruction becomes an action that adjusts the AI step's instr
   await runZeffDo(ops2[0] as never, { todo: {} as never, note: () => undefined });
   assert.match(getContextPrefs().branchname.extra, /nicht nach dem Ticket-Titel/, "the instructions stay");
   assert.equal(getContextPrefs().branchname.numbers.maxChars, 60, "the number is held to the step's limits");
+});
+
+test("offerContext: methods that see the same things are named together, their lines given once", async () => {
+  const { setInstalled } = await import("@/plugins/state");
+  setInstalled("workspace", true);
+  const { createPage } = await import("@/plugins/workspace/store");
+  const { newView } = await import("@/plugins/workspace/model");
+  createPage({ kind: "database", title: "Einkaufsliste", parentId: null, schema: { titleName: "Name", properties: [], views: [newView("Tabelle", "table")] } } as never);
+  const { offerContext } = await import("@/plugins/actions/server");
+  const known = (await offerContext({ ticket: "", text: "Milch auf die Einkaufsliste" })).join("\n");
+  assert.equal(known.split("Workspace-Datenbank „Einkaufsliste“").length - 1, 1, "the database is listed once, not once per method");
+  assert.match(known, /Für die Methoden „workspace\.[a-z.]+“, „workspace\.[a-z.]+“/, "the methods it is for are named together");
 });

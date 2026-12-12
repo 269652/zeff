@@ -2,7 +2,7 @@
 
 > Reads where you were @mentioned and what colleagues wrote you in Teams, as context for the briefing, your todos and time entries; sends a 1:1 Teams message when you click. **Category:** connector · **On by default:** yes · **Beta:** no · **Needs:** Teams Web signed in in the automation Chrome, or a Microsoft sign-in (Settings → Connections); works with [Mail client](mail-client.md), [Jira briefing](jira-lage.md), [Todos](todos.md), [Auto actions](auto-actions.md)
 
-![The inbox's Teams filter: tabs All, Mentions and PMs, the Sync button, and the explanation on the left (empty in the demo)](img/teams-overview.png)
+![The inbox's Teams filter: mentions and private messages, each with Add as context and Open in Teams](img/teams-overview.png)
 
 ## For users
 
@@ -24,8 +24,7 @@ you in a channel. The Teams plugin keeps these messages in Zeff so they are not 
 - On a todo, the AI can suggest a short **Teams message** to a colleague (a question, a follow-up). It is sent only when
   you click.
 
-Reading changes nothing in Teams: nothing is clicked, sent or marked as read. The demo has no Teams data, so the
-screenshot shows the empty Teams filter.
+Reading changes nothing in Teams: nothing is clicked, sent or marked as read.
 
 ### Getting started
 

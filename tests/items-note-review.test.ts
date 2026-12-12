@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import test from "node:test";
+import test, { before } from "node:test";
 import { ROOT, setupTempData } from "./helpers";
 
 // The note review (Keep's extension for Todos): the AI (fake Claude CLI) reads the notes of the
 // collections in the briefing and makes todos of them, the notes as their source.
 const dir = setupTempData();
+// The registrations the server brings at start (instrumentation imports plugins/contributions): a test brings them itself.
+before(async () => void (await import("@/plugins/contributions")));
 process.env.CLAUDE_CLI = path.join(ROOT, "tests", "fake-claude-json.mjs");
 const promptFile = path.join(dir, "prompt.txt");
 process.env.FAKE_CLAUDE_PROMPT_FILE = promptFile;

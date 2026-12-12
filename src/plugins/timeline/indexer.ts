@@ -12,6 +12,7 @@ import { ME_SENDER } from "@/lib/mail/shared";
 import { isSentFolder } from "@/lib/mail/mirror";
 import { detectRecurring, recipientKey, STRICT } from "@/plugins/finances/recurring";
 import { isInstalled } from "@/plugins/state";
+import { hrefsOf, nearbyLinks } from "@/plugins/teams/links";
 import { ME_REF } from "./shared";
 import { makeResolver, refsOfRow, type Resolver } from "./refs";
 import { eventBySource, recordEvent, type EventInput } from "./store";
@@ -104,16 +105,40 @@ const chat = (id: "whatsapp" | "signal", prefix: "wa" | "sg"): Source => ({
   },
 });
 
+/** The tickets of the merge requests a text names (!169, a /merge_requests/169 link) — so "der MR kann gemerged werden" lands on the MR's ticket. */
+function mrTickets(r: Resolver, text: string): string[] {
+  const iids = new Set([...text.matchAll(/(?:^|[^\w!])!(\d+)\b/g), ...text.matchAll(/\/merge_requests\/(\d+)\b/g)].map((m) => m[1]));
+  if (!iids.size) return [];
+  const out: string[] = [];
+  for (const iid of iids)
+    for (const mr of all<{ title: string; branch: string | null }>("select title, branch from gitlab_items where kind = 'mr' and ref = ?", `!${iid}`)) out.push(...r.tickets(`${mr.title} ${mr.branch ?? ""}`));
+  return out;
+}
+
 const TEAMS: Source = {
   id: "teams",
   read: (r, mark, limit) => {
-    type R = { k: string; at: string; sender_name: string | null; place: string | null; text: string; link: string; subject: string | null };
-    const { rows, mark: next } = byTime<R>((c) => `select key k, sent_at at, sender_name, place, text, link, subject from teams_messages where ${c}`, mark, limit);
+    // Once (v3): the last two weeks read again — a message that names or links an MR, or stands next to its link, now carries the MR's ticket (merge: the refs are added in place).
+    const v2 = all<{ mark: string }>("select mark from tl_marks where source = 'teams.v3'");
+    if (!v2.length) {
+      try {
+        getSqlite().prepare("insert or ignore into tl_marks (source, mark) values ('teams.v3', 'done')").run();
+        const rewind = new Date(Date.now() - 14 * 86_400_000).toISOString();
+        if (mark && mark > rewind) mark = rewind;
+      } catch {
+        // tl_marks not there yet: a first run reads everything anyway
+      }
+    }
+    type R = { k: string; at: string; sender_name: string | null; place: string | null; text: string; link: string; subject: string | null; html: string | null };
+    const { rows, mark: next } = byTime<R>((c) => `select key k, sent_at at, sender_name, place, text, link, subject, html from teams_messages where ${c}`, mark, limit);
     const events = rows.flatMap((m): Event[] => {
       const at = toIso(m.at);
       if (!at) return [];
-      const text = `${m.subject ?? ""} ${m.text}`;
-      return [{ at, kind: "message", source: "teams", sourceRef: m.k, title: [m.sender_name, m.place].filter(Boolean).join(" · ") || "Teams", summary: m.text, actorRef: actor(r.person(m.sender_name)), url: m.link, data: { from: m.sender_name ?? "", place: m.place ?? "" }, refs: [`msg:teams:${m.k}`, ...people(r.peopleIn(text, m.sender_name)), ...tickets(r.tickets(text))] }];
+      const text = `${m.subject ?? ""} ${m.place ?? ""} ${m.text}`;
+      const own = [...new Set([...r.tickets(text), ...mrTickets(r, `${m.text} ${hrefsOf(m.html)}`)])];
+      // (words that name nothing: the link the same person posted right next to them says what they are about)
+      const about = own.length ? own : [...new Set(mrTickets(r, nearbyLinks({ key: m.k, at: m.at })))];
+      return [{ at, kind: "message", source: "teams", sourceRef: m.k, title: [m.sender_name, m.place].filter(Boolean).join(" · ") || "Teams", summary: m.text, actorRef: actor(r.person(m.sender_name)), url: m.link, data: { from: m.sender_name ?? "", place: m.place ?? "" }, refs: [`msg:teams:${m.k}`, ...people(r.peopleIn(text, m.sender_name)), ...tickets(about)], merge: true }];
     });
     return { events, mark: next, read: rows.length };
   },

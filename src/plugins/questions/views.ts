@@ -19,7 +19,6 @@ export { AGGREGATES, TIME_DIMS, clearanceOf, has, hasAny } from "./view-types";
 import { AGGREGATES, TIME_DIMS, clearanceOf, type Aggregate, type Condition, type Filters, type Item, type Query, type QueryContext, type QueryView } from "./view-types";
 import { BUILTIN_VIEWS } from "./builtin-views";
 import { questionViews } from "./view-point";
-import "@/plugins/contributions";
 
 // ---------------------------------------------------------------------------
 // Sensitivity

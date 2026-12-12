@@ -47,6 +47,23 @@ export type TimeLine = {
   related?: boolean;
 };
 
+/** Many 1-minute records of one todo/run: one line, with their minutes summed. */
+export function collapseTimeLines(lines: TimeLine[]): TimeLine[] {
+  const out = new Map<string, TimeLine>();
+  for (const line of lines) {
+    const key = `${line.todo}|${line.by || (line.kind === "hand" ? "by-hand" : "")}|${line.kind}`;
+    const hit = out.get(key);
+    if (hit) {
+      hit.minutes += line.minutes;
+      if (!hit.at && line.at) hit.at = line.at;
+      if (!hit.note && line.note) hit.note = line.note;
+    } else {
+      out.set(key, { ...line });
+    }
+  }
+  return [...out.values()].sort((a, b) => (a.at ?? "").localeCompare(b.at ?? ""));
+}
+
 /** A run counts as under-reported when it took this many minutes more than its records say. */
 const GAP_MINUTES = 10;
 
@@ -231,7 +248,7 @@ export function doneToday(): DoneToday[] {
       todos: list.map((todo) => ({ ref: todoRef(todo.id), text: todo.text, done: todo.status === "done" })),
       hours: time.hours,
       description: text.length > 200 ? `${text.slice(0, 199)}…` : text,
-      time: time.lines,
+      time: collapseTimeLines(time.lines),
     };
   });
 }

@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
+import { pollWhileVisible } from "@/lib/poll-visible";
 
 /**
  * While workers run (or wait), the page follows them. Their changes (a run starting or ending, todos)
@@ -12,8 +13,8 @@ export function WorkFollow({ active }: { active: boolean }) {
   const router = useRouter();
   useEffect(() => {
     if (!active) return;
-    const t = setInterval(() => router.refresh(), 15000);
-    return () => clearInterval(t);
+    // (only in the tab in view — and at once when it comes back into view)
+    return pollWhileVisible(() => router.refresh(), 15000);
   }, [active, router]);
   return null;
 }

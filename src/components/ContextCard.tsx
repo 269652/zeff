@@ -3,7 +3,7 @@
 import { confirmAction } from "@/components/confirm";
 import Link from "next/link";
 import { startTransition, useState, type ReactNode } from "react";
-import { deleteContextAction, unlinkContextAction, updateContextAction } from "@/app/actions";
+import { deleteContextAction, unlinkContextAction, updateContextAction } from "@/app/actions/contexts";
 import {
   contextKindLabels,
   contextHeadline,

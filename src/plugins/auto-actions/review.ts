@@ -6,7 +6,7 @@
  * to a worker …). Complete and ready: one click runs them. Server only.
  */
 // "Do in Zeff" (what plugins offer to the AI) is registered by this: the dictionary and the checks need it.
-import "@/plugins/actions/server";
+
 import { fillPrompt, promptText } from "@/lib/prompts";
 import { createHash } from "node:crypto";
 import { throwIfAborted } from "@/lib/abort";

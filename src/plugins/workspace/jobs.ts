@@ -1,9 +1,12 @@
 import { chosenFor, jobAuto, jobModel } from "./job-model";
-import { copilotModelName } from "@/lib/ai/shared";
+import { copilotModelName, claudeModels, modelFits, modelFor } from "@/lib/ai/shared";
 import fs from "node:fs";
+import { logPath } from "@/lib/work/log";
+import { splitOptions } from "@/lib/work/question-options";
 import { skipsChecks } from "./job-chat";
 import { checkedBy, forgetChecked, givenToCheck, lastChecked, roundNote } from "./checker-rounds";
 import { newShotsDir, shotsInstruction } from "./job-shots";
+import { asBullet, CHECKER_RULES, CHECKER_TEST_GUIDE, JOB_PLAN, JOB_ROUND_RULES, JOB_RULES, rulesOf } from "./job-prompts";
 import { getSqlite } from "@/db";
 import { addEarlierResult, earlierResults, packEarlierResults } from "./earlier-results";
 import { quietly } from "./events";
@@ -279,15 +282,23 @@ export type JobPanel = {
     checks?: CheckEntry[];
   };
   question?: string;
+  /** The answers the worker offers for its question (multiple choice) — a click answers. */
+  options?: string[];
   ticket?: string;
   todos?: import("@/lib/items/shared").ExtraTodo[];
+  /** The worker's replies to review threads, drafted and waiting for your click (they go out together; its session goes on after). */
+  replyDrafts?: { todoId: number; items: { at: number; note: string; ref: string; body: string }[] };
   links?: JobLinks;
   /** The job's merge request and the pipeline carrying it on, shown live where it is merged (GitLab). */
   mrPipeline?: { host: "gitlab" | "github"; project: string; iid: number; merged: boolean };
   /** The report for the Jira ticket (job-shots.ts): the QA's screenshots, whether the merge request is merged (then it may go), and when it went. */
-  jira?: { ticket: string; url: string | null; shots: string[]; merged: boolean; reported: { at: string; status: "waiting" | "sent" | "failed"; done: string; error: string | null } | null; /** The comment the delivery's report step posts (its text as it stands; `edited`: yours — posted as you wrote it). */ draft?: { body: string; edited: boolean }; /** Screenshots you took out of the report. */ removed?: string[] };
+  jira?: { ticket: string; url: string | null; shots: string[]; merged: boolean; reported: { at: string; status: "waiting" | "sent" | "failed"; done: string; error: string | null; commentId?: string } | null; /** The comment the delivery's report step posts (its text as it stands; `edited`: yours — posted as you wrote it). */ draft?: { body: string; edited: boolean }; /** Screenshots you took out of the report. */ removed?: string[] };
   /** Changed files not committed where the job's branch is checked out — its push is held until they are (the agent can clean up). */
   uncommitted?: string[];
+  /** The newest commit where the job's branch is checked out — what a pipeline or a report on Jira is measured against: older, it is stale. */
+  head?: { sha: string; at: string };
+  /** Where the branch stands: on the remote (pushed), and the commits not pushed yet. */
+  git?: { branch: string; onRemote: boolean; ahead: number; /** The remote branch's newest commit (short hash) and when it was made. */ sha?: string; at?: string };
   /** New requests on its ticket (a comment asking for more, comment-triage.ts): offered as a todo whose actions send it back into implementation. */
   requests?: { todoId: number; text: string; by: string | null; instruction: string }[];
   /** In a stage after review: its steps as they stand. */
@@ -296,6 +307,8 @@ export type JobPanel = {
   jiraMove?: { to: string | null; from: string | null; ticket: string; assign: boolean };
   /** The job's Jira ticket as last read: its column there — the card's small badge. */
   jiraAt?: { ticket: string; status: string; url: string | null };
+  /** Sent back after its merge (mr-rework.ts): what was delivered before is stale — the round needs a follow-up merge request of its own. */
+  stale?: { oldMr: string | null };
   delivery?: { todoId: number; ref: string; text: string; /** It carries a push / merge (not just any todo of the ticket). */ delivers: boolean; /** Its actions in order (`at`: their place on the todo — the one to run). */ ops: { at: number; type: string; label: string; /** The branch the step is for. */ branch?: string }[]; status: "open" | "done" | "dismissed"; note: string | null; /** The branch the job's work is on now. */ current?: string };
 };
 
@@ -311,6 +324,15 @@ export function oldReport(state: string | null | undefined, gates: string[], nam
 }
 
 const SHOWS_WORK: JobState[] = ["In Arbeit", "Rückfrage", "Zur Prüfung", "Fertig"];
+
+/** A worker whose log grew in the last seconds is working — whatever the session's state still says (a reply just given, a state not caught up). */
+function logActive(runId: number): boolean {
+  try {
+    return Date.now() - fs.statSync(/*turbopackIgnore: true*/ logPath(runId)).mtimeMs < 20000;
+  } catch {
+    return false;
+  }
+}
 
 export async function jobPanels(rows: { id: number; cells: Record<string, unknown> }[]): Promise<Record<number, JobPanel>> {
   const out: Record<number, JobPanel> = {};
@@ -331,7 +353,7 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
     const run = runOf(r.cells[JOB.run]) ? getRun(runOf(r.cells[JOB.run])!) : undefined;
     // The delivery todo the row names — or, when that one is closed (its push is done and the next step lives on another todo, or you
     // dismissed it), the open todo of the ticket that now carries this branch's actions.
-    const todo = named && named.status === "open" ? named : (run ? liveDeliveryTodo(openTodos, run.ticket, [run.branch, ...(named?.ops ?? []).flatMap((o) => (o.type === "git-push" ? [o.branch, o.remote] : o.type === "gitlab-open-mr" ? [o.source] : []))]) : undefined) ?? named;
+    const todo = named && named.status === "open" ? named : (run ? liveDeliveryTodo(openTodos, run.ticket, [run.branch, ...(named?.ops ?? []).flatMap((o) => (o.type === "git-push" ? [o.branch, o.remote] : o.type === "gitlab-open-mr" || o.type === "gitlab-merge" ? [o.source] : []))]) : undefined) ?? named;
     const panel: JobPanel = { ...(state ? { state } : {}) };
     // (after your review: the stages' steps, and Jira where the board says it should be)
     const afterReview = !!state && (state === "Zur Prüfung" || state === "Fertig" || (!!rowDb && !!getDatabase(rowDb)?.schema.agents?.after?.some((x) => x.name === state)));
@@ -348,7 +370,11 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
       const jira = st.jiraOfJob(r.id);
       if (jira?.status) panel.jiraAt = { ticket: jira.ticket, status: jira.status, url: jira.url };
     }
-    if (question && state === "Rückfrage") panel.question = question;
+    if (question && state === "Rückfrage") {
+      const q = splitOptions(question);
+      panel.question = q.question;
+      if (q.options.length) panel.options = q.options;
+    }
     if (state === "Plan prüfen" || state === "Planung") panel.plan = String(r.cells[JOB.plan] ?? "");
     // The plan as steps: their todos once approved (ticked by the agent as it goes), else as the plan lists them.
     {
@@ -365,6 +391,15 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
       }
     }
     if (run && run.provider !== "zeff") panel.worker = { provider: run.provider, model: run.model ?? null, status: run.status, run: run.id, busy: await runBusy(run) };
+    // Nobody at it: the badge names who takes it next (your settings now), not the AI of the run before.
+    if (run && panel.worker && run.status !== "running" && run.status !== "queued" && state !== "Fertig") {
+      const gate = rowDb ? (gateOf(rowDb, state)?.gate.provider ?? teamOf(rowDb)?.[0]?.provider) : undefined;
+      const next = gate || (await import("@/lib/work/runner")).nextWorkerProvider(run.ticket);
+      const { llmChoice } = await import("@/plugins/llm/run");
+      const own = llmChoice("worker");
+      const model = [jobModel(r.id) ?? "", own.provider === next ? own.model : ""].map((m) => modelFor(next, m)).find((m) => !!m && modelFits(next, m));
+      panel.worker = { ...panel.worker, provider: next, model: model ?? null };
+    }
     if (run && (run.status === "running" || run.status === "queued") && (state === "Planung" || state === "In Arbeit" || (!!rowDb && !!gateOf(rowDb, state)))) panel.activity = await recentActivity(run.id);
     // (a live session that asks: a permission it waits on, a question — the card says so, the session answers it)
     if (run && (run.status === "running" || run.status === "queued")) {
@@ -384,10 +419,38 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
         // (the model it runs on now — switched on the card, the run's own record still names the one it started with)
         if (cv && panel.worker && cv.model) panel.worker = { ...panel.worker, model: cv.model, models: cv.models };
         if (cv?.permission) panel.permission = cv.permission;
-        else if (cv && !cv.busy && cv.waiting) panel.said = cv.waiting.slice(0, 1500);
+        else if (cv && !cv.busy && cv.waiting && !logActive(run.id)) panel.said = cv.waiting.slice(0, 1500);
+        // (Claude's session that ended its turn and waits: said on the card, with the box to answer it — not "Working …" forever)
+        const idle = cv ? null : live.liveSessionView(run.id)?.live.waiting;
+        if (idle && /issue with the selected model/i.test(idle) && !retried.has(run.id)) {
+          // Its turn failed on a model it doesn't have (switched meanwhile): it is told to go on — once.
+          retried.add(run.id);
+          await (await import("@/lib/work/runner")).messageRunningSession(run.id, "Dein erster Anlauf ist nur an einem falschen Modell gescheitert, das ist behoben. Arbeite jetzt deinen Auftrag oben ab.").catch(() => retried.delete(run.id));
+        } else if (idle && !logActive(run.id)) panel.said = idle.slice(-1500);
       } catch {
         // (no live sessions here)
       }
+      // (what it said may end in answers on offer — "▸ answer" lines: buttons on the card)
+      // (its report at the end of a round isn't a question to you — the review step is where you approve; no box for it)
+      if (panel.said && state === "In Arbeit" && !endsOnQuestion(panel.said)) delete panel.said;
+      if (panel.said) {
+        const q = splitOptions(panel.said);
+        panel.said = q.question;
+        if (q.options.length && !panel.options) panel.options = q.options;
+      }
+    }
+    // A model this AI doesn't have (left from the AI you had before): the worker goes on with its default — at once, once.
+    if (run && panel.worker && !modelFits(panel.worker.provider, panel.worker.model ?? "")) {
+      panel.worker = { ...panel.worker, model: null };
+      if (run.status === "running" || run.status === "queued") {
+        (await import("@/lib/work/store")).updateRun(run.id, { model: null });
+        if (run.provider === "claude" && run.status === "running") await (await import("@/lib/work/live-actions")).liveDo(run.id, { do: "model", model: "default" }).catch(() => undefined);
+      }
+    }
+    if (panel.worker?.provider === "claude") {
+      const { t } = await import("@/lib/i18n/server");
+      const chosen = modelFor("claude", jobModel(r.id) ?? "");
+      panel.worker = { ...panel.worker, models: claudeModels(t).filter((m) => m.value).map((m) => ({ value: m.value, label: m.label.split(" — ")[0] })), chosen: modelFits("claude", chosen) ? chosen : "" };
     }
     if (panel.worker?.provider === "copilot") {
       const models = panel.worker.models ?? (await (await import("@/plugins/copilot-cli/cli")).copilotModels()).map((m) => ({ value: m, label: copilotModelName(m) }));
@@ -437,6 +500,12 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
         panel.ticket = ticket;
         panel.todos = list;
       }
+      if (ticket) {
+        const ts = await import("@/lib/todos/store");
+        const drafts = ts.listTodos({ status: "open", ticket }).find((x) => x.source === ts.REPLY_DRAFTS_SOURCE);
+        const items = (drafts?.ops ?? []).flatMap((o, at) => (o.type === "gitlab-reply" ? [{ at, note: o.note, ref: o.note, body: o.body }] : []));
+        if (drafts && items.length) panel.replyDrafts = { todoId: drafts.id, items };
+      }
       const push = todo?.ops.find((o) => o.type === "git-push");
       const mrOp = todo?.ops.find((o) => o.type === "gitlab-open-mr");
       const project = (mrOp && mrOp.type === "gitlab-open-mr" ? mrOp.project : "") || listRepos().find((x) => x.path === run.repo)?.gitlabProject || "";
@@ -467,11 +536,21 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
         const dirty = (await import("@/lib/work/git")).uncommittedFiles(run.cwd);
         if (dirty.length) panel.uncommitted = dirty.slice(0, 20);
       }
+      if (afterReview && run.cwd && fs.existsSync(/*turbopackIgnore: true*/ run.cwd)) {
+        // (the branch the delivery is for — the run's own may be an older one: the delivery's steps and the merge request say which)
+        const ofTodo = todo?.ops.flatMap((o) => (o.type === "git-push" ? [o.remote] : o.type === "gitlab-open-mr" || o.type === "gitlab-merge" ? [o.source] : []))[0];
+        const branch = (ofTodo ?? workRun?.branch ?? run.branch ?? "").replace(/^origin\//, "");
+        const head = (await import("@/lib/work/git")).headCommit(run.cwd, branch);
+        if (head) panel.head = head;
+        if (branch) panel.git = { branch, ...(await import("@/lib/work/git")).pushState(run.cwd, branch) };
+      }
     }
     // (a comment on its ticket asking for more: offered — the job back into implementation)
     const requests = await (await import("./comment-triage")).jobRequests(r.id);
     if (requests.length) panel.requests = requests;
-    if (panel.after || panel.jiraMove || panel.jiraAt || panel.requests || panel.uncommitted || panel.question || panel.delivery || panel.todos || panel.links || panel.plan !== undefined || panel.planSteps || panel.activity || panel.team || panel.recheck || panel.worker || panel.waiting || panel.permission || panel.said) out[r.id] = panel;
+    const rework = (await import("./mr-rework")).reworkOf(r.id);
+    if (rework) panel.stale = { oldMr: rework.oldMr };
+    if (panel.stale || panel.after ||panel.jiraMove || panel.jiraAt || panel.requests || panel.uncommitted || panel.question || panel.delivery || panel.todos || panel.links || panel.plan !== undefined || panel.planSteps || panel.activity || panel.team || panel.recheck || panel.worker || panel.waiting || panel.permission || panel.said || panel.replyDrafts) out[r.id] = panel;
   }
   return out;
 }
@@ -584,7 +663,7 @@ export type JobDeps = {
   /** A todo for the job (the worker's handle on it) — its id. */
   addTodo: (v: { ticket: string; text: string }) => { id: number };
   /** The todo handed to a worker with this instruction — its run's id. */
-  dispatch: (todoId: number, v: { instruction: string; /** Go on in this run's session (its folder, branch and everything it knows) instead of starting from scratch. */ continueRun?: number; /** No permission prompts (the board's agents on auto). */ autopilot?: boolean; /** Only reads (the planning step, a checker): no file written, nothing committed. */ readOnly?: boolean; /** With readOnly: may check out branches and install packages to try the thing (a checker). */ setup?: boolean; /** Work in this folder as it is (a team's checker: the implementer's worktree, its branch). */ folder?: string; /** This AI (a team agent's own). */ provider?: "copilot" | "claude" | "codex"; /** The model chosen on the job (job-model.ts). */ model?: string }) => { id: number };
+  dispatch: (todoId: number, v: { instruction: string; /** Go on in this run's session (its folder, branch and everything it knows) instead of starting from scratch. */ continueRun?: number; /** No permission prompts (the board's agents on auto). */ autopilot?: boolean; /** Only reads (the planning step, a checker): no file written, nothing committed. */ readOnly?: boolean; /** With readOnly: may check out branches and install packages to try the thing (a checker). */ setup?: boolean; /** Work in this folder as it is (a team's checker: the implementer's worktree, its branch). */ folder?: string; /** This AI (a team agent's own). */ provider?: "copilot" | "claude" | "codex"; /** The model chosen on the job (job-model.ts). */ model?: string; /** One instruction from the chat: the brief without the ticket's other open todos. */ lean?: boolean }) => { id: number };
   /** A run as it stands. */
   run: (id: number) => { status: string; todoId: number; summary: string | null; error: string | null; result: string | null; cwd?: string | null; branch?: string | null; repo?: string | null } | undefined;
   /** The todo not needed any more. */
@@ -592,7 +671,9 @@ export type JobDeps = {
   /** A run stopped (its session ended). */
   cancel?: (runId: number) => void;
   /** The earlier worker of a job: its todo, and whether its session can be gone on in (finished well, its folder still there). */
-  previous?: (runId: number) => { todoId: number; canContinue: boolean } | undefined;
+  previous?: (runId: number) => { todoId: number; canContinue: boolean; provider?: string } | undefined;
+  /** The AI a new worker on this ticket gets. */
+  nextProvider?: (ticket: string) => string;
   /** What the worker on this todo asked (todo_needs_input) and still waits for — none: it isn't waiting. */
   asking?: (todoId: number) => string | null;
   /** A live session that waits for you: `permission` it asks first, or what it said when its turn ended (`said`). None: it works, or there is none. */
@@ -620,15 +701,16 @@ async function realDeps(): Promise<JobDeps> {
   const [{ addManualTodo, setTodoStatus, getTodo, setTodoNeedsInput, deliveryTodo }, runner, { getRun, runsForTodos }] = await Promise.all([import("@/lib/todos/store"), import("@/lib/work/runner"), import("@/lib/work/store")]);
   return {
     addTodo: (v) => addManualTodo(v),
-    dispatch: (todoId, v) => runner.dispatchTodo(todoId, { instruction: v.instruction, ...(v.continueRun ? { continueRun: v.continueRun } : {}), ...(v.folder ? { repoPath: v.folder, workspace: "checkout" as const } : {}), ...(v.provider ? { provider: v.provider } : {}),...(v.autopilot || v.readOnly || v.model ? { session: { ...(v.model ? { model: v.model } : {}), ...(v.autopilot ? { permissionMode: "autopilot" } : {}), ...(v.readOnly ? { readOnly: true } : {}), ...(v.setup ? { setup: true } : {}) } } : {}) }),
+    dispatch: (todoId, v) => runner.dispatchTodo(todoId, { instruction: v.instruction, ...(v.lean ? { lean: true } : {}), ...(v.continueRun ? { continueRun: v.continueRun } : {}), ...(v.folder ? { repoPath: v.folder, workspace: "checkout" as const } : {}), ...(v.provider ? { provider: v.provider } : {}),...(v.autopilot || v.readOnly || v.model ? { session: { ...(v.model ? { model: v.model } : {}), ...(v.autopilot ? { permissionMode: "autopilot" } : {}), ...(v.readOnly ? { readOnly: true } : {}), ...(v.setup ? { setup: true } : {}) } } : {}) }),
     run: (id) => getRun(id),
     newestRun: (todoId) => {
       const r = runsForTodos([todoId]).get(todoId)?.find((x) => x.provider !== "zeff");
       return r ? { id: r.id, status: r.status } : undefined;
     },
+    nextProvider: (ticket) => runner.nextWorkerProvider(ticket),
     previous: (runId) => {
       const r = getRun(runId);
-      return r ? { todoId: r.todoId, canContinue: r.status === "done" && !!r.sessionId && !!r.cwd && fs.existsSync(r.cwd) } : undefined;
+      return r ? { todoId: r.todoId, provider: r.provider, canContinue: r.status === "done" && !!r.sessionId && !!r.cwd && fs.existsSync(r.cwd) } : undefined;
     },
     closeTodo: (id) => void setTodoStatus(id, "dismissed"),
     cancel: (id) => runner.cancelRun(id),
@@ -637,7 +719,8 @@ async function realDeps(): Promise<JobDeps> {
     waiting: sessionAsks,
     message: async (runId, text) => {
       if (getRun(runId)?.status !== "running") return false;
-      await runner.messageRunningSession(runId, text);
+      // (it counts now: a Copilot worker in the middle of a turn is stopped for it)
+      await runner.messageRunningSession(runId, text, { now: true });
       return true;
     },
     propose: async (runId) => {
@@ -685,11 +768,27 @@ export async function linkedTicket(rowId: number): Promise<{ key: string; lines:
 }
 
 /**
- * A worktree holds only what git holds: what a project needs besides (installed packages, a local dev system tied to the main
- * checkout) an agent sets up itself instead of asking you for it — without risking what you have in your own checkout.
+ * What a worker is told for a round from the job's chat (your instruction, feedback sent back, new requests taken): that instruction is the
+ * task — the job around it in a few lines, without the plan, the earlier rounds' reports and the ticket's todo list the first round worked
+ * through (they made the brief ten times as long and buried the instruction).
  */
-export const OWN_ENVIRONMENT =
-  "- Die Prüfumgebung richtest du selbst ein, statt danach zu fragen. Dein Ordner ist meist ein Git-Worktree: Was git nicht verwaltet (vendor, node_modules, .env, Build-Ausgaben), fehlt dort — installier es (composer install, npm ci) oder verlinke es aus dem Hauptcheckout (erster Eintrag von `git worktree list`). Hängt das lokale Entwicklungssystem (z. B. DDEV) am Hauptcheckout und ist der sauber (`git status --porcelain` leer), darfst du dort deinen Feature-Branch auschecken: `git checkout --detach <feature-branch>` (der Branch selbst ist in deinem Worktree belegt) — merk dir vorher, was dort ausgecheckt war, und stell es am Ende wieder her; committe dort nichts. Hat der Hauptcheckout eigene Änderungen, fass ihn nicht an. Frag erst, wenn das alles nicht geht (ein Zugang fehlt, ein Dienst läuft nicht und lässt sich nicht starten) — und nenn dann, was du versucht hast.";
+export async function leanJobInstruction(rowId: number, said: string): Promise<string> {
+  const row = getPage(rowId);
+  if (!row?.dbId) throw new Error("Not a row.");
+  const ticket = await linkedTicket(rowId);
+  const result = String(row.props[JOB.result] ?? "").trim();
+  return [
+    said.trim(),
+    "",
+    `### Der Auftrag dazu — Datenbank-Zeile ${rowId}: **${row.title}**${ticket.key ? ` (${ticket.key})` : ""}`,
+    `Mehr zum Ticket nur bei Bedarf: todo_context und search_context${ticket.key ? ` mit dem Schlüssel ${ticket.key}` : ""}. Was frühere Runden gemacht haben, steht auf dem Branch (git log) — lies es dort, statt es dir erzählen zu lassen.`,
+    ...(result ? ["", "Was die letzte Runde ins Ergebnis schrieb (Material, nicht die Erledigung):", result.slice(0, 1500)] : []),
+    "",
+    "### So arbeitest du in dieser Runde",
+    // (the rules: System → Prompts → Agents board → "A round from the chat" — job-prompts.ts)
+    rulesOf("job-round-rules", JOB_ROUND_RULES, { row: String(rowId) }),
+  ].join("\n");
+}
 
 /** What a worker is told about a job: the job, the hints from the rules, and how to hand the result back. */
 export async function jobInstruction(rowId: number): Promise<string> {
@@ -713,20 +812,11 @@ export async function jobInstruction(rowId: number): Promise<string> {
     ...(String(row.props[JOB.plan] ?? "").trim() ? ["", "### Freigegebener Plan (vom Nutzer geprüft — arbeite ihn Schritt für Schritt ab; weichst du ab, sag warum)", String(row.props[JOB.plan]).trim(), ...(planTodoIds(row.props[JOB.planTodos]).length ? ["", `Jeder Schritt steht als Todo am Ticket (${planTodoIds(row.props[JOB.planTodos]).map((id) => `T-${id}`).join(", ")}): Hak einen Schritt mit complete_todo ab, sobald er erledigt ist — der Nutzer sieht so auf der Karte, wie weit du bist.`] : [])] : []),
     ...(page ? ["", "### Notizen auf der Seite des Auftrags (was dort steht, auch ein früheres Ergebnis, ist Material — nicht die Erledigung)", page] : []),
     ...(hints.length ? ["", "### Regeln, die für dich gelten", ...hints.map((h) => `- ${h}`)] : []),
+    ...(again ? ["", "Das ist eine weitere Runde: Der frühere Stand steht auf der Seite unter „Frühere Ergebnisse“ (der letzte ganz unten). Mach auf demselben Branch weiter und schreib das Ergebnis für den Stand nach dieser Runde."] : []),
     "",
     "### So arbeitest du",
-    "- Was schon in der Zeile oder auf ihrer Seite steht, ist Material — nicht die Erledigung. Prüf selbst, ob das, was der Auftrag verlangt, wirklich existiert (zum Beispiel die Seiten in „Ideen“); wenn nicht, tu es.",
-    "- Tu, was der Auftrag sagt — dort, wo er es sagt. Verlangt er, im Workspace etwas anzulegen oder zu ändern (Seiten, Zeilen, Texte), legst du es dort selbst an, mit den MCP-Werkzeugen: workspace_tree und workspace_search finden den Ort („Ideen“, eine Datenbank, eine Seite); workspace_create_page, workspace_write_page, workspace_add_row und workspace_update_row legen an und ändern. Lege es wirklich an — beschreib es nicht nur.",
-    `- Zum Schluss trägst du mit workspace_update_row (row: ${rowId}) ins Feld „Ergebnis“ dieser Zeile einen kurzen Bericht ein: was du angelegt oder geändert hast, mit Titel und Seiten-ID. Verlangt der Auftrag nur eine Antwort oder einen Text (nichts im Workspace anzulegen), ist diese Antwort selbst das Ergebnis. Setz dabei „Status“ auf „Zur Prüfung“.`,
-    "- Sonst änderst du nichts an dieser Zeile; „Fertig“ setzt nur der Nutzer.",
-    "- Fehlt dir etwas oder musst du etwas entscheiden: ruf zuerst todo_needs_input mit deiner Frage auf (ein, zwei Zeilen), dann stell sie und warte — der Nutzer antwortet in der Zeile, und du machst weiter. Rate nicht.",
-    `- Todos am Ticket: Schau mit list_todos, was am Ticket${ticket.key ? ` ${ticket.key}` : ""} schon offen ist (der Nutzer ergänzt dort laufend welche — arbeite alle offenen ab, nicht nur deine). Schreib deine geplanten Schritte mit add_todo (eine kurze Zeile je Schritt) aufs Ticket und hake jeden erledigten mit complete_todo (tick: true) ab — auch die Todos, die der Nutzer angelegt hat, sobald du sie wirklich erledigt hast. Bevor du fertig bist, geh list_todos noch einmal durch: jedes offene Todo am Ticket erledigst du und hakst es ab, oder du nennst im Ergebnis, warum nicht (was nur der Nutzer kann — ein manueller Test, eine Antwort an andere — lässt du offen und nennst es dort). So sieht der Nutzer, was getan ist und was fehlt, und kann dich noch eine Runde drehen lassen.`,
-    "- Code: Arbeite auf einem Feature-Branch nach dem Schema feature/<TICKET>-<kurze-beschreibung> (fix/<TICKET>-… bei Fehlern; <TICKET> ist der Schlüssel des Tickets, kleingeschrieben und kurz die Beschreibung). Passt der Branch-Name, den Zeff angelegt hat, nicht zur Änderung (2–4 Wörter, die beschreiben, was du im Code änderst — nicht der Titel des Tickets, nicht „Ergebnis geprüft“), benenne ihn am Ende um: git branch -m feature/<TICKET>-<kurze-beschreibung>. Committe dort; du musst nicht pushen und keinen Merge Request anlegen — Zeff schlägt dem Nutzer den Push und den Merge Request als Aktion vor, wenn du fertig bist. Du darfst also nicht pushen.",
-    "- Das Feld „Ergebnis“ beschreibt immer den jetzigen Stand — schreib es in jeder Runde neu (was jetzt auf dem Branch und im Merge Request ist, was seit der letzten Runde dazugekommen ist), auch wenn du nichts geändert hast.",
-    "- Lässt sich das Gebaute im lokalen Entwicklungssystem ansehen (Seite, Story, Backend-Maske, API): Nenn im „Ergebnis“ unter „Zum Prüfen“ die Deeplinks direkt dorthin — vollständige URLs als Markdown-Links, je Link eine Zeile, was dort zu sehen sein soll, und der Befehl zum Starten, falls es nicht läuft. Nur Links, die du aus der Konfiguration des Projekts ableiten kannst (am besten selbst aufgerufen; sonst schreib „nicht geprüft“) — erfinde keine. Zugänge: nur wo sie liegen, nie Passwörter.",
-    ...(again ? ["- Das ist eine weitere Runde: Der frühere Stand steht auf der Seite unter „Frühere Ergebnisse“ (der letzte ganz unten). Mach auf demselben Branch weiter und schreib das Ergebnis für den Stand nach dieser Runde."] : []),
-    OWN_ENVIRONMENT,
-    "- Beende mit einer kurzen Zusammenfassung.",
+    // (the rules: System → Prompts → Agents board → "How the implementer works" — job-prompts.ts)
+    rulesOf("job-rules", JOB_RULES, { row: String(rowId), ticket: ticket.key ? ` ${ticket.key}` : "" }),
   ]
     .join("\n")
     .trim();
@@ -770,12 +860,18 @@ export async function dispatchJob(rowId: number, deps?: JobDeps, opts: { extra?:
     // (the planning instruction last: a note on the plan above it is about the plan — it never makes the planner implement)
     const team = teamOf(row.dbId!);
     const implementer = team && !planning ? team[0] : null;
-    const instruction = [await jobInstruction(rowId), implementer?.instruction ? `### Deine Rolle im Team\n${implementer.instruction}` : "", opts.extra, planning ? PLAN_INSTRUCTION(rowId) : ""].filter(Boolean).join("\n\n");
+    // (a round from the chat: its instruction first and the job in a few lines — not the whole job again)
+    const lean = !!opts.chat && !planning && !!opts.extra?.trim();
+    const instruction = lean
+      ? [await leanJobInstruction(rowId, opts.extra!), implementer?.instruction ? `### Deine Rolle im Team\n${implementer.instruction}` : ""].filter(Boolean).join("\n\n")
+      : [await jobInstruction(rowId), implementer?.instruction ? `### Deine Rolle im Team\n${implementer.instruction}` : "", opts.extra, planning ? PLAN_INSTRUCTION(rowId) : ""].filter(Boolean).join("\n\n");
     // A job that had a worker goes on in ITS session — same todo, same worktree and branch (the one the merge request is from), all it knew —
     // not in a new worktree on a new branch next to it. (With a team: the implementer's — not a checker's.)
     const earlierId = (team ? runOf(row.props[JOB.implRun]) : null) ?? runOf(row.props[JOB.run]);
     const earlier = earlierId && !planning ? d.previous?.(earlierId) : undefined;
-    const goOn = earlier?.canContinue ? earlier : undefined;
+    // (you switched the AI since: its session stays with the old one — the new AI takes over in the same folder, with the handover)
+    const wanted = earlier?.provider && d.nextProvider ? (implementer?.provider ?? d.nextProvider((await linkedTicket(rowId)).key)) : undefined;
+    const goOn = earlier?.canContinue && (!wanted || wanted === earlier.provider) ? earlier : undefined;
     // Its session can't be gone on in (Copilot keeps none; its folder is there): the new worker works in the earlier one's folder, on its
     // branch, with what is there — committed or not — never in a fresh worktree on a new branch without the work of the round before.
     const earlierRun = earlierId && !planning && !goOn ? d.run(earlierId) : undefined;
@@ -784,8 +880,10 @@ export async function dispatchJob(rowId: number, deps?: JobDeps, opts: { extra?:
     const told = folder
       ? `${instruction}\n\n### Wo du weitermachst\nDu arbeitest im Ordner der letzten Runde (${folder}) auf ihrem Branch ${earlierRun!.branch}. Dort ist die bisherige Arbeit — auch was noch nicht committet ist. Bleib auf diesem Branch, leg keinen neuen an und wechsle ihn nicht; schau dir zuerst mit git status und git diff an, was schon da ist.`
       : instruction;
+    // A new session knows nothing of the round before: what that one touched and ran, from its log.
+    const handover = !goOn && !planning && earlierId ? (await import("./worker-activity")).handoverOf(await recentActivity(earlierId, 200, 200_000)) : "";
     const todo = goOn ? { id: goOn.todoId } : d.addTodo({ ticket: (await linkedTicket(rowId)).key, text: row.title });
-    const run = d.dispatch(todo.id, { instruction: told, ...(goOn ? { continueRun: earlierId! } : {}), ...(folder ? { folder } : {}), ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(planning ? { readOnly: true } : {}), ...(implementer?.provider && !goOn ? { provider: implementer.provider } : {}), ...chosenFor(rowId) });
+    const run = d.dispatch(todo.id, { instruction: handover ? `${told}\n\n### Übergabe aus der letzten Runde (W-${earlierId})\n${handover}` : told, ...(lean ? { lean: true } : {}),...(goOn ? { continueRun: earlierId! } : {}), ...(folder ? { folder } : {}), ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(planning ? { readOnly: true } : {}), ...(implementer?.provider && !goOn ? { provider: implementer.provider } : {}), ...chosenFor(rowId) });
     setCell(rowId, JOB.run, `W-${run.id}`);
     setCell(rowId, JOB.question, null);
     if (implementer) {
@@ -883,18 +981,10 @@ async function stageInstruction(rowId: number, gate: TeamAgent, gates: TeamAgent
     gate.instruction || "Prüfe die Umsetzung gründlich.",
     "",
     "### So arbeitest du",
-    `- Du prüfst den Stand im Ordner, in dem du bist${branch ? ` (Branch ${branch})` : ""}. Du änderst keinen Code, committest nichts, wechselst in diesem Ordner keinen Branch und pushst nicht — Befunde gehen an den Umsetzer zurück. Tests und die Anwendung ausführen darfst du. Nennt der Auftrag oben ausdrücklich einen anderen Commit zum Prüfen, gilt der (so, wie der Auftrag es sagt).`,
-    `- Schreib mit workspace_update_row (row: ${rowId}) ins Feld „${reportName}“ deinen Bericht (Markdown): was du geprüft hast, was du gefunden hast (mit Datei und Zeile), was gut ist. Bei „Änderungen nötig“: jede nötige Änderung als eigener Punkt — der Umsetzer arbeitet sie ab.`,
-    "- Setz im selben Aufruf das Feld „Urteil“ auf genau „FREIGEGEBEN“ (es kann weiter), „ÄNDERUNGEN NÖTIG“ oder „BLOCKIERT“.",
-    "- „ÄNDERUNGEN NÖTIG“ nur, wenn der Umsetzer am Code etwas ändern kann. Findest du keinen Fehler, kannst aber nicht zu Ende prüfen (Umgebung geht nicht, Zugang fehlt, Entscheidung oder Antwort anderer steht aus): „BLOCKIERT“ — dann geht die Karte als Rückfrage an den Nutzer. Beginne den Bericht dafür mit dem Abschnitt „### Was ich von dir brauche“. Eine Behauptung aus einem früheren Lauf (etwas sei nicht erreichbar) prüfst du selbst nach, bevor du sie berichtest.",
-    ...(last
-      ? [`- Du bist der Letzte vor dem Nutzer: Schreib außerdem ins Feld „Testanleitung“, wie er es lokal selbst testen kann. Beginne mit „## Hier testen“: je Zeile ein Link zu genau der Seite, die er prüfen soll, als „- [sprechender Name](vollständige URL) — was er dort prüft“. Darunter — Befehle zum Starten, die Deeplinks direkt zur Stelle (vollständige URLs als Markdown-Links, aus dem Bericht des Umsetzers übernommen und geprüft), die Schritte je Akzeptanzkriterium (was er sieht, wenn es stimmt), jeden Befehl in Backticks, und ist die Änderung auch in der Anwendung selbst zu sehen (etwa TYPO3: Backend und Seite), die Links dorthin samt dem, was dafür vorher nötig ist (Branch auschecken, Setup, Testdatensatz) — oder warum es sie nicht gibt. Bei Inhalten (CMS wie TYPO3): leg lokal eine Testseite mit dem Element und Beispielinhalt an (oder nimm die vorhandene) und verlinke die Seite selbst und den Datensatz im Backend, nicht nur Storybook, Testdaten und Zugänge (nur wo sie liegen, nie Passwörter).`]
-      : []),
-    "- Den Status der Zeile änderst du nicht — Zeff bringt die Karte weiter, wenn du fertig bist.",
-    "- Prüfst du Akzeptanzkriterien: Schreib direkt nach der Prüfung jedes einzelnen eine eigene kurze Zeile in deine Antwort, „AC<n> ✅ wie geprüft“ oder „AC<n> ❌ was fehlt“ (n in der Reihenfolge des Tickets), und führ sie im Bericht unter „## Akzeptanzkriterien“ als „n. ✅/❌ …“. Zeff hakt sie danach ab und verlinkt die Zeile im Log.",
-    OWN_ENVIRONMENT,
-    "- Fehlt dir dann noch etwas (die Anwendung startet nicht, ein Zugang fehlt): ruf todo_needs_input mit deiner Frage auf und warte.",
-    "- Beende mit deinem Urteil und zwei Sätzen Begründung.",
+    // (what the code reads back — the verdict's exact words — stays here; the rest: System → Prompts → Agents board — job-prompts.ts)
+    "- Setz im selben Aufruf wie deinen Bericht das Feld „Urteil“ auf genau „FREIGEGEBEN“ (es kann weiter), „ÄNDERUNGEN NÖTIG“ oder „BLOCKIERT“.",
+    rulesOf("checker-rules", CHECKER_RULES, { row: String(rowId), branch: branch ? ` (Branch ${branch})` : "", report: reportName }),
+    ...(last ? [asBullet(rulesOf("checker-test-guide", CHECKER_TEST_GUIDE))] : []),
   ]
     .join("\n")
     .trim();
@@ -940,14 +1030,17 @@ export async function dispatchStage(rowId: number, deps?: JobDeps, opts: { extra
   }
 }
 
+/** The workers told to go on after a turn that failed on its model. */
+const retried = new Set<number>();
+
 /** A worker's last steps from its log (its tail only: what it read, ran, called, said briefly) — newest last. */
-export async function recentActivity(runId: number, n = 20): Promise<import("./worker-activity").ActivityStep[]> {
+export async function recentActivity(runId: number, n = 20, bytes = 262144): Promise<import("./worker-activity").ActivityStep[]> {
   try {
     const { logPath } = await import("@/lib/work/log");
     const file = logPath(runId);
     const size = fs.statSync(/*turbopackIgnore: true*/ file).size;
     const fd = fs.openSync(/*turbopackIgnore: true*/ file, "r");
-    const len = Math.min(size, 32768);
+    const len = Math.min(size, bytes);
     const buf = Buffer.alloc(len);
     fs.readSync(fd, buf, 0, len, size - len);
     fs.closeSync(fd);
@@ -1004,8 +1097,10 @@ async function sessionAsks(runId: number): Promise<{ permission?: string; said?:
     if (cv?.permission) return { permission: `${cv.permission.title}${cv.permission.detail ? ` — ${cv.permission.detail}` : ""}` };
     if (cv) return !cv.busy && cv.waiting?.trim() ? { said: cv.waiting.trim() } : null;
     const live = await import("@/lib/work/live-driver");
-    const asks = live.liveSessionView(runId)?.session.asks ?? [];
-    if (!asks.length) return null;
+    const view = live.liveSessionView(runId);
+    const asks = view?.session.asks ?? [];
+    // (a Claude session whose turn is over: what it said at the end — its report, or a question)
+    if (!asks.length) return view?.live.waiting?.trim() ? { said: view.live.waiting.trim() } : null;
     const { t } = await import("@/lib/i18n/server");
     return { permission: asks.map((a) => live.askTitle(a, t)).join(" · ") };
   } catch {
@@ -1014,7 +1109,9 @@ async function sessionAsks(runId: number): Promise<{ permission?: string; said?:
 }
 
 /** The sessions asked to wrap up since Zeff started — once each: one that gives no result then asks you like any other. */
-const wrapped = new Set<string>();
+/** Whether what a worker said at the end of its turn asks you something (a question mark in its last words, or answers on offer) — else it is its report. */
+export const endsOnQuestion = (said: string): boolean => /\?/.test(said.trim().slice(-400)) || /^▸ /m.test(said);
+const wrapped = new Map<string, string>();
 
 /** A plan's steps: its numbered (or bulleted) items, each with the lines that follow it — a plan without a list: none. */
 export function planSteps(md: string): string[] {
@@ -1037,14 +1134,8 @@ const planTodoIds = (v: unknown): number[] => {
 };
 
 /** What an agent is told on top when it only plans. */
-const PLAN_INSTRUCTION = (rowId: number) =>
-  [
-    "### Erst planen — noch nichts umsetzen",
-    "Dieser Auftrag hat einen Planungsschritt: Du planst jetzt nur. Lies das Ticket, den Code und was dazu gehört, aber ändere nichts (kein Branch, keine Commits, keine Seiten).",
-    `Schreib deinen Plan mit workspace_update_row (row: ${rowId}) ins Feld „Plan“: nummerierte Schritte, je mit Dateien oder Stellen, die du ändern willst, wie du es prüfst (Tests), und offene Fragen oder Risiken. Kurz und konkret.`,
-    "Schreib die Schritte als nummerierte Liste (1., 2., …), je ein Schritt pro Punkt — leg dafür keine Todos an: Nach der Freigabe macht Zeff aus jedem Schritt ein Todo am Ticket, das du dann abhakst. Den Status der Zeile änderst du nicht — Zeff legt den Plan dem Nutzer zur Prüfung vor.",
-    "Der Nutzer prüft den Plan, ändert ihn vielleicht und gibt ihn frei — erst dann setzt du ihn um. Beende mit einer Zusammenfassung des Plans in zwei, drei Sätzen.",
-  ].join("\n");
+// (the rules: System → Prompts → Agents board → "Planning a job" — job-prompts.ts)
+const PLAN_INSTRUCTION = (rowId: number) => ["### Erst planen — noch nichts umsetzen", rulesOf("job-plan", JOB_PLAN, { row: String(rowId) })].join("\n");
 
 /** The plan made again: the field emptied, the agent plans once more (an edited plan you want replaced). */
 export async function replanJob(rowId: number, deps?: JobDeps, note?: string): Promise<{ run: number; todo: number }> {
@@ -1156,7 +1247,7 @@ export async function settleJobs(deps?: JobDeps): Promise<number> {
       const live = !!run && (run.status === "queued" || run.status === "running");
       const waits = live ? ((await d.waiting?.(runId!)) ?? null) : null;
       // An implementer whose result is in the row and whose turn is over: it is done, its session only stays open.
-      const finished = state === "In Arbeit" && !!waits?.said && !!String(r.cells[JOB.result] ?? "").trim() && !wrapped.has(`${dbId}:${runId}`);
+      const finished = state === "In Arbeit" && !!waits?.said && (!!String(r.cells[JOB.result] ?? "").trim() || !endsOnQuestion(waits.said)) && wrapped.get(`${dbId}:${runId}`) !== waits.said;
       // What it asks: through todo_needs_input, or simply in its session (a permission; a turn that ended on a question).
       // (a planner with its plan written and a checker that ended its turn are taken in below, not asked about)
       const turnAsks = !gate && !finished && !(state === "Planung" && String(r.cells[JOB.plan] ?? "").trim());
@@ -1191,7 +1282,8 @@ export async function settleJobs(deps?: JobDeps): Promise<number> {
         continue;
       }
       if (finished && run) {
-        wrapped.add(`${dbId}:${runId}`);
+        // (per turn: what it said then — a later round, saying something new, is wrapped up again)
+        wrapped.set(`${dbId}:${runId}`, waits?.said ?? "");
         try {
           await (await import("@/lib/work/live-actions")).liveDo(runId!, { do: "wrap-up" });
           jobLog(r.id, `result written, worker W-${runId} waits: its session wrapped up`);
@@ -1290,6 +1382,19 @@ export async function settleJobs(deps?: JobDeps): Promise<number> {
           if (p) {
             await setDelivery(r.id, p.todoId);
             jobLog(r.id, `delivery proposed: T-${p.todoId} — ${p.text}`);
+          } else if (run.cwd && run.baseSha && fs.existsSync(/*turbopackIgnore: true*/ run.cwd)) {
+            // (a round that committed nothing has nothing to deliver — said plainly, not left looking done)
+            const { git } = await import("@/lib/work/git");
+            let made = "";
+            try {
+              made = git(run.cwd, ["rev-list", "--count", `${run.baseSha}..HEAD`], 20000).trim();
+            } catch {
+              // (not a git folder any more)
+            }
+            if (made === "0") {
+              setCell(r.id, JOB.verdict, "⚠ Diese Runde hat nichts committet — es gibt nichts zu liefern. Lies ihr Ergebnis und schick den Job mit der Anweisung noch einmal zurück.");
+              jobLog(r.id, `⚠ W-${runId} committed nothing — no delivery`);
+            }
           }
         } catch (e) {
           jobLog(r.id, "the delivery couldn't be proposed", e);
@@ -1611,9 +1716,11 @@ export async function answerJob(rowId: number, answer: string, deps?: JobDeps): 
   if (stateOf(rowId) !== "Rückfrage") throw new Error("The job isn't asking anything.");
   const d = deps ?? (await realDeps());
   const row = getPage(rowId)!;
-  const question = String(row.props[JOB.question] ?? "").trim();
+  const question = splitOptions(String(row.props[JOB.question] ?? "")).question;
   const runId = runOf(row.props[JOB.run]);
   const run = runId ? d.run(runId) : undefined;
+  // (the chat keeps it: the question and your answer, as a feedback)
+  (await import("./job-chat")).recordFeedback(rowId, runId, question, text, run?.todoId);
   // (a checker that has given its verdict and asked: its session isn't answered — it is ended; the answer goes on below)
   const verdict = verdictOf(row.props[JOB.verdict]);
   const decided = !!gateOf(row.dbId!, backColumn(row.dbId!, row.props)) && !!verdict && verdict !== "blocked";
@@ -1689,6 +1796,9 @@ const pumping = new Set<number>();
  * while fewer than `parallel` are at work and fewer than `perDay` were taken today. Jobs whose run ended are settled first
  * (that frees their place). Off: nothing starts by itself. `limited`: the day's limit held back a Ready card.
  */
+/** Cards in "In Arbeit" with no worker, since when pumpJobs saw them. */
+const orphanSince = new Map<number, number>();
+
 export async function pumpJobs(dbId: number, deps?: JobDeps): Promise<{ started: number; limited: boolean }> {
   const cfg = getDatabase(dbId)?.schema.agents;
   const out = { started: 0, limited: false };
@@ -1719,6 +1829,31 @@ export async function pumpJobs(dbId: number, deps?: JobDeps): Promise<{ started:
           if (!(e instanceof JobBusy)) failJob(r.id, (e as Error).message || String(e), e);
         }
       }
+    // A card dragged into "In Arbeit" by hand has no worker (the agents took only Ready): after a minute with none, it gets one, as if it were Ready.
+    // (a minute: a card sent back from review sets "In Arbeit" first and starts its worker a moment later — not twice)
+    const orphans = rows.filter((x) => stateOf(x.id) === "In Arbeit" && !liveRun(x.cells[JOB.run], getRun));
+    for (const id of [...orphanSince.keys()]) if (!orphans.some((x) => x.id === id)) orphanSince.delete(id);
+    const taken = orphans.filter((x) => {
+      const since = orphanSince.get(x.id) ?? Date.now();
+      orphanSince.set(x.id, since);
+      return Date.now() - since >= 60_000;
+    });
+    for (const r of taken) {
+      if (running - orphans.length + out.started >= cfg.parallel) break;
+      try {
+        orphanSince.delete(r.id);
+        jobLog(r.id, "in „In Arbeit“ without a worker — an agent takes it");
+        // (no instruction came with the move: the agent looks for the open feedback itself — merge request threads, comments on the ticket)
+        await (await import("./job-chat")).sendJobChat(
+          r.id,
+          { text: "Die Karte wurde von Hand zurück nach „In Arbeit“ geschoben. Hol die offenen Rückmeldungen ab — Kommentare in den Merge-Requests (mr_comments, nur offene Threads) und im Ticket (todo_context), Anmerkungen auf der Seite — und setz sie um. Gibt es nichts Offenes, frag mit todo_needs_input, was zu tun ist.", mode: "work" },
+          deps,
+        );
+        out.started++;
+      } catch (e) {
+        if (!(e instanceof JobBusy)) failJob(r.id, (e as Error).message || String(e), e);
+      }
+    }
     const used = usedToday(dbId);
     for (const r of rows.filter((x) => stateOf(x.id) === "Ready")) {
       if (running + out.started >= cfg.parallel) break;

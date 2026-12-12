@@ -76,6 +76,31 @@ package references (`@pkg.iN`), widgets reaching plugin chats. A copy of the rem
 
 Every part an app is built of keeps its earlier states and can be brought back by you or the assistant — a page's text, a view's template, a database's fields, a flow, a routine, a form, a widget, a block, a plugin's function, a whole package ([table](extensions/workspace.md#versions-of-everything-you-build)); a whole app keeps versions and save points of every page below its top page (its *History* → *Whole app*), each brought back at once or made a new app or a template. *Repair with the AI* is one click for views, widgets, flows, functions and installed apps. Tested in `tests/part-versions.test.ts`.
 
+## Problems: one 🩹 for anything that went wrong
+
+What goes wrong is kept by itself on the **Problems** page (Settings → Problems, `/problems`), once per part and error, counted, with what
+the AI needs to repair it: a failed flow run (the step, its log), a function (lambda) that threw (its stack and log), a sync step, a page
+or server call that crashed (its stack, the id the error page shows), a view template that doesn't render. A run that goes well since ends
+it; one that comes back after a repair is marked so. **🩹 Fix with AI** — on the Problems page, on the error page, under a broken view — hands
+it to the Workspace assistant with the tools for that kind of part; what it changed is one undo entry, shown as a card under its answer.
+Anyone on the team can press it: nothing needs code.
+
+What the assistant may not change itself it **proposes**: a prompt (System → Prompts) or a jobs board's agents (`workspace_propose_change`);
+a person applies it under Review, and the problem is repaired then. When only Zeff's own TypeScript can repair it, the assistant hands it
+to the developer instead (`workspace_problem_for_developer`) — the Problems page shows it under *For the developer*, with a report to copy.
+How the assistant repairs is itself a prompt page (*Repairing a problem*). Tested in `tests/problems.test.ts`.
+
+## The agents board works by pages, not code
+
+How a jobs board's agents work is in prompt pages of the group **Agents board** (System → Prompts): the implementer's rules, a round
+from the job's chat, the planning step, every checker's rules, the last checker's test guide, the steps on the test system after the
+merge, testing with a CMS, the Jira draft, the session that repairs a job's setup, reading colleagues' feedback and new comments.
+What the code reads back from an agent stays in the code beside them, so a changed page can't break the board: the verdict's exact
+words, `Testlink:`, `Zugang fehlt/falsch:`, the field a report goes into. The pieces several rules share (setting up the environment,
+targeted checks) are pages of their own, named in the rules as `{{environment}}` and `{{checks}}`. The board's own settings (team,
+planning, stages after the merge) the assistant reads with `workspace_board_agents` and proposes changes to. Tested in
+`tests/agent-board-prompts.test.ts`.
+
 ## Changes you ask for, at runtime
 
 Zeff changes for your case when you say so — not by itself. You point at a piece of the screen (👆 in the Workspace assistant), say what

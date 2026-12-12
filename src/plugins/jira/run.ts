@@ -200,11 +200,30 @@ async function jiraOp(call: Call, op: JiraOp): Promise<string> {
   return t("Comment posted on {ticket}", { ticket: op.ticket });
 }
 
+/**
+ * A comment's @-tagged people (@Thomas Becker, @thobecke1) as Jira mentions ([~username]) — Jira users Zeff knows tied to their profile
+ * first, one still without an account asked of Jira by name. Not reachable: the name is written out.
+ */
+async function withMentions(body: string): Promise<string> {
+  if (!body.includes("@")) return body;
+  try {
+    const { linkJiraAccounts, resolveJiraAccounts, mentionsToJira } = await import("@/plugins/people/accounts");
+    const { listPeople } = await import("@/plugins/people/store");
+    linkJiraAccounts();
+    const first = mentionsToJira(body);
+    if (!first.noAccount.length) return first.text;
+    await resolveJiraAccounts({ ids: listPeople().filter((p) => first.noAccount.includes(p.name)).map((p) => p.id) });
+    return mentionsToJira(body).text;
+  } catch {
+    return body;
+  }
+}
+
 /** A comment or a report through Zeff's Jira mirror (lib/jira/outbox.ts): kept, shown at once, sent now; what was done — or that the sync sends it. */
 async function viaOutbox(o: Extract<JiraOp, { type: "jira-comment" | "jira-report" }>, note: (line: string) => void): Promise<string> {
   const outbox = await import("@/lib/jira/outbox");
   const { myJiraName, getJiraTicket } = await import("@/lib/jira/store");
-  const e = outbox.queueJiraComment({ ticket: o.ticket, body: o.body, files: o.type === "jira-report" ? o.files : [], to: o.type === "jira-report" ? (o.to ?? null) : null, origin: `ticket:${o.ticket.toUpperCase()}`, author: myJiraName() ?? "Zeff" });
+  const e = outbox.queueJiraComment({ ticket: o.ticket, body: await withMentions(o.body), files: o.type === "jira-report" ? o.files : [], to: o.type === "jira-report" ? (o.to ?? null) : null, origin: `ticket:${o.ticket.toUpperCase()}`, author: myJiraName() ?? "Zeff" });
   note(`[Zeff] ${o.ticket}: in Zeff's Jira mirror (outbox #${e.id})`);
   await outbox.flushJiraOutbox();
   const now = outbox.waitingOutbox().find((x) => x.id === e.id) ?? null;

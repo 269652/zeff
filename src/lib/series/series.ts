@@ -1,4 +1,3 @@
-import "@/plugins/contributions";
 import "./register";
 import { errorMessage } from "@/lib/errors";
 import { visibleSeries } from "./boundaries";

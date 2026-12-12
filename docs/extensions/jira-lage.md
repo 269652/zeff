@@ -2,7 +2,7 @@
 
 > Puts your Jira boards into the Workspace as board databases. Each ticket card can show where the ticket stands, as judged by the AI (attention, a headline, a summary). It also adds *Meine Lage*, a database of your own tickets with the AI's overall summary. **Category:** app · **On by default:** no · **Beta:** no · **Needs:** [Workspace](workspace.md), [Todos](todos.md), [Jira](jira.md) (and [LLM](llm.md) for the AI parts)
 
-![Meine Lage in the demo: an empty Workspace database with Board and Table views, the toolbar (Search, Filter, Sort, Group by, Properties, Card, New) and "Choose a property to group the board by"](img/jira-lage-overview.png)
+![A Jira board as cards in the columns To do, In progress and Done, with Find tickets for me and Analyse — with me](img/jira-lage-overview.png)
 
 ## For users
 
@@ -22,9 +22,6 @@ The Jira plugin keeps a copy of your tickets. Jira briefing turns them into boar
   followed, open, or done in the last 3 days). AI steps set *Attention* and a *Lage* sentence for each ticket and write
   an overall summary: what is urgent now, what comes next, what you are waiting for. The rows are then sorted by
   attention. It replaced the old "My briefing" board.
-
-In the demo there is no Jira data. *Meine Lage* exists, but it has no rows yet. The board view asks for a property to
-group by because the pipeline's *Attention* field appears only after its first AI run.
 
 ### Getting started
 

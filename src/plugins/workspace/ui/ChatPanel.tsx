@@ -17,7 +17,8 @@ import { pickElement, pointedLabel, pointedText, type Pointed } from "@/lib/mods
 import { RefText } from "./ref-text";
 
 /** Tell this to the editors and databases on screen: the workspace was changed by the assistant - read it again. */
-export const WS_CHANGED = "ws-changed";
+export { WS_CHANGED } from "./ws-events";
+import { WS_CHANGED } from "./ws-events";
 
 export type Msg = { role: "user" | "assistant"; text: string; /** What the user pointed at on the screen with it (lib/mods/pick.ts): told to the AI with the text. */ pointed?: Pointed; steps?: ChatStep[]; error?: boolean; /** The history entry of what this answer changed (Undo). */ undoId?: number | null; undone?: boolean; /** What its tools showed (a filtered Jira board). */ embeds?: ChatEmbed[] };
 

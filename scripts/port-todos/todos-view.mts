@@ -20,8 +20,8 @@ export function todosViewTemplate(): string {
   const tickets = part("tickets").replace("ROW", r);
   const recapSide = part("recap-side");
   const places = part("places");
-  return `<state name="part" value="todos" keep=true/><state name="scope" value="open" keep=true/><state name="filter" value=""/><state name="limit" value="50"/><state name="chips" value="[]"/><state name="omniq" value=""/><state name="feedfilter" value="all"/><state name="att" value=""/><state name="recapday" value=""/><state name="dueedit" value=""/><state name="dueval" value=""/><state name="newtext" value="" keep=true/><state name="newdue" value=""/><state name="newticket" value=""/><state name="panel" value=""/><state name="quick" value=""/><state name="acts" value=""/><state name="replytext" value=""/><state name="askq" value="" keep=true/><state name="jql" value=""/><state name="aq" value=""/><state name="busy" value=""/><state name="instr" value="" keep=true/><state name="opedit" value=""/><state name="optext" value=""/><state name="noteedit" value=""/><state name="notetext" value=""/><state name="tf_name" value=""/><state name="tf_iban" value=""/><state name="tf_bic" value=""/><state name="tf_amount" value=""/><state name="tf_purpose" value=""/><state name="textedit" value=""/><state name="edittext" value=""/><state name="newnote" value="" keep=true/><state name="mins" value=""/><state name="timenote" value=""/>
-<data name="x" lambda="todos.screen" with="scope={{ state.scope }}, filter={{ state.filter }}, chips={{ state.chips }}, limit={{ state.limit }}" debounce="300" hold="filter,chips,limit" preload="scope=open|done|worker" when="{{ state.part == 'todos' and state.scope != 'activity' }}"/>
+  return `<state name="part" value="todos" keep=true/><state name="scope" value="open" keep=true/><state name="showhidden" value=""/><state name="filter" value=""/><state name="limit" value="50"/><state name="chips" value="[]"/><state name="omniq" value=""/><state name="feedfilter" value="all"/><state name="att" value=""/><state name="recapday" value=""/><state name="dueedit" value=""/><state name="dueval" value=""/><state name="newtext" value="" keep=true/><state name="newdue" value=""/><state name="newticket" value=""/><state name="panel" value=""/><state name="quick" value=""/><state name="acts" value=""/><state name="replytext" value=""/><state name="askq" value="" keep=true/><state name="jql" value=""/><state name="aq" value=""/><state name="busy" value=""/><state name="instr" value="" keep=true/><state name="opedit" value=""/><state name="optext" value=""/><state name="noteedit" value=""/><state name="notetext" value=""/><state name="tf_name" value=""/><state name="tf_iban" value=""/><state name="tf_bic" value=""/><state name="tf_amount" value=""/><state name="tf_purpose" value=""/><state name="textedit" value=""/><state name="edittext" value=""/><state name="newnote" value="" keep=true/><state name="mins" value=""/><state name="timenote" value=""/>
+<data name="x" lambda="todos.screen" with="scope={{ state.scope }}, filter={{ state.filter }}, chips={{ state.chips }}, limit={{ state.limit }}, hidden={{ state.showhidden }}" debounce="300" hold="filter,chips,limit" preload="scope=open|done|worker" when="{{ state.part == 'todos' and state.scope != 'activity' }}"/>
 <data name="hits" lambda="todos.hits" with="q={{ state.omniq }}" debounce="150" when="{{ state.omniq }}"/>
 <data name="feed" lambda="todos.feed" with="filter={{ state.feedfilter }}" when="{{ state.part == 'todos' and state.scope == 'activity' }}"/>
 <data name="seen" flow="todos-ext.seen" with="id={{ data.feed.max }}" when="{{ state.scope == 'activity' and data.feed.max }}"/>
@@ -88,6 +88,16 @@ ${r}
 {{/each}}
 </checklist>
 </fold>
+{{/if}}
+{{#if data.x.hiddenCount}}
+<line look=between><ink tone=medium>Hidden ({{ data.x.hiddenCount }})</ink><button action="state" state="showhidden" value="{{ state.showhidden ? '' : 'true' }}" label="{{ state.showhidden ? 'Close' : 'Show' }}" variant=quiet/></line>
+{{#if state.showhidden}}
+<checklist>
+{{#each data.x.hiddenRows}}
+${r}
+{{/each}}
+</checklist>
+{{/if}}
 {{/if}}
 {{#else}}
 {{#if state.scope == 'worker'}}<line look=small>Todos the workers make themselves — they close them themselves too. They aren't in your list.</line>{{/if}}

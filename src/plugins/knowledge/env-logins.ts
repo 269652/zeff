@@ -39,6 +39,7 @@ function originOf(url: string): string {
 
 type Pair = { user: string; password: string; source: string; sourceUrl: string };
 
+const SCHEME = /^(https?|mailto|tel|ftp|sftp|ssh|git|file|data|javascript|www)$/i;
 const LABEL = /^(user(name)?|benutzer(name)?|nutzer|login|passw(or)?d|passwort|kennwort|pw|pwd|pass|credentials?|zugang(sdaten)?|htaccess|basic|auth)$/i;
 
 /**
@@ -51,7 +52,8 @@ export function loginsByPattern(pages: { title: string; url: string; lines: stri
   const add = (p: { title: string; url: string }, user: string, password: string) => {
     user = user.trim().replace(/^[("'„“]+|[)"'“”:,;]+$/g, "");
     password = password.trim();
-    if (user && password && user.length <= 80 && password.length <= 120 && !LABEL.test(user) && !/^https?:/i.test(user)) out.push({ user, password, source: p.title, sourceUrl: p.url });
+    // (an address or a mail link in brackets — "(https://…)", "(mailto:…)" — is no login)
+    if (user && password && user.length <= 80 && password.length <= 120 && !LABEL.test(user) && !/^https?:/i.test(user) && !SCHEME.test(user) && !password.startsWith("//")) out.push({ user, password, source: p.title, sourceUrl: p.url });
   };
   for (const p of pages)
     p.lines.forEach((l, i) => {
@@ -199,6 +201,16 @@ async function findFormLogins(url: string, repoId: number | null, maxAgeMs?: num
     return { token, user: p.user, source: p.source, sourceUrl: p.sourceUrl, works: null };
   });
   return done({ found, note: t("{n} login(s) found in the knowledge — not tried: a sign-in page can't be tried without signing in.", { n: found.length }) });
+}
+
+/**
+ * A found login by its token, for the server only: a form that took it in (its fields filled, nothing kept yet) tries it or keeps it with it.
+ * Null: no longer held, or another account's.
+ */
+export function heldLogin(token: string | undefined | null): { user: string; password: string } | null {
+  const h = token ? held.get(token) : undefined;
+  if (!h || h.account !== currentAccountId() || Date.now() - h.at > HOLD_MS) return null;
+  return { user: h.user, password: h.password };
 }
 
 /** The last search for an address (none yet: null) — what a card shows without asking again. */

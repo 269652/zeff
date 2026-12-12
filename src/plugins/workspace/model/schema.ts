@@ -155,6 +155,11 @@ export function withWidths(view: View, widths: Record<string, number> | null): V
 export const fitWidth = (content: number, head: number): number => Math.min(FIT_MAX, Math.max(FIT_MIN, Math.ceil(Math.max(content, head)) + 2));
 
 export type AgentsConfig = { auto?: true; parallel: number; perDay: number; defaultInstruction?: string; /** First a plan (the column "Planung"), checked by you ("Plan prüfen": edit, plan again or approve) — then the work. */ planning?: true; /** Its agents work without asking for permissions (Copilot's autopilot, Claude's auto mode). */ autopilot?: true; /** A team of agents: the first implements (column "In Arbeit"), each after it checks the work in its own column (Code Review, QA …) — approved: on to the next, else back to the first with its findings; after the last: "Zur Prüfung" with every report. */ team?: TeamAgent[];
+  /**
+   * The team's workers for the stages after review: a QA tester takes a test step's agent work (a free place of it — all taken: the step
+   * waits its turn), with a browser of its own kept signed in to the test system's backend when `browser`. None: the steps' agents work alone.
+   */
+  workers?: TeamAgent[];
   /** The stages after your review ("Zur Prüfung" — its delivery merged): Testing, Abnahme …, each a column of its own with its steps; done: the next one, after the last "Fertig". */
   after?: AfterStage[];
   /** A Jira status (its board's column) for each of the board's columns, by column name: where Jira should be once the job is there — offered, never done by itself. */
@@ -171,7 +176,7 @@ export type AgentsConfig = { auto?: true; parallel: number; perDay: number; defa
 export type StageStep = { id: string; kind: "reachable" | "agent" | "jira-draft" | "manual" | "handoff" | "feedback"; name: string; /** handoff: who it goes to as suggested (a Jira name). */ assignee?: string; /** handoff: what goes with it on the ticket as a comment. */ comment?: string; instruction?: string; /** reachable: the URL ({ticket}, {branch} filled in); none: the repo's test system. */ url?: string; /** reachable: text the page must contain ({ticket}, {branch}). */ expect?: string; provider?: "copilot" | "claude" | "codex" };
 export type AfterStage = { id: string; name: string; steps: StageStep[] };
 /** One agent of a team: its column's name, what it is told on top of the job, and (optionally) its own AI. */
-export type TeamAgent = { id: string; name: string; instruction: string; provider?: "copilot" | "claude" | "codex"; /** The preset it was made from ("fullstack", "reviewer" …). */ preset?: string; /** What it is called ("Full-Stack Developer") — its column is `name`. */ title?: string };
+export type TeamAgent = { id: string; name: string; instruction: string; provider?: "copilot" | "claude" | "codex"; /** The preset it was made from ("fullstack", "reviewer" …). */ preset?: string; /** What it is called ("Full-Stack Developer") — its column is `name`. */ title?: string; /** A worker: how many tasks it takes at once (its places, 1–4). */ count?: number; /** A worker: keeps a browser per place, signed in to the test system (basic auths, CMS backend). */ browser?: true };
 export type DbSchema = {
   titleName: string;
   properties: Property[];
@@ -426,9 +431,10 @@ function agentsOf(raw: unknown): AgentsConfig | undefined {
   const n = (v: unknown, lo: number, hi: number, d: number) => (Number.isFinite(Number(v)) && Number(v) >= 1 ? Math.min(hi, Math.max(lo, Math.floor(Number(v)))) : d);
   const text = typeof r.defaultInstruction === "string" ? r.defaultInstruction.trim().slice(0, 2000) : "";
   const team = teamOf(r.team);
+  const workers = teamOf(r.workers);
   const after = afterOf(r.after);
   const jira = r.jira && typeof r.jira === "object" && !Array.isArray(r.jira) ? Object.fromEntries(Object.entries(r.jira as Record<string, unknown>).flatMap(([k, v]) => (typeof v === "string" && v.trim() && k.trim() ? [[k.trim().slice(0, 40), v.trim().slice(0, 80)]] : [])).slice(0, 30)) : {};
-  return { ...(r.auto === true ? { auto: true as const } : {}), parallel: n(r.parallel, 1, 8, 1), perDay: n(r.perDay, 1, 200, 20), ...(text ? { defaultInstruction: text } : {}), ...(r.planning === true ? { planning: true as const } : {}), ...(r.autopilot === true ? { autopilot: true as const } : {}), ...(team ? { team } : {}), ...(after ? { after } : {}), ...(Object.keys(jira).length ? { jira } : {}), ...(r.jiraAuto === true ? { jiraAuto: true as const } : {}) };
+  return { ...(r.auto === true ? { auto: true as const } : {}), parallel: n(r.parallel, 1, 8, 1), perDay: n(r.perDay, 1, 200, 20), ...(text ? { defaultInstruction: text } : {}), ...(r.planning === true ? { planning: true as const } : {}), ...(r.autopilot === true ? { autopilot: true as const } : {}), ...(team ? { team } : {}), ...(workers ? { workers } : {}), ...(after ? { after } : {}), ...(Object.keys(jira).length ? { jira } : {}), ...(r.jiraAuto === true ? { jiraAuto: true as const } : {}) };
 }
 
 const STEP_KINDS = ["reachable", "agent", "jira-draft", "manual", "handoff", "feedback"] as const;
@@ -488,7 +494,8 @@ function teamOf(raw: unknown): TeamAgent[] | undefined {
     const provider = a.provider === "copilot" || a.provider === "claude" || a.provider === "codex" ? a.provider : undefined;
     const preset = typeof a.preset === "string" ? a.preset.toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 24) : "";
     const title = typeof a.title === "string" ? a.title.trim().slice(0, 60) : "";
-    out.push({ id, name, instruction: typeof a.instruction === "string" ? a.instruction.trim().slice(0, 6000) : "", ...(provider ? { provider } : {}), ...(preset ? { preset } : {}), ...(title ? { title } : {}) });
+    const count = Number(a.count);
+    out.push({ id, name, instruction: typeof a.instruction === "string" ? a.instruction.trim().slice(0, 6000) : "", ...(provider ? { provider } : {}), ...(preset ? { preset } : {}), ...(title ? { title } : {}), ...(Number.isFinite(count) && count >= 1 ? { count: Math.min(4, Math.floor(count)) } : {}), ...(a.browser === true ? { browser: true as const } : {}) });
     if (out.length >= 6) break;
   }
   return out.length ? out : undefined;

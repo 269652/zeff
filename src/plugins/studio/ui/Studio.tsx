@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { archiveFlowAction, createFlowAction, flowSecretsAction, listFlowsAction, pendingAsksAction, setFlowSecretAction } from "@/plugins/workspace/actions";
+import { archiveFlowAction, createFlowAction, flowSecretsAction, listFlowsAction, pendingAsksAction, setFlowSecretAction } from "@/plugins/workspace/actions/flows";
 import { AskForm } from "@/plugins/workspace/ui/flow-asks";
 import { STARTERS } from "../starters";
 import { BlockNav, BlockPane, useBlockList, type BlockOpen } from "./Blocks";

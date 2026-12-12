@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { diagnosticsAction } from "@/app/actions";
+import { diagnosticsAction } from "@/app/actions/plugins";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "./Toaster";
 

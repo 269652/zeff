@@ -45,12 +45,46 @@ function toolStep(lines: string[]): ActivityStep | null {
   return { kind: "shell", code: lines.join("\n").trim().slice(0, 2000) };
 }
 
+/** Claude's own bookkeeping: no progress to show. */
+const CLAUDE_NOISE = /^(ToolSearch|Task(Output|Stop|Create|Update|List|Get)|TodoWrite|mcp__zeff__(todo_clock_\w+|list_todos|todo_time|todo_context))$/;
+
+type Block = { type?: string; id?: string; name?: string; text?: string; thinking?: string; is_error?: boolean; tool_use_id?: string; input?: Record<string, unknown> };
+
+/** One event of Claude's stream-json log as steps; a failed result marks the step of its call. */
+function claudeEvent(e: { type?: string; message?: { content?: unknown } }, out: ActivityStep[], calls: Map<string, ActivityStep>) {
+  const blocks = Array.isArray(e.message?.content) ? (e.message.content as Block[]) : [];
+  for (const b of blocks) {
+    if (e.type === "user") {
+      const step = b.type === "tool_result" && b.is_error ? calls.get(b.tool_use_id ?? "") : undefined;
+      if (step && (step.kind === "shell" || step.kind === "file" || step.kind === "tool")) step.failed = true;
+      continue;
+    }
+    if (e.type !== "assistant") continue;
+    if (b.type === "text" && b.text?.trim() && !/^[{[`]/.test(b.text.trim())) out.push({ kind: "said", text: b.text.trim().slice(0, 1200) });
+    else if (b.type === "thinking" && b.thinking?.trim()) out.push({ kind: "thought", text: b.thinking.trim().slice(0, 1200) });
+    else if (b.type === "tool_use" && b.name && !CLAUDE_NOISE.test(b.name)) {
+      const i = b.input ?? {};
+      const str = (...keys: string[]) => String(keys.map((k) => i[k]).find((x) => typeof x === "string" && x) ?? "");
+      const verb = /^(Read|Edit|Write)$/.test(b.name) ? b.name : /^(Grep|Glob)$/.test(b.name) ? "Search" : b.name === "MultiEdit" || b.name === "NotebookEdit" ? "Edit" : null;
+      const mcp = /^mcp__(.+?)__(.+)$/.exec(b.name);
+      const step: ActivityStep = /^(Bash|PowerShell|Monitor)$/.test(b.name) && str("command")
+        ? { kind: "shell", code: str("command").slice(0, 2000) }
+        : verb
+          ? { kind: "file", verb, target: str("file_path", "notebook_path", "pattern", "path") }
+          : { kind: "tool", name: mcp ? `${mcp[1]} · ${mcp[2]}` : b.name };
+      out.push(step);
+      if (b.id) calls.set(b.id, step);
+    }
+  }
+}
+
 /** The steps in a log's text (its tail: the first line may be cut — it is dropped), newest last, at most `n`. */
 export function parseActivity(text: string, n = 20): ActivityStep[] {
   const lines = text.split(/\r?\n/).slice(1);
   const out: ActivityStep[] = [];
   let tool: string[] | null = null;
   let said: string[] | null = null;
+  const calls = new Map<string, ActivityStep>();
   const flush = () => {
     if (tool) {
       const s = toolStep(tool);
@@ -67,6 +101,18 @@ export function parseActivity(text: string, n = 20): ActivityStep[] {
   for (const raw of lines) {
     const line = raw.replace(/\s+$/, "");
     const l = line.trim();
+    if (l.startsWith('{"')) {
+      try {
+        const e = JSON.parse(l) as { type?: string; message?: { content?: unknown } };
+        if (typeof e.type === "string") {
+          flush();
+          claudeEvent(e, out, calls);
+          continue;
+        }
+      } catch {
+        // (no JSON: a line of text like any)
+      }
+    }
     if (!l) {
       flush();
       continue;
@@ -128,4 +174,34 @@ export function stepLine(s: ActivityStep): string {
 export function latestLine(steps: ActivityStep[]): string {
   const s = [...steps].reverse().find((x) => x.kind !== "note") ?? steps[steps.length - 1];
   return s ? stepLine(s) : "";
+}
+
+/** Steps as plain lines (for another model reading along, and the next round's handover). */
+export function stepLines(steps: ActivityStep[]): string {
+  return steps
+    .map((s) => {
+      const failed = "failed" in s && s.failed ? " (failed)" : "";
+      if (s.kind === "shell") return `$ ${s.code.slice(0, 600)}${failed}`;
+      if (s.kind === "file") return `${s.verb} ${s.target}${failed}`;
+      if (s.kind === "tool") return `${s.name}${s.detail ? ` ${s.detail.slice(0, 200)}` : ""}${failed}`;
+      return `${s.kind === "said" ? "Said" : s.kind === "thought" ? "Thought" : "Note"}: ${s.text.slice(0, 500)}`;
+    })
+    .join("\n");
+}
+
+/** What a round leaves the next: the files it changed, the commands that ran and those that failed — so the next doesn't search again. */
+export function handoverOf(steps: ActivityStep[]): string {
+  const uniq = (a: string[]) => [...new Set(a)];
+  const files = (verbs: string[]) => uniq(steps.flatMap((s) => (s.kind === "file" && verbs.includes(s.verb) && s.target ? [s.target.slice(0, 200)] : [])));
+  const shell = (failed: boolean) => uniq(steps.flatMap((s) => (s.kind === "shell" && !!s.failed === failed ? [s.code.slice(0, 300)] : [])));
+  const list = (title: string, a: string[], n: number) => (a.length ? `${title}\n${a.slice(-n).map((x) => `- ${x.replace(/\n/g, " ⏎ ")}`).join("\n")}` : "");
+  const edited = files(["Edit", "Write"]);
+  return [
+    list("Geändert:", edited, 20),
+    list("Angesehen (dort steht, worum es geht):", files(["Read"]).filter((f) => !edited.includes(f)), 15),
+    list("Befehle, die liefen:", shell(false), 10),
+    list("Fehlgeschlagen — nicht noch einmal so:", shell(true), 6),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }

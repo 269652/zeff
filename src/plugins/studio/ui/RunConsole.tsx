@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { cancelFlowRunAction, flowRunsAction, resumeFlowRunAction } from "@/plugins/workspace/actions";
+import { cancelFlowRunAction, flowRunsAction, resumeFlowRunAction } from "@/plugins/workspace/actions/flows";
 import type { FlowRun, LogEntry } from "@/plugins/workspace/flows/store";
 
 /**

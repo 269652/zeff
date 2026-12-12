@@ -30,9 +30,6 @@ when set), the rest last, until nothing is open. A debt with a due day but no in
 neither has no plan (it is counted under "without a plan"). Ticking off a payment todo, or a matching booking on your
 statement, lowers the debt and moves its due day a month on.
 
-In the demo the database exists but is empty ("No debts — or not written down yet (+ Debt).") — the demo has no
-letters with case numbers and no bank statements.
-
 ### Getting started
 
 1. Finances is on by default. If not: **Menu → Plugins → Finances** (it installs Workspace and Cases).

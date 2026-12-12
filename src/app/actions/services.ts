@@ -4,18 +4,14 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "@/lib/redirect";
 import { errorMessage } from "@/lib/errors";
 import { t } from "@/lib/i18n/server";
-import { syncGitlabAction } from "@/plugins/gitlab/server-actions";
 import { accountsOn, revalidateAll, type ActionState } from "@/app/action-helpers";
-import { integrationServer } from "@/lib/integrations/server";
-import { syncKeepAction } from "@/plugins/keep/server-actions";
-import { syncTeamsAction } from "@/plugins/teams/server-actions";
-import { syncWhatsappAction } from "@/plugins/whatsapp/server-actions";
-import { syncSignalAction } from "@/plugins/signal/server-actions";
-import { syncMailAction } from "./mail";
+// The sync actions and the integrations' servers are imported inside the actions that use them, not here: this file is in the
+// header's graph (SiteHeader, AttentionBar), so a static import would put the whole sync world into every page's server graph.
 
 /** A service signed in by itself with the login saved in Zeff (Settings → Secrets): its driver signs in and says how it went. */
 export async function signInWithCredentialsAction(service: string): Promise<ActionState> {
   try {
+    const { integrationServer } = await import("@/lib/integrations/server");
     const c = integrationServer(service)?.service?.credentials;
     if (!c || !(await c.available())) return { ok: false, error: t("No login is saved for this service — enter it on Settings → Secrets.") };
     const r = await c.signIn();
@@ -132,12 +128,12 @@ export async function retryServiceAction(service: string): Promise<ActionState> 
 
 async function tryServiceAgain(service: string): Promise<ActionState> {
   try {
-    if (service === "teams") return await syncTeamsAction();
-    if (service === "outlook" || service === "gmail") return await syncMailAction();
-    if (service === "whatsapp") return await syncWhatsappAction();
-    if (service === "signal") return await syncSignalAction();
-    if (service === "keep") return await syncKeepAction();
-    if (service === "gitlab") return await syncGitlabAction();
+    if (service === "teams") return await (await import("@/plugins/teams/server-actions")).syncTeamsAction();
+    if (service === "outlook" || service === "gmail") return await (await import("./mail")).syncMailAction();
+    if (service === "whatsapp") return await (await import("@/plugins/whatsapp/server-actions")).syncWhatsappAction();
+    if (service === "signal") return await (await import("@/plugins/signal/server-actions")).syncSignalAction();
+    if (service === "keep") return await (await import("@/plugins/keep/server-actions")).syncKeepAction();
+    if (service === "gitlab") return await (await import("@/plugins/gitlab/server-actions")).syncGitlabAction();
     if (service === "jira") {
       const { syncAndWait } = await import("@/lib/sync/registry");
       const r = await syncAndWait("jira");
@@ -145,7 +141,7 @@ async function tryServiceAgain(service: string): Promise<ActionState> {
       return r.lastOk ? { ok: true, message: t("Jira works again.") } : { ok: false, error: r.lastMessage ?? t("Failed.") };
     }
     // The mounted integrations' (Chrono, Punch): their driver's status check.
-    const own = integrationServer(service)?.service;
+    const own = (await import("@/lib/integrations/server")).integrationServer(service)?.service;
     if (own) {
       const msg = await own.status();
       revalidateAll();

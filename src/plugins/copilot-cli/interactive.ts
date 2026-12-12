@@ -215,6 +215,12 @@ async function turn(live: Live, text: string, extra: Record<string, unknown>[] =
   } catch (e) {
     log(live.runId, `\n[Zeff] Error: ${e instanceof Error ? e.message : String(e)}\n`);
   }
+  // What was said to it while it worked: its next turn — before the session ends or waits.
+  const told = live.inbox?.splice(0) ?? [];
+  if (told.length && !live.child.killed) {
+    await turn(live, told.join("\n\n"));
+    return;
+  }
   live.view.busy = false;
   if (resultIn(live.turnText)) {
     await end(live);
@@ -328,6 +334,26 @@ export function sendToLive(runId: number, text: string, attach: { images?: { med
   const named = [...files.map((f) => f.name), ...(images.length ? [t("{n} image(s)", { n: images.length })] : [])];
   log(runId, `\n[Du] ${text}${named.length ? `\n📎 ${named.join(", ")}` : ""}\n`);
   void turn(live, text || t("(see the attachments)"), extra);
+}
+
+/**
+ * A message that steers it: between turns it is sent at once; in the middle of one it is kept and sent when the turn is over —
+ * `now` stops the turn, so it takes it in right away (the session and all it knows stay).
+ */
+export function steerLive(runId: number, text: string, now = false) {
+  const live = liveOf(runId);
+  if (!live.view.busy) return sendToLive(runId, text);
+  (live.inbox ??= []).push(text);
+  log(runId, `\n[Du] ${text}\n`);
+  if (!now) return;
+  // (a permission it waits for is answered "cancelled", as ACP asks of a client that cancels)
+  if (live.permissionRpcId !== null) {
+    send(live, { id: live.permissionRpcId, result: { outcome: { outcome: "cancelled" } } });
+    live.permissionRpcId = null;
+    live.view.permission = null;
+    live.queued = [];
+  }
+  send(live, { method: "session/cancel", params: { sessionId: live.sessionId } });
 }
 
 /** One of its session config options set (ACP session/set_config_option): the model, the reasoning effort — at once, for its next turn. */

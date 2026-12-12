@@ -4,13 +4,13 @@ import { FormError } from "@/components/FormError";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { rich } from "@/lib/i18n/rich";
-import { createContextAction, fetchImagesAction } from "@/app/actions";
+import { createContextAction, fetchImagesAction } from "@/app/actions/contexts";
 import { isRemoteImage } from "@/lib/contexts-shared";
 import { gitlabHeadline, gitlabKindLabels, gitlabMarkdown, gitlabTicket, type GitlabItemView } from "@/lib/gitlab/shared";
 import { imageTargets, mapImageTargets } from "@/lib/markdown";
 import { teamsDay } from "@/lib/teams/shared";
 import { CONTEXT_KIND_STYLE } from "./contextKindStyle";
-import { GitlabResolve, STATE_STYLE } from "./GitlabItemBadge";
+import { GitlabResolve, GitlabResolveAll, STATE_STYLE } from "./GitlabItemBadge";
 import { Markdown } from "./Markdown";
 import { base64File, pasteToken } from "./MarkdownPasteField";
 import { formatDayTime, formatFull } from "@/lib/format";
@@ -132,6 +132,7 @@ export function GitlabItemList({ items, ticketPrefixes }: { items: GitlabItemVie
   const prefixes = new Set(ticketPrefixes);
   return (
     <div className="space-y-3">
+      <GitlabResolveAll items={items} className="ml-auto" />
       {items.map((item) => (
         <GitlabItemCard key={item.key} item={item} prefixes={prefixes} />
       ))}

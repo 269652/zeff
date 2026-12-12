@@ -7,7 +7,7 @@ import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import { deleteLambdaAction, duplicateLambdaAction, installLambdaAction, lambdaAction, lambdaTypesAction, saveLambdaAction, testLambdaAction } from "../server-actions";
 import { LAMBDA_DTS, LAMBDA_SCHEMA } from "./lambda-editor-types";
-import { setLambdaHeldAction } from "@/plugins/workspace/actions";
+import { setLambdaHeldAction } from "@/plugins/workspace/actions/rows";
 import { lambdaReach, normalizeManifest } from "@/plugins/workspace/lambdas/types";
 
 /**

@@ -1,4 +1,3 @@
-import "./contributions";
 import { tabMenus } from "./tab-menus-point";
 import type { TabMenuItem } from "./tab-menus-shared";
 

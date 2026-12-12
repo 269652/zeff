@@ -956,3 +956,22 @@ test("a team: a blocked checker asks you instead of sending the job back; your a
     j.useJobDeps(undefined);
   }
 });
+
+test("a card dragged into 'In Arbeit' by hand gets a worker after a minute — not at once, and not when it has one", async () => {
+  const { addJob, pumpJobs, setState, stateOf } = await import("@/plugins/workspace/jobs");
+  const jobs = await autoJobs();
+  const id = addJob(jobs, { title: "Von Hand verschoben", instruction: "Mach es." });
+  setState(id, "In Arbeit");
+  const { deps, calls } = fakeDeps();
+  await pumpJobs(jobs, deps);
+  assert.equal(calls.instructions.length, 0, "first seen: nothing yet (a card just sent back starts its own worker)");
+  const real = Date.now;
+  Date.now = () => real() + 61_000;
+  try {
+    await pumpJobs(jobs, deps);
+  } finally {
+    Date.now = real;
+  }
+  assert.equal(calls.instructions.length, 1, "a minute later it gets its worker");
+  assert.equal(stateOf(id), "In Arbeit");
+});

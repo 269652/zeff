@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { before } from "node:test";
 import { setupTempData } from "./helpers";
 
 /**
@@ -8,6 +8,8 @@ import { setupTempData } from "./helpers";
  * click. And one form per thing: "All about a person" leaves out what the detail widgets on the same page show already.
  */
 setupTempData();
+// The registrations the server brings at start (instrumentation imports plugins/contributions): a test brings them itself.
+before(async () => void (await import("@/plugins/contributions")));
 
 const para = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
 const widget = (id: string, config: Record<string, unknown> = {}) => ({ type: "zeffWidget", attrs: { widget: id, config: JSON.stringify(config), title: "", header: "" } });

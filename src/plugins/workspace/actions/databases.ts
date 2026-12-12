@@ -49,12 +49,10 @@ export async function loadDatabaseAction(dbId: number): Promise<Result<{ data: D
       const { queuedDocuments, startProcessing } = await import("@/plugins/documents/store").then(async (m) => ({ queuedDocuments: m.queuedDocuments, startProcessing: (await import("@/plugins/documents/process")).startProcessing }));
       if (queuedDocuments().length) startProcessing();
     }
-    // A jobs database: the jobs whose worker has finished are taken in first (the page shows how they ended).
+    // A jobs database: ensure older boards have states. Settling and pumping runs separately in the agent-jobs scheduler.
     if (store.getDatabase(Number(dbId))?.schema.jobs) {
       const jobs = await import("../jobs");
       jobs.ensureJobStates(Number(dbId)); // (an older jobs database gets Eingang and Ready)
-      await jobs.settleJobs().catch(() => 0);
-      void jobs.pumpJobs(Number(dbId)).catch(() => undefined); // (the agents take what is Ready, when they are on)
     }
     if (store.getDatabase(Number(dbId))?.schema.receive) (await import("../links")).resyncInto(Number(dbId)); // (copies follow their originals, also those made before something travelled)
     // A list ticked through every day (day-log.ts): opened after 4:00, it starts the day unticked.
@@ -93,25 +91,61 @@ export async function loadDatabaseAction(dbId: number): Promise<Result<{ data: D
       const attention = typeof att === "string" && isAttention(att) ? att : (cur?.attention ?? null);
       tickets[k] = { attention, attentionLabel: attention && isAttention(attention) ? attentionLabels(t)[attention] : null, lead: typeof lead === "string" ? lead : (cur?.lead ?? null), summary: typeof r.cells[LAGE_FIELDS.summary] === "string" ? String(r.cells[LAGE_FIELDS.summary]) : (cur?.summary ?? null), happened: cur?.happened ?? [], todos: cur?.todos ?? [] };
     }
-    const extras: DatabaseData["extras"] = { jobs: d.schema.jobs ? await (async () => { const j = await import("../jobs"); await j.settleJobs().catch((e) => console.error("[jobs] settling", e)); /* (a worker that ended moves its card on as the board is looked at — not only on the scheduler's minute) */ await j.upgradeDeliveries(d.rows).catch((e) => console.error("[jobs] upgrading deliveries failed", e)); return j.jobPanels(d.rows); })() : undefined, keys, subtasks: subtaskCounts(d.schema, d.rows, page.id), tickets, todosOn: isInstalled("todos"), ...collectionSwitches(page.id), me: await whoAmI(), jiraMe: (collectionSource(page.id) ?? "").startsWith("jira") ? await (await import("@/plugins/jira-lage/me")).jiraMeNames() : undefined, source: collectionSource(page.id), fieldTypes: await (async () => (await import("@/plugins/contributions"), (await import("../field-types")).fieldTypeInfos()))(), running: (await import("../pipeline")).pipelineRunning(page.id), extSources: (await (await import("../source-point")).extSources()).map((x) => ({ id: x.id, label: x.label, icon: x.icon, hint: x.hint })), inboxPossible: (await import("../derived")).channelKinds().mail || (await import("../derived")).channelKinds().messages, appViews: await (async () => { const nav = await import("../app-nav"); return Promise.all((await import("../app-views")).appViewsFor(d.schema.dataType, d.schema.owner?.plugin).map(async (a) => ({ id: a.id, label: t(a.label), icon: a.icon, nav: a.template !== undefined ? /<nav[s>]/.test(a.template) : await nav.hasNav(a.id), ...(a.template !== undefined ? { template: a.template } : {}) }))); })(), capabilities: (await import("../capabilities")).capabilitiesOf(d.schema), derived: (await import("../derived")).derivedOf(page.id), derivedFrom: (await import("../derived")).derivedFrom(d.schema), previews: Object.fromEntries(d.rows.map((r) => [r.id, previewLines(store.getPage(r.id)?.content, 10)])), todoMarks: isInstalled("todos") ? (await import("../todo-marks")).todoMarks(d.rows, page.id) : undefined, links: (await import("../links")).linksIn(d.rows.map((r) => r.id)), rowView: (await import("../row-views")).rowViewFor(d.schema)?.id ?? null, settingsPage: await settingsPageOf(page.id, page.title), toggles: (await import("@/plugins/contributions"), (await import("../db-toggles")).togglesFor(page.id)), forms: (await import("../db-toggles")).formsFor(page.id), agentJobs: d.schema.jobs ? undefined : await (await import("../jobs")).agentJobsOf(d.rows.map((r) => r.id)) };
+    const jobs = d.schema.jobs ? await (async () => {
+      const j = await import("../jobs");
+      await j.upgradeDeliveries(d.rows).catch((e) => console.error("[jobs] upgrading deliveries failed", e));
+      return j.jobPanels(d.rows);
+    })() : undefined;
+    const extras: DatabaseData["extras"] = {
+      jobs,
+      keys,
+      subtasks: subtaskCounts(d.schema, d.rows, page.id),
+      tickets,
+      todosOn: isInstalled("todos"),
+      ...collectionSwitches(page.id),
+      me: await whoAmI(),
+      jiraMe: (collectionSource(page.id) ?? "").startsWith("jira") ? await (await import("@/plugins/jira-lage/me")).jiraMeNames() : undefined,
+      source: collectionSource(page.id),
+      fieldTypes: await (await import("../field-types")).fieldTypeInfos(),
+      running: (await import("../pipeline")).pipelineRunning(page.id),
+      extSources: (await (await import("../source-point")).extSources()).map((x) => ({ id: x.id, label: x.label, icon: x.icon, hint: x.hint })),
+      inboxPossible: (await import("../derived")).channelKinds().mail || (await import("../derived")).channelKinds().messages,
+      appViews: await (async () => {
+        const nav = await import("../app-nav");
+        return Promise.all((await import("../app-views")).appViewsFor(d.schema.dataType, d.schema.owner?.plugin).map(async (a) => ({
+          id: a.id,
+          label: t(a.label),
+          icon: a.icon,
+          nav: a.template !== undefined ? /<nav[s>]/.test(a.template) : await nav.hasNav(a.id),
+          ...(a.template !== undefined ? { template: a.template } : {}),
+        })));
+      })(),
+      capabilities: (await import("../capabilities")).capabilitiesOf(d.schema),
+      derived: (await import("../derived")).derivedOf(page.id),
+      derivedFrom: (await import("../derived")).derivedFrom(d.schema),
+      previews: Object.fromEntries(d.rows.map((r) => [r.id, previewLines(store.getPage(r.id)?.content, 10)])),
+      todoMarks: isInstalled("todos") ? (await import("../todo-marks")).todoMarks(d.rows, page.id) : undefined,
+      links: (await import("../links")).linksIn(d.rows.map((r) => r.id)),
+      rowView: (await import("../row-views")).rowViewFor(d.schema)?.id ?? null,
+      settingsPage: await settingsPageOf(page.id, page.title),
+      toggles: (await import("../db-toggles")).togglesFor(page.id),
+      forms: (await import("../db-toggles")).formsFor(page.id),
+      agentJobs: d.schema.jobs ? undefined : await (await import("../jobs")).agentJobsOf(d.rows.map((r) => r.id)),
+    };
     return { data: { id: page.id, title: page.title, icon: page.icon, locked: page.locked || !!d.schema.protect?.lock, noNewRows: await readOnlyRows(page.id), schema: d.schema, rows: d.rows, labels, templates: store.rowTemplates(page.id).map((r) => ({ id: r.id, title: r.title || t("Untitled") })), related, extras } };
   });
 }
 
 /** A switch another plugin put on a database (db-toggles.ts) — switched. */
 export async function setDbToggleAction(id: string, dbId: number, on: boolean) {
-  return run(async () => {
-    await import("@/plugins/contributions");
-    await (await import("../db-toggles")).setToggle(String(id), Number(dbId), on === true);
+  return run(async () => {    await (await import("../db-toggles")).setToggle(String(id), Number(dbId), on === true);
     return { ok: true as const };
   });
 }
 
 /** A form another plugin put on a database (db-toggles.ts) — sent. Its answer: what it did. */
 export async function sendDbFormAction(id: string, dbId: number, values: Record<string, string>) {
-  return run(async () => {
-    await import("@/plugins/contributions");
-    const clean = Object.fromEntries(Object.entries(values && typeof values === "object" ? values : {}).map(([k, v]) => [String(k).slice(0, 60), String(v ?? "").slice(0, 2000)]));
+  return run(async () => {    const clean = Object.fromEntries(Object.entries(values && typeof values === "object" ? values : {}).map(([k, v]) => [String(k).slice(0, 60), String(v ?? "").slice(0, 2000)]));
     const said = await (await import("../db-toggles")).sendForm(String(id), Number(dbId), clean);
     return { said: said ?? "" };
   });

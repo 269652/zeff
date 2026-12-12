@@ -11,7 +11,8 @@ import { WidgetFrame, type WidgetCallHandler } from "@/components/widgets/Widget
 import { MAX_STATE, missing, wantsOf, widgetKey, type WidgetGrant, type WidgetWants } from "@/lib/widgets/bridge";
 import { WIDGET_LIBS } from "@/lib/widgets/sandbox";
 import { postJson } from "@/lib/post-json";
-import { allowWidgetAction, saveBlockAction, publishWidgetValueAction, revokeWidgetAction, saveWidgetVersionAction, setWidgetPageStateAction, widgetCallAction, widgetContextAction, widgetGrantAction, widgetPageStateAction, widgetVersionAction, widgetVersionsAction } from "../actions";
+import { allowWidgetAction, publishWidgetValueAction, revokeWidgetAction, saveWidgetVersionAction, setWidgetPageStateAction, widgetCallAction, widgetContextAction, widgetGrantAction, widgetPageStateAction, widgetVersionAction, widgetVersionsAction } from "../actions/apps";
+import { saveBlockAction } from "../actions/blocks";
 import type { MadeWidget } from "../widget-make";
 import { GripBar } from "./app-nodes";
 import { useBlockActions } from "./block-toolbar";

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useMenuKeys } from "@/components/useMenuKeys";
-import { tabMenuAction } from "@/app/actions";
+import { tabMenuAction } from "@/app/actions/services";
 import type { TabMenuItem } from "@/plugins/tab-menus-shared";
 import type { HeaderTab } from "./SiteHeader";
 import { useT } from "@/components/I18nProvider";

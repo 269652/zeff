@@ -11,6 +11,8 @@ import { closeTodosOfDoneTickets, reconcileTodos } from "../todos/store";
 import { finishRun, getBoardSettings, lastGoodRun, startRun } from "./store";
 import { accountFlag, setAccountFlag } from "@/lib/sync/account-flags";
 import { localDay } from "@/lib/dates";
+import { createHash } from "node:crypto";
+import { getPref, setPref } from "@/lib/prefs";
 import { financesThere } from "@/lib/finances/there";
 
 /** What a run is doing right now — one at a time per account (each runs its own; kept across the server's module copies: lib/sync/account-flags.ts). */
@@ -70,6 +72,23 @@ export function cleanResult(r: BoardResult, tickets: BoardTicket[]): BoardResult
       })),
     left: (r.left ?? []).map((l) => ({ key: String(l.key ?? "").trim().toUpperCase(), note: String(l.note ?? "").trim() })).filter((l) => left.has(l.key) && l.note),
   };
+}
+
+/**
+ * What a briefing is made from, as a fingerprint: its prompt without the line about the run before (its time and lede change with every
+ * run), and the AI that reads it. The same fingerprint as the last run's: nothing new to brief on — that Lage is kept, no AI call.
+ */
+const LAGE_INPUT = "runs.lageInput";
+export function lageFingerprint(prompt: string, ai: string): string {
+  const steady = prompt.split("\n").filter((l) => !/^(Letzter Lauf: |Es gab noch keinen Lauf\.)/.test(l)).join("\n");
+  return createHash("sha1").update(ai).update("\u0000").update(steady).digest("hex");
+}
+/** The last run's Lage when it was made from the same (and is still the last good one). */
+function sameAsLast(fingerprint: string, before: number): import("./shared").BoardRunView | null {
+  const was = getPref<{ hash: string; run: number } | null>(LAGE_INPUT, null);
+  if (!was || was.hash !== fingerprint) return null;
+  const last = lastGoodRun(before);
+  return last && last.id === was.run && last.result ? last : null;
 }
 
 /** Meine Lage's pipeline with its AI steps (where Jira briefing is on and it exists) — after a run without the AI that was going on. */
@@ -137,12 +156,24 @@ export function startBoardRun(opts: { syncJira?: boolean } = {}): { ok: boolean;
         const { PRESYNC_ORDER: lageSources } = await import("./context-prefs-shared");
         const gaps = ticketSources ? await (await import("./lage-gaps")).sourceGaps(lageSources) : [];
         const { tickets, prompt, doneLeft, fromCache } = ticketSources ? await collectBoard(s.jql, lastGoodRun(id), { maxChars: ai.maxPrompt, gaps }) : { tickets: [], prompt: "", doneLeft: [], fromCache: null };
+        const fingerprint = lageFingerprint(prompt, `${ai.provider}:${ai.model ?? ""}`);
         if (!ticketSources) {
           finishRun(id, { status: "ok", tickets: [], result: { lede: "No tickets here (Jira and Kanban are off) — the todos come from your mails, messages, notes, appointments and documents.", tickets: [], left: [] }, durationMs: Date.now() - t0 });
           kept = true;
         } else if (!tickets.some((t) => t.analyzed)) {
           // No tickets: no Lage — the mails and WhatsApp messages are still gone through for todos (below).
           finishRun(id, { status: "ok", tickets, result: { lede: "No open tickets to brief on.", tickets: [], left: [] }, durationMs: Date.now() - t0 });
+          kept = true;
+        } else if (!fromCache && sameAsLast(fingerprint, id)) {
+          // Nothing new since the last run (the same tickets, comments, chats, mails — the same AI): its Lage is kept, the AI isn't asked again.
+          const last = sameAsLast(fingerprint, id)!;
+          const result: BoardResult = { ...last.result! };
+          if (gaps.length) result.gaps = gaps.map((h) => ({ key: h.key, label: h.label, state: h.state, href: h.href }));
+          else delete result.gaps;
+          closeTodosOfDoneTickets(doneLeft);
+          finishRun(id, { status: "ok", tickets, result, model: last.model ?? null, costUsd: 0, durationMs: Date.now() - t0 });
+          setPref(LAGE_INPUT, { hash: fingerprint, run: id });
+          console.info(`[boards] run ${id}: nothing new since run ${last.id} — its Lage kept, no AI call`);
           kept = true;
         } else {
           setAccountFlag("__zeffBoardRun", { id, phase: "ai", since: t0, provider });
@@ -173,6 +204,7 @@ export function startBoardRun(opts: { syncJira?: boolean } = {}): { ok: boolean;
             // without buttons, then
           }
           finishRun(id, { status: "ok", tickets, result, model: answer.model, costUsd: answer.costUsd, durationMs: Date.now() - t0 });
+          if (!fromCache) setPref(LAGE_INPUT, { hash: fingerprint, run: id });
           kept = true;
         }
         // Meine Lage (the Workspace database): its rows read again and its AI steps run — the Attention and Lage of the

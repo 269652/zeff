@@ -1,5 +1,4 @@
 import { claimSlug } from "./slugs";
-import "@/plugins/contributions";
 import { t as inLanguage } from "@/lib/i18n/server";
 import { sanitizeDoc, type DocNode } from "./doc";
 import { normalizeForm, type FormDef } from "./form-spec";

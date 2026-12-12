@@ -4,6 +4,19 @@ import { setupTempData } from "./helpers";
 
 setupTempData();
 
+test("booking time lines are collapsed by todo and run", async () => {
+  const { collapseTimeLines } = await import("../src/lib/work/booking");
+  const lines = [
+    { todo: "T-442", minutes: 8, note: "", by: "W-161", at: "2026-12-11T10:00:00Z", kind: "record" as const },
+    { todo: "T-442", minutes: 1, note: "", by: "W-161", at: "2026-12-11T10:01:00Z", kind: "record" as const },
+    { todo: "T-442", minutes: 1, note: "", by: "W-162", at: "2026-12-11T11:00:00Z", kind: "record" as const },
+  ];
+  assert.deepEqual(collapseTimeLines(lines).map((x) => ({ todo: x.todo, minutes: x.minutes, by: x.by })).sort((a, b) => `${a.todo}${a.by}`.localeCompare(`${b.todo}${b.by}`)), [
+    { todo: "T-442", minutes: 9, by: "W-161" },
+    { todo: "T-442", minutes: 1, by: "W-162" },
+  ]);
+});
+
 type Handler = (args: Record<string, unknown>) => Promise<{ content: { text: string }[]; isError?: boolean }>;
 
 /** Zeff's MCP tools, as registered — called directly. */
@@ -126,7 +139,7 @@ test("the time of related todos (same ticket, follow-up chain, session side todo
   assert.deepEqual(group.todoIds, [a.id, b.id]);
   // 20 + 10 + 7 = 37 min → 0.75 h (quarter-hour rounding up on the TOTAL, not per record).
   assert.equal(group.hours, 0.75);
-  assert.equal(group.time.filter((l) => l.kind === "record").length, 3);
+  assert.equal(group.time.filter((l) => l.kind === "record").length, 2);
   assert.deepEqual(doneToday().find((g) => g.ticket === "TT-3B")?.todoIds.sort(), [other.id, unrelated.id].sort());
   assert.ok(group.time.every((l) => l.todo !== `T-${unrelated.id}`));
   assert.match(group.description, /main work/);

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { dataDir, getSqlite } from "@/db";
+import { asPostgres } from "@/lib/kernel/db/database";
 import { flowAction, runAction, type ActionCtx, type FlowAction } from "./actions";
 import { checkExpr, fill } from "./expr";
 import { applyPatch, type NodePatch } from "./patch";
@@ -31,6 +32,11 @@ export const prefGranted = (granted: string[] | undefined, key: string): boolean
 
 const TABLE_REF = /\b(?:from|join)\s+["`[]?([A-Za-z_]\w*)\b(?!\s*\()/gi; // (a table-valued function like json_each(...) is no table)
 const NEVER = new Set(["ws_flow_secrets"]);
+/** A flow's SQL: in PostgreSQL run as a role of the database that has these tables only (and at once — a row at a time would leave it). */
+function onlyTables<A, B>(may: { read: string[]; write?: string[] }, sql: string, sqlite: () => A, postgres: () => B): A | B {
+  const pg = asPostgres(getSqlite());
+  return pg ? pg.guest(may, [sql], postgres) : sqlite();
+}
 const MAX_ROWS = 5000;
 const FS_MAX = 1_000_000;
 const FS_ENTRIES = 1000;
@@ -129,7 +135,8 @@ export const PRIMITIVES: Record<string, Primitive> = {
       if (!stmt.reader || !stmt.readonly) throw new Error("sql.query only reads.");
       const rows: unknown[] = [];
       let truncated = false;
-      for (const r of stmt.iterate(...params.map((p) => (typeof p === "boolean" ? (p ? 1 : 0) : p)))) {
+      const values = params.map((p) => (typeof p === "boolean" ? (p ? 1 : 0) : p));
+      for (const r of onlyTables({ read: [...granted].filter((x) => !NEVER.has(x)) }, sql, () => stmt.iterate(...values), () => stmt.all(...values))) {
         if (rows.length >= limit) {
           truncated = true;
           break;
@@ -162,7 +169,8 @@ export const PRIMITIVES: Record<string, Primitive> = {
         throw new Error(`sql.exec: ${e instanceof Error ? e.message : e}`);
       }
       if (stmt.reader) throw new Error("sql.exec doesn't return rows — use sql.query to read.");
-      const r = stmt.run(...params.map((p) => (typeof p === "boolean" ? (p ? 1 : 0) : p)));
+      const run = () => stmt.run(...params.map((p) => (typeof p === "boolean" ? (p ? 1 : 0) : p)));
+      const r = onlyTables({ read: [...readable].filter((x) => !NEVER.has(x)), write: [...writable].filter((x) => !NEVER.has(x)) }, sql, run, run);
       return { changes: r.changes, lastInsertRowid: Number(r.lastInsertRowid) };
     },
   },

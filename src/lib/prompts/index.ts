@@ -58,8 +58,11 @@ export function promptText(key: string, builtIn: string, before: string = builtI
   const w = written()[key];
   if (w && text === w.text) return w.setting ?? withExtra(builtIn, w.extra);
   if (!text) return builtIn;
-  return text;
+  return forTheAi(text);
 }
+
+/** A page's text as the AI reads it: without the backslashes Markdown needs before <, [, _ … (a rule says `<TICKET>`, not `\\<TICKET\\>`). */
+const forTheAi = (text: string) => text.replace(/\\([\\`*_[\]<>])/g, "$1");
 
 /** Whether a step's own instructions are in its prompt's page now (so not added on top). */
 export const stepFolded = (step: string): boolean => getPref<string[]>(FOLDED, []).includes(step);

@@ -58,6 +58,15 @@ export function GitlabResolveMark({ item, resolved }: { item: Pick<GitlabItemVie
   const t = useT();
   const [done, setDone] = useState(!!resolved || gitlabDone(item));
   const [pending, start] = useTransition();
+  // ("Resolve all" marks several together: this one follows — and goes back when GitLab refused it)
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ keys: string[]; resolved: boolean }>).detail;
+      if (d.keys.includes(item.key)) setDone(d.resolved);
+    };
+    window.addEventListener("gitlab-resolved", on);
+    return () => window.removeEventListener("gitlab-resolved", on);
+  }, [item.key]);
   const thread = item.state === "resolved" || item.state === "unresolved";
   const title = done
     ? thread
@@ -90,6 +99,44 @@ export function GitlabResolveMark({ item, resolved }: { item: Pick<GitlabItemVie
     >
       <ResolvedMark done={done} title={title} />
       {done ? t("Resolved") : t("Resolve")}
+    </button>
+  );
+}
+
+/**
+ * "Resolve all": the open comments among `items` marked done in one click — at once on the page, GitLab asked a few at a time in the
+ * background; the ones it refused go back to open, with its words. Nothing with fewer than two open comments.
+ */
+export function GitlabResolveAll({ items, className = "" }: { items: Pick<GitlabItemView, "key" | "kind" | "state" | "resolvedAt">[]; className?: string }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const [gone, setGone] = useState<string[]>([]);
+  const open = items.filter((i) => i.kind === "comment" && /^note:\d+$/.test(i.key) && !gitlabDone(i) && !gone.includes(i.key)).map((i) => i.key);
+  if (open.length < 2) return null;
+  const tell = (keys: string[], resolved: boolean) => window.dispatchEvent(new CustomEvent("gitlab-resolved", { detail: { keys, resolved } }));
+  const go = async () => {
+    setBusy(true);
+    tell(open, true);
+    const res = await fetch("/api/gitlab/resolve-all", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ keys: open }) }).catch(() => null);
+    const r = (await res?.json().catch(() => null)) as { ok: boolean; failed?: { key: string; error: string }[] } | null;
+    setBusy(false);
+    const failed = r?.failed ?? (r ? [] : open.map((key) => ({ key, error: t("No answer.") })));
+    setGone((g) => [...g, ...open.filter((k) => !failed.some((f) => f.key === k))]);
+    if (failed.length) {
+      tell(failed.map((f) => f.key), false);
+      toast(t("{n} of {all} didn't work: {error}", { n: failed.length, all: open.length, error: failed[0].error }), { tone: "error" });
+    } else toast(t("{n} comments resolved.", { n: open.length }), { tone: "ok" });
+  };
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      aria-busy={busy || undefined}
+      onClick={() => void go()}
+      title={t("Resolve the threads of all open comments in GitLab")}
+      className={`inline-flex items-center gap-1 rounded-full border border-zinc-300 px-2 py-0.5 text-xs font-medium text-zinc-600 hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-700 disabled:cursor-wait disabled:opacity-60 dark:border-zinc-600 dark:text-zinc-300 dark:hover:bg-emerald-950 ${className}`}
+    >
+      ✓ {t("Resolve all")} ({open.length})
     </button>
   );
 }

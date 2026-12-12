@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import test, { before } from "node:test";
 import { setupTempData } from "./helpers";
 
 setupTempData();
+// The registrations the server brings at start (instrumentation imports plugins/contributions): a test brings them itself.
+before(async () => void (await import("@/plugins/contributions")));
 const plugins = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-plugins-"));
 process.env.ZEFF_PLUGINS_DIR = plugins;
 

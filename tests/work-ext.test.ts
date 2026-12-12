@@ -135,7 +135,7 @@ test("a session's page: the conversation lines as the log reads them, the state,
 
 test("what changes something is a flow with the permission api: archive and delete a session, stop a queued run; the dry run touches nothing", { skip }, async () => {
   const { a, b, c, allowed } = await world();
-  assert.deepEqual([...allowed].sort(), ["work.admin", "work.archive", "work.attach", "work.attach-remove", "work.branch", "work.dangling-end", "work.delete", "work.git", "work.live", "work.repo-delete", "work.repo-delivery", "work.repo-save", "work.repo-systems", "work.send", "work.setting", "work.start", "work.stop"]);
+  assert.deepEqual([...allowed].sort(), ["work.admin", "work.archive", "work.attach", "work.attach-remove", "work.branch", "work.dangling-end", "work.delete", "work.git", "work.live", "work.repo-delete", "work.repo-delivery", "work.repo-env-delete", "work.repo-env-find-login", "work.repo-env-save", "work.repo-env-use-login", "work.repo-save", "work.repo-systems", "work.send", "work.setting", "work.start", "work.stop"]);
   const engine = await import("@/plugins/workspace/flows/engine");
   const { sessionTickets } = await import("@/lib/work/sessions");
   const ids = () => sessionTickets().flatMap((t) => t.sessions.map((s) => s.id));
@@ -389,7 +389,7 @@ test("the settings: read as the Settings page reads them, one setting changed at
   // The settings template draws.
   const { renderView } = await import("@/plugins/workspace/view-template");
   const template = fs.readFileSync(path.join(repoPlugin("work-ext"), "views", "work-settings.html"), "utf8");
-  const withRepo = { ...shown, repos: [{ id: 1, name: "R", path: "C:/r", ok: true, where: "on main", gitlabProject: "", boardsText: "", boards: "no boards", tickets: "", instructions: "", systems: "", systemsNote: "Not read yet", delivery: "mr", mr: true, direct: false }], pools: [{ source: "learn", label: "Reserved for Learn", n: 1, more: 2, less: 0, hint: "x" }] };
+  const withRepo = { ...shown, repos: [{ id: 1, name: "R", path: "C:/r", ok: true, where: "on main", gitlabProject: "", boardsText: "", boards: "no boards", tickets: "", instructions: "", systems: "", systemsNote: "Not read yet", delivery: "mr", mr: true, direct: false, envs: [] }], pools: [{ source: "learn", label: "Reserved for Learn", n: 1, more: 2, less: 0, hint: "x" }] };
   for (const state of [{}, { instred: "1", instr: "x" }, { agented: "1" }, { repoedit: "1" }])
     assert.deepEqual(renderView(template, { rows: LIVE_ROWS, props: [], titleName: "Code settings", state: { ...state }, app: {}, data: { s: withRepo, result: { message: "Saved." } }, db: { id: 1, title: "Code settings" } } as never).errors, [], JSON.stringify(state));
   assert.deepEqual(renderView(template, { rows: LIVE_ROWS, props: [], titleName: "Code settings", state: {}, app: {}, data: { s: null }, db: { id: 1, title: "Code settings" } } as never).errors, []);

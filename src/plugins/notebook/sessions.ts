@@ -1,4 +1,3 @@
-import "@/plugins/contributions"; // (the languages of the installed plugins register themselves there)
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";

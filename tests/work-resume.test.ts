@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import test from "node:test";
+import test, { before } from "node:test";
 import { ROOT, setupTempData } from "./helpers";
 
 // A conversation on another provider (Codex) goes on through the runner like Claude's: its next
 // message resumes the thread the run before it ended with — the runner isn't Claude-only.
 setupTempData();
+// The registrations the server brings at start (instrumentation imports plugins/contributions): a test brings them itself.
+before(async () => void (await import("@/plugins/contributions")));
 process.env.CODEX_CLI = path.join(ROOT, "tests", "fake-codex-app-server.mjs");
 delete process.env.ZEFF_WORK_HOST;
 

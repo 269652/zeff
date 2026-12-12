@@ -13,6 +13,8 @@ import { getLanguage } from "@/lib/i18n/server";
 import { pluginSettings } from "@/lib/ext/plugin-settings";
 import { secretValues } from "../flows/store";
 import { noted } from "@/lib/usage";
+import { withAbort } from "@/lib/abort";
+import { partWentWell, recordProblem } from "@/lib/problems";
 import { getLambda } from "./store";
 import type { Lambda, LambdaManifest } from "./types";
 import { checkFields, checkHits, checkSchema, type FieldValue, type LookupHitOut } from "./validate";
@@ -48,6 +50,8 @@ const MAX_BODY = 5_000_000;
  * One lane: a view waited for minutes while four long syncs held every place.
  */
 type Lane = "view" | "driver" | "sync" | "background";
+/** What a screen reads waits at most this long, whatever a function may take in the background (its timeoutMs, up to 30 minutes). */
+export const VIEW_TIMEOUT_MS = 120_000;
 const PARALLEL: Record<Lane, number> = { view: 4, driver: 3, sync: 3, background: 4 };
 const lanes: Record<Lane, { running: number; queue: (() => void)[] }> = { view: { running: 0, queue: [] }, driver: { running: 0, queue: [] }, sync: { running: 0, queue: [] }, background: { running: 0, queue: [] } };
 const slot = async (lane: Lane) => {
@@ -218,7 +222,7 @@ function driverRefused(l: Lambda, asDriver: boolean): string | null {
  * A lambda's process takes long to start (Node and its permission model, a second or more on a PC with a virus scanner), and a flow
  * runs several lambdas one after the other. So the next process for a lambda is started as soon as one is taken and waits, idle,
  * for its job (lambdas/runner.mjs gets the job by message): the next run starts at once. Each process still runs one job and ends —
- * nothing is shared between runs. Idle ones end after a minute; at most 8 wait.
+ * nothing is shared between runs. Idle ones end after ten minutes (a panel opened within a sitting finds one warm); at most 16 wait.
  */
 const warm = new Map<string, { child: ChildProcess; timer: NodeJS.Timeout }>();
 const forkSandboxed = (runner: string, dir: string, memoryMb: number): ChildProcess =>
@@ -234,7 +238,7 @@ const setRef = (c: ChildProcess, on: boolean) => {
 };
 function warmUp(runner: string, dir: string, memoryMb: number): void {
   const key = `${runner}|${dir}|${memoryMb}`;
-  if (warm.has(key) || warm.size >= 8) return;
+  if (warm.has(key) || warm.size >= 16) return;
   const child = forkSandboxed(runner, dir, memoryMb);
   const drop = () => {
     const w = warm.get(key);
@@ -244,7 +248,7 @@ function warmUp(runner: string, dir: string, memoryMb: number): void {
   child.on("exit", drop);
   child.stderr?.resume();
   setRef(child, false); // (an idle one doesn't keep the program alive)
-  const timer = setTimeout(() => (drop(), child.kill()), 60_000);
+  const timer = setTimeout(() => (drop(), child.kill()), 600_000);
   timer.unref();
   warm.set(key, { child, timer });
 }
@@ -263,9 +267,36 @@ function takeSandboxed(runner: string, dir: string, memoryMb: number): ChildProc
   return child ?? forkSandboxed(runner, dir, memoryMb);
 }
 
+/**
+ * A lambda's sandbox process started ahead, nothing run (a view says which lambdas its closed panels would ask — the first click then
+ * finds a process waiting instead of paying Node's start, a second or more with a virus scanner). Only function lambdas; never throws.
+ */
+export async function prewarmLambda(l: Lambda): Promise<void> {
+  try {
+    if (l.held || l.manifest.kind !== "function") return;
+    const { dir, install } = await materialize(l);
+    if (install.ok) warmUp(RUNNER(), dir, l.manifest.memoryMb ?? 128);
+  } catch {
+    // warming is a favor: a failure surfaces when the lambda really runs
+  }
+}
+
 /** A lambda run with this event — and noted as one use (lib/usage: its name, how long, whether it failed; never the event or the result). */
 export async function runLambda(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean; /** How it was started (a view reading its data: "view") and from which Workspace page (its number) — for what is noted only. */ via?: string; page?: string; /** A sync's driver session: its own lane (slot). */ background?: boolean } = {}): Promise<LambdaRun> {
-  return noted({ kind: "lambda", name: l.manifest.name, via: opts.via ?? "", ref: opts.page }, () => runLambdaNow(l, event, opts), (r) => !r.ok);
+  const r = await noted({ kind: "lambda", name: l.manifest.name, via: opts.via ?? "", ref: opts.page }, () => runLambdaNow(l, event, opts), (r) => !r.ok);
+  // A failure is a problem of the function (lib/problems — with its stack and log, for the AI to repair); a run that went well ends it.
+  // (held — switched off because the AI wrote it — is no failure of the function: it waits for you)
+  if (r.ok) partWentWell("lambda", l.manifest.name);
+  else if (!l.held)
+    recordProblem({
+      kind: "lambda",
+      ref: l.manifest.name,
+      title: `Function “${l.manifest.label || l.manifest.name}” failed`,
+      href: `/studio?lambda=${encodeURIComponent(l.manifest.name)}`,
+      error: r.error,
+      detail: { ...(r.stack ? { stack: r.stack } : {}), ...(r.logs.length ? { logs: r.logs } : {}), ...(opts.via ? { via: opts.via } : {}), ...(l.plugin ? { note: `Part of the plugin ${l.plugin}.` } : {}) },
+    });
+  return r;
 }
 
 async function runLambdaNow(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean; via?: string; background?: boolean }): Promise<LambdaRun> {
@@ -281,6 +312,9 @@ async function runLambdaNow(l: Lambda, event: unknown, opts: { resolve?: (host: 
   const { dir, install } = await materialize(l);
   if (!install.ok) return { ok: false, error: `Its dependencies couldn't be installed: ${install.log}`, logs: [], ms: Date.now() - t0 };
   const release = await slot(driver ? (opts.background ? "sync" : "driver") : opts.via === "view" ? "view" : "background");
+  const limit = opts.via === "view" ? Math.min(l.manifest.timeoutMs ?? 20000, VIEW_TIMEOUT_MS) : (l.manifest.timeoutMs ?? 20000);
+  // What it asked of Zeff (an AI answer above all) ends with it: a stopped run's calls were answered for nobody, and paid for.
+  const stop = new AbortController();
   try {
     // (a driver: the account's automation Chrome and where uv is — worked out here, the Promise below isn't async)
     const driverExtra = driver ? await driverJob() : {};
@@ -298,10 +332,11 @@ async function runLambdaNow(l: Lambda, event: unknown, opts: { resolve?: (host: 
         if (done) return;
         done = true;
         clearTimeout(timer);
+        stop.abort();
         if (child.exitCode === null) child.kill();
         resolve(r.ok ? r : { ...r, error: hide(r.error, secrets), logs: r.logs.map((x) => hide(x, secrets)), ...(r.stack ? { stack: hide(r.stack, secrets) } : {}) });
       };
-      const timer = setTimeout(() => finish({ ok: false, error: `took longer than ${(l.manifest.timeoutMs ?? 20000) / 1000} s (stopped)`, logs: [], ms: Date.now() - t0 }), l.manifest.timeoutMs ?? 20000);
+      const timer = setTimeout(() => finish({ ok: false, error: `took longer than ${limit / 1000} s (stopped)`, logs: [], ms: Date.now() - t0 }), limit);
       child.on("message", (msg: { type?: string; id?: number; ok?: boolean; result?: unknown; error?: string; stack?: string; logs?: string[]; ms?: number; url?: string; method?: string; headers?: Record<string, string>; body?: string; bodyBase64?: string; name?: string; input?: unknown }) => {
         if (msg.type === "done") return finish(msg.ok ? { ok: true, result: msg.result, logs: (msg.logs ?? []).map((x) => hide(x, secrets)), ms: Date.now() - t0 } : { ok: false, error: msg.error ?? "failed", stack: msg.stack, logs: msg.logs ?? [], ms: Date.now() - t0 });
         const answer = (p: Promise<unknown>) =>
@@ -310,11 +345,17 @@ async function runLambdaNow(l: Lambda, event: unknown, opts: { resolve?: (host: 
             (e: unknown) => !done && child.connected && child.send({ id: msg.id, error: hide(e instanceof Error ? e.message : String(e), secrets) }),
           );
         if (msg.type === "fetch") void answer(proxyFetch(l.manifest, { url: String(msg.url), method: msg.method, headers: msg.headers, body: msg.body, bodyBase64: msg.bodyBase64 }, opts.resolve));
-        else if (msg.type === "call") void answer(Promise.resolve().then(() => proxyCall(l.manifest, String(msg.name), msg.input, l.plugin)));
+        else if (msg.type === "call") void answer(Promise.resolve().then(() => withAbort(stop, () => proxyCall(l.manifest, String(msg.name), msg.input, l.plugin))));
       });
-      child.on("exit", (code) => finish({ ok: false, error: `the process ended (${code ?? "killed"})${stderr ? `: ${stderr.trim().split("\n").slice(-3).join(" ")}` : ""}`, logs: [], ms: Date.now() - t0 }));
+      child.on("exit", (code) => {
+        const ended = () => finish({ ok: false, error: `the process ended (${code ?? "killed"})${stderr ? `: ${stderr.trim().split("\n").slice(-3).join(" ")}` : ""}`, logs: [], ms: Date.now() - t0 });
+        // (What it sent last — its result — may still lie unread: when this process was busy, Node tells the end first.)
+        if (done || !child.connected) return void setImmediate(ended);
+        child.once("disconnect", () => setImmediate(ended));
+        setTimeout(ended, 2000).unref();
+      });
       child.on("error", (e) => finish({ ok: false, error: e.message, logs: [], ms: Date.now() - t0 }));
-      child.send({ type: "job", dir, name: l.manifest.name, event, secrets, timeoutMs: l.manifest.timeoutMs ?? 20000, language: languageNow(), ...driverExtra });
+      child.send({ type: "job", dir, name: l.manifest.name, event, secrets, timeoutMs: limit, language: languageNow(), ...driverExtra });
     });
   } finally {
     release();

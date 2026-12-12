@@ -258,6 +258,20 @@ export function branchFolder(repo: string, branch: string): string | null {
   return null;
 }
 
+/** The newest commit where a folder stands: its hash and when it was made (ISO) — null: not a repo. */
+export function headCommit(folder: string, branch?: string): { sha: string; at: string } | null {
+  const [sha, at] = tryGit(folder, ["log", "-1", "--format=%H %cI", ...(branch ? [`refs/heads/${branch}`] : [])]).trim().split(" ");
+  return sha && at ? { sha, at } : null;
+}
+
+/** Whether a branch is on the remote as Zeff last saw it (origin/<branch>), and how many commits it has that the remote doesn't. */
+export function pushState(folder: string, branch: string): { onRemote: boolean; ahead: number; sha?: string; at?: string } {
+  if (!branch) return { onRemote: false, ahead: 0 };
+  const [sha, at] = tryGit(folder, ["log", "-1", "--format=%h %cI", `refs/remotes/origin/${branch}`]).trim().split(" ");
+  if (!sha) return { onRemote: false, ahead: 0 };
+  return { onRemote: true, ahead: Number(tryGit(folder, ["rev-list", "--count", `origin/${branch}..HEAD`]).trim()) || 0, sha, ...(at ? { at } : {}) };
+}
+
 /** What is changed in a folder but not committed — git's tracked files only ("M path/file.ts"); a new file nobody added doesn't count. */
 export function uncommittedFiles(folder: string): string[] {
   return tryGit(folder, ["status", "--porcelain", "--untracked-files=no"])

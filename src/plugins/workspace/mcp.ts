@@ -18,6 +18,8 @@ import { registerWidgetTools } from "./mcp-widgets";
 import { registerBlockTools } from "./mcp-blocks";
 import { registerFunctionTools } from "./mcp-functions";
 import { registerLambdaTools } from "./mcp-lambdas";
+import { registerProblemTools } from "./mcp-problems";
+import { registerChangeTools } from "./mcp-changes";
 import { registerPackageTools } from "./mcp-packages";
 import { registerVersionTools } from "./mcp-versions";
 import { registerModTools } from "@/lib/mods/mcp";
@@ -374,6 +376,9 @@ export function registerWorkspaceTools(real: McpServer, h: Helpers): void {
   registerFunctionTools(server, h);
   // Lambdas (the Studio's functions): read, written switched off, versions brought back.
   registerLambdaTools(server, h);
+  // What went wrong in Zeff (lib/problems): read whole, and handed to the developer when only Zeff's code can repair it.
+  registerProblemTools(server, h);
+  registerChangeTools(server, h);
   // Packages that live: installed, on offer, install, update in place, history, roll back, tests.
   registerPackageTools(server, h);
   registerVersionTools(server, h);

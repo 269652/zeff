@@ -54,6 +54,8 @@ export async function syncTeams({ background = false } = {}): Promise<{ ok: bool
     clearAttention("login:teams");
     // What the new ones ask of you: todos (the Teams plugin's review) — in the background.
     if (added) void import("@/plugins/teams/todo-review").then((m) => m.reviewTeamsForTodos()).catch((e) => console.error("[teams-todos]", e));
+    // A message that blesses a merge ("kann gemerged werden") counts as the approval a merge todo waits for — each message read once.
+    void import("@/plugins/teams/merge-approval").then((m) => m.scanTeamsForMergeApprovals()).catch((e) => console.error("[teams-merge]", e));
     return record(true, t("{added} new · {total} in all", { added, total }));
   } catch (e) {
     const message = errorMessage(e).slice(0, 300);

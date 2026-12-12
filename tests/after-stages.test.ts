@@ -366,11 +366,19 @@ test("a test system whose backend has its own address and basic auth: an agent i
   assert.deepEqual(a.backend, { url: "https://red.test.example", user: "back", password: "b/2" });
   assert.equal(envs.listEnvironments(repo.id)[0].hasBackendPassword, true);
   const lines = st.testSystemLines(a).join("\n");
-  assert.match(lines, /Frontend\): https:\/\/www\.test\.example\n.*„front“, Passwort „f,1“/);
-  assert.match(lines, /E2E-\/Systemtests.*Basis-URL ist diese Adresse/, "the frontend: where the pages are looked at and the end-to-end tests run");
-  assert.match(lines, /NUR hier meldest du dich im CMS an und legst die Testinhalte an/, "the backend: where the content is made");
+  assert.match(lines, /Frontend\): https:\/\/www\.test\.example .*\n.*„front“, Passwort „f,1“/);
+  assert.match(lines, /E2E-\/Systemtests.*dieser Adresse als Basis-URL/, "the frontend: where the pages are looked at and the end-to-end tests run");
+  assert.match(lines, /NUR im Backend legst du die Testinhalte an/, "the backend: where the content is made");
   assert.match(lines, /Diese Adressen gelten/);
-  assert.match(lines, /Backend \(CMS\).*https:\/\/red\.test\.example\n.*„back“, Passwort „b\/2“.*https:\/\/back:b%2F2@red\.test\.example/);
+  assert.match(lines, /ZEFF_TEST_USER \/ ZEFF_TEST_PASSWORD/, "the logins are in the agent's environment — nothing to search for");
+  const cms = { url: "https://red.test.example/typo3/", user: "redakteur", password: "t3" };
+  assert.match(st.testSystemLines(a, cms).join("\n"), /Anmeldung im CMS.*„redakteur“.*ZEFF_CMS_USER/);
+  assert.deepEqual(st.testEnvOf(a, cms), { ZEFF_TEST_URL: "https://www.test.example", ZEFF_TEST_USER: "front", ZEFF_TEST_PASSWORD: "f,1", ZEFF_BACKEND_URL: "https://red.test.example", ZEFF_BACKEND_USER: "back", ZEFF_BACKEND_PASSWORD: "b/2", ZEFF_CMS_URL: cms.url, ZEFF_CMS_USER: "redakteur", ZEFF_CMS_PASSWORD: "t3" });
+  const { setTodoEnv, todoEnv } = await import("@/lib/work/todo-env");
+  setTodoEnv("acc", 7, st.testEnvOf(a, null));
+  assert.equal(todoEnv("acc", 7).ZEFF_BACKEND_PASSWORD, "b/2");
+  assert.deepEqual(todoEnv("acc", 8), {}, "only that todo's worker");
+  assert.match(lines, /Backend \(CMS\).*https:\/\/red\.test\.example .*\n.*„back“, Passwort „b\/2“.*https:\/\/back:b%2F2@red\.test\.example/);
   assert.doesNotMatch(lines, /front:f%2C1@red/, "the frontend's login never on the backend");
 });
 

@@ -179,6 +179,8 @@ export const VIEW_TAGS: Record<string, TagDef> = {
   rowtimeline: T({ row: "text", limit: "int", title: "text" }, true),
   /** A todo tackled in guided steps ("Plan": gather what it needs, the mail with it attached, send) — `summary`: its progress as todos.rows gives it. */
   workflow: T({ todo: "text", summary: "text" }, true),
+  /** A merged merge request's pipeline, live: waited for until it is created, then followed to its end. */
+  pipeline: T({ host: { oneOf: ["gitlab", "github"] }, project: "text", iid: "text" }, true),
   // A transfer as a GiroCode (EPC QR code) to scan with a banking app, its fields beside it.
   girocode: T({ name: "text", iban: "text", bic: "text", amount: "text", purpose: "text" }, true),
   // The change card: what an action that can be undone changed (an answer of the assistant, a build) — each page, view, flow and function
@@ -1676,6 +1678,8 @@ function drawTag(n: Extract<TNode, { k: "tag" }>, ctx: Ctx): VNode[] {
     }
     case "sources":
       return (a.refs?.trim() && a.refs.trim() !== "[]") || a.todo?.trim() ? [{ t: "sources", a, c: [] }] : [];
+    case "pipeline":
+      return a.project?.trim() && Number(a.iid) > 0 ? [{ t: "pipeline", a, c: [] }] : [];
     case "rowtimeline": {
       const id = Number(a.row ?? ctx.row?.id);
       return Number.isInteger(id) && id > 0 ? [{ t: "rowtimeline", a: { ...a, row: String(id) }, c: [] }] : [];

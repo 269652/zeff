@@ -191,6 +191,17 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
     // (in a later stage the implementation's columns all count as done)
     if (inStage >= 0 || finished) for (const s of impl) s.state = "done";
     const states = st.stepStates(jobRow.id);
+    // The merge request is a step of its own at the end of the implementation: it waits for a colleague's approval, then for the merge.
+    if (after.length || finished) {
+      const mr = (await jobs.jobPanels([{ id: jobRow.id, cells: jobRow.props }]))[jobRow.id]?.links?.mr ?? null;
+      const mrState = mr?.state ?? "";
+      const open = /opened/i.test(mrState);
+      const mrDone = /merged/i.test(mrState) || inStage >= 0 || finished;
+      const by = /approved \(([^)]+)\)/i.exec(mrState)?.[1];
+      impl.push({ name: by && open && !mrDone ? `Merge request (${by})` : "Merge request", state: mrDone ? "done" : open ? "now" : "next", ...(open && !mrDone ? { waits: /approved/i.test(mrState) ? ("merge" as const) : ("approval" as const) } : {}) });
+      // (the merge request is open: your own review is behind it)
+      if (open && !mrDone) for (const s of impl) if (s.name === "Zur Prüfung") s.state = "done";
+    }
     groups = [
       { name: "Umsetzung", state: groupState(0), ...jiraOf("In Arbeit", "Planung"), ...(impl.some((s) => s.asking) ? { asking: true } : {}), steps: impl },
       ...after.map((a, i) => ({
@@ -215,7 +226,7 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
   const items: TimelineItem[] = [];
   const push = (x: TimelineItem) => x.at && items.push(x);
   if (key) {
-    const jcs = q<{ id: string; author: string | null; at: string; body: string }>("select id, author, at, body from jira_comments where ticket = ?", key);
+    const jcs = q<{ id: string; author: string | null; at: string; body: string }>("select id, author, at, body from jira_comments where ticket = ? order by at desc limit 40", key);
     // (each with whether it is done: an open one is what someone still waits for)
     const done = (await import("@/lib/resolved")).resolvedCommentIds(jcs.map((c) => c.id));
     for (const c of jcs)
@@ -233,7 +244,7 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
       );
     // the agents' runs: started, ended (what they said), what they changed in the code
     for (const r of q<{ id: number; provider: string; model: string | null; status: string; summary: string | null; git_summary: string | null; branch: string | null; started_at: string | null; finished_at: string | null; queued_at: string | null; duration_ms: number | null; error: string | null; text: string | null }>(
-      "select r.id, r.provider, r.model, r.status, r.summary, r.git_summary, r.branch, r.started_at, r.finished_at, r.queued_at, r.duration_ms, r.error, t.text from work_runs r left join todos t on t.id = r.todo_id where r.ticket = ? and r.provider <> 'zeff'",
+      "select r.id, r.provider, r.model, r.status, r.summary, r.git_summary, r.branch, r.started_at, r.finished_at, r.queued_at, r.duration_ms, r.error, t.text from work_runs r left join todos t on t.id = r.todo_id where r.ticket = ? and r.provider <> 'zeff' order by coalesce(r.finished_at, r.started_at, r.queued_at) desc limit 80",
       key,
     )) {
       const who = `${r.provider === "copilot" ? "Copilot" : r.provider === "claude" ? "Claude" : r.provider === "codex" ? "ChatGPT" : r.provider}${r.model ? ` · ${r.model}` : ""}`;
@@ -247,12 +258,12 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
       }
     }
     for (const e of q<{ id: number; event: string; text: string | null; note: string | null; actor: string | null; at: string; from_status: string | null }>(
-      "select e.id, e.event, coalesce(e.text, t.text) text, e.note, e.actor, e.at, e.from_status from todo_events e left join todos t on t.id = e.todo_id where e.ticket = ? and e.event in ('added','done','dismissed','reopened','created','completed') limit 200",
+      "select e.id, e.event, coalesce(e.text, t.text) text, e.note, e.actor, e.at, e.from_status from todo_events e left join todos t on t.id = e.todo_id where e.ticket = ? and e.event in ('added','done','dismissed','reopened','created','completed') order by e.at desc limit 80",
       key,
     ))
       push({ id: `te${e.id}`, at: e.at, kind: "todo", title: `${e.event === "done" || e.event === "completed" ? "Todo erledigt" : e.event === "dismissed" ? "Todo verworfen" : e.event === "reopened" ? "Todo wieder offen" : "Todo angelegt"}: ${(e.text ?? "").slice(0, 160)}`, by: e.actor ?? undefined });
     for (const tt of q<{ id: number; minutes: number; note: string | null; reported_by: string | null; at: string }>(
-      "select id, minutes, note, reported_by, at from todo_time where ticket = ? or todo_id in (select id from todos where ticket = ?)",
+      "select id, minutes, note, reported_by, at from todo_time where ticket = ? or todo_id in (select id from todos where ticket = ?) order by at desc limit 80",
       key,
       key,
     ))
@@ -261,7 +272,7 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
   // the rows' own history: the Jira row (status, scope: title and description, priority, assignee …), the job (the agents' events, plan, reports, verdicts, result)
   const actorName = (a: string) => (a === "ai" ? "Agent" : a === "source" ? "Jira" : "Du");
   if (src)
-    for (const a of q<{ id: number; at: string; actor: string; field: string; old: string; new: string }>("select id, at, actor, field, old, new from ws_activity where page_id = ? order by id", src)) {
+    for (const a of q<{ id: number; at: string; actor: string; field: string; old: string; new: string }>("select id, at, actor, field, old, new from ws_activity where page_id = ? order by id desc limit 80", src)) {
       if (a.field === "event" || !SRC_FIELDS.test(a.field)) continue;
       const scope = /^(title|text)$/i.test(a.field);
       push({
@@ -288,7 +299,7 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
       hit.r.told = true;
       return hit.r;
     };
-    for (const a of q<{ id: number; at: string; actor: string; field: string; old: string; new: string }>("select id, at, actor, field, old, new from ws_activity where page_id = ? order by id", job)) {
+    for (const a of q<{ id: number; at: string; actor: string; field: string; old: string; new: string }>("select id, at, actor, field, old, new from ws_activity where page_id = ? order by id desc limit 80", job)) {
       if (a.field === "event") {
         const text = a.new.replace(/^🤖\s*/, "");
         const verdict = /asks for changes|ÄNDERUNGEN/i.test(text) ? "changes" : /approved/i.test(text) ? "pass" : undefined;
@@ -341,6 +352,6 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
     checks,
     booked,
     bookings: times.length,
-    timeline: items.slice(0, 400),
+    timeline: items.slice(0, 200),
   };
 }

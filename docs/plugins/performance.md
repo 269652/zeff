@@ -107,10 +107,9 @@ What made it slow, and what keeps it fast:
    grew this got quadratic: 1.4 GB of server chunks for eight pages, the instrumentation alone ~52 000 copies of ~1 900 modules.
    `experimental.turbopackServerSideNestedAsyncChunking` (next.config.ts) makes a group carry only what isn't loaded yet.
 2. **An entry that loads nothing statically.** Nested chunking only helps when the entry (a page, a route handler, the
-   instrumentation) already has most of Zeff: an entry of a few modules with a dozen sibling `await import()`s of big subgraphs
-   still costs one chunk group per path. Pages have the root layout (≈1 200 modules statically). The instrumentation imports its
-   parts statically from one file (instrumentation-node.ts); route handlers that reach all of Zeff import `@/plugins/contributions`
-   statically (search: 20 s → 4 s). **A new route handler or start step that reaches the plugins: do the same.** Check with
+   instrumentation) already has most of what its dynamic imports reach: an entry of a few modules with a dozen sibling
+   `await import()`s of big subgraphs still costs one chunk group per path. The instrumentation imports its
+   parts statically from one file (instrumentation-node.ts). Check with
    perf-dev: an entry whose cold compile is far above its neighbours' is usually this.
 3. **Big server-only libraries bundled per layer.** Instrumentation, pages and route handlers are separate layers that each compile
    what they use; drizzle, zod and the mail libraries were a quarter of the modules. They are `serverExternalPackages` now (Node
@@ -121,10 +120,25 @@ What made it slow, and what keeps it fast:
    cold compile (A/B with `ZEFF_MOD_HOOKS=0`). It keeps its answer per file and text now, and next.config.ts hands it only files
    it would hook (an exported function or const, no "use server") — on par with hooks off.
 
-Still costly: the first page compiles the server components' layer of ~2 000 modules (10–15 s cold), the first route handler
-the route handlers' layer again (8–10 s — the first view's `<data>` waits for it), the instrumentation its own at the start
-(the start ~20 s). They are three layers of the same code; the graph is that big because reading any extension point loads
-every plugin's server.ts (plugins/contributions → server.generated.ts) and most modules reach that. A restart reuses Turbopack's
+6. **Reading an extension point used to compile every plugin's server.** The points now live on globalThis
+   (lib/plugin-kit/extension-point.ts) and the server's start registers everything once (instrumentation-node.ts imports
+   `@/plugins/contributions` statically, before anything serves). Pages and route handlers read the points without importing
+   the contributions — **never import `@/plugins/contributions` from src/**, or that entry compiles all ~620 modules of the
+   plugins' servers again. Only the instrumentation layer still compiles them, once, at the start. Tests and scripts (no
+   server start) import it themselves where they read a point.
+7. **One convenience import gluing a cluster into every page.** The root layout went from ~760 statically reached src modules
+   to ~300, the Todos page from ~640 to ~36, by cutting single edges, each visible with a graph walk (what a module statically
+   imports, recursively): the all-actions barrel `@/app/actions` (SiteHeader took one menu action through it and with it the
+   sync world and the mounted integrations — import the action from its own `@/app/actions/<domain>` file; same for the
+   workspace's `../actions` barrel); `actions/services.ts`'s static imports of the sync actions (now inside the actions that
+   use them); and two store cycles, broken with a slot each instead of a static import — the jira store's own-ticket cards
+   (lib/jira/ticket-card-shared.ts, registered by lib/items/tickets.ts) and the work store's live sessions (lib/work/shared.ts,
+   registered by lib/work/live-driver.ts). The slot pattern: the light shared module holds a globalThis field with a
+   `provide…()` setter; the heavy module registers itself when it loads (the server's start loads it); the store reads
+   through the slot and does without when nothing registered.
+
+Still costly: the server's start compiles the instrumentation layer with every plugin's server (~20 s cold), and the first
+page and the first route handler each compile their own layer of what they statically reach. A restart reuses Turbopack's
 cache (`--warm-cache`: pages 0.3–3 s). Compiling the route handlers in the background after the start was tried: it made the
 first page that much slower (both compile at once), so it is not done.
 

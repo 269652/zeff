@@ -21,8 +21,14 @@ export function singleFlight<T>(flag: string, job: () => Promise<T>): Promise<T>
   return run;
 }
 
-/** A prompt's room: `chars` for Copilot (it takes the prompt on the command line) and a local model (a smaller context, a smaller model), three times that for the others. */
-export const promptRoom = (chars: number): number => (aiChoice().provider === "copilot" || aiChoice().provider === "local" ? chars : 3 * chars);
+/**
+ * A prompt's room: `chars` for a local model (a smaller context, a smaller model); twice that for Copilot (the prompt goes over stdin — no
+ * command-line limit — and each call is one request: fuller batches repeat the instructions less often); three times that for the others.
+ */
+export const promptRoom = (chars: number): number => {
+  const p = aiChoice().provider;
+  return p === "local" ? chars : p === "copilot" ? 2 * chars : 3 * chars;
+};
 
 import { batchByChars } from "./batch";
 export { batchByChars };

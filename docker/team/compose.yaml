@@ -1,0 +1,113 @@
+# Zeff for a team, on one server — three services:
+#
+#   caddy  the only one reachable from outside: HTTPS, passes everything on to Zeff (which asks for the password)
+#   zeff   the pages, the syncs, the workers
+#   db     PostgreSQL, on a network of its own
+#
+#   cp .env.example .env      (set the name and the two passwords)
+#   docker compose up -d
+#
+# README.md beside this file has the rest. Never publish Zeff's own port (9333): only what comes through Caddy is asked for the password.
+name: zeff
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "5" }
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: zeff
+      POSTGRES_DB: zeff
+      POSTGRES_PASSWORD: ${ZEFF_DB_PASSWORD:?ZEFF_DB_PASSWORD is missing in .env}
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8
+    # (for a server with 8 GB or more; on a smaller one: shared_buffers=256MB, effective_cache_size=1GB)
+    command: >-
+      postgres
+      -c shared_buffers=512MB
+      -c effective_cache_size=2GB
+      -c max_wal_size=2GB
+      -c checkpoint_completion_target=0.9
+      -c random_page_cost=1.1
+      -c log_min_duration_statement=2000
+    shm_size: 256m
+    stop_grace_period: 60s
+    volumes:
+      - db:/var/lib/postgresql
+    networks: [database]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "zeff", "-d", "zeff"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    logging: *logging
+
+  zeff:
+    image: ${ZEFF_IMAGE:-zeff-app:local}
+    build:
+      context: ../..
+      dockerfile: docker/app/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      # postgres or sqlite: changed here, Zeff moves its data there at its next start.
+      ZEFF_DB: ${ZEFF_DB:-postgres}
+      ZEFF_PG_HOST: db
+      ZEFF_PG_USER: zeff
+      ZEFF_PG_DATABASE: zeff
+      ZEFF_PG_PASSWORD: ${ZEFF_DB_PASSWORD:?ZEFF_DB_PASSWORD is missing in .env}
+      ZEFF_PG_SYNC_COMMIT: ${ZEFF_PG_SYNC_COMMIT:-off}
+      ZEFF_GATE: "1"
+      ZEFF_PASSWORD: ${ZEFF_PASSWORD:?ZEFF_PASSWORD is missing in .env}
+      ZEFF_LOCK_WATCH: host
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      - data:/app/data
+      - home:/home/node
+    networks: [web, database]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "--max-time", "8", "http://127.0.0.1:9333/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      # (a first start, or one that moves the data from one database to the other, takes its time)
+      start_period: 10m
+      start_interval: 5s
+    logging: *logging
+
+  caddy:
+    image: caddy:2.10.2
+    restart: unless-stopped
+    depends_on: [zeff]
+    environment:
+      ZEFF_SITE: ${ZEFF_SITE:-localhost}
+      ZEFF_TLS: ${ZEFF_TLS:-}
+    ports:
+      - "${ZEFF_HTTP_PORT:-80}:80"
+      - "${ZEFF_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/certs:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [web]
+    logging: *logging
+
+networks:
+  web:
+  # PostgreSQL's: no way in or out but Zeff's.
+  database:
+    internal: true
+
+volumes:
+  db:
+  data:
+  home:
+  caddy-data:
+  caddy-config:

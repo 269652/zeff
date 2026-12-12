@@ -1,4 +1,3 @@
-import "@/plugins/contributions";
 import { sourceLabel } from "@/lib/boundaries";
 import { collectionProviders } from "./point";
 import type { Collection, CollectionSwitches, Item, ItemAction } from "./shared";

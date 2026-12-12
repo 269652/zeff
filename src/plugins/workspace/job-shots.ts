@@ -53,8 +53,8 @@ export function shotsInstruction(dir: string): string {
     `Mach beim Testen Screenshots von dem, was du geprüft hast — je geprüfter Seite oder Story einer (auch Zustände nach dem Klicken, Mobil-Ansicht, wenn du sie prüfst), höchstens 10 — und speichere sie als PNG in diesem Ordner:`,
     `\`${dir}\``,
     "Dateinamen kurz und sprechend, ohne Leerzeichen, nummeriert in der Reihenfolge des Tests: 01-frontend-tabs.png, 02-akkordeon-mobil.png … Sie gehen später als Anhang an das Jira-Ticket — keine Zugangsdaten, keine fremden Daten darauf.",
-    `Einfachster Weg (Chrome ohne Fenster): \`node "${path.join(zeff, "scripts", "job-shot.cjs")}" <URL> "<Ordner>\\01-name.png" [--width 390] [--wait 2000] [--full]\``,
-    "Für Zustände nach Klicks oder einen angemeldeten TYPO3-Backend-Screenshot schreib dir bei Bedarf ein kurzes Playwright-Skript (playwright-core liegt in Zeffs node_modules, Chrome unter C:/Program Files/Google/Chrome/Application/chrome.exe).",
+    `Ein Befehl je Screenshot: \`node "${path.join(zeff, "scripts", "job-shot.cjs")}" <URL> "<Ordner>\\01-name.png" [--width 390] [--wait 2000] [--full] [--el "<selector>"] [--click "<selector>"]… [--key ArrowRight]…\` — mit gesetztem ZEFF_BROWSER_CDP im QA-Browser (Basic Auth und Backend-Anmeldung schon da). --el: nur dieses Element; --click: vorher in dieser Reihenfolge klicken (Tab, Akkordeon-Kopf …); --key: danach Tasten drücken (Fokus zeigen).`,
+    "Zustände nach Klicks also mit --click, nicht mit eigenem Skript; ein eigenes Playwright-Skript (playwright-core liegt in Zeffs node_modules) nur für Prüfungen, die mehr als Klicken und Ansehen brauchen.",
     "Führ im Bericht unter „## Screenshots“ jeden Dateinamen mit einer Zeile auf, was er zeigt.",
   ].join("\n");
 }
@@ -79,10 +79,10 @@ export function jiraReportDraft(v: { mr?: { label: string; url: string } | null;
 }
 
 /** How the job's report to the ticket stands: on its way, sent (what was done), failed (why) — null: none yet. */
-export async function jiraReportState(ticket: string): Promise<{ at: string; status: "waiting" | "sent" | "failed"; done: string; error: string | null } | null> {
+export async function jiraReportState(ticket: string): Promise<{ at: string; status: "waiting" | "sent" | "failed"; done: string; error: string | null; /** The comment on Jira (its link). */ commentId?: string } | null> {
   const outbox = await import("@/lib/jira/outbox");
   const e = outbox.latestOutbox(`ticket:${ticket.toUpperCase()}`);
-  return e ? { at: e.sentAt ?? e.createdAt, status: e.status, done: outbox.doneLines(e).join(" · "), error: e.error } : null;
+  return e ? { at: e.sentAt ?? e.createdAt, status: e.status, done: outbox.doneLines(e).join(" · "), error: e.error, ...(e.commentId ? { commentId: e.commentId } : {}) } : null;
 }
 
 /**

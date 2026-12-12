@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { chooseSetupKindAction } from "@/app/actions";
+import { chooseSetupKindAction } from "@/app/actions/setup-templates";
 import { useT } from "@/components/I18nProvider";
 import type { SetupKind as Kind } from "@/lib/setup/templates";
 import { toast } from "./Toaster";

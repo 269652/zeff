@@ -4,7 +4,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import { Spinner } from "@/components/Spinner";
-import { lookupAddAction, undoAction } from "../actions";
+import { lookupAddAction } from "../actions/lookups";
+import { undoAction } from "../actions/rows";
 import type { LookupHit } from "../lookup-point";
 import { postJson } from "./post-json";
 

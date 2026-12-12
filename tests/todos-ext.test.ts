@@ -14,8 +14,8 @@ setupTempData();
  */
 
 const skip = skipWithoutRepo("todos-ext");
-type Item = { id: number; ref: string; text: string; ticket: string; due: string; dueLabel: string; dueTone: string; flagged: boolean; deferred: boolean; closed: boolean; waiting: boolean; repeat: string; kind: string; reported: string; asking: string; state: string };
-type Screen = { scope: string; counts: { open: number; waiting: number; done: number; worker: number }; groups: { key: string; label: string; count: number; items: Item[] }[]; waiting: Item[]; rows: Item[]; nWaiting: number; empty: string; briefing: boolean };
+type Item = { id: number; ref: string; text: string; ticket: string; due: string; dueLabel: string; dueTone: string; flagged: boolean; deferred: boolean; hidden: boolean; closed: boolean; waiting: boolean; repeat: string; kind: string; reported: string; asking: string; state: string };
+type Screen = { scope: string; counts: { open: number; waiting: number; done: number; worker: number }; groups: { key: string; label: string; count: number; items: Item[] }[]; waiting: Item[]; hiddenRows: Item[]; hiddenCount: number; rows: Item[]; nWaiting: number; empty: string; briefing: boolean };
 
 const iso = (days: number) => {
   const d = new Date();
@@ -125,6 +125,38 @@ test("done and the workers' own: the page's lists", { skip }, async () => {
   assert.equal((await call<Screen>("todos.screen", { scope: "done", filter: "nothing like it" })).rows.length, 0);
 });
 
+test("hidden todos stay open, leave the normal list, and their text is loaded only when the hidden section is opened", { skip }, async () => {
+  const { call, ids } = await world();
+  const engine = await import("@/plugins/workspace/flows/engine");
+  assert.equal((await engine.runFlow("todos-ext.hide", { id: ids.plain, hidden: true })).status, "done");
+
+  const collapsed = await call<Screen>("todos.screen", { scope: "open" });
+  assert.equal(collapsed.hiddenCount, 1);
+  assert.equal(collapsed.hiddenRows.length, 0);
+  assert.ok(!collapsed.groups.flatMap((g) => g.items).some((item) => item.id === ids.plain));
+  assert.equal((await import("@/lib/todos/store")).getTodo(ids.plain)?.status, "open");
+
+  const expanded = await call<Screen>("todos.screen", { scope: "open", hidden: true });
+  assert.deepEqual(expanded.hiddenRows.map((item) => item.id), [ids.plain]);
+  const { renderView } = await import("@/plugins/workspace/view-template");
+  const template = fs.readFileSync(path.join(repoPlugin("todos-ext"), "views", "todos.html"), "utf8");
+  const draw = (state: Record<string, string>) => renderView(template, {
+    rows: [], props: [], titleName: "Todos", state, app: {}, data: { x: collapsed }, db: { id: 1, title: "Todos" },
+  } as never);
+  assert.ok(!JSON.stringify(draw({ scope: "open", showhidden: "" }).nodes).includes("Tidy the cellar"));
+  const expandedDraw = renderView(template, {
+    rows: [], props: [], titleName: "Todos", state: { scope: "open", showhidden: "true" }, app: {},
+    data: { x: expanded }, db: { id: 1, title: "Todos" },
+  } as never);
+  assert.deepEqual(expandedDraw.errors, []);
+  assert.ok(JSON.stringify(expandedDraw.nodes).includes("Tidy the cellar"));
+
+  assert.equal((await engine.runFlow("todos-ext.hide", { id: ids.plain, hidden: false })).status, "done");
+  const shown = await call<Screen>("todos.screen", { scope: "open" });
+  assert.ok(shown.groups.flatMap((g) => g.items).some((item) => item.id === ids.plain));
+  assert.equal(shown.hiddenCount, 0);
+});
+
 test("German words from the language pack, as the built-in says them", { skip }, async (t) => {
   if (!(await loadRepoLanguages())) return t.skip("needs the German pack");
   const { call, ids } = await world();
@@ -142,7 +174,7 @@ test("German words from the language pack, as the built-in says them", { skip },
 
 test("what a click does is a flow over the engine: tick off, open again, flag, set aside, a due day, add — each as the built-in's actions", { skip }, async () => {
   const { ids, store, allowed } = await world();
-  const expected = ["todos-ext.add", "todos-ext.board-run", "todos-ext.defer", "todos-ext.due", "todos-ext.flag", "todos-ext.follow", "todos-ext.note", "todos-ext.note-remove", "todos-ext.op-remove", "todos-ext.recap-start", "todos-ext.run", "todos-ext.seen", "todos-ext.status", "todos-ext.text", "todos-ext.ticket-action", "todos-ext.time", "todos-ext.undo-run"];
+  const expected = ["todos-ext.add", "todos-ext.board-run", "todos-ext.defer", "todos-ext.due", "todos-ext.flag", "todos-ext.follow", "todos-ext.hide", "todos-ext.note", "todos-ext.note-remove", "todos-ext.op-remove", "todos-ext.recap-start", "todos-ext.run", "todos-ext.seen", "todos-ext.status", "todos-ext.text", "todos-ext.ticket-action", "todos-ext.time", "todos-ext.undo-run"];
   for (const name of expected) assert.ok(allowed.includes(name), name);
   assert.ok([...allowed].every((n) => n.startsWith("todos-ext.")));
   const engine = await import("@/plugins/workspace/flows/engine");
@@ -175,6 +207,10 @@ test("what a click does is a flow over the engine: tick off, open again, flag, s
   assert.ok(store.getTodo(ids.week)?.deferredAt);
   await ok("todos-ext.defer", { id: ids.week, deferred: "false" });
   assert.equal(store.getTodo(ids.week)?.deferredAt, null);
+  await ok("todos-ext.hide", { id: ids.week, hidden: "true" });
+  assert.equal(store.getTodo(ids.week)?.hidden, true);
+  await ok("todos-ext.hide", { id: ids.week, hidden: "false" });
+  assert.equal(store.getTodo(ids.week)?.hidden, false);
   await ok("todos-ext.due", { id: ids.plain, due: iso(5) });
   assert.equal(store.getTodo(ids.plain)?.due?.slice(0, 10), iso(5));
   await ok("todos-ext.due", { id: ids.plain, due: "" });
@@ -201,9 +237,9 @@ test("what a click does is a flow over the engine: tick off, open again, flag, s
   // Without the flow's permission "todos" nothing changes.
   const { flowAction } = await import("@/plugins/workspace/flows/actions");
   const none = { flow: "x", runId: null, dryRun: false, perms: {}, web: async () => new URL("https://x.y"), canWrite: () => undefined, may: () => undefined, log: () => undefined };
-  for (const name of ["todos.set-status", "todos.flag", "todos.defer", "todos.set-due", "todos.set-text", "todos.add-note"]) {
+  for (const name of ["todos.set-status", "todos.flag", "todos.hide", "todos.defer", "todos.set-due", "todos.set-text", "todos.add-note"]) {
     assert.equal(flowAction(name)?.writes, true, `${name} writes`);
-    await assert.rejects(async () => flowAction(name)!.run({ id: ids.plain, status: "done", text: "x", flagged: true, deferred: true }, none), /may not change todos/);
+    await assert.rejects(async () => flowAction(name)!.run({ id: ids.plain, status: "done", text: "x", flagged: true, hidden: true, deferred: true }, none), /may not change todos/);
   }
   assert.ok(!flowAction("todos.rows")?.writes);
 });

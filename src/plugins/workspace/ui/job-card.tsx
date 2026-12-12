@@ -4,11 +4,11 @@ import { deployWait, waitLabel } from "../deploy-wait";
 import { useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { moveJiraAsBoardAction } from "../actions";
 import type { JobPanel as JobPanelData } from "../jobs";
 import { latestLine } from "../worker-activity";
-import { WS_CHANGED } from "./ChatPanel";
-import { WorkerBadge } from "./job-panel";
+import { postJson } from "./job/post-json";
+import { notifyChanged } from "./job/use-job-act";
+import { WorkerBadge } from "./job/worker";
 import { jiraOfferLabel } from "./stage-steps";
 
 /**
@@ -27,18 +27,16 @@ export function JobCard({ rowId, panel, todosShown = false }: { rowId?: number; 
     e.preventDefault();
     if (!rowId || !offer) return;
     setJiraBusy(true);
-    try {
-      const r = await moveJiraAsBoardAction(rowId);
-      if (r.ok) {
-        setJiraDone(JSON.stringify(offer));
-        toast(r.done, { tone: "ok" });
-      } else toast(r.error, { tone: "error" });
-    } catch (err) {
-      toast(err instanceof Error ? err.message : t("That didn't reach Zeff — try again."), { tone: "error" });
-    } finally {
-      setJiraBusy(false);
-      window.dispatchEvent(new Event(WS_CHANGED));
+    // (gone at the click — back when Jira said no)
+    setJiraDone(JSON.stringify(offer));
+    const r = await postJson<{ done: string }>("/api/workspace/jira-move", { rowId }, t("That didn't reach Zeff — try again."));
+    if (r.ok) toast(r.done, { tone: "ok" });
+    else {
+      setJiraDone(null);
+      toast(r.error, { tone: "error" });
     }
+    setJiraBusy(false);
+    notifyChanged();
   };
   const working = panel.worker?.status === "running" || panel.worker?.status === "queued";
   const busy = working && panel.worker?.busy !== false;
@@ -48,7 +46,7 @@ export function JobCard({ rowId, panel, todosShown = false }: { rowId?: number; 
   const yours: { icon: string; label: string; title?: string; tone?: "red" }[] = [];
   if (panel.state === "Fehlgeschlagen") yours.push({ icon: "✖", label: t("Failed"), tone: "red" });
   if (panel.question) yours.push({ icon: "❓", label: t("Question"), title: panel.question });
-  if (panel.requests?.length) yours.push({ icon: "📝", label: t("New requests"), title: panel.requests.map((r) => r.text).join(String.fromCharCode(10)) });
+  if (panel.requests?.length) yours.push({ icon: "📝", label: t("New requests"), title: panel.requests.map((r) => r.text).join("\n") });
   if (panel.permission) yours.push({ icon: "🔐", label: t("Permission"), title: panel.permission.title });
   else if (panel.waiting?.length) yours.push({ icon: "🔐", label: t("Waits for you"), title: panel.waiting.join("\n") });
   if (panel.said && !panel.question) yours.push({ icon: "💬", label: t("Reply"), title: panel.said.slice(0, 400) });
@@ -142,7 +140,7 @@ export function JobCard({ rowId, panel, todosShown = false }: { rowId?: number; 
               title={offer.from ? t("In Jira now: {status}", { status: offer.from }) : undefined}
               className={`${chip} cursor-pointer bg-sky-100 text-sky-900 ring-1 ring-sky-300 hover:bg-sky-200 disabled:cursor-wait disabled:opacity-60 dark:bg-sky-950 dark:text-sky-200 dark:ring-sky-800`}
             >
-              {jiraBusy ? <span className="zeff-spinner inline-block size-2.5 rounded-full border-2 border-current border-t-transparent" aria-hidden /> : <span aria-hidden>⇢</span>} {offer.ticket}: {jiraOfferLabel(offer, t)}
+              {/* (the ring while it works is the button's own — aria-busy, globals.css) */}{!jiraBusy && <span aria-hidden>⇢</span>} {offer.ticket}: {jiraOfferLabel(offer, t)}
             </button>
           )}
         </div>

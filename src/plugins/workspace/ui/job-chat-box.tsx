@@ -8,6 +8,7 @@ import { jobChatAction, sendJobChatAction } from "../actions";
 import type { ChatEntry } from "../job-chat";
 import { WS_CHANGED } from "./ChatPanel";
 import { RefText } from "./ref-text";
+import { pollWhileVisible } from "@/lib/poll-visible";
 
 /** The words of an answer: tickets, todos, merge requests and people named in them as links with their cards. */
 const withRefs = (text: string) => <RefText text={text} />;
@@ -47,6 +48,7 @@ export function JobChat({ rowId }: { rowId: number }) {
   const [mode, setMode] = useState<"ask" | "work">("ask");
   const [skip, setSkip] = useState(true);
   const list = useRef<HTMLOListElement>(null);
+  const pendingSeq = useRef(0); // (a message not yet answered gets a negative id of its own — no clock)
 
   const load = useCallback(async () => {
     const r = await jobChatAction(rowId);
@@ -63,8 +65,8 @@ export function JobChat({ rowId }: { rowId: number }) {
     void load();
     if (!working) return;
     // (a quick answer comes in seconds: asked often while one is out)
-    const every = setInterval(() => void load(), 1500);
-    return () => clearInterval(every);
+    // (only in the tab in view)
+    return pollWhileVisible(() => void load(), 1500);
   }, [load, working]);
   // (to the newest message: one sent, an answer come)
   const lastKey = `${shown.length}:${chat.map((x) => x.status).join()}`;
@@ -76,7 +78,7 @@ export function JobChat({ rowId }: { rowId: number }) {
     const body = v.text.trim();
     if (!body) return;
     // At once: in the chat, the box empty — back if the server says no.
-    const mine: ChatEntry = { id: -Date.now(), at: new Date().toISOString(), mode: v.mode, text: body, skip: !!v.skip, run: null, answer: null, status: "working", quick: v.mode === "ask" && !v.deep };
+    const mine: ChatEntry = { id: -(++pendingSeq.current), at: new Date().toISOString(), mode: v.mode, text: body, skip: !!v.skip, run: null, answer: null, status: "working", quick: v.mode === "ask" && !v.deep };
     setPending((p) => [...p, mine]);
     if (!v.deep) setText("");
     const r = await sendJobChatAction(rowId, { ...v, text: body });
@@ -97,6 +99,16 @@ export function JobChat({ rowId }: { rowId: number }) {
         <ol ref={list} className="mb-2 max-h-96 space-y-2 overflow-y-auto pr-1">
           {shown.map((x) => (
             <li key={x.id} className="zeff-chat-in space-y-1 text-sm">
+              {x.feedback !== undefined ? (
+                <div className="rounded-lg bg-amber-50 px-2.5 py-1.5 ring-1 ring-amber-200 dark:bg-amber-950/30 dark:ring-amber-900">
+                  <div className="text-[11px] font-medium tracking-wide text-amber-800 uppercase dark:text-amber-300">↩ {t("Question from the agent — answered")}</div>
+                  <div className="mt-0.5 text-xs whitespace-pre-wrap [overflow-wrap:anywhere] text-zinc-600 dark:text-zinc-300">{x.feedback || t("(a question)")}</div>
+                  <div className="mt-1 rounded bg-violet-50 px-2 py-1 whitespace-pre-wrap [overflow-wrap:anywhere] dark:bg-violet-950/40">
+                    <RefText text={x.text} />
+                  </div>
+                </div>
+              ) : (
+              <>
               <div className={`ml-8 rounded-lg bg-violet-50 px-2.5 py-1.5 whitespace-pre-wrap [overflow-wrap:anywhere] dark:bg-violet-950/40 ${x.id < 0 ? "opacity-80" : ""}`}>
                 <RefText text={x.text} />
               </div>
@@ -135,6 +147,8 @@ export function JobChat({ rowId }: { rowId: number }) {
                 )}
                 {x.run && <div className="text-[11px] text-zinc-400">W-{x.run}</div>}
               </div>
+              </>
+              )}
             </li>
           ))}
         </ol>

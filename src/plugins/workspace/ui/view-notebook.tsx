@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { useT } from "@/components/I18nProvider";
 import { Markdown } from "@/components/Markdown";
-import { compileDossierAction, dossierAction } from "../actions";
+import { compileDossierAction, dossierAction } from "../actions/dossier";
 import type { DatabaseAnswer, Dossier, DossierJob } from "../dossier";
 import { postJson } from "./post-json";
 

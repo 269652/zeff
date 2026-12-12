@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import test from "node:test";
+import test, { before } from "node:test";
 import { ROOT, setupTempData } from "./helpers";
 
 // "✨ Think along" (Mitdenken) on a page: the AI understands a block, asks what is missing (chips in a card), proposes what to set up
 // (a plan calendar, todos, widgets, text) — and only "Apply" sets it up. Never a real AI here: the fake CLI answers.
 const dir = setupTempData();
+// The registrations the server brings at start (instrumentation imports plugins/contributions): a test brings them itself.
+before(async () => void (await import("@/plugins/contributions")));
 process.env.CLAUDE_CLI = path.join(ROOT, "tests", "fake-claude-json.mjs");
 const promptFile = path.join(dir, "prompt.txt");
 process.env.FAKE_CLAUDE_PROMPT_FILE = promptFile;

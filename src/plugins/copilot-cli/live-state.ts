@@ -33,6 +33,8 @@ export type Live = {
   pending: Map<number, (msg: { result?: unknown; error?: { message?: string } }) => void>;
   /** The JSON-RPC id of the permission request it waits on. */
   permissionRpcId: number | string | null;
+  /** Messages said to it in the middle of a turn: its next turn. */
+  inbox?: string[];
   /** More permissions it asked while one waits (it may ask several at once): shown one after the other, each answered. */
   /** It is in a stretch of thinking (logged once, not per word). */
   thinking?: boolean;

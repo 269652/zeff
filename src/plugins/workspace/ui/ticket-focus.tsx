@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { bookTicketTimeAction, saveTicketFocusAction, ticketFocusAction } from "../actions";
+import { bookTicketTimeAction, saveTicketFocusAction, ticketFocusAction } from "../actions/ai";
 import type { Workbench } from "../ticket-workbench";
 import { AcList } from "./ac-list";
 import { JobChat } from "./job-chat-box";

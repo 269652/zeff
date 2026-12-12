@@ -390,7 +390,7 @@ export const entrySuggestions = sqliteTable(
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
-  (t) => [index("entry_suggestions_status_idx").on(t.status)],
+  (t) => [index("entry_suggestions_status_idx").on(t.status), index("entry_suggestions_status_date_idx").on(t.status, t.date)],
 );
 
 /**
@@ -422,7 +422,7 @@ export const todoTime = sqliteTable(
     /** The entry it was booked into; -1: not to be booked. */
     entryId: integer("entry_id"),
   },
-  (t) => [index("todo_time_todo_idx").on(t.todoId)],
+  (t) => [index("todo_time_todo_idx").on(t.todoId), index("todo_time_ticket_idx").on(t.ticket)],
 );
 export type TodoTime = typeof todoTime.$inferSelect;
 
@@ -1012,6 +1012,8 @@ export const todos = sqliteTable(
     deferredAt: text("deferred_at"),
     /** Flagged important by you: at the top of its list, urgent for the Ticket-Lage — till you take the flag off. */
     flaggedAt: text("flagged_at"),
+    /** Hidden from the regular Todos list by you; still open and available in its collapsed Hidden section. */
+    hiddenAt: text("hidden_at"),
     /** JSON { at, by, note }: a worker (or agent) says it's done — the todo stays open and is highlighted, until you close it. */
     workerDone: text("worker_done"),
     /** JSON [ticket key]: other tickets it's about too (the same thing on two tickets) — `ticket` is the main one, the original. */
@@ -1066,7 +1068,11 @@ export const todoEvents = sqliteTable(
     workRunId: integer("work_run_id"),
     at: text("at").notNull(),
   },
-  (t) => [index("todo_events_todo_idx").on(t.todoId), index("todo_events_at_idx").on(t.at)],
+  (t) => [
+    index("todo_events_todo_idx").on(t.todoId),
+    index("todo_events_at_idx").on(t.at),
+    index("todo_events_ticket_event_idx").on(t.ticket, t.event),
+  ],
 );
 
 /**
@@ -1188,7 +1194,11 @@ export const workRuns = sqliteTable(
     startedAt: text("started_at"),
     finishedAt: text("finished_at"),
   },
-  (t) => [index("work_runs_todo_idx").on(t.todoId), index("work_runs_status_idx").on(t.status)],
+  (t) => [
+    index("work_runs_todo_idx").on(t.todoId),
+    index("work_runs_status_idx").on(t.status),
+    index("work_runs_ticket_idx").on(t.ticket),
+  ],
 );
 
 /**

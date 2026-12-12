@@ -10,6 +10,7 @@ import { FailedRun } from "@/app/chat/FailedRun";
 import { StuckRun } from "@/app/chat/StuckRun";
 import type { WorkRunView } from "@/lib/work/shared";
 import { chatStartAction, chatStateAction } from "../actions";
+import { pollWhileVisible } from "@/lib/poll-visible";
 
 type State = { todoId: number | null; version: number; live: WorkRunView | null; last: { id: number; status: string; error: string | null } | null; stuck: number | null; queued: boolean; active: boolean };
 
@@ -38,8 +39,8 @@ export function ChatBox({ chat, keyName, title, first, placeholder, begin, onGre
     seen.current = -1;
     setS(null);
     void look();
-    const timer = setInterval(() => void look(), 2500);
-    return () => clearInterval(timer);
+    // (only in the tab in view)
+    return pollWhileVisible(() => void look(), 2500);
   }, [look]);
 
   if (quiet) {

@@ -1059,7 +1059,7 @@ async function suggestActions(dbId: number, step: PipelineStep, force?: boolean)
   const { opsDictionary, TODO_OP_TYPES } = await import("@/lib/todos/shared");
   const { cleanActions, actionOf } = await import("@/plugins/actions/catalog");
   const { t } = await import("@/lib/i18n/server");
-  const { rowCanRun } = await import("./row-actions");
+  const { rowCanRun, ROW_ACTIONS_PROP } = await import("./row-actions");
   const runnable = new Set<string>();
   for (const type of TODO_OP_TYPES) if (await rowCanRun(type)) runnable.add(type);
   if (!runnable.size) return;
@@ -1100,9 +1100,6 @@ async function suggestActions(dbId: number, step: PipelineStep, force?: boolean)
     }
   }
 }
-
-/** Where a row keeps its suggested actions (JSON: ops, their titles, why). */
-export const ROW_ACTIONS_PROP = "rowactions";
 
 /**
  * A trial of an AI filter: its condition (as typed — saved or not) tried on a sample of what reaches it: what it would keep,

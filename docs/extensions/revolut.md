@@ -23,9 +23,6 @@ Two things, both around money going out:
 
 Zeff never sends money. You confirm the payment in the Revolut app or page.
 
-The demo has no statements and no RevTags, so there is nothing imported to show; the screenshot shows the bank bar where
-the import button sits.
-
 ### Getting started
 
 1. **Menu → Plugins → Revolut** (installs [Cases](cases.md) with it).

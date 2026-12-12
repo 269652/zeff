@@ -2,7 +2,7 @@
 
 > A store for your documents — text, Office files, PDFs, pictures, audio — whose text Zeff reads, so they become searchable, context for your todos and, with the AI, a source of todos themselves. **Category:** app · **On by default:** no · **Beta:** no · **Needs:** nothing; abstracts need [Knowledge](knowledge.md), document todos and matching need [LLM](llm.md)
 
-![The Documents page on a fresh account: the offer to take mail attachments into Documents (Turn on / Not now), the drop zone "Drop documents, images or audio here" with Choose files …, "No documents yet." and the link to the Documents settings](img/documents-overview.png)
+![The document inbox with five documents as cards, the tabs Inbox, All documents, Last 7 days, From mail and Text, Add files and the search](img/documents-overview.png)
 
 ## For users
 

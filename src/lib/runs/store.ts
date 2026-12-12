@@ -1,6 +1,6 @@
 /** The Ticket-Lage's settings and its runs: started, finished, the latest and the last good one. */
 // "Do in Zeff" (what plugins offer to the AI): the checks of the actions an AI proposes are registered by this.
-import "@/plugins/actions/server";
+
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { BoardRun, BoardSettings } from "@/db/schema";

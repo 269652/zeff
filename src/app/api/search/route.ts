@@ -1,5 +1,4 @@
 import { connection } from "next/server";
-import "@/plugins/contributions"; // (static on purpose — what this route loads reaches it anyway: docs/plugins/performance.md, "Compiling")
 import { SEARCH_SOURCES, sourcesOf, type SearchFilter } from "@/lib/search/shared";
 
 /**

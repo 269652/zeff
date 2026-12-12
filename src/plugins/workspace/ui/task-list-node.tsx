@@ -9,11 +9,12 @@ import { useCallback, useEffect, useState } from "react";
 import { confirmAction } from "@/components/confirm";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { convertTaskListAction, taskItemAction, taskListAction, taskListMetaAction } from "../actions";
+import { convertTaskListAction, taskItemAction, taskListAction, taskListMetaAction } from "../actions/todos";
 import { WS_CHANGED } from "./ChatPanel";
 import { MenuItem } from "./kit";
 import { GripBar } from "./app-nodes";
 import { TodoAddLine, TodoCheck, TodoDue, TodoHeader, TodoList, useCollapsibleHead } from "./todo-ui";
+import { pollWhileVisible } from "@/lib/poll-visible";
 
 /**
  * To-do lists as blocks with a head: a title, how many are done, and a "…" menu - turn the list into a database (with its Todo view), let its
@@ -201,8 +202,8 @@ function TodoListEmbedView({ node, editor, getPos, deleteNode }: NodeViewProps) 
   useEffect(() => {
     void load();
     window.addEventListener(WS_CHANGED, load);
-    const timer = setInterval(load, 20000);
-    return () => (window.removeEventListener(WS_CHANGED, load), clearInterval(timer));
+    const end = pollWhileVisible(load, 20000);
+    return () => (window.removeEventListener(WS_CHANGED, load), end());
   }, [load]);
 
   const act = async (op: Parameters<typeof taskItemAction>[2]) => {

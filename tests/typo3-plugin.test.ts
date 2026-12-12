@@ -1,0 +1,136 @@
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { execFile } from "node:child_process";
+import type { AddressInfo } from "node:net";
+import { setupTempData } from "./helpers";
+
+setupTempData();
+
+// A TYPO3-like backend: signed in by the cookie "be_typo_user=ok"; its page has TYPO3.settings.ajaxUrls (with tokens), record_process
+// takes the DataHandler's form ("data[pages][NEW1][title]=…") and answers as TYPO3 does ({hasErrors, messages}).
+const posted: URLSearchParams[] = [];
+const pages = [{ uid: 743, title: "Abnahme Kunde" }];
+let back: http.Server;
+let url = "";
+before(async () => {
+  back = http.createServer((req, res) => {
+    const signed = /be_typo_user=ok/.test(req.headers.cookie ?? "");
+    const u = new URL(req.url ?? "/", "http://x");
+    if (u.pathname === "/typo3/") {
+      if (!signed) return void res.writeHead(200, { "content-type": "text/html" }).end('<!doctype html><form id="typo3-login-form"><input id="t3-username"><input type="password" id="t3-password"></form>');
+      return void res
+        .writeHead(200, { "content-type": "text/html" })
+        .end('<!doctype html><title>TYPO3</title><script>window.TYPO3={settings:{ajaxUrls:{record_process:"/typo3/ajax/record/process?token=rp",page_tree_filter:"/typo3/ajax/page/tree/filterData?token=pf"}}};</script><h1>Backend</h1>');
+    }
+    if (!signed) return void res.writeHead(403).end("no");
+    if (u.pathname === "/typo3/ajax/record/process" && req.method === "POST") {
+      if (u.searchParams.get("token") !== "rp") return void res.writeHead(403).end("token");
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        const f = new URLSearchParams(body);
+        posted.push(f);
+        if (f.get("data[pages][NEW1][pid]") === "0") return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ hasErrors: true, messages: [{ title: "Error", message: "No permission to create a page on root" }] }));
+        const title = f.get("data[pages][NEW1][title]");
+        if (title) pages.push({ uid: 900 + pages.length, title });
+        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ hasErrors: false, messages: [] }));
+      });
+      return;
+    }
+    if (u.pathname === "/typo3/ajax/page/tree/filterData") {
+      const q = (u.searchParams.get("q") ?? "").toLowerCase();
+      return void res
+        .writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify(pages.filter((p) => p.title.toLowerCase().includes(q)).map((p) => ({ identifier: String(p.uid), recordId: p.uid, name: p.title, depth: 1 }))));
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise<void>((r) => back.listen(0, "127.0.0.1", () => r()));
+  url = `http://127.0.0.1:${(back.address() as AddressInfo).port}`;
+});
+after(async () => {
+  const wb = await import("@/lib/web/warm-browser");
+  for (const w of wb.warmBrowsers()) await wb.closeWarm(w.key);
+  back.close();
+});
+
+/** A warm browser signed in (its cookie set) — as the QA browser is. */
+async function signedBrowser(key: string, cookie = true): Promise<string> {
+  const wb = await import("@/lib/web/warm-browser");
+  const w = await wb.warmBrowser(key);
+  if (cookie) await w.context.addCookies([{ name: "be_typo_user", value: "ok", url }]);
+  return w.cdp;
+}
+
+function run(cdp: string, args: string[], stdin?: string): Promise<{ code: number; out: string; err: string }> {
+  return new Promise((resolve) => {
+    const p = execFile(process.execPath, ["src/plugins/typo3/typo3-data.cjs", ...args], { env: { ...process.env, ZEFF_BROWSER_CDP: cdp, ZEFF_CMS_URL: `${url}/typo3/login` }, timeout: 90_000 }, (e, out, err) =>
+      resolve({ code: e ? ((e as { code?: number }).code ?? 1) : 0, out: String(out), err: String(err) }),
+    );
+    if (stdin !== undefined) {
+      p.stdin?.write(stdin);
+      p.stdin?.end();
+    }
+  });
+}
+
+test("typo3-data: test content made through TYPO3's record saving in the signed-in QA browser — the new page's uid said; its tab closed", async () => {
+  const cdp = await signedBrowser("typo3-a");
+  const found = await run(cdp, ["pages", "Abnahme"]);
+  assert.equal(found.code, 0, found.err);
+  assert.match(found.out, /^743\tAbnahme Kunde$/m);
+
+  const data = { data: { pages: { NEW1: { pid: 743, title: "QA SHOP-567 2026-12-07" } }, tt_content: { NEW2: { pid: "NEW1", CType: "tabs_accordion", header: "Fall 1" } } } };
+  const w = await run(cdp, ["write", "-"], JSON.stringify(data));
+  assert.equal(w.code, 0, w.err);
+  const f = posted.at(-1)!;
+  assert.equal(f.get("data[pages][NEW1][pid]"), "743");
+  assert.equal(f.get("data[tt_content][NEW2][pid]"), "NEW1");
+  assert.equal(f.get("data[tt_content][NEW2][CType]"), "tabs_accordion");
+  assert.match(w.out, /NEW1 → page 9\d\d/);
+
+  const h = await run(cdp, ["hide-page", "901"]);
+  assert.equal(h.code, 0, h.err);
+  assert.equal(posted.at(-1)!.get("data[pages][901][hidden]"), "1");
+
+  const d = await run(cdp, ["delete", "tt_content", "55"]);
+  assert.equal(d.code, 0, d.err);
+  assert.equal(posted.at(-1)!.get("cmd[tt_content][55][delete]"), "1");
+
+  // (only its own tabs — the QA browser's home tab stays, nothing else open)
+  const wb = await import("@/lib/web/warm-browser");
+  const warm = await wb.warmBrowser("typo3-a");
+  assert.equal(warm.context.pages().length, 1);
+});
+
+test("typo3-data: TYPO3's refusal said with its message; not signed in — exit 3 and the line for the card", async () => {
+  const cdp = await signedBrowser("typo3-b");
+  const r = await run(cdp, ["write", "-"], JSON.stringify({ data: { pages: { NEW1: { pid: 0, title: "x" } } } }));
+  assert.equal(r.code, 1);
+  assert.match(r.err, /TYPO3 refused: Error: No permission/);
+
+  const lost = await run(cdp, ["write", "-"], JSON.stringify({ data: { tt_content: { NEW1: { pid: 1, bodytext: "Für B?rgerinnen, siehe index.php?id=5" } } } }));
+  assert.equal(lost.code, 2);
+  assert.match(lost.err, /umlauts lost.*B\?rgerinnen/);
+  const fine = await run(cdp, ["write", "-"], JSON.stringify({ data: { tt_content: { NEW1: { pid: 1, bodytext: "Für Bürger: index.php?id=5&type=1" } } } }));
+  assert.equal(fine.code, 0, fine.err);
+
+  const out = await signedBrowser("typo3-c", false);
+  const n = await run(out, ["pages", "Abnahme"]);
+  assert.equal(n.code, 3);
+  assert.match(n.err, /Zugang falsch: backend http:\/\/127\.0\.0\.1:\d+\/typo3\//);
+});
+
+test("the TYPO3 plugin: its kit and sign-in only for a TYPO3 backend — a Next.js project gets none", async () => {
+  await import("@/plugins/contributions");
+  const { testKitsFor } = await import("@/plugins/workspace/test-kits");
+  const { signInFormOf } = await import("@/lib/sign-in-forms");
+  const typo3 = testKitsFor({ cms: { url: "https://red.example.org/typo3/login", user: "ed", kind: null }, cdp: "http://127.0.0.1:1" });
+  assert.equal(typo3.length, 1);
+  assert.match(typo3[0].lines({ cms: { url: "", user: "" }, cdp: "" }).join("\n"), /typo3-data\.cjs" write/);
+  assert.equal(testKitsFor({ cms: { url: "https://cms.example.org/admin", user: "ed", kind: "TYPO3 GSB 11" }, cdp: "x" }).length, 1, "named TYPO3 by the environment");
+  assert.equal(testKitsFor({ cms: { url: "https://app.example.org/api/auth/signin", user: "ed", kind: "Next.js" }, cdp: "x" }).length, 0);
+  assert.equal(signInFormOf("TYPO3")?.passwordAlso, "#t3-field-userident");
+  assert.equal(signInFormOf("Next.js"), null);
+});

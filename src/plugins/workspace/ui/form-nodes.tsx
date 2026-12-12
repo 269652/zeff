@@ -5,7 +5,8 @@ import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewP
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useT } from "@/components/I18nProvider";
-import { createFormAction, databasesAction, formAction, formsAction } from "../actions";
+import { createFormAction, formAction, formsAction } from "../actions/forms";
+import { databasesAction } from "../actions/databases";
 import type { FormRun } from "../forms";
 import { FormDesigner } from "./form-designer";
 import { FormRunner } from "./form-runner";

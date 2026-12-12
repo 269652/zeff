@@ -31,7 +31,9 @@
 <chip>{{ status }}</chip>
 {{#if followed}}<small><muted>{{ followLabel }}: {{ followed }}</muted></small><button run="todos-ext.follow" with="key={{ key }}, value=-1" emit="todos-changed" label="✕" variant=quiet tip="No longer followed"/>{{/if}}
 {{#if analyzed}}<chip>{{ attLabel }}</chip>{{/if}}
+{{#if merge}}<small><text tone=good><b>✓ {{ merge.note }}</b></text></small><button run="todos-ext.run" with="id={{ merge.todo }}, only={{ merge.op }}" into="ran" emit="todos-changed" label="{{ merge.label }}" variant=primary size=sm tip="{{ merge.tip }}"/>{{/if}}
 </row>
+{{#each pipelines}}<pipeline project="{{ project }}" iid="{{ iid }}"/>{{/each}}
 {{#if analyzed}}<text><b>{{ lead }}</b> {{ text }}</text>{{#else}}<muted>Not analyzed in this run.</muted>{{/if}}
 {{#each questions}}<section title="{{ q }}" collapsible=true><text>{{ a }}</text>{{#each sourceList}}<small><muted>{{ text }}</muted></small>{{/each}}</section>{{/each}}
 {{#each flags}}<small><text tone=warn>{{ text }}</text></small>{{/each}}

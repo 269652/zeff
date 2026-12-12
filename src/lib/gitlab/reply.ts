@@ -63,6 +63,32 @@ export async function resolveGitlabThread(noteUrl: string, resolved: boolean, op
   return { resolvable: r.resolvable, resolved: r.resolved };
 }
 
+export type MrAssign = { url: string; assignees: { id: number; name: string }[]; members: { id: number; name: string }[] };
+
+const assignCache = new Map<string, { at: number; r: MrAssign }>();
+
+/**
+ * A merge request's possible assignees and who has it — with `userId`: assigned to them (gitlab_assign_mr). The list is kept ten minutes
+ * (the browser behind GitLab needs about 20 seconds for one answer): asking again is instant, an assignment updates it at once.
+ */
+export async function assignGitlabMr(project: string, iid: number, userId?: number): Promise<MrAssign> {
+  const key = `${project}!${iid}`;
+  const hit = assignCache.get(key);
+  if (!userId && hit && Date.now() - hit.at < 10 * 60_000) return hit.r;
+  let r: MrAssign;
+  if (driverOf("gitlab") === "api") r = await (await import("./api")).assignMr(project, iid, userId);
+  else {
+    const base = getGitlabSettings().baseUrl.replace(/\/+$/, "");
+    const { resultToPayload } = await import("@/lib/mcp/stdio");
+    const out = await runDriver("gitlab", "GitLab", async (call) => resultToPayload(await call("gitlab_assign_mr", { baseUrl: base, project, iid, userId: userId ?? 0 })), 120000);
+    r = answerOf(out) as MrAssign;
+    if (!r?.url) throw new Error(typeof out === "string" ? out.slice(0, 300) : t("GitLab gave no answer."));
+  }
+  // (an assignment answers with the new assignee but maybe no member list: the one known stays)
+  assignCache.set(key, { at: Date.now(), r: { ...r, members: r.members?.length ? r.members : (hit?.r.members ?? []) } });
+  return r;
+}
+
 /**
  * Open a merge request (source → target branch) in a project — through GitLab's API from a
  * GitLab tab in the automation Chrome (src/plugins/gitlab/driver.mjs, gitlab_open_mr); the open one the

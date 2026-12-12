@@ -104,10 +104,7 @@ export function startSyncScheduler(): void {
   let lastHealthCheck = 0;
   // The accounts synced since this server started (the first turn of each notes it: its steps weren't due before — the stale check).
   const syncing = new Set<string>();
-  // The plugins' server.ts register their scheduled tasks (their backup, their automations due) — loaded once, here.
-  const contributions = import("@/plugins/contributions");
   const tick = async () => {
-    await contributions;
     const { activeAccountId, listAccounts, withAccount, accountsInstalled, reloadAccounts } = await import("@/db/accounts");
     reloadAccounts(); // an account made or changed by the web server
     // (The demo's sample data stays as it is: nothing syncs, backs up or runs by itself there.)

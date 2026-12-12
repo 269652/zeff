@@ -10,7 +10,12 @@ import { createPortal } from "react-dom";
 import { toast } from "@/components/Toaster";
 import { useT } from "@/components/I18nProvider";
 import { AiProgressBar, AiWorkingLabel, useAiWorkingOn } from "@/components/AiWorking";
-import { setDbToggleAction, sendDbFormAction, chartViewAction, templateParamsAction, discardIfUntouchedAction, formFromTableAction, savePageAction, databasesAction, loadDatabaseAction, makeInboxAction, refreshPipelineAction, rowsMatchingAction, runPipelineAction, type DatabaseData } from "../actions";
+import { setDbToggleAction, sendDbFormAction, chartViewAction, discardIfUntouchedAction, databasesAction, loadDatabaseAction, makeInboxAction, type DatabaseData } from "../actions/databases";
+import { templateParamsAction } from "../actions/todos";
+import { formFromTableAction } from "../actions/forms";
+import { savePageAction } from "../actions/pages";
+import { refreshPipelineAction, runPipelineAction } from "../actions/pipeline";
+import { rowsMatchingAction } from "../actions/details";
 import { hideRows, shownRows, cellText, filterByPeople, mineKeys, panelProperties, personChips, personPropOf, filterRows, isDayList, newView, sortRows, type Labels, type View, type ViewType } from "../model";
 import { PopCell, type CellCtx } from "./cells";
 import { RowPeek } from "./RowPeek";
@@ -73,6 +78,18 @@ export function DatabaseView({ initial, dbId, viewId, onView, embedded = false, 
     return () => window.removeEventListener(WS_CHANGED, again);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dbId]);
+  // (a card's button that moves it to another status — "On to Testing": the card is in its new column at the click, not at the next read)
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ rowId: number; propId: string; name: string }>).detail;
+      const cur = apiNow.current.data;
+      const p = cur?.schema.properties.find((x) => x.id === d.propId);
+      const option = p?.options?.find((o) => o.name === d.name);
+      if (option) apiNow.current.preview(d.rowId, d.propId, option.id);
+    };
+    window.addEventListener("ws-preview-status", on);
+    return () => window.removeEventListener("ws-preview-status", on);
+  }, []);
   // The Workspace assistant working with this database open (its panel says so).
   const assistantHere = useAiWorkingOn(dbId);
   const dayLabels = useDayTabLabels();
@@ -884,7 +901,7 @@ function SlotForm({ form, onClose, onSend }: { form: import("../db-toggles").DbF
           void onSend(values).then((err) => (setBusy(false), setError(err)));
         }}
       >
-        {form.intro && <p className="text-sm text-zinc-500">{form.intro}</p>}
+        {form.intro && <p className="text-sm whitespace-pre-line text-zinc-500">{form.intro}</p>}
         {form.fields.map((f) => (
           <FieldWrap key={f.name} as={f.type === "composer" ? "div" : "label"}>
             <span className="block font-medium">{f.label}</span>

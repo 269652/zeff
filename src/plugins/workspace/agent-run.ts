@@ -24,7 +24,7 @@ export type AssistantRun = {
 export const MAX_REQUEST = 4000;
 
 /** The language you have Zeff in, by its English name ("German"). */
-function answerLanguage(): string {
+export function answerLanguage(): string {
   try {
     return new Intl.DisplayNames(["en"], { type: "language" }).of(getLanguage()) ?? "English";
   } catch {

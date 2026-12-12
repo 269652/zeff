@@ -364,9 +364,7 @@ export async function extractText(file: string, name: string, kind: DocKind, opt
   // A bank statement: a note, not its bookings (the kernel's — read by whoever reads statements, lib/bank/statements.ts).
   const statement = await (await import("@/lib/bank/statements")).statementNote(name, text);
   if (statement) return statement;
-  // What another plugin says it is instead.
-  await import("@/plugins/contributions");
-  for (const c of (await import("./text-point")).documentTexts.list()) {
+  // What another plugin says it is instead.  for (const c of (await import("./text-point")).documentTexts.list()) {
     const said = await c.impl(name, text);
     if (said) return said;
   }

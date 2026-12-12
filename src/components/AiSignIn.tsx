@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { aiLoginAction, aiLoginStatusAction } from "@/app/actions";
+import { aiLoginAction, aiLoginStatusAction } from "@/app/actions/plugins";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "./Toaster";
 

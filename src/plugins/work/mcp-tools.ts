@@ -10,9 +10,7 @@ import { presetFor, type McpEntry, type McpHostView, type McpNeed, type McpOverv
  * (a Figma design in a comment, say). Nothing here knows a tracker or a program: the hosts and the ticket texts are contributed. Server only.
  */
 
-async function hosts(): Promise<McpHost[]> {
-  await import("@/plugins/contributions");
-  return mcpHostsPoint.list().map((c) => c.impl);
+async function hosts(): Promise<McpHost[]> {  return mcpHostsPoint.list().map((c) => c.impl);
 }
 
 function needsTable() {
@@ -161,9 +159,7 @@ export async function mcpAdd(hostId: string, spec: import("./mcp-shared").McpSpe
 }
 
 /** The links on a ticket (its description and comments, from its tracker's plugin) matching a pattern — each once, where it was. */
-export async function ticketLinks(ticket: string, pattern: string): Promise<{ url: string; where: TicketText }[]> {
-  await import("@/plugins/contributions");
-  let re: RegExp;
+export async function ticketLinks(ticket: string, pattern: string): Promise<{ url: string; where: TicketText }[]> {  let re: RegExp;
   try {
     re = new RegExp(pattern, "i");
   } catch {

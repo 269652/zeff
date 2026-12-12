@@ -1,4 +1,3 @@
-import "@/plugins/contributions";
 import { t } from "@/lib/i18n/server";
 import { LOOKUP_PAGE, workspaceLookups, type LookupHit, type LookupSource, type LookupValue } from "./lookup-point";
 import { markdownToDoc } from "./doc";

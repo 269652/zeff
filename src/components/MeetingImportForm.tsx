@@ -3,7 +3,7 @@
 import { EmptyState } from "@/components/EmptyState";
 import { useState, useTransition } from "react";
 import { importMeetingsAction } from "@/plugins/outlook/calendar-actions";
-import { setMeetingExcludedAction } from "@/app/actions";
+import { setMeetingExcludedAction } from "@/app/actions/report-settings";
 import type { ActionState } from "@/app/action-helpers";
 import { isExcludedMeeting, jobForMeeting, type Meeting, type MeetingFlag, type MeetingJobRule } from "@/lib/calendar/meetings";
 import type { EntryFormJob } from "./EntryForm";

@@ -28,6 +28,10 @@ import { runLocal } from "@/plugins/local-ai/client";
 /** Whether a prompt with secret lines goes whole to the local AI (its plugin installed, and set so on its page). */
 const keepsSecretsLocal = (): boolean => providerAvailable("local") && isInstalled("local-ai") && localAiConfig().secretLocal;
 import { IDEMPOTENT_TASKS, LLM_PREAMBLE_MAX, type LlmTaskId } from "./tasks";
+import { pluginAiTasks } from "./plugin-tasks";
+
+/** A plugin's AI task declared idempotent in its manifest (`contributes.aiTasks[].idempotent`): its answers are remembered as a built-in's are. */
+const pluginIdempotent = (task: string): boolean => task.includes(".") && pluginAiTasks().some((x) => x.id === task && x.idempotent);
 
 /** At most this many CLIs at once, from every job and loop together. */
 export const LLM_CONCURRENCY = 3;
@@ -124,7 +128,7 @@ export function llm<T>(task: LlmTaskId, prompt: string, schema: object, opts: { 
       : provider === "codex"
         ? runCodex<T>(full, schema, { model, timeoutMs: opts.timeoutMs })
         : runClaude<T>(full, schema, { model, timeoutMs: opts.timeoutMs, maxBudgetUsd: opts.maxBudgetUsd });
-  const key = IDEMPOTENT_TASKS.has(task) && !opts.fresh ? answerKey([task, provider, model ?? "", schema, full]) : null;
+  const key = (IDEMPOTENT_TASKS.has(task) || pluginIdempotent(task)) && !opts.fresh ? answerKey([task, provider, model ?? "", schema, full]) : null;
   const hit = key ? recall<T>(task, key) : undefined;
   if (hit) return Promise.resolve(hit);
   // Stopped while waiting for a slot: out of the line.
@@ -138,7 +142,7 @@ export function llm<T>(task: LlmTaskId, prompt: string, schema: object, opts: { 
     .then(
       (answer) => {
         if (key) remember(task, key, answer);
-        recordUsage(task, provider, model, answer);
+        recordUsage(task, provider, model, answer, full.length);
         note(true);
         return answer;
       },

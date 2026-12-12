@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
 import type { ActionState } from "@/app/action-helpers";
-import { importSetupTemplateAction, saveSetupTemplateAction } from "@/app/actions";
+import { importSetupTemplateAction, saveSetupTemplateAction } from "@/app/actions/setup-templates";
 import { useT } from "@/components/I18nProvider";
 import type { SetupKind } from "@/lib/setup/templates";
 import { toast } from "./Toaster";

@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
-import { runSyncAction } from "@/app/actions";
+import { runSyncAction } from "@/app/actions/sync";
 import { toast } from "@/components/Toaster";
 import { useT } from "@/components/I18nProvider";
 import { setBoardEnabledAction } from "@/plugins/jira/server-actions";
-import { convertTaskListAction, createSourceDatabaseAction, followTaskListAction, keepSourceDatabasesAction, taskListMetaAction } from "../actions";
+import { convertTaskListAction, followTaskListAction, taskListMetaAction } from "../actions/todos";
+import { createSourceDatabaseAction, keepSourceDatabasesAction } from "../actions/databases";
 import type { SourceView } from "../sources";
 import { SyncEvery } from "./pipeline";
 import { KeepAccountForm } from "@/plugins/keep/KeepAccountForm";

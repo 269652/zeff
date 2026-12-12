@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Try Zeff in your browser: made-up data, simulated AI and automations. Nothing leaves your browser.">
+<title>Zeff — try the demo</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="demo.css">
+</head>
+<body>
+<div class="banner">
+  <span><b>Demo</b> · made-up data, the AI and automations are imitated, nothing leaves your browser.</span>
+  <button type="button" class="btn" id="reset">Reset demo</button>
+  <a class="btn primary" href="../#download">Get Zeff</a>
+</div>
+<header class="top">
+  <a class="brand" href="../"><img src="../favicon.svg" alt="" width="28" height="28">Zeff</a>
+  <div class="searchbox">
+    <input id="search" type="search" placeholder="Search todos, messages, tickets …" aria-label="Search" autocomplete="off">
+    <div id="results" class="results" hidden></div>
+  </div>
+  <button type="button" class="btn" id="sync">⟳ Sync</button>
+  <button type="button" class="btn ai" id="ask-open">✨ Ask Zeff</button>
+</header>
+<div class="layout">
+  <nav id="nav" aria-label="Demo pages"></nav>
+  <main id="main"><noscript>The demo needs JavaScript.</noscript></main>
+</div>
+<aside class="chat" id="chat" aria-label="Assistant" hidden>
+  <div id="chat-log" class="chat-log" aria-live="polite"></div>
+  <div id="chat-examples" class="chips"></div>
+  <form data-form="ask" class="addbar"><input id="chat-input" name="text" placeholder="Ask or tell Zeff …" aria-label="Ask Zeff" autocomplete="off"><button class="btn primary">Send</button></form>
+</aside>
+<div class="toast" id="toast" role="status" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

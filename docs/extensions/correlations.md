@@ -2,7 +2,7 @@
 
 > What goes with what in your days: a journal's energy or mood against your meeting hours, booked hours, messages, todos, spending, sleep and the other fields of your Workspace databases — computed in code, told only when it holds over enough days. **Category:** App · **On by default:** yes · **Beta:** no · **Needs:** [Workspace](workspace.md)
 
-![The Correlations page: Mail received chosen as what to explain; with values on only 4 demo days it says that at least 14 are needed](img/correlations-overview.png)
+![The Correlations page over a made-up journal: Energy is lower on days with many booked hours and higher on days with sport](img/correlations-overview.png)
 
 ## For users
 
@@ -30,7 +30,7 @@ a false-discovery-rate correction, q ≤ 0.1), and pointing the same way in both
 plain sentence with its numbers and n — in this form (made-up numbers): "Energy is lower on days with Journal › Tags: Work: 2.8 vs 3.6 otherwise
 (12 vs 30 days, rank-biserial −0.42, q = 0.04)." No AI is involved. Correlations, not causes.
 
-The demo is only a few days old, so the page says "Mail received has values on only 4 days in this period — at least 14
+With too little data the page says so: "… has values on only 4 days in this period — at least 14
 are needed before anything can be said."
 
 ### Getting started

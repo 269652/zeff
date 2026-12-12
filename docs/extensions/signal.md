@@ -2,7 +2,7 @@
 
 > Reads your Signal chats from Signal Desktop on this computer, over its local debug port, without opening a chat, and puts the messages in the inbox, the mail review, matching and knowledge. On your click it sends a reply. **Category:** connector · **On by default:** no · **Beta:** no, but **experimental** (see below) · **Needs:** Signal Desktop on this computer, linked to your phone and running with its debug port; works with [Mail client](mail-client.md), [Todos](todos.md), [Auto actions](auto-actions.md)
 
-![The inbox filtered to Signal: the experimental warning, and the Signal Desktop status box with Start Signal and Set up autostart with the port](img/signal-overview.png)
+![The inbox filtered to Signal: three chats, the experimental warning, and the Signal Desktop status box with Start Signal and Set up autostart with the port](img/signal-overview.png)
 
 > **Experimental: use at your own risk.** Signal has no API for this. Zeff reads Signal Desktop through its internals,
 > over a debug port. **A Signal update can change those internals and stop the sync** until Zeff (or its contract
@@ -28,8 +28,6 @@ The Signal plugin does for Signal what the [WhatsApp](whatsapp.md) plugin does f
 
 Reading never opens a chat, so nothing is marked as read and no read receipt goes out. Zeff does not touch Signal's
 encrypted database and does not extract its key. It reads what Signal Desktop already has loaded in memory.
-
-The demo has no Signal messages, so the screenshot shows the empty Signal filter with its status box.
 
 ### Getting started
 

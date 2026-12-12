@@ -7,6 +7,7 @@ import { getTodo, listTodos } from "@/lib/todos/store";
 import { lastGoodRun } from "@/lib/runs/store";
 import { ticketChat } from "@/lib/runs/ticket-chat";
 import { getJiraTicket } from "@/lib/jira/store";
+import { getSqlite } from "@/db";
 import { mailSender } from "@/lib/mail/shared";
 import { noteHeadline } from "@/plugins/keep/shared";
 import { resolvedCommentIds } from "@/lib/resolved";
@@ -92,10 +93,14 @@ export function briefFor(todo: TodoView, opts: { others?: boolean } = {}): strin
   }
   if (jira?.description?.trim()) out.push("", "Beschreibung:", indent(cut(jira.description.trim(), 5000)));
 
-  const recent = facts?.recent ?? [];
+  // (all the mirrored comments — the Ticket-Lage keeps only the newest two: what was decided earlier is what a worker else guesses)
+  const stored = getSqlite().prepare("select id, author, at, body as text from jira_comments where ticket = ? order by at desc limit 15").all(todo.ticket) as { id: string; author: string; at: string; text: string }[];
+  const lage = facts?.recent ?? [];
+  const recent = stored.length > lage.length ? stored.reverse() : lage;
   if (recent.length) {
     const done = resolvedCommentIds(recent.map((c) => c.id));
-    out.push("", `## Kommentare (die letzten ${recent.length}${facts && facts.comments > recent.length ? ` von ${facts.comments}` : ""}, älteste zuerst)`);
+    const all = Math.max(facts?.comments ?? 0, recent.length);
+    out.push("", `## Kommentare (die letzten ${recent.length}${all > recent.length ? ` von ${all}` : ""}, älteste zuerst)`);
     for (const c of recent) out.push(`- [jira-comment:${c.id}] ${day(c.at)} ${c.author}${done.has(c.id) ? " [erledigt]" : ""}: ${cut(c.text.replace(/\n+/g, " ⏎ "), 1200)}`);
   }
 
@@ -176,14 +181,20 @@ ${opsDictionary(opAvailable)}${extra.trim() ? `\n\nZusätzlich:\n${extra.trim()}
 function sessionTodos(todo: TodoView, runId: number): string {
   const runIds = [...new Set([...(runsForTodos([todo.id]).get(todo.id) ?? []).map((r) => r.id), runId])];
   const side = sideTodos(runIds).filter((s) => s.todoId !== todo.id);
-  const line = (mark: string, t: TodoView, note: string) => `- ${mark} ${todoRef(t.id)}: ${t.text.slice(0, 160)}${note ? ` (${note})` : ""}`;
+  const line = (mark: string, t: TodoView, note: string) => `- ${mark} ${todoRef(t.id)}: ${t.text.slice(0, 120)}${note ? ` (${note})` : ""}`;
   const lines = [line("★", todo, "Auftrag dieser Session")];
-  for (const s of side) {
+  // (kept short: what is going on now in full, of what it did before only the latest — a long session's list read every message slows it down)
+  const going = side.filter((s) => s.active);
+  const before = side.filter((s) => !s.active).slice(-6);
+  for (const s of [...going, ...before]) {
     const t = getTodo(s.todoId);
     if (t) lines.push(line(s.active ? "▶" : "·", t, s.active ? "von dir begonnen, läuft" : "von dir bearbeitet"));
   }
+  const dropped = side.length - going.length - before.length;
+  if (dropped > 0) lines.push(`- (${dropped} ältere, von dir bearbeitete Todos — list_todos zeigt sie)`);
   const others = listTodos({ ticket: todo.ticket, status: "open" }).filter((t) => t.id !== todo.id && !side.some((s) => s.todoId === t.id));
-  for (const t of others.slice(0, 25)) lines.push(line("☐", t, "offen"));
+  for (const t of others.slice(0, 10)) lines.push(line("☐", t, "offen"));
+  if (others.length > 10) lines.push(`- (${others.length - 10} weitere offene am Ticket — list_todos zeigt sie)`);
   return `## Todos dieser Session\nAktuell dran: ${side.find((s) => s.active) ? todoRef(side.find((s) => s.active)!.todoId) : todoRef(todo.id)}.\n${lines.join("\n")}`;
 }
 
@@ -294,6 +305,8 @@ Tu, was der Nutzer oben unter „Deine Anweisung“ zu ${todoRef(todo.id)} sagt 
 
 ${where}${branchLine}
 - Nichts nach außen (keine Jira-, Teams- oder GitLab-Nachrichten, kein Push), außer die Anweisung verlangt es ausdrücklich — und auch dann nur als followUp mit fertigem Entwurf (channel, target) bzw. als ops, die Zeff auf Klick ausführt.
+- Antworten auf Review-Kommentare im Merge Request legst du je Thread mit mr_reply_draft (ticket, note, body) als Entwurf ab — nie mit mr_reply: Zeff zeigt die Entwürfe dem Nutzer, der sie mit einem Klick sendet, danach geht deine Session von selbst weiter. Leg alle Entwürfe ab und beende dann deine Runde.
+- Stellst du dem Nutzer am Ende deiner Runde eine Frage mit festen Antworten, schreib sie als letzte Zeilen, je eine mit „▸ “ davor (2–6 kurze Antworten): Zeff zeigt sie als Knöpfe, ein Klick antwortet.
 - Welches Todo gerade dran ist: Unter „Todos dieser Session“ (am Ende) steht, woran du arbeitest — ▶ ist das zuletzt von dir begonnene, sonst ★ der Auftrag dieser Session. Erkenne bei jeder Nachricht selbst, ob sie dazu gehört oder zu etwas anderem wechselt, auch ohne Nummer oder Namen („mach jetzt noch …“, ein anderes Thema, eine neue Aufgabe): ordne sie dem passendsten offenen Todo zu (Liste unten, oben, list_todos, notfalls todo_context). Unsicher zwischen zwei? Nimm das wahrscheinlichere und nenne deine Annahme in der summary. Passt keins und es ist offensichtlich eine neue Aufgabe, erledige sie trotzdem unter dem aktuellen Todo und schlage das neue Todo als followUp vor (kind, text). Sag in der summary immer kurz, an welchem Todo du gearbeitet hast.
 - Wechselst du zu einem anderen offenen Todo als dem aktuellen (genannt per Nummer — „mach T-38“ — oder von dir erkannt), markierst du es selbst als in Arbeit: als Allererstes, bevor du etwas liest oder änderst, rufst du das Zeff-MCP-Tool start_todo auf — todo: die Nummer, agent: genau „${workRef(ctx.runId)} · Session“, note: ein kurzer Satz. Gibst du Zwischenstände, ist todo_progress dafür da. finish_todo rufst du dafür nicht auf (auch wenn die Antwort von start_todo es nahelegt, ebenso einen Feature-Branch: für diesen Lauf gilt, was hier steht): Zeff beendet diese Todos mit diesem Lauf. Deine Zeit wird je Todo GEMESSEN (agent: genau „${workRef(ctx.runId)}“ bzw. bei Nebentodos „${workRef(ctx.runId)} · Session“): vor der Arbeit an einem Todo todo_clock_start (start_todo startet sie mit), mindestens alle 10 Minuten todo_clock_ping (sonst pausiert sie ab dem letzten Ping), bei jeder Pause, einem Wechsel und am Ende des Zugs todo_clock_stop mit einer kurzen Notiz — Zeff nimmt die Differenz; todo_time ohne Minuten hält Zwischenstände fest — auch für das Todo dieser Session; die Laufzeit des Laufs zählt nur dort, wo ein Todo keinen Eintrag hat. Hast du ein solches Todo erledigt, führst du es zusätzlich in completedTodos.
 - summary: was du getan oder herausgefunden hast — das ist die Antwort an den Nutzer, also vollständig.

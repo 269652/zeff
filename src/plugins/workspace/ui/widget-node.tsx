@@ -7,7 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useRouter } from "next/navigation";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { widgetActAction, widgetCatalogAction, widgetDataAction } from "../actions";
+import { widgetActAction, widgetCatalogAction, widgetDataAction } from "../actions/widgets";
 import { searchPeopleAction } from "@/plugins/people/server-actions";
 import type { CatalogWidget } from "../widgets";
 import { GripBar } from "./app-nodes";
@@ -17,7 +17,7 @@ import { WS_CHANGED } from "./ChatPanel";
 import { TemplateBody } from "./card-template";
 import { useComboboxKeys, useLatestSearch } from "@/components/Combobox";
 import { TodoCheck } from "@/components/TodoCheck";
-import type { DatabaseData } from "../actions";
+import type { DatabaseData } from "../actions/databases";
 import type { View } from "../model";
 import type { TplError } from "../view-template";
 import type { ViewAppMeta } from "../view-apps";

@@ -44,6 +44,9 @@ export async function handler(event, context) {
       attLabel: x.analyzed ? ATT[x.attention][0] : "",
       attColor: ATT[x.attention][1],
       followLabel: x.followed ? t("followed") : "",
+      // A merge waiting only on you (an approval — in GitLab, or blessed in a message — moved its todo to you): said on the ticket, with the action itself.
+      pipelines: x.pipelines ?? [],
+      merge: x.merge ? { ...x.merge, note: t("Ready to merge"), label: t("Merge now"), tip: t("Approved — merges {mr} now, as the todo's action would", { mr: x.merge.mr || "MR" }) } : null,
       flags: x.flags.map((text) => ({ text })),
       factsLine: [x.facts.issueType, x.facts.priority, x.facts.comments === 1 ? t("1 comment") : t("{n} comments", { n: x.facts.comments }), x.facts.parent ? t("Parent {key}", { key: x.facts.parent }) : "", x.facts.updatedAt ? t("last {date}", { date: day(x.facts.updatedAt.slice(0, 10)) }) : ""].filter(Boolean).map((text) => ({ text })),
       recent: x.recent.map((c) => ({ ...c, ticket: x.key, when: c.at ? day(c.at.slice(0, 10)) : "" })),

@@ -48,6 +48,23 @@ account (`Authorization: Bearer …`, Menu → MCP).
 Stack: Next.js 16 (App Router, Turbopack), React 19, Tailwind CSS 4, Drizzle ORM + better-sqlite3, MCP SDK v2,
 Playwright over CDP, Electron.
 
+### The database
+
+SQLite, one file per account — or PostgreSQL, one schema per account (`ZEFF_DB=postgres`, [docker/team](../docker/team/README.md)).
+All code is written for SQLite, synchronous (`getDb()`, `getSqlite()`); what plugins and flows keep is SQLite's SQL too. On PostgreSQL
+`src/lib/kernel/db` stands in for better-sqlite3: `wire.ts` (a synchronous connection: made in a thread,
+the socket then used by the main thread itself — `ZEFF_PG_DIRECT=off`: by the thread, as on Windows and with TLS), `dialect.ts`
+(each statement translated), `ddl.ts` (tables: run in an empty SQLite first, what changed there is done in PostgreSQL),
+`compat-sql.ts` (SQLite's functions), `transfer.ts` (the move, both ways). Each query is a round trip there (a fraction of a
+millisecond, not microseconds): ask for many rows at once rather than one by one.
+
+```bash
+npm run db -- status                          # which one Zeff is set to, where the data are
+npm run db -- move --to postgres              # every account moved (Zeff stopped); --to sqlite: back
+# the test suite on PostgreSQL (a throwaway one; from Linux — from Windows into a container each query takes milliseconds):
+ZEFF_DB=postgres ZEFF_PG_HOST=… ZEFF_PG_PASSWORD=… ZEFF_PG_PREFIX='t{data}' npm test
+```
+
 ## Develop
 
 ```bash

@@ -87,6 +87,33 @@ const mountedIntegrationDirs = (): RegExp[] => {
     return [];
   }
 };
+const narrowestTurbopackRoot = (): string => {
+  const fallback = os.homedir().split("\\").join("/");
+  try {
+    const roots = [fs.realpathSync.native(process.cwd())];
+    const integrations = path.join(process.cwd(), "integrations");
+    for (const name of fs.readdirSync(integrations)) {
+      if (name.startsWith(".")) continue;
+      const mount = path.join(integrations, name);
+      if (fs.statSync(mount).isDirectory()) roots.push(fs.realpathSync.native(mount));
+    }
+
+    let root = roots[0];
+    for (const candidate of roots.slice(1)) {
+      if (path.parse(root).root.toLowerCase() !== path.parse(candidate).root.toLowerCase()) return fallback;
+      for (;;) {
+        const relative = path.relative(root, candidate);
+        if (relative === "" || (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`))) break;
+        const parent = path.dirname(root);
+        if (parent === root) return fallback;
+        root = parent;
+      }
+    }
+    return root.split(path.sep).join("/");
+  } catch {
+    return fallback;
+  }
+};
 const eagerServerImports: NextJsWebpackConfig = (webpackConfig, { dev, isServer }) => {
   if (dev || !isServer) return webpackConfig;
   webpackConfig.module ??= {};
@@ -122,8 +149,8 @@ const configFor = (modHooks: boolean): NextConfig => {
   if (modHooks) writeCatalog();
 
   const nextConfig: NextConfig = {
-    // Turbopack's root: ZEFF_TURBOPACK_ROOT (the image build: /app); on Windows the user's home folder (above the checkout and its
-    // worktrees, whose node_modules are junctions — forward slashes, as it always was written); elsewhere Next's own guess.
+    // Turbopack's root: ZEFF_TURBOPACK_ROOT (the image build: /app); on Windows the common parent of the checkout and its linked
+    // integrations (the smallest root that still resolves them); elsewhere Next's own guess.
     ...(process.env.ZEFF_TURBOPACK_ROOT
       ? {
           turbopack: {
@@ -134,7 +161,7 @@ const configFor = (modHooks: boolean): NextConfig => {
       : process.platform === "win32"
         ? {
             turbopack: {
-              root: os.homedir().split("\\").join("/"),
+              root: narrowestTurbopackRoot(),
               ...turbopackRules,
             },
           }

@@ -8,6 +8,7 @@ import { toast } from "@/components/Toaster";
 import { widgetValuesAction } from "../actions";
 import { WS_CHANGED } from "./ChatPanel";
 import { dropOn, getDragged, lastSaid, saidKey, select, setDragged, useEditSession } from "./widget-edit-store";
+import { pollWhileVisible } from "@/lib/poll-visible";
 
 /**
  * The visual widget editor: the canvas (the widget's markup drawn without its scripts — click picks, double-click edits text in
@@ -447,11 +448,12 @@ function ValuesSection({ model, pageId }: { model: VisualModel; pageId: number |
         if (live && r.ok) setAround({ outputs: r.outputs, byName: r.byName, page: r.page });
       });
     load();
-    const every = window.setInterval(load, 3000);
+    // (only in the tab in view)
+    const end = pollWhileVisible(load, 3000);
     window.addEventListener(WS_CHANGED, load);
     return () => {
       live = false;
-      window.clearInterval(every);
+      end();
       window.removeEventListener(WS_CHANGED, load);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- asked is kept by its text

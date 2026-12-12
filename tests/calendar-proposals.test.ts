@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { before } from "node:test";
 import { setupTempData } from "./helpers";
 
 // Proposed appointments: any calendar can hold them (the day plan's blocks, what an assistant planned in a page) — dashed in the
 // calendar's views, blocking no time, never written to Google; each a proposal ("calendar", "event"): accepted it is an
 // appointment, dismissed it is gone (and not proposed again).
 setupTempData();
+// The registrations the server brings at start (instrumentation imports plugins/contributions): a test brings them itself.
+before(async () => void (await import("@/plugins/contributions")));
 
 test("a proposed appointment: blocks no time, shows as a proposal, is a proposal; accepted, an appointment like any other — dismissed, gone", async () => {
   const { setInstalled } = await import("@/plugins/state");

@@ -4,7 +4,7 @@ import type { TeamAgent } from "./model/schema";
  * The agents a team is put together from (the team form: dragged in, then their words changed as you like). "implement": the one who does
  * the work (column "In Arbeit"); "check": one who checks it afterwards in its own column. Their instructions are what each is told on top of the job.
  */
-export type TeamPreset = { id: string; title: string; icon: string; role: "implement" | "check"; /** A checker's column. */ column?: string; instruction: string };
+export type TeamPreset = { id: string; title: string; icon: string; role: "implement" | "check" | "worker"; /** A checker's column. */ column?: string; instruction: string };
 
 export const TEAM_PRESETS: TeamPreset[] = [
   {
@@ -67,6 +67,18 @@ export const TEAM_PRESETS: TeamPreset[] = [
       "- Führ die Tests aus (Unit, Integration, E2E, soweit vorhanden) und nenn das Ergebnis.",
       "- Probier naheliegende Randfälle und ob Bestehendes noch geht.",
       "Bestanden nur, wenn jedes Akzeptanzkriterium erfüllt ist.",
+    ].join("\n"),
+  },
+  {
+    id: "qa-tester",
+    title: "QA-Tester (Testsystem)",
+    icon: "🧭",
+    role: "worker",
+    instruction: [
+      "Du bist QA-Tester auf dem Testsystem. Du bekommst Prüfaufgaben aus den Stufen nach dem Review (Auf Test prüfen …) — eine nach der anderen.",
+      "- Arbeite zügig und zielgerichtet: Testinhalte mit den Werkzeugen anlegen, die du genannt bekommst, dann jedes Akzeptanzkriterium im Frontend prüfen und mit Screenshots belegen.",
+      "- Kein Code, keine Builds, keine lokalen Testläufe, keine Skills laden, die du für die Prüfung nicht brauchst.",
+      "- Dein Browser ist schon angemeldet — melde dich nie selbst an.",
     ].join("\n"),
   },
   {

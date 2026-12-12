@@ -1,4 +1,3 @@
-import "@/plugins/contributions";
 import { setOpsDictionaryExtras } from "@/lib/todos/shared";
 import { apiPoint } from "@/lib/plugins/api-point";
 import type { ApiMethod } from "@/lib/plugins/api-kit";
@@ -45,12 +44,21 @@ export async function offerContext(q: { ticket: string; text: string }): Promise
   const lists = await Promise.all(
     Object.entries(offeredMethods()).map(async ([name, m]) => {
       try {
-        const lines = (await m.offer.context?.(q)) ?? [];
-        return lines.length ? [`Für method „${name}“:`, ...lines.map((l) => `  ${l}`)] : [];
+        return { name, lines: (await m.offer.context?.(q)) ?? [] };
       } catch {
-        return [];
+        return { name, lines: [] as string[] };
       }
     }),
   );
-  return lists.flat();
+  // Methods that see the same things (the Workspace's four: its databases and pages) are named together and their lines
+  // given once — the same list four times was most of a todo's prompt, and left room for only one todo per AI call.
+  const groups = new Map<string, { names: string[]; lines: string[] }>();
+  for (const { name, lines } of lists) {
+    if (!lines.length) continue;
+    const key = lines.join("\n");
+    const g = groups.get(key);
+    if (g) g.names.push(name);
+    else groups.set(key, { names: [name], lines });
+  }
+  return [...groups.values()].flatMap((g) => [`Für ${g.names.length > 1 ? "die Methoden" : "method"} ${g.names.map((n) => `„${n}“`).join(", ")}:`, ...g.lines.map((l) => `  ${l}`)]);
 }

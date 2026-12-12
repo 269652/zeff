@@ -2,7 +2,7 @@
 
 > AI workers and live coding sessions on your todos and tickets: a Claude Code–like chat per ticket, in its repo and branch, with delivery (commit, push, merge request, merge) on your click. **Category:** app · **On by default:** yes · **Beta:** no · **Needs:** [Todos](todos.md), [LLM](llm.md) (and an AI command-line tool from [AI backends](ai-backends.md): Claude Code, Copilot CLI or Codex)
 
-![The Code tab in the demo: an empty session sidebar (New, search, sort) and the composer "What should we work on?" with repo, backend, mode, model, effort and the As administrator box](img/work-overview.png)
+![The Code tab: past sessions with their tickets in the sidebar and the composer "What should we work on?" with repo, mode, model and effort](img/work-overview.png)
 
 ## For users
 
@@ -24,8 +24,6 @@ When a run ends, the worker answers in a fixed shape (done / partial / blocked, 
 *Offen*, *Geprüft*, *Ort*, one line for the time entry, the todos it finished, follow-ups with ready drafts). Zeff turns
 that into: todos ticked off, new follow-up todos, a full report kept per run, and a **booking suggestion** on the
 Weekly report (workers never book time themselves — see [Time tracking](time-tracking.md)).
-
-In the demo, Code is installed but has no runs: the sidebar is empty and the page shows the composer for a new session.
 
 ### Getting started
 

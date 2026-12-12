@@ -1,0 +1,81 @@
+import path from "node:path";
+import { signInFormsPoint } from "@/lib/sign-in-forms";
+import { testKitsPoint, type TestKitContext } from "@/plugins/workspace/test-kits";
+
+/**
+ * What the TYPO3 plugin brings (server only):
+ *  - TYPO3's sign-in (lib/sign-in-forms.ts): its login page's fields — "Test login" and the QA browser fill them without guessing.
+ *  - A test kit (workspace/test-kits.ts): an agent testing on a TYPO3 test system makes its test page and content with typo3-data.cjs —
+ *    TYPO3's own record saving (the DataHandler) called in the signed-in QA browser — instead of clicking through the backend's forms.
+ * Only for a backend that is TYPO3: the environment says so ("TYPO3 …"), or its address is TYPO3's ("…/typo3/…").
+ */
+
+signInFormsPoint.contribute("typo3", [
+  {
+    // (seen on a TYPO3 13 backend …/typo3/login: form#typo3-login-form posting to /typo3/login?loginProvider=…; signed in: …/typo3/main)
+    id: "typo3",
+    label: "TYPO3",
+    names: /typo\s*3/i,
+    detect: "#typo3-login-form, #t3-username",
+    user: "#t3-username",
+    password: "#t3-password",
+    submit: "#t3-login-submit",
+    error: "#t3-login-error",
+    // (TYPO3 sends the password as "userident" — its login script copies #t3-password there on submit)
+    passwordAlso: "#t3-field-userident",
+    notes: "hidden in its form: login_status, loginRefresh, __RequestToken; userident gets the password (TYPO3's script copies it on submit — set it yourself too); hidden callouts (cookies, referrer) on every login page",
+  },
+]);
+
+/** Whether the backend is TYPO3. */
+export function isTypo3(c: Pick<TestKitContext, "cms">): boolean {
+  if (c.cms.kind && /typo\s*3/i.test(c.cms.kind)) return true;
+  try {
+    return /\/typo3(\/|$)/i.test(new URL(c.cms.url).pathname);
+  } catch {
+    return false;
+  }
+}
+
+/** The helper an agent runs (in this plugin's folder of the Zeff checkout). */
+export const typo3DataScript = () => path.join(process.cwd(), "src", "plugins", "typo3", "typo3-data.cjs");
+
+testKitsPoint.contribute("typo3", [
+  {
+    id: "data",
+    applies: isTypo3,
+    lines: () => {
+      const run = `node "${typo3DataScript()}"`;
+      return [
+        "### TYPO3-Testdaten — ohne Klicken durchs Backend",
+        "Testseiten und Inhaltselemente legst du NICHT über die Formulare des Backends an (Seitenbaum, Kontextmenü, Formular-Rahmen), sondern mit diesem Hilfsprogramm. Es speichert über TYPO3s eigenes Speichern (den DataHandler) im angemeldeten QA-Browser — mit den Rechten des angemeldeten Redakteurs:",
+        "```",
+        `${run} pages "Abnahme"          # Seiten mit „Abnahme“ im Titel: uid und Titel`,
+        `${run} children <uid>           # Unterseiten einer Seite: uid, Seite oder Ordner, Titel`,
+        `${run} content <seiten-uid>     # Inhaltselemente einer Seite (uid, Überschrift, verborgen) und ihre Adresse auf der Website`,
+        `${run} record <tabelle> <uid>   # die echten Feldnamen und Werte eines Datensatzes und seine Kinder`,
+        `${run} write daten.json         # Datensätze anlegen/ändern — {"data": {...}, "cmd": {...}} wie im DataHandler`,
+        `${run} hide-page <uid>          # Seite verbergen (nicht löschen)`,
+        `${run} delete <tabelle> <uid>   # einen eigenen Datensatz löschen`,
+        `${run} clear-cache <seiten-uid> # Cache der Seite leeren`,
+        "```",
+        "Beispiel daten.json — eine Testseite unter einer vorhandenen (pid = deren uid) und ein Inhaltselement darauf; neue Datensätze heißen NEW…, und ein NEW-Schlüssel kann als pid eines anderen stehen:",
+        "```json",
+        '{ "data": {',
+        '  "pages":      { "NEW1": { "pid": 743, "title": "Tab-Akkordeon", "hidden": 0 } },',
+        '  "tt_content": { "NEW2": { "pid": "NEW1", "CType": "<CType aus der Codebase>", "header": "Fall 1: …", "colPos": 0 } }',
+        "} }",
+        "```",
+        "Feldnamen NIE raten — nachsehen: `record <tabelle> <uid>` zeigt die echten Felder eines Datensatzes mit ihren Werten und seine Kinder (Inline/Collections: Feld → Kind-Tabelle → uids); `record tt_content new <seiten-uid> <CType>` die Felder eines neuen Elements dieses Typs, `record <kind-tabelle> new <seiten-uid>` die eines neuen Kinds. Content Blocks: der Elternsatz bekommt seine neuen Kinder im Feld, das `record` nennt (z. B. shopcore_tabaccordion_tabs, nicht „tabs“), als kommagetrennte NEW-Liste; verschachtelte Kinder (Einträge eines Tabs) ebenso im Feld des Kinds; jedes Kind mit „sorting“ (10, 20, 30 …) für die Reihenfolge. foreign_table_parent_uid setzt TYPO3 selbst.",
+        "Danach mit `record` prüfen, ob alles hängt, wo es soll — und Doppeltes mit `delete <tabelle> <uid>` entfernen.",
+        "`write` sagt die uid der neuen Seite (NEW1 → page …). Welche Felder ein Inhaltselement hat (CType, eigene Spalten, Inline-Kinder wie Tabs/Akkordeon-Einträge als eigene Datensätze mit Verweis auf das Elternelement), liest du in der Codebase nach: TCA (Configuration/TCA, Overrides), TypoScript/TSconfig, die Templates. Inline-Kinder legst du als eigene Datensätze mit NEW-Schlüssel an und trägst sie im Feld des Elternelements als kommagetrennte Liste ihrer Schlüssel ein (z. B. \"tx_…_items\": \"NEW3,NEW4\").",
+        "Antwortet es „TYPO3 refused: …“ oder „TYPO3 answered 500 …“, steht dort, was TYPO3 sagt (Feld, Rechte, die Ausnahme) und welche Daten ankamen — schau mit `content` nach, was schon gespeichert ist, korrigier die Daten (Feldnamen und Kind-Tabellen aus dem TCA/den Content-Block-Configs, nicht geraten) und schick sie erneut, statt auf die Formulare auszuweichen. Exit-Code 3 heißt nicht angemeldet: „Zugang falsch: backend <Adresse>“ (siehe unten). Nur wenn eine Route fehlt (das Programm sagt es), nimmst du die Formulare im QA-Browser.",
+        "Die daten.json schreibst du als Datei (UTF-8) mit deinem Datei-Werkzeug — nicht als Text durch eine PowerShell-Pipe (`$x | node`): dabei werden Umlaute zu „?“. Das Hilfsprogramm lehnt solchen Text ab.",
+        "Nachsehen geht ebenfalls damit: welche Seiten es gibt (`pages`, `children`), was auf einer Seite steht und unter welcher Adresse sie auf der Website liegt (`content` — nimm diese Adresse, rate keine Pfade). Ein Ordner (doktype 254) erscheint nicht auf der Website: Inhalte gehören auf eine Seite darunter. Ein Element ändern: `write` mit seiner uid statt NEW… ({\"data\": {\"tt_content\": {\"3419\": {\"header\": \"…\"}}}}).",
+        "Das Backend im Browser brauchst du dafür nicht — höchstens zum Anschauen, wenn das Hilfsprogramm etwas nicht kann.",
+      ];
+    },
+    makeContent: () =>
+      "2. Die Inhaltselemente/Datensätze mit dem Geänderten anlegen — so, dass jedes Akzeptanzkriterium darauf geprüft werden kann (alle Varianten, Grenzfälle). Auf welcher Seite (mit `pages` suchen) und wie benannt, sagen die Hinweise des Projekts oben — sie gehen vor; nennen sie nichts: eine eigene Testseite. Alles in EINER daten.json und mit EINEM `write` des TYPO3-Hilfsprogramms (oben) — nicht über die Formulare. Bestehende redaktionelle Inhalte änderst du nicht. Danach `clear-cache <uid>` der Seite.",
+  },
+]);

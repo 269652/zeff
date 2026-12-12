@@ -178,9 +178,7 @@ export function snoozeProposal(id: number, days = 3): { until: string } {
 }
 
 /** The registered sources of the installed plugins. */
-export async function proposalSourceList(): Promise<(ProposalSource & { plugin: string })[]> {
-  await import("@/plugins/contributions");
-  return proposalSources.list().flatMap((c) => c.impl.map((s) => ({ ...s, plugin: c.plugin })));
+export async function proposalSourceList(): Promise<(ProposalSource & { plugin: string })[]> {  return proposalSources.list().flatMap((c) => c.impl.map((s) => ({ ...s, plugin: c.plugin })));
 }
 
 const deciding = new Set<number>();

@@ -18,7 +18,7 @@ export async function handler(event, context) {
   const PAGE = 50;
   const want = Math.max(PAGE, Math.min(1000, Number(event?.limit) || PAGE));
   const filtered = !!q || String(event?.chips || "[]") !== "[]";
-  const data = await context.zeff.call("todos.rows", scope === "open" ? { scope } : { scope, limit: filtered ? 1000 : want });
+  const data = await context.zeff.call("todos.rows", { scope, ...(scope === "open" ? { hidden: event?.hidden === true || event?.hidden === "true" } : {}), ...(scope === "open" ? {} : { limit: filtered ? 1000 : want }) });
 
   // The omnibar's chips: "icon title␟1,2,3".
   let picks = [];
@@ -37,6 +37,7 @@ export async function handler(event, context) {
 
   const match = (r) => chips.every((c) => c.ids.has(r.id)) && (!q || [r.text, r.ref, r.ticket, r.note, r.source, ...(r.alsoTickets ?? [])].some((s) => String(s ?? "").toLowerCase().includes(q)));
   const kept = data.rows.filter(match);
+  const hiddenRows = (data.hiddenRows ?? []).filter(match).map((r) => view(r, data));
   // Done and the workers' todos come in pages (the newest first): a long Done list is hundreds of rows — only these are drawn.
   const limit = scope === "open" ? Infinity : want;
   const shown = scope === "open" ? kept : kept.slice(0, limit);
@@ -67,6 +68,8 @@ export async function handler(event, context) {
     briefing: data.briefing,
     groups,
     waiting,
+    hiddenRows,
+    hiddenCount: Number(data.hiddenCount) || 0,
     nWaiting: waiting.length,
     rows: scope === "open" ? [] : rows,
     nRows: rows.length,

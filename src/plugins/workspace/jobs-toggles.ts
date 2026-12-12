@@ -4,6 +4,7 @@ import { dbFormsPoint, dbTogglesPoint, type ComposerItem } from "./db-toggles";
 import { presetIdOf, presetOf, TEAM_PRESETS } from "./team-presets";
 import type { AfterStage, StageStep, TeamAgent } from "./model/schema";
 import { getDatabase, updateSchema } from "./store";
+import { workerView } from "./qa-workers";
 
 /**
  * What the Workspace itself puts into a database's slot (db-toggles.ts): on a jobs database ("Aufträge für Agenten") the planning
@@ -115,7 +116,51 @@ const AI = () => [
 const RESERVED = ["Eingang", "Ready", "In Arbeit", "Rückfrage", "Zur Prüfung", "Fertig", "Fehlgeschlagen", "Planung", "Plan prüfen", "Offen"];
 
 /** The team of a jobs board, put together in a lightbox: preset agents dragged in (one implements, the others check in order), each one's words changed as you like. */
+/** How long ago, in words ("12 min"). */
+const ago = (iso?: string) => {
+  const m = iso ? Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000)) : 0;
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+};
+
 dbFormsPoint.contribute("workspace", [
+  {
+    // (the team's QA worker, always in sight while it is in the team: its places busy or free, who waits — opened: each place, and how many)
+    id: "qa-worker",
+    label: (dbId) => {
+      const v = workerView(dbId);
+      if (!v) return "";
+      const busy = v.places.filter((p) => p.state !== "idle").length;
+      return `🧭 ${v.title}: ${busy ? t("{busy}/{n} working", { busy: String(busy), n: String(v.count) }) : t("idle ({n} free)", { n: String(v.count) })}${v.queue.length ? ` · ${t("{n} waiting", { n: String(v.queue.length) })}` : ""}`;
+    },
+    tip: () => t("The team's QA worker: its places, what each works on, who waits — open it to see each place or change how many there are"),
+    applies: (dbId) => !!getDatabase(dbId)?.schema.agents?.workers?.length,
+    form: (dbId) => {
+      const v = workerView(dbId)!;
+      const browser = (b: string) => (b === "on" ? t("browser running, signed in") : b === "off" ? t("browser starts with its next task") : t("no browser of its own"));
+      const lines = [
+        ...v.places.map((p) =>
+          p.state === "idle"
+            ? `${t("Place {n}", { n: String(p.slot) })}: ${t("idle")} — ${browser(p.browser)}`
+            : `${t("Place {n}", { n: String(p.slot) })}: ${p.state === "asked" ? t("waits for a login") : t("working")} — „${p.title}“${p.run ? ` (W-${p.run})` : ""}, ${t("for {t}", { t: ago(p.since) })} — ${browser(p.browser)}`,
+        ),
+        v.queue.length ? `${t("Waiting")}: ${v.queue.map((q, i) => `${i + 1}. „${q.title}“ (${t("for {t}", { t: ago(q.since) })})`).join(" · ")}` : t("Nobody waiting."),
+      ];
+      return {
+        title: v.title,
+        intro: lines.join("\n"),
+        submit: t("Save"),
+        fields: [{ name: "count", label: t("Places (tasks at once)"), type: "select", value: String(v.count), options: ["1", "2", "3", "4"].map((n) => ({ value: n, label: n })) }],
+      };
+    },
+    send: (dbId, values) => {
+      const d = getDatabase(dbId);
+      const workers = d?.schema.agents?.workers;
+      if (!d || !workers?.length) return;
+      const count = Math.min(4, Math.max(1, Math.floor(Number(values.count) || 1)));
+      updateSchema(dbId, { ...d.schema, agents: { parallel: 1, perDay: 20, ...(d.schema.agents ?? {}), workers: [{ ...workers[0], count }, ...workers.slice(1)] } });
+      return t("{who} now has {n} places.", { who: workers[0].title ?? workers[0].name, n: String(count) });
+    },
+  },
   {
     id: "team",
     label: (dbId) => t("Team ({n})", { n: getDatabase(dbId)?.schema.agents?.team?.length ?? 0 }),
@@ -133,6 +178,9 @@ dbFormsPoint.contribute("workspace", [
           values: { title: a.title ?? p?.title ?? a.name, ...(i === 0 ? {} : { column: a.name }), provider: a.provider ?? "", instruction: a.instruction },
         };
       });
+      // (its workers for the stages after review — the QA tester and its places)
+      for (const w of getDatabase(dbId)?.schema.agents?.workers ?? [])
+        items.push({ key: w.id, slot: "worker", preset: w.preset ?? "qa-tester", values: { title: w.title ?? w.name, provider: w.provider ?? "", instruction: w.instruction, count: String(w.count ?? 1), browser: w.browser ? "yes" : "no" } });
       return {
         title: t("The agent team"),
         intro: t("Drag agents into the team. The one in “Implements” does the work (column In Arbeit); each one in “Checks” gets its own column, in this order: it approves — on to the next — or asks for changes — back to the implementer with its report (at most 3 rounds). After the last one the job comes to you with every report and how to test it. Open an agent to change what it is told."),
@@ -144,14 +192,17 @@ dbFormsPoint.contribute("workspace", [
             type: "composer",
             value: JSON.stringify(items),
             composer: {
-              presets: TEAM_PRESETS.map((p) => ({ id: p.id, label: p.title, icon: p.icon, slot: p.role, values: { title: p.title, ...(p.column ? { column: p.column } : {}), instruction: p.instruction } })),
+              presets: TEAM_PRESETS.map((p) => ({ id: p.id, label: p.title, icon: p.icon, slot: p.role, values: { title: p.title, ...(p.column ? { column: p.column } : {}), ...(p.role === "worker" ? { count: "1", browser: "yes" } : {}), instruction: p.instruction } })),
               slots: [
                 { id: "implement", label: t("Implements"), hint: t("one — column In Arbeit"), min: 1, max: 1 },
                 { id: "check", label: t("Checks, in this order"), hint: t("each in its own column") },
+                { id: "worker", label: t("Works on the test system"), hint: t("takes the test steps after review — waits for a free place"), max: 1 },
               ],
               fields: [
                 { name: "title", label: t("Name"), type: "text" },
                 { name: "column", label: t("Column on the board"), type: "text", slots: ["check"] },
+                { name: "count", label: t("Places (tasks at once)"), type: "select", slots: ["worker"], options: ["1", "2", "3", "4"].map((n) => ({ value: n, label: n })) },
+                { name: "browser", label: t("Own browser, signed in to the test system"), type: "select", slots: ["worker"], options: [{ value: "yes", label: t("Yes — signed in, kept running") }, { value: "no", label: t("No — signs in itself") }] },
                 { name: "provider", label: t("AI"), type: "select", options: AI() },
                 { name: "instruction", label: t("What it is told"), type: "textarea" },
               ],
@@ -171,6 +222,7 @@ dbFormsPoint.contribute("workspace", [
       }
       const impl = items.filter((x) => x.slot === "implement");
       const checks = items.filter((x) => x.slot === "check");
+      const workerItems = items.filter((x) => x.slot === "worker");
       if (impl.length !== 1) throw new Error(t("One agent implements — drag one into “Implements”."));
       if (!checks.length) throw new Error(t("A team needs at least one checker — or switch the team off."));
       const used = new Set<string>();
@@ -196,7 +248,13 @@ dbFormsPoint.contribute("workspace", [
         next.push(agent(it, name, name));
       }
       if ((d.schema.agents?.after ?? []).some((x) => columns.has(x.name.toLowerCase()))) throw new Error(t("A checker's column is named as a stage after review — name it differently."));
-      updateSchema(dbId, { ...d.schema, agents: { parallel: 1, perDay: 20, ...(d.schema.agents ?? {}), team: next } });
+      const workers: TeamAgent[] = workerItems.map((it) => {
+        const a = agent(it, (it.values.title ?? "").trim() || presetOf(it.preset)?.title || "QA", "qa_tester");
+        const count = Math.min(4, Math.max(1, Math.floor(Number(it.values.count) || 1)));
+        return { ...a, count, ...(it.values.browser === "no" ? {} : { browser: true as const }) };
+      });
+      const { workers: _had, ...agents } = { parallel: 1, perDay: 20, ...(d.schema.agents ?? {}) };
+      updateSchema(dbId, { ...d.schema, agents: { ...agents, team: next, ...(workers.length ? { workers } : {}) } });
       (await import("./jobs")).ensureJobStates(dbId);
       return t("The team is set.");
     },

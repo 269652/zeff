@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { before } from "node:test";
 import { setupTempData } from "./helpers";
 
 setupTempData();
+// The registrations the server brings at start (instrumentation imports plugins/contributions): a test brings them itself.
+before(async () => void (await import("@/plugins/contributions")));
 
 test("the journal: its days and reviews drawn by their templates without errors, two scheduled agents (weekly, monthly) off until switched on", async () => {
   const { setInstalled } = await import("@/plugins/state");

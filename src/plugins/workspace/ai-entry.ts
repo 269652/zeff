@@ -1,4 +1,4 @@
-import type { AiMode } from "./actions";
+import type { AiMode } from "./actions/ai";
 
 /**
  * The page's one ✨ entry (ui/ai-composer.tsx): a text field and three chips — Think along (assist.ts), Write (the editor's AI

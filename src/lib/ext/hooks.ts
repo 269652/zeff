@@ -40,7 +40,7 @@ export function resolveCommand(dir: string, argv: string[]): { command: string; 
 export function extEnv(p: ExtPlugin, extra: Record<string, string> = {}): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = {};
   for (const [k, v] of Object.entries(process.env)) {
-    if (/^(ZEFF_WORK_TOKEN|ZEFF_MCP_TOKEN|ZEFF_EXT_|NODE_ENV|NODE_OPTIONS|DATABASE_PATH|PORT|HOSTNAME|ELECTRON_RUN_AS_NODE)$/i.test(k)) continue;
+    if (/^(ZEFF_WORK_TOKEN|ZEFF_MCP_TOKEN|ZEFF_PASSWORD|ZEFF_PG_\w+|ZEFF_EXT_|NODE_ENV|NODE_OPTIONS|DATABASE_PATH|PORT|HOSTNAME|ELECTRON_RUN_AS_NODE)$/i.test(k)) continue;
     if (/^(NEXT_|__NEXT|npm_|TURBOPACK)/i.test(k)) continue;
     env[k] = v;
   }

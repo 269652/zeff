@@ -7,6 +7,8 @@ import { setupTempData } from "./helpers";
 import { repoPlugin } from "./plugins-repo";
 
 setupTempData();
+// The registrations the server brings at start (instrumentation imports plugins/contributions): a test brings them itself.
+before(async () => void (await import("@/plugins/contributions")));
 
 /**
  * ZEFF_LOOKUPS_EXT=1 (tests/lookups-ext.test.ts): the same tests against Lookups as an external plugin from the zeff-plugins

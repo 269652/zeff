@@ -5,7 +5,7 @@ import Link from "next/link";
 import { pollWhileVisible } from "@/lib/poll-visible";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { runSyncAction, runSyncAllAction, stopSyncAction, stopSyncAllAction, syncOverviewAction } from "@/app/actions";
+import { runSyncAction, runSyncAllAction, stopSyncAction, stopSyncAllAction, syncOverviewAction } from "@/app/actions/sync";
 import type { SyncOverview, SyncView } from "@/lib/sync/shared";
 import { SyncIcon } from "./icons";
 import { currentLocale, formatAgo, formatTime } from "@/lib/format";
@@ -166,8 +166,9 @@ export function SyncMenu() {
       }
     };
     void poll();
-    // (Only the tab in view asks: Zeff is open in many tabs and a hidden one asking every 2 s only loads the server.)
-    const end = pollWhileVisible(() => void poll(), open || running ? 2000 : 30000);
+    // (Only the tab in view asks: Zeff is open in many tabs and a hidden one asking every 2 s only loads the server. Closed, a running
+    // sync is followed every 5 s — the button only shows that it runs.)
+    const end = pollWhileVisible(() => void poll(), open ? 2000 : running ? 5000 : 30000);
     return () => {
       alive = false;
       end();

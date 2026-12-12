@@ -1,0 +1,21 @@
+# The way in to Zeff: HTTPS for ZEFF_SITE, everything passed on with the header x-zeff-edge — Zeff asks each such request for its
+# session or token (src/lib/gate.ts). header_up sets the header: a client can't leave it out.
+{$ZEFF_SITE:localhost} {
+	{$ZEFF_TLS}
+	encode zstd gzip
+	header -Server
+
+	reverse_proxy zeff:9333 {
+		header_up X-Zeff-Edge 1
+		lb_try_duration 10s
+		lb_try_interval 500ms
+	}
+
+	# While Zeff starts (or moves its data): say so, and look again.
+	@starting expression `{err.status_code} in [502, 503, 504]`
+	handle_errors {
+		header @starting Content-Type "text/html; charset=utf-8"
+		header @starting Retry-After 5
+		respond @starting `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="5"><title>Zeff</title><body style="font:16px system-ui;display:grid;place-items:center;height:100vh;margin:0"><p>Zeff is starting &hellip; this page opens it by itself.</p></body>` 503
+	}
+}

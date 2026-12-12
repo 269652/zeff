@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { before } from "node:test";
 import { setupTempData } from "./helpers";
 
 // Widgets about one person: their open todos, everything about them, the promises open both ways — by the name in their
 // settings, or by the person's page they stand on.
 setupTempData();
+// The registrations the server brings at start (instrumentation imports plugins/contributions): a test brings them itself.
+before(async () => void (await import("@/plugins/contributions")));
 
 test("a person's widgets: todos naming them, all about them, promises both ways — by name, or on their page by themselves", async () => {
   const { setInstalled } = await import("@/plugins/state");

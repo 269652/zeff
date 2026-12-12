@@ -4,7 +4,7 @@ import { useState } from "react";
 import { isMe } from "@/plugins/jira-lage/pick";
 import { useT } from "@/components/I18nProvider";
 import type { TicketExtras } from "@/lib/items/shared";
-import type { DatabaseData } from "../actions";
+import type { DatabaseData } from "../actions/databases";
 import { WS_CHANGED } from "./ChatPanel";
 import { TodoBlock } from "@/components/todos/TodoBlock";
 

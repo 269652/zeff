@@ -6,6 +6,7 @@ import { useT } from "@/components/I18nProvider";
 import { reportPageFailed } from "@/components/UsageBeacon";
 import { usePagePathname } from "@/lib/use-page-pathname";
 import { isStaleActionError, reloadIfStale } from "@/lib/stale-page";
+import { FixButton } from "@/components/problems/FixButton";
 
 /** A page that failed while rendering: what went wrong, and a way to try again (re-renders the page). */
 export default function ErrorPage({ error, retry }: { error: Error & { digest?: string }; retry: () => void }) {
@@ -28,9 +29,12 @@ export default function ErrorPage({ error, retry }: { error: Error & { digest?: 
         <h1 className="text-lg font-semibold">{t("Something went wrong")}</h1>
         <p role="alert" className="alert-error text-left break-words">{isStaleActionError(error) ? t("Zeff was updated while this page was open — reload the page.") : error.message || t("An unexpected error occurred.")}</p>
         {error.digest && <p className="text-xs text-zinc-400">{t("Error ID: {id}", { id: error.digest })}</p>}
-        <button type="button" onClick={() => retry()} className="btn btn-primary btn-sm">
-          {t("Try again")}
-        </button>
+        <div className="flex flex-col items-center gap-2">
+          <button type="button" onClick={() => retry()} className="btn btn-primary btn-sm">
+            {t("Try again")}
+          </button>
+          {!isStaleActionError(error) && <FixButton report={{ kind: "page", ref: path, title: t("The page {path} failed", { path }), href: path, error: error.message || "failed", detail: { ...(error.stack ? { stack: error.stack } : {}), ...(error.digest ? { digest: error.digest } : {}) } }} />}
+        </div>
       </section>
     </div>
   );

@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { useT } from "@/components/I18nProvider";
-import { tickDayItemAction } from "@/plugins/workspace/actions";
+import { tickDayItemAction } from "@/plugins/workspace/actions/todos";
 
 /** An item of a day list still open today, ticked in place (its time stamped by the list) — then it leaves the list. */
 export function DayListItem({ id, title, dose }: { id: number; title: string; dose?: string }) {

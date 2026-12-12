@@ -16,9 +16,7 @@ export type RefCardProvider = {
 export const refCardProviders = extensionPoint<RefCardProvider[]>("refs.cards");
 
 /** The cards of these references (at most 40 at once), by "kind:id" — what is unknown is left out. */
-export async function refCards(refs: { kind: string; id: string }[]): Promise<Record<string, RefCard>> {
-  await import("@/plugins/contributions");
-  const { t, getLanguage } = await import("@/lib/i18n/server");
+export async function refCards(refs: { kind: string; id: string }[]): Promise<Record<string, RefCard>> {  const { t, getLanguage } = await import("@/lib/i18n/server");
   const lang = getLanguage();
   const byKind = new Map<string, RefCardProvider>();
   for (const c of refCardProviders.list()) for (const p of c.impl) if (!byKind.has(p.kind)) byKind.set(p.kind, p);

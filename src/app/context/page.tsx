@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { t } from "@/lib/i18n/server";
 import { connection } from "next/server";
-import { createContextAction } from "@/app/actions";
+import { createContextAction } from "@/app/actions/contexts";
 import { ContextCard, SourceList } from "@/components/ContextCard";
 import { ContextForm } from "@/components/ContextForm";
 import { ContextFormOptionsProvider } from "@/components/ContextFormOptions";

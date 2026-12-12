@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { lifecycleDatabasesAction, listFlowsAction, saveLifecycleAction } from "@/plugins/workspace/actions";
+import { lifecycleDatabasesAction, listFlowsAction, saveLifecycleAction } from "@/plugins/workspace/actions/flows";
 import type { Lifecycle, Transition } from "@/plugins/workspace/model";
 
 /**

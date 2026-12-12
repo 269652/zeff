@@ -26,8 +26,6 @@ export const registerConversationGuard = (source: string, guard: ConversationGua
 const byPrefix = ((g as { __zeffConversationGuardPrefixes?: Map<string, (source: string) => ConversationGuard | undefined> }).__zeffConversationGuardPrefixes ??= new Map());
 export const registerConversationGuardFor = (prefix: string, make: (source: string) => ConversationGuard | undefined): void => void byPrefix.set(prefix, make);
 
-/** The plugins' server modules (where the guards are registered) — loaded once. */
-const loaded = () => import("@/plugins/contributions").catch(() => undefined);
 
 const guardOf = (todoId: number | null | undefined): ConversationGuard | undefined => {
   const src = todoId ? getTodo(todoId)?.source : undefined;
@@ -56,7 +54,6 @@ export const freshStarted = (todoId: number): void => guardOf(todoId)?.started(t
 /** A turn of a run ended (or the run): its chat's guard follows. */
 export async function conversationTurn(runId: number): Promise<void> {
   try {
-    await loaded();
     const r = getRun(runId);
     guardOf(r?.todoId)?.turn?.(runId);
   } catch (e) {
@@ -70,7 +67,6 @@ export async function conversationTurn(runId: number): Promise<void> {
  * run's id; null: the message goes into the session as always.
  */
 export async function freshInstead(runId: number, text: string): Promise<number | null> {
-  await loaded();
   const r = getRun(runId);
   if (!r || !guardOf(r.todoId) || freshContext(r.todoId) === null) return null;
   const { liveDriverOf } = await import("./live-driver");

@@ -2,7 +2,7 @@
 
 > Keeps a local copy of your Jira tickets and those of the boards you choose, as the base for todos, the ticket picker, the job per ticket and the ticket metrics. Changes in Jira (status, assignee, comment, new ticket) happen only when you click. **Category:** connector · **On by default:** no · **Beta:** no · **Needs:** the Jira MCP server (`mcp-atlassian`, started with `uvx`) with your access
 
-![The Jira page in the demo: the Sync card ("Sync from Jira", "Paste issues JSON", the JQL and how the server is started), the counters Tickets / To do / In progress / Done / Linked to a job all at 0, and the empty ticket list with All / Mine](img/jira-overview.png)
+![The Jira page: the Sync card, the counters Tickets / To do / In progress / Done / Linked to a job, and the ticket list with status, assignee and board](img/jira-overview.png)
 
 ## For users
 
@@ -43,9 +43,6 @@ keeps a copy of those tickets in Zeff, so the rest of Zeff can work with them wi
   create a new linked ticket.
 - With [Jira briefing](jira-lage.md) installed, each board you switched on also becomes a board database in the
   [Workspace](workspace.md).
-
-The demo has no Jira data. The page shows its empty state: "No tickets yet. Sync from Jira, or paste issues JSON
-above."
 
 ### Getting started
 

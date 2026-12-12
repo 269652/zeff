@@ -45,6 +45,8 @@ export const KERNEL_CONTRACT = {
     "core.notificationItems": { form: "kernel", via: "hooks" },
     // The built-ins' per-account clock work (a backup due, automations due); a plugin's is its manifest's schedules.
     "core.scheduledTasks": { form: "covered", by: "schedules" },
+    // How a CMS's sign-in form is filled (TYPO3's today): the CMS plugin's own domain — a stored form when it is rebuilt as a package.
+    "core.signInForms": { form: "owner", owner: "typo3" },
     "correlations.series": { form: "kernel", via: "lambdas" },
     "documents.texts": { form: "owner", owner: "documents" },
     // Documents a plugin provides to a todo's plan (the newest its sync stored: the payslips, say).
@@ -87,6 +89,8 @@ export const KERNEL_CONTRACT = {
     "workspace.sources": { form: "stored", manifest: "sources" },
     // A plugin's templates are its packages (offered under New → templates).
     "workspace.templates": { form: "covered", by: "workspacePackages" },
+    // The test steps a system brings to a pipeline's test kit (TYPO3's today): that plugin's own domain.
+    "workspace.testKits": { form: "owner", owner: "typo3" },
     "workspace.widgets": { form: "stored", manifest: "widgets" },
     // The worker programs' MCP servers (Claude Code, Copilot CLI …: how each lists, adds, signs in) — Work's MCP popover; a plugin's own
     // server for the workers is its manifest's workerMcpServers.
@@ -121,7 +125,7 @@ export const KERNEL_CONTRACT = {
     "schedule", "scroller", "search", "searchfield", "section", "segmented", "select", "selected", "setting", "settings", "sfoot", "shead", "sheet", "sidebar", "sidebarframe", "slider",
     "slot", "small", "sources", "sparkline", "speak", "spinner", "split", "splitbutton", "srow", "state", "step", "steps", "stick", "stories", "strike", "subview", "suggested",
     "switch", "tab", "table", "tabs", "tabset", "terminal", "text", "theme", "tick", "tile", "timeline", "todomark", "toggle", "token", "toolbar", "transitions", "truncate",
-    "upload", "use", "visible", "vrule", "widget", "workflow",
+    "upload", "use", "visible", "vrule", "widget", "workflow", "pipeline",
   ],
 
   /** What a flow can ask for (`permissions`, a package's `requested`; workspace/flows/types.ts FlowPermissions — told in flows/reference.ts). */

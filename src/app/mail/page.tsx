@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import { t } from "@/lib/i18n/server";
 import { connection } from "next/server";
 import Link from "next/link";
-import { syncMailAction } from "@/app/actions";
+import { syncMailAction } from "@/app/actions/mail";
 import { syncWhatsappAction } from "@/plugins/whatsapp/server-actions";
 import { pullSignalHistoryAction, syncSignalAction } from "@/plugins/signal/server-actions";
 import { syncTeamsAction } from "@/plugins/teams/server-actions";

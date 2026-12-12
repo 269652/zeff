@@ -4,7 +4,7 @@ import { LoadingScreen } from "@/components/LoadingScreen";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useT } from "@/components/I18nProvider";
-import type { DatabaseData } from "../actions";
+import type { DatabaseData } from "../actions/databases";
 import type { View } from "../model";
 import { viewAppMeta } from "../view-apps";
 import type { TplError } from "../view-template";

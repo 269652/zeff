@@ -12,11 +12,56 @@ export type EnvKind = "test" | "stage" | "prod" | "dev" | "other";
 export type RepoEnv = { id: string; kind: EnvKind; label: string; url: string; user?: string; backend?: string; /** The HTTP basic auth in front of the backend's address, when it has its own (none: the environment's `user`). */ backendUser?: string; cms?: string; notes?: string; /** Its other logins — the CMS backend's, an app's … (the HTTP basic auth in front is `user`). */ logins?: EnvLogin[] };
 /** A login of an environment besides its HTTP basic auth: what it is for, where you sign in, the user — its password in the Secrets store. */
 export type LoginKind = "backend" | "frontend" | "app" | "other";
-export type EnvLogin = { id: string; kind: LoginKind; label: string; url?: string; user: string };
+export type EnvLogin = { id: string; kind: LoginKind; label: string; url?: string; user: string; /** When it was last kept — of several of a kind, the newest counts. */ at?: string };
+
+/** A login's id not taken yet: its kind, else its kind with the first free number. */
+function freeId(kind: string, logins: EnvLogin[]): string {
+  if (!logins.some((l) => l.id === kind)) return kind;
+  for (let n = 2; ; n++) if (!logins.some((l) => l.id === `${kind}_${n}`)) return `${kind}_${n}`;
+}
+
+/** Of an environment's logins, the one of a kind that counts: the last kept (none dated: the last in the list). */
+export function newestLogin<T extends EnvLogin>(logins: T[], kind: LoginKind): T | undefined {
+  return logins
+    .map((l, i) => ({ l, i }))
+    .filter((x) => x.l.kind === kind)
+    .sort((a, b) => (a.l.at ?? "").localeCompare(b.l.at ?? "") || a.i - b.i)
+    .at(-1)?.l;
+}
 /** As a page sees it: whether a password is kept — never the password. */
 export type RepoEnvView = Omit<RepoEnv, "logins"> & { hasPassword: boolean; hasBackendPassword: boolean; logins: (EnvLogin & { hasPassword: boolean })[] };
 const LOGIN_KINDS: LoginKind[] = ["backend", "frontend", "app", "other"];
-export const loginSecretName = (repoId: number, envId: string, loginId: string) => `REPO_ENV_${repoId}_${envId.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_${loginId.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_PASSWORD`;
+/**
+ * The password of one of an environment's logins — under "LOGIN_": a login's id ("backend") never meets the environment's own names
+ * (before, the CMS login "backend" and the backend's basic auth were one secret: keeping one overwrote the other).
+ */
+export const loginSecretName = (repoId: number, envId: string, loginId: string) => `REPO_ENV_${repoId}_${envId.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_LOGIN_${loginId.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_PASSWORD`;
+const legacyLoginSecretName = (repoId: number, envId: string, loginId: string) => `REPO_ENV_${repoId}_${envId.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_${loginId.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_PASSWORD`;
+
+/**
+ * A login's password — moved over from its old name once. Not where the old name was the environment's own (the login "backend" shared the
+ * backend's basic auth: what is kept there now is the basic auth's — that login's password is asked for again).
+ */
+/** A login's password gone — under its name and its old one (never the environment's own). */
+function deleteLoginSecret(repoId: number, envId: string, loginId: string): void {
+  deleteSecret(loginSecretName(repoId, envId, loginId));
+  const old = legacyLoginSecretName(repoId, envId, loginId);
+  if (old !== backendSecretName(repoId, envId) && old !== secretName(repoId, envId)) deleteSecret(old);
+}
+
+function loginPassword(repoId: number, envId: string, loginId: string): string {
+  const name = loginSecretName(repoId, envId, loginId);
+  const now = getSecret(name);
+  if (now) return now;
+  const old = legacyLoginSecretName(repoId, envId, loginId);
+  if (old === backendSecretName(repoId, envId) || old === secretName(repoId, envId)) return "";
+  const was = getSecret(old);
+  if (was) {
+    setSecret(name, was);
+    deleteSecret(old);
+  }
+  return was;
+}
 
 const KEY = "repos.environments";
 const KINDS: EnvKind[] = ["test", "stage", "prod", "dev", "other"];
@@ -27,7 +72,7 @@ export const secretName = (repoId: number, envId: string) => `REPO_ENV_${repoId}
 export const backendSecretName = (repoId: number, envId: string) => `REPO_ENV_${repoId}_${envId.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_BACKEND_PASSWORD`;
 
 export function listEnvironments(repoId: number): RepoEnvView[] {
-  return (all()[String(repoId)] ?? []).map((e) => ({ ...e, hasPassword: !!getSecret(secretName(repoId, e.id)), hasBackendPassword: !!getSecret(backendSecretName(repoId, e.id)), logins: (e.logins ?? []).map((l) => ({ ...l, hasPassword: !!getSecret(loginSecretName(repoId, e.id, l.id)) })) }));
+  return (all()[String(repoId)] ?? []).map((e) => ({ ...e, hasPassword: !!getSecret(secretName(repoId, e.id)), hasBackendPassword: !!getSecret(backendSecretName(repoId, e.id)), logins: (e.logins ?? []).map((l) => ({ ...l, hasPassword: !!loginPassword(repoId, e.id, l.id) })) }));
 }
 
 /**
@@ -102,30 +147,58 @@ export function saveEnvironmentLogin(repoId: number, envId: string, input: { id?
       throw new Error("The address isn't one (https://…).");
     }
   }
-  const logins = env.logins ?? [];
-  const id = String(input.id ?? "").replace(/[^a-z0-9_]/gi, "").slice(0, 24) || `${kind}${logins.some((l) => l.id === kind) ? `_${logins.length + 1}` : ""}`;
-  const login: EnvLogin = { id, kind, label: String(input.label ?? "").trim().slice(0, 60) || kind, ...(url ? { url } : {}), user };
+  let logins = env.logins ?? [];
+  // (no id — a card asked for it: the same user's login of that kind is changed, not one more made beside it)
+  const same = !input.id ? logins.find((l) => l.kind === kind && l.user.toLowerCase() === user.toLowerCase()) : undefined;
+  const id = String(input.id ?? same?.id ?? "").replace(/[^a-z0-9_]/gi, "").slice(0, 24) || freeId(kind, logins);
+  // (its password given anew: the other entries of the same user and kind go — the old copies whose passwords no longer count)
+  if (password) {
+    for (const l of logins.filter((l) => l.id !== id && l.kind === kind && l.user.toLowerCase() === user.toLowerCase())) deleteLoginSecret(repoId, envId, l.id);
+    logins = logins.filter((l) => l.id === id || l.kind !== kind || l.user.toLowerCase() !== user.toLowerCase());
+  }
+  const login: EnvLogin = { id, kind, label: String(input.label ?? "").trim().slice(0, 60) || kind, ...(url ? { url } : {}), user, at: new Date().toISOString() };
   const next = logins.some((l) => l.id === id) ? logins.map((l) => (l.id === id ? login : l)) : [...logins, login];
   setPref(KEY, { ...all(), [String(repoId)]: list.map((e) => (e.id === envId ? { ...e, logins: next } : e)) });
   if (password !== undefined) setSecret(loginSecretName(repoId, envId, id), password);
   return listEnvironments(repoId).find((e) => e.id === envId)!;
 }
 
+/**
+ * The HTTP basic auth in front of an address kept where it belongs: on the environment's own host — the environment's; else the backend's
+ * (the address becoming the backend's when it has none on that host). `password`: undefined keeps the one kept.
+ */
+export function saveBasicAuthFor(repoId: number, envId: string, url: string, user: string, password?: string): RepoEnvView {
+  const env = (all()[String(repoId)] ?? []).find((e) => e.id === envId);
+  if (!env) throw new Error("No such environment.");
+  const u = user.trim();
+  if (!u) throw new Error("A login needs its user.");
+  const host = (x: string) => {
+    try {
+      return new URL(x).host;
+    } catch {
+      return "";
+    }
+  };
+  if (host(url) === host(env.url)) return saveEnvironment(repoId, { id: env.id, kind: env.kind, url: env.url, user: u }, password);
+  const backend = env.backend && host(env.backend) === host(url) ? env.backend : url;
+  return saveEnvironment(repoId, { id: env.id, kind: env.kind, url: env.url, backend, backendUser: u }, undefined, password);
+}
+
 export function deleteEnvironmentLogin(repoId: number, envId: string, loginId: string): void {
   const list = all()[String(repoId)] ?? [];
   setPref(KEY, { ...all(), [String(repoId)]: list.map((e) => (e.id === envId ? { ...e, logins: (e.logins ?? []).filter((l) => l.id !== loginId) } : e)) });
-  deleteSecret(loginSecretName(repoId, envId, loginId));
+  deleteLoginSecret(repoId, envId, loginId);
 }
 
 /** An environment's other logins with their passwords — for Zeff's agents only (server only, never to a page, never into a flow). */
 export function environmentLogins(repoId: number, envId: string): (EnvLogin & { password: string | null })[] {
   const env = (all()[String(repoId)] ?? []).find((e) => e.id === envId);
-  return (env?.logins ?? []).map((l) => ({ ...l, password: getSecret(loginSecretName(repoId, envId, l.id)) || null }));
+  return (env?.logins ?? []).map((l) => ({ ...l, password: loginPassword(repoId, envId, l.id) || null }));
 }
 
 export function deleteEnvironment(repoId: number, envId: string): void {
   const list = all()[String(repoId)] ?? [];
-  for (const l of list.find((e) => e.id === envId)?.logins ?? []) deleteSecret(loginSecretName(repoId, envId, l.id));
+  for (const l of list.find((e) => e.id === envId)?.logins ?? []) deleteLoginSecret(repoId, envId, l.id);
   setPref(KEY, { ...all(), [String(repoId)]: list.filter((e) => e.id !== envId) });
   deleteSecret(secretName(repoId, envId));
   deleteSecret(backendSecretName(repoId, envId));
@@ -138,7 +211,15 @@ export function deleteEnvironment(repoId: number, envId: string): void {
 export type EnvAccess = { url: string; user: string | null; password: string | null; label: string; repoId: number; envId: string; backend: { url: string; user: string | null; password: string | null } | null };
 
 export function environmentAccess(repoId: number, kind: EnvKind = "test"): EnvAccess | null {
-  const env = (all()[String(repoId)] ?? []).find((e) => e.kind === kind);
+  return accessOf(repoId, (all()[String(repoId)] ?? []).find((e) => e.kind === kind));
+}
+
+/** The same for one environment by its id (a login checked from its card). */
+export function environmentAccessById(repoId: number, envId: string): EnvAccess | null {
+  return accessOf(repoId, (all()[String(repoId)] ?? []).find((e) => e.id === envId));
+}
+
+function accessOf(repoId: number, env: RepoEnv | undefined): EnvAccess | null {
   if (!env) return null;
   const password = getSecret(secretName(repoId, env.id)) || null;
   const backend = env.backend ? (env.backendUser ? { url: env.backend, user: env.backendUser, password: getSecret(backendSecretName(repoId, env.id)) || null } : { url: env.backend, user: env.user ?? null, password }) : null;

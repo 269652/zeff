@@ -87,8 +87,8 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     label: "The todos, ready for a screen",
     summary:
       "The todos as the Todos page shows them (scope open: yours and what you wait on, with the group each is in; done: done and dismissed, the latest first; worker: the workers' own), each with what a row needs — ref, ticket (and linked ones), kind, owner, text, source, note, due and days to it, whether it is flagged / set aside / back on top and why, repeats, a worker's done report, an agent's question, the last error, the number of actions and notes — plus the counts of every scope and the tickets' summaries and links.",
-    input: [f("scope", "text", { options: ["open", "done", "worker"] }), f("limit", "number")],
-    output: "{ rows: [{ id, ref, ticket, alsoTickets, text, kind, kindLabel, owner, status, source, note, due, dueDays, group, flagged, deferred, bubbledUp, repeats, workerDone, needsInput, lastError, opsCount, notesCount, byWorker, createdAt, doneAt }], counts: { open, waiting, done, worker }, tickets: { [key]: { summary, status, url } }, briefing: boolean }",
+    input: [f("scope", "text", { options: ["open", "done", "worker"] }), f("limit", "number"), f("hidden", "boolean")],
+    output: "{ rows: [todo rows], hiddenRows: [todo rows, only when requested], hiddenCount, counts: { open, waiting, done, worker }, tickets: { [key]: { summary, status, url } }, briefing: boolean }",
     run: async (i) => {
       const store = await import("@/lib/todos/store");
       const { TODO_KIND_LABELS, opTitle, opNote, opsButton, sourcesOf } = await import("@/lib/todos/shared");
@@ -109,24 +109,31 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
       const rank = new Map(order.map((k, n) => [k, n]));
       // (Without a briefing run there are no tickets to restrict to: all the open todos.)
       const since = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
-      const open = (run ? store.boardTodos([...keys, ""]) : store.listTodos({ status: "all", openOrDoneSince: since }).filter((t) => !t.byWorker && !t.mergedInto)).filter((t) => t.status === "open");
+      const open = (run ? store.boardTodos([...keys, ""]) : store.listTodos({ status: "all", openOrDoneSince: since }).filter((t) => !t.byWorker && !t.mergedInto)).filter((t) => t.status === "open" && !t.hidden);
+      const hiddenCount = scope === "open" ? store.countHiddenTodos() : 0;
+      const hidden = i.hidden === true || i.hidden === "true";
+      const hiddenList = scope === "open" && hidden
+        ? store.listTodos({ status: "open", hidden: true }).filter((t) => !t.byWorker && !t.mergedInto).sort((a, b) => b.id - a.id)
+        : [];
       const worker = store.workerTodos();
       const done = scope === "done" ? store.doneTodos(limit) : [];
       const list = scope === "open" ? open : scope === "worker" ? worker : done;
-      const deferred = deferral(list);
+      const deferred = deferral([...list, ...hiddenList]);
       const down = (t: { flaggedAt: string | null; workerDone: unknown; status: string; id: number }) => (t.flaggedAt ? -2 : t.workerDone && t.status === "open" ? -1 : deferred[t.id]?.deferred ? 1 : 0);
       const sorted = scope === "open" ? [...list].sort((x, y) => down(x) - down(y) || (rank.get(x.ticket) ?? 99) - (rank.get(y.ticket) ?? 99) || x.id - y.id) : list;
       const shown = sorted.slice(0, limit);
+      const hiddenShown = hiddenList.slice(0, 1000);
+      const enriched = [...shown, ...hiddenShown];
       // What the row shows beside its words: the time reported, the worker on it, who is away, where it came from.
       const { withAlternatives } = await import("@/lib/todos/alternatives");
       const { workingRuns } = await import("@/lib/work/live-driver");
-      const rich = new Map(withAlternatives(shown).map((x) => [x.id, x]));
+      const rich = new Map(withAlternatives(enriched).map((x) => [x.id, x]));
       const busy = workingRuns();
       const seenAt = (await import("@/lib/prefs")).getPref<string | null>("todos:seen-at", null);
       // What the row shows under it, as the built-in page did: its context (counted here, the cards fetched when it opens), its actions as cards
       // (inline, or folded behind a toggle — proposed by the AI, or several), the other ways to do it, what is planned after it.
       // (their guided steps: how far each planned one is — the card's "Plan")
-      const plans = (await import("@/lib/todos/workflow")).workflowSummaries(shown.map((x) => x.id));
+      const plans = (await import("@/lib/todos/workflow")).workflowSummaries(enriched.map((x) => x.id));
       const { todoSources } = await import("@/lib/todos/sources");
       const { summarizeContext } = await import("@/lib/context-summary");
       const { opLook } = await import("@/lib/todos/op-look");
@@ -134,10 +141,10 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
       const { getTodoDisplayOff } = await import("@/lib/todo-display-store");
       const { areaOn } = await import("@/lib/todo-display");
       const off = getTodoDisplayOff();
-      const reminderOf = (await import("@/lib/reminders")).nextRemindersOf(shown.map((x) => x.id));
+      const reminderOf = (await import("@/lib/reminders")).nextRemindersOf(enriched.map((x) => x.id));
       const sourceMap = todoSources([...rich.values()], run?.tickets ?? []);
       const en = translator("en");
-      const rows = shown.map((t0) => {
+      const toRow = (t0: (typeof enriched)[number]) => {
         const t = rich.get(t0.id) ?? t0;
         // (No ticket: where it came from — an appointment, else a message: what the built-in page said too.)
         const origin = !t.ticket ? (t.refs.some((r) => r.startsWith("event:")) ? "Calendar" : "Mail") : "";
@@ -153,6 +160,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
           kindLabel: TODO_KIND_LABELS[t.kind],
           owner: t.owner,
           status: t.status,
+          hidden: t.hidden,
           source: t.source ?? "",
           note: t.note ?? "",
           due: t.due ? t.due.slice(0, 10) : "",
@@ -201,10 +209,14 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
           plan: t.status === "open" && t.owner === "me" && !t.byWorker ? JSON.stringify(plans.get(t.id) ?? {}) : "",
           isNew: t.status === "open" && !t.byWorker && !!seenAt && Math.max(Date.parse(t.createdAt), t.mergedAt ? Date.parse(t.mergedAt) : 0) > Date.parse(seenAt),
         };
-      });
-      const cards = getTicketCards(shown.map((t) => t.ticket).concat(shown.flatMap((t) => t.alsoTickets)));
+      };
+      const rows = shown.map(toRow);
+      const hiddenRows = hiddenShown.map(toRow);
+      const cards = getTicketCards(enriched.map((t) => t.ticket).concat(enriched.flatMap((t) => t.alsoTickets)));
       return {
         rows,
+        hiddenRows,
+        hiddenCount,
         counts: { open: open.filter((t) => t.owner === "me").length, waiting: open.filter((t) => t.owner === "other").length, done: store.doneTodoTickets().count, worker: worker.filter((t) => t.status === "open").length },
         tickets: Object.fromEntries(Object.entries(cards).map(([k, c]) => [k, { summary: c.summary, status: c.status, url: c.url ?? "" }])),
         briefing: !!run,
@@ -240,6 +252,21 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     run: async (i, ctx) => {
       if (!ctx.perms.todos) throw new Error("This flow may not change todos — grant it under the flow's permissions (todos).");
       if (!ctx.dryRun) (await import("@/lib/todos/store")).setTodoFlagged(Number(i.id), i.flagged === true || i.flagged === "true");
+      return {};
+    },
+  },
+  {
+    name: "todos.hide",
+    group: "todos",
+    label: "Hide a todo from the normal list",
+    summary: "Hide an open todo from the normal list or show it there again. Needs the flow's todos permission.",
+    input: [f("id", "number", { required: true }), f("hidden", "boolean", { required: true })],
+    output: "{}",
+    writes: true,
+    needs: ["todos"],
+    run: async (i, ctx) => {
+      if (!ctx.perms.todos) throw new Error("This flow may not change todos — grant it under the flow's permissions (todos).");
+      if (!ctx.dryRun) (await import("@/lib/todos/store")).setTodoHidden(Number(i.id), i.hidden === true || i.hidden === "true");
       return {};
     },
   },
@@ -332,7 +359,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     summary:
       "One todo with what its panel shows: its words, kind, owner, ticket, due day, source and note; your notes and the runs' reports (each with its author and link); its actions (each in words — the title, what exactly, the text it would send — and whether Zeff can run it here or it only links somewhere) and why they were proposed; the time reported on it; its merge requests; the steps planned after it; where it comes from (the comments, messages and mails it cites).",
     input: [f("id", "number", { required: true })],
-    output: "{ found, id, ref, text, kind, kindLabel, owner, status, ticket, due, source, note, notes: [{ at, by, text, url, urlLabel, instruction, own }], ops: [{ index, type, title, heading, detail, body, runnable }], opsWhy, blockedBy, time: [{ id, ref, minutes, note, by, at }], totalMinutes, reminder, mrs: [{ ref, url, title, state }], planned: [{ path, steps: [{ text, kind, owner }] }], sources: [{ ref, label, at, author, headline, text, convId, subject }] }",
+    output: "{ found, id, ref, text, kind, kindLabel, owner, status, ticket, due, source, note, notes: [{ at, by, text, url, urlLabel, instruction, own }], ops: [{ index, type, title, heading, detail, body, runnable }], opsWhy, blockedBy, time: [{ id, ref, minutes, note, by, at }], totalMinutes, reminder, mrs: [{ ref, url, title, state }], pipelines: [{ project, iid }], planned: [{ path, steps: [{ text, kind, owner }] }], sources: [{ ref, label, at, author, headline, text, convId, subject }] }",
     run: async (i) => {
       const store = await import("@/lib/todos/store");
       const { withAlternatives } = await import("@/lib/todos/alternatives");
@@ -388,6 +415,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
         totalMinutes: (t.time ?? []).reduce((a, r) => a + r.minutes, 0),
         reminder: (await import("@/lib/reminders")).nextRemindersOf([t.id]).get(t.id)?.at ?? "",
         mrs: t.links?.mrs ?? [],
+        pipelines: (await import("@/lib/todos/followed-merges")).followedMerges().filter((m) => m.todo === t.id).map((m) => ({ project: m.project, iid: m.iid })),
         planned: t.planned.map((p) => ({ path: p.path ?? "", steps: p.steps.map((s) => ({ text: s.text, kind: TODO_KIND_LABELS[s.kind], owner: s.owner })) })),
         sources: cited.map((s) => {
           const w = entityWhoWhen(s);
@@ -536,7 +564,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     summary:
       "The Ticket-Lage the Todos page rests on: whether a run goes on (its step, since when, the AI it uses), the run shown (when, model, duration, cost, how many tickets analyzed), the last failed run's error, the lede and the sources that weren't well, the followed tickets and — per ticket — Jira's facts (summary, status, link), what the run made of it (attention, lead, summary, what happened, flags, suggested ticket changes with what was done, questions), the tickets that left the list and those only listed; the count per attention; the steps run first.",
     input: [],
-    output: "{ running, phase, since, provider, shown: { id, at, model, durationMs, costUsd, analyzed }, failed: { at, error }, lede, gaps, counts: [{ attention, n }], tickets: [{ key, summary, status, url, followed, analyzed, attention, lead, text, happened, flags, actions: [{ idx, type, label, why, comment, done }], questions }], left: [{ key, summary, status, note }], listed: [{ key, summary, status, updatedAt }], presync: [key] }",
+    output: "{ running, phase, since, provider, shown: { id, at, model, durationMs, costUsd, analyzed }, failed: { at, error }, lede, gaps, counts: [{ attention, n }], tickets: [{ key, summary, status, url, followed, analyzed, attention, lead, text, happened, flags, actions: [{ idx, type, label, why, comment, done }], questions, merge: { todo, op, mr } | null, pipelines: [{ project, iid }] — a merge waiting only on you: run it with todos.run-ops (id=todo, only=op) }], left: [{ key, summary, status, note }], listed: [{ key, summary, status, updatedAt }], presync: [key] }",
     run: async () => {
       const { latestRun, lastGoodRun } = await import("@/lib/runs/store");
       const { boardRunState } = await import("@/lib/runs/run");
@@ -598,6 +626,23 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
         x.mails = (mails[key] ?? []).map((m) => ({ key: m.key, from: m.fromName ?? m.fromEmail ?? "", subject: m.subject, preview: m.preview, at: m.receivedAt, unread: m.unread }));
         x.chat = (chats.get(key) ?? []).map((c) => ({ id: c.id, q: c.q, a: c.a, sources: c.sources, at: c.at }));
         x.questionSources = Object.fromEntries((analysis.get(key)?.questions ?? []).map((q) => [q.q, q.sources ?? []]));
+      }
+      // A merge that waits only on you: the ticket's open merge todo is yours (a GitLab approval — or a message blessing it — moved it to you),
+      // so its board row can say "ready to merge" and offer the action itself.
+      {
+        const { listTodos } = await import("@/lib/todos/store");
+        const merges = new Map<string, { todo: number; op: number; mr: string }>();
+        for (const td of listTodos({ status: "open" })) {
+          if (td.byWorker || td.mergedInto || td.owner !== "me" || !td.ticket || merges.has(td.ticket)) continue;
+          const idx = td.ops.findIndex((o) => o.type === "gitlab-merge");
+          if (idx < 0) continue;
+          const op = td.ops[idx] as { iid?: number | string };
+          merges.set(td.ticket, { todo: td.id, op: idx, mr: op.iid === undefined ? "" : `!${op.iid}` });
+        }
+        for (const x of tickets as Record<string, unknown>[]) x.merge = merges.get(String(x.key)) ?? null;
+        const { followedMerges } = await import("@/lib/todos/followed-merges");
+        const followed = followedMerges();
+        for (const x of tickets as Record<string, unknown>[]) x.pipelines = followed.filter((m) => m.ticket === String(x.key)).map((m) => ({ project: m.project, iid: m.iid }));
       }
       const leftNote = new Map((result?.left ?? []).map((l) => [l.key, l.note]));
       const pre = getContextPrefs().presync.sources;

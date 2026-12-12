@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { addRelatedRowAction, layoutChoicesAction, restorePageAction, relatedRowsAction, rowButtonAction, rowContextAction, type DatabaseData } from "../actions";
+import { addRelatedRowAction, layoutChoicesAction, relatedRowsAction, rowButtonAction, rowContextAction } from "../actions/rows";
+import { restorePageAction } from "../actions/pages";
+import { type DatabaseData } from "../actions/databases";
 import type { LayoutChoices, RelatedRow } from "../app-blocks";
 import { RowField } from "./DatabaseView";
 

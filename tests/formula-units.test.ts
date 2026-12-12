@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { before } from "node:test";
 import { setupTempData } from "./helpers";
 
 // Units in formulas (units.ts): what a result is in, a number without one taking the other side's, what fits converted,
 // what doesn't flagged — and what the plugins bring (Schulden(@Chris), Personen(@Freunde)), mentions as values.
 setupTempData();
+// The registrations the server brings at start (instrumentation imports plugins/contributions): a test brings them itself.
+before(async () => void (await import("@/plugins/contributions")));
 
 test("units: written as people write them, converted where they fit, made simple when multiplied", async () => {
   const u = await import("@/plugins/workspace/units");

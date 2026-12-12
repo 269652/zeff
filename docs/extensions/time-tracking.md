@@ -2,7 +2,7 @@
 
 > Book your working time on jobs and projects, against your working hours and absences — with the Weekly report and the Monthly report as its parts. **Category:** app · **On by default:** yes · **Beta:** no · **Needs:** nothing (the time-sheet systems [Chrono and Punch](timesheets.md) build on it)
 
-![The Weekly report for week 46: the Booked this week, Due in past weeks and Chrono approval cards, the hours-per-job table with Booked, Missing, Target and Pause rows, the entry form and the Week close checklist](img/time-tracking-week.png)
+![The weekly report: Booked this week and Due in past weeks, the hours per job and day with Booked, Target and Pause rows, and the entry form](img/time-tracking-week.png)
 
 *The demo data has mails, chats, todos and a workspace but no jobs or bookings yet — so the screenshots show the empty
 week: 0 of 40 h booked, Monday 8 h missing, “No active jobs yet” in the entry form, and the week close 3 of 7 done.*
@@ -84,7 +84,7 @@ one reporter — an agent's or a person's name) and **CSV** (the week's entries 
 
 #### The month (`/month`)
 
-![The Monthly report for November 2026: Booked this month (0 of 168 h), Due in past weeks, the Days calendar with each day's booked hours against its target and the Chrono legend, and Hours per job and week](img/time-tracking-month.png)
+![The monthly report: Booked this month, Due in past weeks and Entries, the calendar with each day's hours against its target, and hours per job and week](img/time-tracking-month.png)
 
 The month as a **calendar** of booked hours (click a day to open its week; with Chrono, each day's approved hours too),
 **Hours per job and week**, *Hours by type* and *Hours by tag*, the month's report per job (“What each job's time went to,
@@ -92,7 +92,7 @@ named by your report rules”, with *Copy report*) and all entries of the month.
 
 #### Jobs and projects
 
-![The Jobs page: the New job form (number, name, customer, description, default tags) and the empty job list with Sync with Chrono](img/time-tracking-jobs.png)
+![The Jobs page: the New job form and the list of three jobs with customer, hours, entries and status](img/time-tracking-jobs.png)
 
 **Jobs** (`/jobs`) are the job numbers time is booked on. *New job* takes a number, name, customer, description and
 **default tags** (added to every entry booked on the job). The list shows each job's customer, total hours and entries; deactivate a closed one
@@ -105,9 +105,7 @@ whenever the project's job changes. Entries on *No job yet* are never exported.
 
 #### End of day (`/feierabend`)
 
-![End of day in the demo: the totals bar (booked 0 h of 8 h, 8 h missing) with "Spread the rest" and "Book 0 rows", and "Nothing to suggest" below](img/time-tracking-feierabend.png)
-
-*In the demo nothing is booked yet and no meeting, suggestion or worked ticket is open today, so the page shows only its totals bar and the empty state.*
+![End of day: the totals bar with Spread the rest and Book, and below it today's meetings, suggestions and worked tickets, each to tick and adjust](img/time-tracking-feierabend.png)
 
 The day drafted for booking: today's finished meetings not booked yet (with their job by your meeting rules), the agents'
 open suggestions for the day, and the tickets you worked on (todos done, worker runs with their time, or — without
@@ -116,9 +114,7 @@ booked before. *The whole week →* (`/feierabend?week=current`) does the same f
 
 #### Analysis (`/analysis`)
 
-![Analysis in the demo: the Everyone/Mine and 4/8/12/26 weeks/All time switches, and "No time booked in this range"](img/time-tracking-analysis.png)
-
-*The demo has no booked time, so the charts are empty here; with bookings the panel on the right fills with the charts below.*
+![Analysis over eight weeks: total booked, meetings, ticket figures, the time split by type, hours by job and weekly hours](img/time-tracking-analysis.png)
 
 Charts over the last 4, 8, 12 or 26 weeks or all time: total booked, meetings and meetings per day, distinct tickets,
 average per active week, the time split by type, hours by job and by tag, weekly hours and tickets worked/closed. With

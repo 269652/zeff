@@ -233,12 +233,19 @@ export async function runJobAction(rowId: number) {
 }
 
 /** A job's worker asks (a permission) or waits for your reply: answered from its card — as on the Code tab (its live session). */
-export async function answerJobWorkerAction(runId: number, v: { option?: string; text?: string; mode?: string }) {
+export async function answerJobWorkerAction(runId: number, v: { option?: string; text?: string; mode?: string; /** The job's row and what the worker said — the reply is kept in its chat under that. */ rowId?: number; said?: string; /** The words of the option you clicked (for the chat). */ label?: string }) {
   return run(async () => {
     const { liveDo } = await import("@/lib/work/live-actions");
     if (v.mode) await liveDo(Number(runId), { do: "mode", mode: String(v.mode) });
-    else if (v.option) await liveDo(Number(runId), { do: "answer", option: String(v.option) });
-    else if (v.text?.trim()) await liveDo(Number(runId), { do: "send", text: String(v.text).slice(0, 8000) });
+    else if (v.option) {
+      await liveDo(Number(runId), { do: "answer", option: String(v.option) });
+      if (v.rowId && v.label) (await import("../job-chat")).recordFeedback(Number(v.rowId), Number(runId), v.said, String(v.label), (await import("@/lib/work/store")).getRun(Number(runId))?.todoId);
+    }
+    else if (v.text?.trim()) {
+      const text = String(v.text).slice(0, 8000);
+      await liveDo(Number(runId), { do: "send", text });
+      if (v.rowId) (await import("../job-chat")).recordFeedback(Number(v.rowId), Number(runId), v.said, text, (await import("@/lib/work/store")).getRun(Number(runId))?.todoId);
+    }
     else throw new Error(t("Choose an answer or write a reply."));
     return { ok: true as const };
   });
@@ -249,9 +256,12 @@ export async function setJobModelAction(rowId: number, runId: number, model: str
   return run(async () => {
     (await import("../job-model")).keepJobModel(Number(rowId), String(model));
     let now = false;
-    if (model) {
+    // (Claude's session takes "default" too — Copilot's keeps its own until the next worker)
+    const claude = (await import("@/lib/work/store")).getRun(Number(runId))?.provider === "claude";
+    if (model || claude) {
       try {
-        await (await import("@/lib/work/live-actions")).liveDo(Number(runId), { do: "model", model: String(model) });
+        await (await import("@/lib/work/live-actions")).liveDo(Number(runId), { do: "model", model: String(model) || "default" });
+        if (claude) (await import("@/lib/work/store")).updateRun(Number(runId), { model: String(model) || null });
         now = true;
       } catch {
         // (no live session to switch, or it can't: the next worker takes the model)
@@ -292,10 +302,8 @@ export async function approvePlanAction(rowId: number) {
 /** A ticket's workbench: where it stands, its job's panel (what to do next), its acceptance criteria and the timeline of everything. */
 export async function ticketWorkbenchAction(rowId: number) {
   return run(async () => {
-    const jobs = await import("../jobs");
-    // (a worker that ended — or ended its turn — moves its card on as it is looked at, as on the board)
-    await jobs.settleJobs().catch((e) => console.error("[jobs] settling", e));
     const wb = await (await import("../ticket-workbench")).ticketWorkbench(Number(rowId));
+    const jobs = await import("../jobs");
     const { getPage } = await import("../store");
     const jobRow = wb.job ? getPage(wb.job.rowId) : null;
     const panel = jobRow ? ((await jobs.jobPanels([{ id: jobRow.id, cells: jobRow.props }]))[jobRow.id] ?? null) : null;
@@ -307,38 +315,66 @@ export async function ticketWorkbenchAction(rowId: number) {
  * New requests on a job's ticket (comment-triage.ts): taken — its todo's actions run (the job back into implementation, the ticket back into
  * progress); the todo done, its comment with it — or not needed (dismissed: the comment marked done all the same).
  */
-export async function jobRequestAction(todoId: number, take: boolean) {
+export async function jobRequestAction(todoId: number, take: boolean, skip = false) {
   return run(async () => {
-    const { getTodo, setTodoStatus } = await import("@/lib/todos/store");
-    const todo = getTodo(Number(todoId));
-    if (!todo || todo.status !== "open") throw new Error(t("That request is settled already."));
+    const { getTodo, setTodoStatus, setTodoOps } = await import("@/lib/todos/store");
+    const asked = getTodo(Number(todoId));
+    if (!asked || asked.status !== "open") throw new Error(t("That request is settled already."));
     if (!take) {
-      setTodoStatus(todo.id, "dismissed", t("Not needed — the job stays as it is."));
+      setTodoStatus(asked.id, "dismissed", t("Not needed — the job stays as it is."));
       return { done: [] as string[] };
     }
-    // (only its own: a todo the gate found already about it may carry other buttons)
-    const only = todo.ops.flatMap((o, i) => (o.type === "job-rework" || o.type === "jira-transition" ? [i] : []));
-    // At once: the job shows "In Arbeit" now — the round (its worker starting, Jira's status) follows in the background.
+    const rw = await import("../mr-rework");
+    const { requestRefs } = await import("../comment-triage");
+    const { staleAfterStages } = await import("../after-stages");
+    const rows = [...new Set(asked.ops.flatMap((o) => (o.type === "job-rework" ? [o.row] : [])))];
+    // At once: the job shows "In Arbeit" now, what the stages after review checked stale — the round (its merge request read, its worker
+    // starting, Jira's status) follows in the background.
     const jobs = await import("../jobs");
     const before = new Map<number, string | undefined>();
-    for (const o of todo.ops) if (o.type === "job-rework") {
-      before.set(o.row, jobs.stateOf(o.row));
-      jobs.setState(o.row, "In Arbeit");
-      jobs.jobLog(o.row, "→ In Arbeit: zurück in die Umsetzung mit den neuen Wünschen");
+    for (const row of rows) {
+      before.set(row, jobs.stateOf(row));
+      staleAfterStages(row);
+      jobs.setState(row, "In Arbeit");
+      jobs.jobLog(row, `→ In Arbeit: zurück in die Umsetzung mit den neuen Wünschen${skip ? " — ohne Code Review und QA" : ""}; die Prüfungen der späteren Stufen beginnen neu`);
     }
-    const ops = await import("@/lib/ops");
-    const started = ops.runTodoOpsNow(todo.id, { only });
+    const started = (async () => {
+      // (after its merge: the merge request it has kept — the round needs its own —, and the GitLab threads the request came from, resolved once that is there)
+      const extra = new Map<number, string>();
+      for (const row of rows) {
+        const oldMr = await rw.mergedMrOf(row);
+        const notes = await rw.resolvableNotes(requestRefs(asked.id));
+        if (oldMr || notes.length) rw.noteRework(row, { oldMr, notes });
+        extra.set(
+          row,
+          [
+            notes.length ? `\n\nDie Threads im Merge-Request dazu (Zeff löst sie auf, sobald deine Änderungen in einem neuen Merge-Request sind — du musst sie nicht selbst auflösen):\n${notes.map((u) => `- ${u}`).join("\n")}` : "",
+            oldMr ? `\n\n${oldMr} ist schon gemergt: arbeite auf dem aktuellen Stand von main weiter (hol ihn auf deinen Branch), damit die Änderungen in einem neuen Merge-Request landen.` : "",
+          ].join(""),
+        );
+      }
+      // (the round's way: with its team's checks, or — your choice — straight back to you)
+      if (skip || [...extra.values()].some(Boolean))
+        setTodoOps(asked.id, asked.ops.map((o) => (o.type === "job-rework" ? { ...o, instruction: `${o.instruction}${extra.get(o.row) ?? ""}`.slice(0, 6000), ...(skip ? { skip: true } : {}) } : o)), undefined, true);
+      const td = getTodo(asked.id) ?? asked;
+      // (only its own: a todo the gate found already about it may carry other buttons)
+      const only = td.ops.flatMap((o, i) => (o.type === "job-rework" || o.type === "jira-transition" ? [i] : []));
+      const ops = await import("@/lib/ops");
+      await ops.runTodoOpsNow(td.id, { only });
+      return only.length;
+    })();
+    const todo = asked;
     void started
-      .then(() => {
-        if (todo.ops.length > only.length && getTodo(todo.id)?.status === "open") setTodoStatus(todo.id, "done", t("Back into implementation with the new requests."));
+      .then((only) => {
+        if (todo.ops.length > only && getTodo(todo.id)?.status === "open") setTodoStatus(todo.id, "done", t("Back into implementation with the new requests."));
       })
       .catch((e) => {
         console.error(`[jobs] back into implementation ${todo.ref}`, e);
-        for (const o of todo.ops) if (o.type === "job-rework") {
+        for (const row of rows) {
           // (back where it was, unless the round moved it on already)
-          const was = before.get(o.row);
-          if (was && jobs.stateOf(o.row) === "In Arbeit") jobs.setState(o.row, was);
-          jobs.jobLog(o.row, `⚠ Zurück in die Umsetzung ging nicht: ${e instanceof Error ? e.message : String(e)}`);
+          const was = before.get(row);
+          if (was && jobs.stateOf(row) === "In Arbeit") jobs.setState(row, was);
+          jobs.jobLog(row, `⚠ Zurück in die Umsetzung ging nicht: ${e instanceof Error ? e.message : String(e)}`);
         }
       });
     return { done: [] as string[] };
@@ -382,7 +418,7 @@ export async function moveJobAction(rowId: number, column: string) {
 /** A step of a stage after review: ticked off, taken back, started anew or skipped by you. */
 export async function stageStepAction(rowId: number, key: string, what: import("../after-stages").StepWhat, v: { assignee?: string; comment?: string; instruction?: string } = {}) {
   return run(async () => {
-    if (!["tick", "untick", "retry", "skip", "handoff", "on", "back", "wait", "merge"].includes(what)) throw new Error("No such step action.");
+    if (!["tick", "untick", "retry", "skip", "handoff", "on", "back", "wait", "merge", "stop", "logins"].includes(what)) throw new Error("No such step action.");
     const str = (x: unknown) => (typeof x === "string" ? x.slice(0, 6000) : undefined);
     const said = await (await import("../after-stages")).stepAction(Number(rowId), String(key), what, { assignee: str(v?.assignee), comment: str(v?.comment), instruction: str(v?.instruction) });
     return { said: said ?? "" };
@@ -506,8 +542,12 @@ async function afterLoginKept(rowId: number, stepKey?: string) {
  * The HTTP basic auth of an environment's address (`frontend`) or of its backend (`backend`) kept — yours to enter, the password straight
  * into the Secrets store; the rest of the environment as it is. `rowId`/`stepKey`: the card's step that asked for it, again.
  */
-export async function saveEnvBasicAuthAction(repoId: number, envId: string, which: "frontend" | "backend", user: string, password = "", rowId?: number, stepKey?: string) {
+export async function saveEnvBasicAuthAction(repoId: number, envId: string, which: "frontend" | "backend", user: string, password = "", rowId?: number, stepKey?: string, /** Its password from a login found in the knowledge (held on the server). */ passwordToken?: string) {
   return run(async () => {
+    if (!password && passwordToken) {
+      password = (await import("@/plugins/knowledge/env-logins")).heldLogin(String(passwordToken).slice(0, 80))?.password ?? "";
+      if (!password) throw new Error(t("That login is no longer held — search the knowledge again."));
+    }
     const { listEnvironments, saveEnvironment } = await import("@/lib/repo-environments");
     const env = listEnvironments(Number(repoId)).find((e) => e.id === String(envId));
     if (!env) throw new Error(t("No such environment."));
@@ -527,7 +567,7 @@ export async function deployStateAction(host: "gitlab" | "github", project: stri
     if (host !== "gitlab" && host !== "github") throw new Error("No such code host.");
     const key = `${host}|${project}|${iid}`;
     const had = deployCache.get(key);
-    if (!had || Date.now() - had.at > 8000) deployCache.set(key, { at: Date.now(), v: (await import("../after-stages")).readDeployState(host, String(project), { iid: Number(iid) || 0 }) });
+    if (!had || Date.now() - had.at > 2500) deployCache.set(key, { at: Date.now(), v: (await import("../after-stages")).readDeployState(host, String(project), { iid: Number(iid) || 0 }) });
     const s = (await deployCache.get(key)!.v.catch((e) => {
       deployCache.delete(key);
       throw e;
@@ -541,10 +581,32 @@ export async function deployStateAction(host: "gitlab" | "github", project: stri
  * A login of a project's environment kept (the CMS backend's, an app's …) — yours to enter; the password goes straight into the Secrets
  * store. `rowId`/`stepKey`: the stage step that asked for it runs again with it.
  */
-export async function saveEnvLoginAction(repoId: number, envId: string, login: { id?: string; kind?: string; label?: string; url?: string; user: string }, password = "", rowId?: number, stepKey?: string) {
+export async function saveEnvLoginAction(
+  repoId: number,
+  envId: string,
+  login: { id?: string; kind?: string; label?: string; url?: string; user: string },
+  password = "",
+  rowId?: number,
+  stepKey?: string,
+  /** The basic auth in front of its address, typed in the same form. */ basic?: { user: string; password?: string; token?: string },
+  /** The login's password from a login found in the knowledge (held on the server under this token). */ passwordToken?: string,
+) {
   return run(async () => {
-    const { saveEnvironmentLogin } = await import("@/lib/repo-environments");
+    const { saveEnvironmentLogin, saveBasicAuthFor, listEnvironments } = await import("@/lib/repo-environments");
+    const { heldLogin } = await import("@/plugins/knowledge/env-logins");
     const str = (x: unknown, max: number) => (typeof x === "string" ? x.slice(0, max) : undefined);
+    if (!password && passwordToken) {
+      password = heldLogin(str(passwordToken, 80))?.password ?? "";
+      if (!password) throw new Error(t("That login is no longer held — search the knowledge again."));
+    }
+    const bu = str(basic?.user, 120)?.trim();
+    if (bu) {
+      const at = str(login?.url, 500)?.trim() || listEnvironments(Number(repoId)).find((e) => e.id === String(envId))?.url || "";
+      const bp = str(basic?.password, 500) || (basic?.token ? heldLogin(str(basic.token, 80))?.password : undefined);
+      // (taken from the knowledge, but no longer held: said — never kept without its password unnoticed)
+      if (basic?.token && !bp) throw new Error(t("That login is no longer held — search the knowledge again."));
+      saveBasicAuthFor(Number(repoId), String(envId), at, bu, bp || undefined);
+    }
     const env = saveEnvironmentLogin(Number(repoId), String(envId), { id: str(login?.id, 40), kind: str(login?.kind, 20), label: str(login?.label, 60), url: str(login?.url, 500), user: String(login?.user ?? "") }, password ? String(password) : undefined);
     if (rowId && stepKey) await (await import("../after-stages")).stepAction(Number(rowId), String(stepKey), "retry");
     return { env };
@@ -555,6 +617,28 @@ export async function deleteEnvLoginAction(repoId: number, envId: string, loginI
   return run(async () => {
     (await import("@/lib/repo-environments")).deleteEnvironmentLogin(Number(repoId), String(envId), String(loginId));
     return {};
+  });
+}
+
+/** One of an environment's logins tried: its address through the basic auth, then its sign-in form (TYPO3's, or any) in a browser. */
+export async function checkEnvLoginAction(repoId: number, envId: string, loginId: string, phase?: "reach" | "signin") {
+  return run(async () => {
+    const check = await (await import("../login-check")).checkEnvLogin(Number(repoId), String(envId), String(loginId), { ...(phase === "reach" || phase === "signin" ? { phase } : {}) });
+    return { check };
+  });
+}
+
+/** What a login form holds, tried before it is kept (no password typed: the one kept for it). */
+export async function checkLoginInputAction(repoId: number, envId: string, input: { url: string; user: string; password?: string; loginId?: string; kind?: string; basicUser?: string; basicPassword?: string; passwordToken?: string; basicToken?: string }, phase?: "reach" | "signin") {
+  return run(async () => {
+    const s = (x: unknown) => (typeof x === "string" ? x.slice(0, 2000) : undefined);
+    const check = await (await import("../login-check")).checkLoginInput(
+      Number(repoId),
+      String(envId),
+      { url: s(input?.url) ?? "", user: s(input?.user) ?? "", password: s(input?.password), loginId: s(input?.loginId), kind: s(input?.kind), basicUser: s(input?.basicUser), basicPassword: s(input?.basicPassword), passwordToken: s(input?.passwordToken), basicToken: s(input?.basicToken) },
+      { ...(phase === "reach" || phase === "signin" ? { phase } : {}) },
+    );
+    return { check };
   });
 }
 

@@ -136,7 +136,8 @@ export function docRefs(doc: DocNode | null | undefined): DocRef[] {
 // Markdown out
 // ---------------------------------------------------------------------------
 
-const ESC = /([\\`*_[\]<>])/g;
+// (an underscore inside a word is no emphasis — markdownToDoc and CommonMark read it as text — so it isn't escaped: workspace_update_row stays as written)
+const ESC = /([\\`*[\]<>]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}]))/gu;
 
 function inline(nodes: DocNode[] | undefined): string {
   let out = "";
@@ -330,7 +331,7 @@ export function docToMarkdown(doc: DocNode | null | undefined): string {
 
 function parseInline(src: string): DocNode[] {
   const out: DocNode[] = [];
-  const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(~~[^~]+~~)|(==[^=]+==)|(\*[^*\s][^*]*\*)|(_[^_\s][^_]*_)|(\[\[(?:page|todo|ticket|person|metric|circle):[^\]|]+(?:\|[^\]]*)?\]\])|(\{=[^{}\n]*\})|(!?\[[^\]]*\]\([^)\s]+\))/g;
+  const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(~~[^~]+~~)|(==[^=]+==)|(\*[^*\s][^*]*\*)|((?<![\p{L}\p{N}])_[^_\s][^_]*_(?![\p{L}\p{N}]))|(\[\[(?:page|todo|ticket|person|metric|circle):[^\]|]+(?:\|[^\]]*)?\]\])|(\{=[^{}\n]*\})|(!?\[[^\]]*\]\([^)\s]+\))/gu;
   let at = 0;
   const text = (t: string, marks: Mark[] = []) => {
     if (t) out.push(marks.length ? { type: "text", text: t.replace(/\\([\\`*_[\]<>])/g, "$1"), marks } : { type: "text", text: t.replace(/\\([\\`*_[\]<>])/g, "$1") });

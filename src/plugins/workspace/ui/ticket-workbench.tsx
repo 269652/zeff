@@ -8,13 +8,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fullScreen } from "@/lib/full-screen";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { jobToolsAction, moveJobAction, recheckCommentsAction, sendRowAction, setCommentDoneAction, ticketWorkbenchAction } from "../actions";
+import { moveJobAction, recheckCommentsAction, setCommentDoneAction } from "../actions/ai";
+import { sendRowAction } from "../actions/rows";
 import { FixIt } from "./fix-it";
 import { Markdown } from "@/components/Markdown";
 import type { JobPanel as JobPanelData } from "../jobs";
 import type { TimelineItem, TimelineKind, Workbench } from "../ticket-workbench";
 import { WS_CHANGED } from "./ChatPanel";
-import { JobPanel } from "./job-panel";
+import { JiraDraft, JobPanel } from "./job-panel";
+import { postJson } from "./job/post-json";
+import { notifyChanged } from "./job/use-job-act";
 import { StageSteps } from "./stage-steps";
 import { AgentDocs, RepoBriefing, RepoEnvironments, TicketStyle } from "./repo-environments";
 import { useLiveJobs } from "./live-jobs";
@@ -35,7 +38,7 @@ export function useWorkbench(rowId: number) {
     if (loading.current) return void (again.current = true);
     loading.current = true;
     try {
-      const r = await ticketWorkbenchAction(rowId);
+      const r = await postJson<{ wb: Workbench; panel: JobPanelData | null }>("/api/workspace/read", { what: "workbench", rowId });
       if (r.ok) {
         setWb(r.wb);
         setPanel(r.panel);
@@ -71,7 +74,7 @@ export function TicketWorkbench({ rowId }: { rowId: number }) {
       {wb.groups.length > 0 && <StageRail groups={wb.groups} working={panel?.worker?.busy ?? false} />}
       <div className="grid gap-4 lg:grid-cols-12">
         <div className="min-w-0 space-y-4 lg:col-span-8">
-          <NextStep wb={wb} panel={panel} rowId={rowId} onChanged={() => window.dispatchEvent(new Event(WS_CHANGED))} />
+          <NextStep wb={wb} panel={panel} rowId={rowId} onChanged={notifyChanged} />
           {wb.job && <JobChat rowId={wb.job.rowId} />}
           {wb.criteria.length > 0 && (
             <Box title={`✅ ${t("Acceptance criteria")}`} count={wb.criteria.length}>
@@ -113,11 +116,15 @@ export function TicketWorkbench({ rowId }: { rowId: number }) {
   );
 }
 
+/** The small round button beside a heading (check again, check comments …) and the base of the filter pills. */
+const PILL = "cursor-pointer rounded-full border px-2 py-0.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40 disabled:cursor-wait disabled:opacity-60";
+const PILL_QUIET = `${PILL} border-zinc-200 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800`;
+
 export function Box({ title, count, children, tone = "plain", open: initial = true }: { title: string; count?: number; children: React.ReactNode; tone?: "plain" | "accent"; open?: boolean }) {
   const [open, setOpen] = useState(initial);
   return (
     <div className={`rounded-xl p-3 ring-1 ${tone === "accent" ? "bg-violet-50/60 ring-violet-200 dark:bg-violet-950/20 dark:ring-violet-900" : "bg-white ring-zinc-200 dark:bg-zinc-950 dark:ring-zinc-800"}`}>
-      <button type="button" className="flex w-full items-center gap-1.5 text-left text-xs font-semibold tracking-wide text-zinc-600 uppercase dark:text-zinc-300" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+      <button type="button" className="flex w-full cursor-pointer items-center gap-1.5 rounded text-left text-xs font-semibold tracking-wide text-zinc-600 uppercase outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40 dark:text-zinc-300" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <span aria-hidden>{open ? "▾" : "▸"}</span>
         {title}
         {count !== undefined && <span className="font-normal text-zinc-400">{count}</span>}
@@ -161,74 +168,140 @@ export function Header({ wb, rowId }: { wb: Workbench; rowId: number }) {
 }
 
 /**
- * Its way as stages, each with its own steps: Umsetzung (Planung … Zur Prüfung), Testing, Abnahme …, Fertig. A stage done is one green badge,
- * the one it is in shows its steps below it, the ones to come their names — each with the Jira column it belongs to.
+ * Its way as stages, each a column: its dot and name (with the Jira column it belongs to) on the line that fills as it goes, and under it
+ * every one of its own steps, small — the ones passed with their check, the one it is at marked, the ones to come quiet.
  */
+const STEPS_SHOWN = "zeff.stageRail.steps";
+
 export function StageRail({ groups, working }: { groups: Workbench["groups"]; working: boolean }) {
   const t = useT();
-  const now = groups.find((g) => g.state === "now");
+  // (the steps under the stages: shown or folded — kept in this browser)
+  const [open, setOpen] = useState(true);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from this browser
+    if (window.localStorage.getItem(STEPS_SHOWN) === "0") setOpen(false);
+  }, []);
+  const toggle = () =>
+    setOpen((o) => {
+      window.localStorage.setItem(STEPS_SHOWN, o ? "0" : "1");
+      return !o;
+    });
+  const hasSteps = groups.some((g) => g.steps.length > 0);
   return (
-    <div className="space-y-1">
-      <Rail stages={groups.map((g) => (g.state === "now" && !g.waits ? { ...g, waits: g.steps.find((s) => s.state === "now")?.waits } : g))} working={working && now?.name === "Umsetzung"} big />
-      {now && now.steps.length > 0 && (
-        <div className="flex items-center gap-2 rounded-lg bg-violet-50/60 px-2 py-1 ring-1 ring-violet-200 dark:bg-violet-950/20 dark:ring-violet-900">
-          <span className="shrink-0 text-[11px] font-semibold tracking-wide text-violet-700 uppercase dark:text-violet-300">{now.name}</span>
-          <Rail stages={now.steps} working={working} />
-        </div>
+    <div className="relative">
+      {hasSteps && (
+        <button
+          type="button"
+          onClick={toggle}
+          aria-expanded={open}
+          className="absolute top-0 right-0 z-10 flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-zinc-500 outline-none hover:bg-zinc-100 hover:text-zinc-800 focus-visible:ring-2 focus-visible:ring-indigo-500/40 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+          title={open ? t("Hide the steps") : t("Show the steps")}
+        >
+          <span aria-hidden className={`inline-block transition-transform ${open ? "rotate-90" : ""}`}>
+            ▸
+          </span>
+          {t("Steps")}
+        </button>
       )}
+      <ol className={`grid w-full gap-x-2 overflow-x-auto pb-0.5 ${hasSteps ? "pr-16" : ""}`} style={{ gridTemplateColumns: `repeat(${groups.length}, minmax(7.5rem, 1fr))` }} aria-label={t("Stages")}>
+        {groups.map((g, i) => {
+        const now = g.state === "now";
+        const at = g.steps.find((s) => s.state === "now");
+        const stage = now && !g.waits ? { ...g, waits: at?.waits } : g;
+        const done = g.steps.filter((s) => s.state === "done").length;
+        return (
+          <li key={g.name} className="min-w-0" aria-current={now ? "step" : undefined}>
+            <div className="flex items-center gap-2">
+              <StageDot s={stage} n={i + 1} working={working && g.name === "Umsetzung"} big />
+              <span className="flex min-w-0 flex-col leading-tight">
+                <span className={`truncate text-sm ${now ? "font-semibold text-zinc-900 dark:text-zinc-50" : g.state === "done" ? "font-medium text-zinc-700 dark:text-zinc-300" : "text-zinc-400 dark:text-zinc-500"}`}>
+                  {g.name}
+                  <span className="sr-only"> — {g.state === "done" ? t("done") : now ? t("current") : t("still to come")}</span>
+                </span>
+                {g.jira && (
+                  <span
+                    className={`truncate text-[10px] ${g.jiraHere ? "font-medium text-sky-700 dark:text-sky-400" : "text-zinc-400 dark:text-zinc-500"}`}
+                    title={g.jiraHere ? t("Jira is here: {status}", { status: g.jira }) : t("Jira column: {status}", { status: g.jira })}
+                  >
+                    Jira: {g.jira}
+                  </span>
+                )}
+                {/* (folded: how far it is — and the step it is at) */}
+                {!open && g.steps.length > 0 && (
+                  <span className={`truncate text-[10px] ${now ? "font-medium text-violet-700 dark:text-violet-300" : "text-zinc-400 dark:text-zinc-500"}`} title={g.steps.map((s) => `${s.state === "done" ? "✓" : s.state === "now" ? "●" : "○"} ${s.name}`).join("\n")}>
+                    {done}/{g.steps.length}
+                    {now && at ? ` · ${at.name}` : ""}
+                  </span>
+                )}
+              </span>
+              {i < groups.length - 1 && <span aria-hidden className={`ml-1 h-0.5 min-w-3 flex-1 rounded-full ${groups[i + 1].state === "next" ? "bg-zinc-200 dark:bg-zinc-800" : "bg-emerald-400 dark:bg-emerald-600"}`} />}
+            </div>
+            {/* (every step of the stage, small, under its name — folded away with the button) */}
+            {open && g.steps.length > 0 && (
+              <ul className="mt-1.5 ml-3.5 space-y-0.5 border-l border-zinc-200 pl-3 dark:border-zinc-800" aria-label={t("Steps in {stage}", { stage: g.name })}>
+                {g.steps.map((s, k) => (
+                  <li key={s.name} className="flex min-w-0 items-center gap-1.5" aria-current={s.state === "now" ? "step" : undefined}>
+                    <StageDot s={s} n={k + 1} working={working} />
+                    <span
+                      className={`truncate text-[11px] ${s.state === "now" ? "font-semibold text-violet-700 dark:text-violet-300" : s.state === "done" ? "text-zinc-600 dark:text-zinc-400" : "text-zinc-400 dark:text-zinc-500"}`}
+                      title={s.jira ? `${s.name} — Jira: ${s.jira}` : s.name}
+                    >
+                      {s.name}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        );
+      })}
+      </ol>
     </div>
   );
 }
 
-/** One line of stages or steps: done, now (working, asking, waiting outside), next. */
-function Rail({ stages, working, big = false }: { stages: Workbench["stages"]; working: boolean; big?: boolean }) {
+/** A stage's or step's dot: done (a check; ✗ when changes were asked for), now (working, asking, waiting outside), next (its number). */
+function StageDot({ s, n, working, big = false }: { s: Workbench["stages"][number]; n: number; working: boolean; big?: boolean }) {
   const t = useT();
+  const now = s.state === "now";
+  const tone = now ? (s.asking || s.waits === "merge" || s.waits === "approval" ? "amber" : s.waits ? "sky" : "violet") : s.state === "done" ? (s.verdict === "changes" ? "rose" : "done") : "next";
   return (
-    <ol className={`flex items-center gap-0 overflow-x-auto ${big ? "" : "text-[11px]"}`} aria-label={t("Stages")}>
-      {stages.map((s, i) => (
-        <li key={s.name} className="flex shrink-0 items-center">
-          {i > 0 && <span aria-hidden className={`h-0.5 w-4 sm:w-6 ${s.state === "next" ? "bg-zinc-200 dark:bg-zinc-800" : "bg-emerald-400 dark:bg-emerald-600"}`} />}
-          <span
-            aria-current={s.state === "now" ? "step" : undefined}
-            className={`flex items-center gap-1 rounded-full whitespace-nowrap ring-1 ${big ? "px-3 py-1 text-sm font-semibold" : "px-2 py-0.5 text-[11px] font-medium"} ${
-              s.state === "now"
-                ? s.asking || s.waits === "merge"
-                  ? "bg-amber-100 text-amber-900 ring-amber-400 dark:bg-amber-950 dark:text-amber-200"
-                  : s.waits
-                    ? "bg-sky-50 text-sky-800 ring-sky-300 ring-dashed dark:bg-sky-950/40 dark:text-sky-300 dark:ring-sky-800"
-                    : "bg-violet-600 text-white ring-violet-600"
-                : s.state === "done"
-                  ? "bg-emerald-50 text-emerald-800 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-900"
-                  : "bg-white text-zinc-500 ring-zinc-200 dark:bg-zinc-950 dark:text-zinc-500 dark:ring-zinc-800"
-            }`}
-          >
-            {s.state === "done" && <span aria-hidden>✓</span>}
-            {s.state === "now" && s.waits && (
-              <span aria-hidden title={waitLabel(s.waits, t)}>
-                {s.waits === "merge" ? "⎇" : "⏳"}
-              </span>
-            )}
-            {s.state === "now" && working && !s.asking && !s.waits && <span className="zeff-spinner zeff-spinner-sweep inline-block size-2.5 rounded-full border-2 border-current border-t-transparent" aria-hidden />}
-            {s.state === "now" && s.asking && <span aria-hidden>❓</span>}
-            {s.name}
-            {s.verdict === "changes" && s.state !== "now" && <span className="text-rose-600" title={t("changes needed")}>✗</span>}
-            {/* (its Jira column inside the badge — no line of its own under it) */}
-            {s.jira && (
-              <span
-                className={`ml-0.5 max-w-28 truncate rounded-full px-1.5 text-[10px] leading-4 font-medium ${
-                  s.state === "now" && !s.asking && !s.waits ? "bg-white/20 text-white" : s.jiraHere ? "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300" : "bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400"
-                }`}
-                title={s.jiraHere ? t("Jira is here: {status}", { status: s.jira }) : t("Jira column: {status}", { status: s.jira })}
-              >
-                Jira · {s.jira}
-              </span>
-            )}
-          </span>
-        </li>
-      ))}
-    </ol>
+    <span
+      aria-hidden
+      title={now && s.waits ? waitLabel(s.waits, t) : undefined}
+      className={`flex shrink-0 items-center justify-center rounded-full font-semibold ${big ? "size-7 text-xs" : "size-3.5 text-[8px]"} ${
+        tone === "done"
+          ? "bg-emerald-500 text-white dark:bg-emerald-600"
+          : tone === "rose"
+            ? "bg-rose-500 text-white"
+            : tone === "violet"
+              ? `bg-violet-600 text-white ${big ? "shadow-[0_0_0_4px] shadow-violet-200 dark:shadow-violet-900/60" : "shadow-[0_0_0_2px] shadow-violet-200 dark:shadow-violet-900/60"}`
+              : tone === "amber"
+                ? `bg-amber-400 text-amber-950 ${big ? "shadow-[0_0_0_4px] shadow-amber-100 dark:shadow-amber-900/50" : ""}`
+                : tone === "sky"
+                  ? "border border-dashed border-sky-400 bg-sky-50 text-sky-700 dark:bg-sky-950 dark:text-sky-300"
+                  : `${big ? "border-2" : "border"} border-zinc-200 bg-white text-zinc-400 dark:border-zinc-700 dark:bg-zinc-950`
+      }`}
+    >
+      {tone === "done" ? (
+        "✓"
+      ) : tone === "rose" ? (
+        "✗"
+      ) : now && s.asking ? (
+        "?"
+      ) : now && s.waits ? (
+        s.waits === "merge" || s.waits === "approval" ? "⎇" : "⏳"
+      ) : now && working ? (
+        <span className="zeff-spinner zeff-spinner-sweep inline-block size-[60%] rounded-full border-2 border-current border-t-transparent" />
+      ) : now ? (
+        <span className="size-[35%] rounded-full bg-white" />
+      ) : big ? (
+        n
+      ) : null}
+    </span>
   );
 }
+
 
 /** The one thing to do now: not with the agents yet — hand it to them; with them — its job's panel (what it waits for from you), and the step to done. */
 export function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel: JobPanelData | null; rowId: number; onChanged: () => void }) {
@@ -262,27 +335,9 @@ export function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel
     onChanged();
   };
   const spin = <span className="zeff-spinner zeff-spinner-sweep inline-block size-3 rounded-full border-2 border-current border-t-transparent" aria-hidden />;
-  const headline = !wb.job
-    ? t("Not with the agents yet")
-    : state === "Eingang" || state === "Offen"
-      ? t("Waiting in the inbox")
-      : state === "Ready"
-        ? t("Ready — the agents take it next")
-        : state === "Planung"
-          ? t("The agent is planning")
-          : state === "Plan prüfen"
-            ? t("Check the plan")
-            : state === "Rückfrage"
-              ? t("An agent asks you something")
-              : state === "Zur Prüfung"
-                ? t("Your review: test it, deliver it")
-                : state === "Fertig"
-                  ? t("Done")
-                  : state && wb.job?.after.includes(state)
-                    ? t("{stage}: its steps", { stage: state })
-                  : state === "Fehlgeschlagen"
-                    ? t("It failed — see why, then try again")
-                    : t("{stage}: at work", { stage: state ?? "" });
+  const headline = headlineOf(wb, t);
+  /** A button that moves the job: its words while it works, and once it has worked until the view has caught up. */
+  const moving = (key: string, rest: string, work: string, after: string) => (doing?.key === key ? (doing.done ? <>{after}</> : <>{spin} {work}</>) : <>{rest}</>);
   return (
     <Box title={`➜ ${t("Next step")}`} tone="accent">
       <div className="space-y-2">
@@ -321,9 +376,9 @@ export function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel
         {wb.job && panel && (panel.after ? (
           <>
             {/* (a stage after review: its own steps first — the implementation's work folded away below) */}
-            <StageSteps rowId={wb.job.rowId} after={panel.after} jiraMove={panel.jiraMove} />
-            {/* (open while a Jira draft waits for you: its post button is in the delivery box) */}
-            <Box key={panel.after.steps.some((s) => s.kind === "jira-draft" && s.s === "waiting") ? "draft" : "folded"} title={panel.after.steps.some((s) => s.kind === "jira-draft" && s.s === "waiting") ? t("Implementation · the Jira draft waits for you") : t("Implementation")} open={panel.after.steps.some((s) => s.kind === "jira-draft" && s.s === "waiting")}>
+            {/* (a Jira draft waiting for you: shown, edited and posted under its step) */}
+            <StageSteps rowId={wb.job.rowId} after={panel.after} jiraMove={panel.jiraMove} draft={<JiraDraft rowId={wb.job.rowId} panel={panel} />} />
+            <Box title={t("Implementation")} open={false}>
               <JobPanel rowId={wb.job.rowId} panel={panel} todosShown noStage />
             </Box>
           </>
@@ -338,21 +393,37 @@ export function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel
               const next = wb.job!.after[at + 1];
               return next ? (
                 <button type="button" className="btn btn-primary btn-sm" disabled={busy || !!doing?.done} aria-busy={doing?.key === "next" || undefined} title={state === "Zur Prüfung" ? t("Zeff moves it there by itself once its merge request is merged") : t("Zeff moves it there by itself once every step is done")} onClick={() => void go(() => moveJobAction(wb.job!.rowId, next), t("On to {stage}.", { stage: next }), "next")}>
-                  {doing?.key === "next" ? (doing.done ? <>→ {t("{stage} — updating …", { stage: next })}</> : <>{spin} {t("Moving on …")}</>) : <>→ {next}</>}
+                  {moving("next", `→ ${next}`, t("Moving on …"), `→ ${t("{stage} — updating …", { stage: next })}`)}
                 </button>
               ) : null;
             })()}
             <button type="button" className={`btn btn-sm ${wb.job.after.length && state === "Zur Prüfung" ? "" : "btn-primary"}`} disabled={busy || !!doing?.done} aria-busy={doing?.key === "done" || undefined} onClick={() => void go(() => moveJobAction(wb.job!.rowId, "Fertig"), t("Done."), "done")}>
-              {doing?.key === "done" ? (doing.done ? <>✓ {t("Done — updating …")}</> : <>{spin} {t("Marking as done …")}</>) : <>✓ {t("Mark as done")}</>}
+              {moving("done", `✓ ${t("Mark as done")}`, t("Marking as done …"), `✓ ${t("Done — updating …")}`)}
             </button>
             <button type="button" className="btn btn-sm" disabled={busy || !!doing?.done} aria-busy={doing?.key === "again" || undefined} onClick={() => void go(() => moveJobAction(wb.job!.rowId, "Ready"), t("Back to the agents."), "again")}>
-              {doing?.key === "again" ? (doing.done ? <>↺ {t("Back to the agents — updating …")}</> : <>{spin} {t("Handing it back …")}</>) : <>↺ {t("Another round")}</>}
+              {moving("again", `↺ ${t("Another round")}`, t("Handing it back …"), `↺ ${t("Back to the agents — updating …")}`)}
             </button>
           </div>
         )}
       </div>
     </Box>
   );
+}
+
+/** What the next step's box says first: where the ticket stands and what is asked of you. */
+function headlineOf(wb: Workbench, t: (s: string, v?: Record<string, string | number>) => string): string {
+  const state = wb.job?.state;
+  if (!wb.job) return t("Not with the agents yet");
+  if (state === "Eingang" || state === "Offen") return t("Waiting in the inbox");
+  if (state === "Ready") return t("Ready — the agents take it next");
+  if (state === "Planung") return t("The agent is planning");
+  if (state === "Plan prüfen") return t("Check the plan");
+  if (state === "Rückfrage") return t("An agent asks you something");
+  if (state === "Zur Prüfung") return t("Your review: test it, deliver it");
+  if (state === "Fertig") return t("Done");
+  if (state === "Fehlgeschlagen") return t("It failed — see why, then try again");
+  if (state && wb.job.after.includes(state)) return t("{stage}: its steps", { stage: state });
+  return t("{stage}: at work", { stage: state ?? "" });
 }
 
 export function Description({ text }: { text: string }) {
@@ -427,7 +498,7 @@ export function Timeline({ items, booked, bookings, tall = false }: { items: Tim
               type="button"
               aria-pressed={filter === x.id}
               onClick={() => setFilter(x.id)}
-              className={`rounded-full border px-2 py-0.5 text-xs ${filter === x.id ? "border-violet-400 bg-violet-50 text-violet-800 dark:border-violet-700 dark:bg-violet-950 dark:text-violet-300" : "border-zinc-200 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800"}`}
+              className={filter === x.id ? `${PILL} border-violet-400 bg-violet-50 text-violet-800 dark:border-violet-700 dark:bg-violet-950 dark:text-violet-300` : PILL_QUIET}
             >
               {x.label} <span className="text-zinc-400">{n}</span>
             </button>
@@ -476,7 +547,7 @@ function ToolLights({ rowId }: { rowId: number }) {
   const [checking, setChecking] = useState(false);
   const load = useCallback(async (check = false) => {
     if (check) setChecking(true);
-    const r = await jobToolsAction(rowId, check);
+    const r = await postJson<{ tools: NonNullable<typeof tools> }>("/api/workspace/read", { what: "tools", rowId, check });
     if (check) setChecking(false);
     if (r.ok) setTools(r.tools);
     else if (check) toast(r.error ?? t("That didn't work."), { tone: "error" });
@@ -507,7 +578,7 @@ function ToolLights({ rowId }: { rowId: number }) {
           disabled={checking}
           onClick={() => void load(true)}
           title={t("Connects to each tool now and shows how it stands")}
-          className="cursor-pointer rounded-full border border-zinc-200 px-2 py-0.5 text-zinc-600 hover:bg-zinc-100 disabled:cursor-wait disabled:opacity-60 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800"
+          className={PILL_QUIET}
         >
           {checking ? `… ${t("checking")}` : `↻ ${t("Check again")}`}
         </button>
@@ -540,7 +611,7 @@ function RecheckComments({ ticket, open }: { ticket: string; open: number }) {
             ? t("{n} comment(s) read — none asks for changes.", { n: v.read })
             : t("No comments from others since the job started."),
     );
-    window.dispatchEvent(new Event(WS_CHANGED));
+    notifyChanged();
   };
   return (
     <button
@@ -548,7 +619,7 @@ function RecheckComments({ ticket, open }: { ticket: string; open: number }) {
       disabled={busy}
       onClick={() => void go()}
       title={t("The AI reads the open comments again: do they ask the agent for changes? Then it offers to send the job back into implementation.")}
-      className="rounded-full border border-zinc-200 px-2 py-0.5 text-xs text-zinc-600 hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800"
+      className={PILL_QUIET}
     >
       {busy ? `… ${t("checking")}` : `🔎 ${t("Check comments")}${open ? ` (${open})` : ""}`}
     </button>

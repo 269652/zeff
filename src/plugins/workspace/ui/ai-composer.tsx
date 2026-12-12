@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { undoAction } from "../actions";
+import { undoAction } from "../actions/rows";
 import { askWorkspace } from "./chat-client";
 import { answerFits, routeAiEntry, type AiChip, type WriteMode } from "../ai-entry";
 import type { ChatStep } from "../agent";

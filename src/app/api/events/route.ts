@@ -1,3 +1,4 @@
+import { currentAccountId } from "@/db/accounts";
 import { onChange } from "@/lib/events";
 
 export const dynamic = "force-dynamic";
@@ -8,6 +9,9 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: Request) {
   const encoder = new TextEncoder();
+  // (only this page's account's changes: another account's sync doesn't make every open page of everyone render again — a listener runs
+  // in the context of the code that changed it, so currentAccountId() there is that account)
+  const mine = currentAccountId();
   let stop = () => {};
   const stream = new ReadableStream({
     start(controller) {
@@ -19,7 +23,15 @@ export async function GET(req: Request) {
         }
       };
       send("retry: 3000\n\n");
-      const off = onChange((topic) => send(`event: change\ndata: ${topic}\n\n`));
+      const off = onChange((topic) => {
+        let theirs: string = mine;
+        try {
+          theirs = currentAccountId();
+        } catch {
+          // (no account to tell: everyone's)
+        }
+        if (theirs === mine) send(`event: change\ndata: ${topic}\n\n`);
+      });
       const beat = setInterval(() => send(": ping\n\n"), 25000);
       stop = () => {
         off();

@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { setupTempData } from "./helpers";
+
+/**
+ * A worker should not spend its round finding out again how the tests run here, nor reading the whole job again for one instruction:
+ * the test recipe a run reported is kept for the repo and told to the next; a round from the job's chat gets that instruction first and the
+ * job in a few lines.
+ */
+setupTempData();
+
+test("the test recipe a run reports is kept for its repo — a worktree's repo is the main one; no recipe, nothing kept", async () => {
+  const { keepRecipe, recipeFor } = await import("@/lib/work/known");
+  const summary = ["Hover umgesetzt.", "", "## Testrezept", "- `docker run --rm -e TYPO3_PATH_ROOT=/var/www/html/public ... phpunit -c Build/phpunit/UnitTests.xml` — Unit-Tests", "- `npm --prefix packages/shop-core/Build run lint` — Lint", "", "## Ort", "Branch feature/SHOP-567-x"].join("\n");
+  assert.equal(keepRecipe("C:/Coding/SHOP/.zeff-worktrees/shop-relaunch-w247", 247, summary), true);
+  const r = recipeFor("C:/Coding/SHOP/shop-relaunch");
+  assert.ok(r, "the worktree's main repo has it");
+  assert.match(r!.text, /phpunit -c Build\/phpunit\/UnitTests\.xml[\s\S]*run lint/);
+  assert.doesNotMatch(r!.text, /Branch feature/, "only its own section");
+  assert.equal(r!.runId, 247);
+  assert.equal(keepRecipe("C:/Coding/SHOP/shop-relaunch", 248, "Nichts getestet."), false);
+  assert.equal(keepRecipe("C:/Coding/SHOP/shop-relaunch", 249, "## Testrezept\n- `curl -H 'Authorization: Bearer x'`"), false, "nothing with a secret in it");
+  assert.equal(recipeFor("C:/Coding/SHOP/shop-relaunch")!.runId, 247, "the good one stays");
+});
+
+test("a round from the job's chat: its instruction first, the job in a few lines — no plan, no earlier reports on the page", async () => {
+  const j = await import("@/plugins/workspace/jobs");
+  const w = await import("@/plugins/workspace/store");
+  const dbId = j.createJobsDatabase(null, "Schlank");
+  const id = j.addJob(dbId, { title: "Tab-Akkordeon Liste", instruction: "Baue die Tabs nach Figma." });
+  w.setCell(id, j.JOB.result, "Tabs gebaut, Storybook grün.");
+  const said = "### Anweisung des Nutzers aus dem Chat — nur diese\nStell das Rendering auf GSB11-Fluid um.";
+  const lean = await j.leanJobInstruction(id, said);
+  assert.ok(lean.startsWith(said), "the instruction comes first");
+  assert.match(lean, /Tab-Akkordeon Liste/);
+  assert.match(lean, /Tabs gebaut, Storybook grün/, "the last round's result, as material");
+  assert.match(lean, /Prüf gezielt/, "checked with what touches the change");
+  assert.match(lean, /workspace_update_row \(row: \d+\)/);
+  assert.doesNotMatch(lean, /Freigegebener Plan/, "the plan the first round worked through isn't told again");
+  assert.doesNotMatch(lean, /arbeite alle offenen ab/, "not the whole todo list");
+  assert.ok(lean.length < (await j.jobInstruction(id)).length + said.length, "shorter than the whole job");
+});
+
+test("a round leaves the next what it changed, what ran and what failed", async () => {
+  const { handoverOf } = await import("@/plugins/workspace/worker-activity");
+  const h = handoverOf([
+    { kind: "file", verb: "Read", target: "a.php" },
+    { kind: "file", verb: "Read", target: "b.php" },
+    { kind: "file", verb: "Edit", target: "b.php" },
+    { kind: "shell", code: "npm run lint" },
+    { kind: "shell", code: "phpunit", failed: true },
+  ]);
+  assert.match(h, /Geändert:\n- b\.php/);
+  assert.match(h, /Angesehen[^\n]*\n- a\.php\n\n/, "a changed file isn't listed twice");
+  assert.match(h, /liefen:\n- npm run lint/);
+  assert.match(h, /Fehlgeschlagen[^\n]*\n- phpunit/);
+});
+
+test("an instruction while the implementer works goes into its session — no round queued behind it", async () => {
+  const j = await import("@/plugins/workspace/jobs");
+  const w = await import("@/plugins/workspace/store");
+  const { sendJobChat } = await import("@/plugins/workspace/job-chat");
+  const dbId = j.createJobsDatabase(null, "Steuern");
+  const id = j.addJob(dbId, { title: "Liste umbauen" });
+  w.setCell(id, j.JOB.run, "W-7");
+  const told: string[] = [];
+  let dispatched = 0;
+  const deps = {
+    addTodo: () => ({ id: 1 }),
+    dispatch: () => ({ id: 100 + ++dispatched }),
+    run: () => ({ status: "running", todoId: 1, summary: null, error: null, result: null }),
+    closeTodo: () => {},
+    message: async (_run: number, text: string) => void told.push(text),
+  };
+  await sendJobChat(id, { text: "Nimm Fluid.", mode: "work" }, deps);
+  assert.equal(dispatched, 0);
+  assert.match(told[0], /Nimm Fluid\./);
+});
+
+test("a model of the AI you had before doesn't go to the one you have now", async () => {
+  const { modelFits } = await import("@/lib/ai/shared");
+  assert.equal(modelFits("claude", "mai-code-2"), false);
+  assert.equal(modelFits("claude", "claude-sonnet-4.5"), false, "Copilot's dotted name isn't the Claude CLI's");
+  for (const m of ["", "opus", "claude-opus-5-5", "claude-opus-5-5[1m]"]) assert.equal(modelFits("claude", m), true, m);
+  assert.equal(modelFits("copilot", "opus"), false);
+  assert.equal(modelFits("copilot", "mai-code-2"), true);
+});
+
+test("a Claude model named Copilot's way still holds after switching to the Claude CLI", async () => {
+  const { modelFor } = await import("@/lib/ai/shared");
+  assert.equal(modelFor("claude", "claude-sonnet-5.5"), "sonnet");
+  assert.equal(modelFor("claude", "opus"), "opus");
+  assert.equal(modelFor("copilot", "claude-sonnet-5.5"), "claude-sonnet-5.5");
+});
+
+test("a Claude worker's log is read as steps too", async () => {
+  const { parseActivity } = await import("@/plugins/workspace/worker-activity");
+  const line = (o: unknown) => JSON.stringify(o);
+  const steps = parseActivity(
+    [
+      "",
+      line({ type: "assistant", message: { content: [{ type: "tool_use", id: "a", name: "Bash", input: { command: "npm test" } }] } }),
+      line({ type: "system", subtype: "thinking_tokens" }),
+      line({ type: "assistant", message: { content: [{ type: "tool_use", id: "b", name: "Read", input: { file_path: "a.php" } }] } }),
+      line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "a", is_error: true }] } }),
+      line({ type: "assistant", message: { content: [{ type: "text", text: "Der Test schlägt fehl." }] } }),
+      line({ type: "assistant", message: { content: [{ type: "tool_use", id: "c", name: "ToolSearch", input: {} }] } }),
+    ].join("\n"),
+  );
+  assert.deepEqual(steps, [
+    { kind: "shell", code: "npm test", failed: true },
+    { kind: "file", verb: "Read", target: "a.php" },
+    { kind: "said", text: "Der Test schlägt fehl." },
+  ]);
+});
+
+test("a reply given to what the worker said is kept in the job's chat under its words", async () => {
+  const j = await import("@/plugins/workspace/jobs");
+  const { recordFeedback, jobChat } = await import("@/plugins/workspace/job-chat");
+  const dbId = j.createJobsDatabase(null, "Antwort");
+  const id = j.addJob(dbId, { title: "Rückfrage" });
+  recordFeedback(id, 9, "Soll ich die Tabs ändern?\nOder nur den Abstand?", "Nur den Abstand.", 3);
+  const deps = { addTodo: () => ({ id: 1 }), dispatch: () => ({ id: 1 }), run: () => ({ status: "done", todoId: 3, summary: null, error: null, result: null }), closeTodo: () => {} };
+  const chat = await jobChat(id, deps as never);
+  assert.equal(chat.length, 1);
+  assert.equal(chat[0].text, "Nur den Abstand.");
+  assert.equal(chat[0].feedback, "Soll ich die Tabs ändern?\nOder nur den Abstand?");
+  assert.equal(chat[0].status, "done");
+});
+
+test("a worker's last words are a question when they ask one — else they are its report", async () => {
+  const { endsOnQuestion } = await import("@/plugins/workspace/jobs");
+  assert.equal(endsOnQuestion("Implementiert und committet. Nicht gepusht — wenn du Push meinst, sag es und ich mache es."), false);
+  assert.equal(endsOnQuestion("Fertig. Soll ich die Überschriften-Ebene auch für Tabs einbauen?"), true);
+  assert.equal(endsOnQuestion("Welche Variante?\n▸ Nur den Abstand\n▸ Beides"), true);
+});

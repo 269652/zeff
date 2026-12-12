@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { bookTicketTimeAction } from "../actions";
+import { bookTicketTimeAction } from "../actions/ai";
 import { parsedTemplate, renderTemplate } from "../card-template";
 import { cellText, dueTone, type Property, type Row } from "../model";
 import { scopeFor } from "./card-editor";

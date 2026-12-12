@@ -1,6 +1,7 @@
 "use client";
 
 import { TodoWorkflow } from "@/components/todos/TodoWorkflow";
+import { PipelineProgress } from "./pipeline-progress";
 import { forgetShared, shareCall } from "./share-call";
 import { confirmAction } from "@/components/confirm";
 import { ComputeData } from "./compute-data";
@@ -26,7 +27,7 @@ import { HoverCard } from "@/components/HoverCard";
 import { RefLink } from "@/components/RefLink";
 import { REF_LOOK, RefText } from "./ref-text";
 import { INK } from "./view-blocks-list";
-import { toggleTaskAction } from "../actions";
+import { toggleTaskAction } from "../actions/rows";
 import { askWorkspace } from "./chat-client";
 import { WS_CHANGED } from "./ChatPanel";
 import { TodoMark } from "./todo-mark";
@@ -37,7 +38,7 @@ import { LookupField } from "./view-lookup";
 import { AskBox, DossierBox } from "./view-notebook";
 import { keysMatch } from "../view-keys";
 import { themeStyle } from "../view-theme";
-import { loadViewSettingsAction, saveViewSettingAction } from "../actions";
+import { loadViewSettingsAction, saveViewSettingAction } from "../actions/view-settings";
 import { settingValue, type SettingDecl } from "../view-settings";
 import { clickRun, FlowData, reloadFlowData, runFlowButton, settleButton, transitionButton, TransitionsBlock } from "./view-flows";
 import { WidgetBlock } from "./widget-node";
@@ -47,8 +48,11 @@ import { useWidgetOutputs } from "./use-outputs";
 import { WidgetFrame } from "@/components/widgets/WidgetFrame";
 import { ChatBox } from "./chat-box";
 import { errorMessage, resultMessage } from "../widget-tell";
-import { chatStartAction, chatTellAction, runFlowAction, runUserAction, undoAction } from "../actions";
+import { chatStartAction, chatTellAction } from "../actions/chats";
+import { runFlowAction, runUserAction } from "../actions/flows";
+import { undoAction } from "../actions/rows";
 import { ChangeCard } from "./change-card";
+import { FixButton } from "@/components/problems/FixButton";
 import { PackageUpdateNote } from "./package-update-note";
 import { parseWith } from "../flows/with";
 import type { BlockDef } from "../blocks";
@@ -972,6 +976,8 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
       case "workflow":
         // A todo tackled in guided steps (gather what it needs, the mail with it attached, send) — components/todos/TodoWorkflow.
         return a.todo ? <TodoWorkflow key={key} todo={Number(a.todo)} summary={a.summary} /> : null;
+      case "pipeline":
+        return <PipelineProgress key={`${key}:${a.project}!${a.iid}`} host={a.host === "github" ? "github" : "gitlab"} project={a.project} iid={Number(a.iid)} merged />;
       case "rowtimeline":
         return <TimelineList key={key} row={Number(a.row)} limit={Number(a.limit) || 20} compact filters={false} title={a.title || undefined} hideWhenOff />;
       case "girocode": {
@@ -1945,21 +1951,8 @@ function tellOnce(id: string, send: () => Promise<unknown>): Promise<unknown> {
  */
 function TemplateTrouble({ errors, view, dbId, dbTitle, reload }: { errors: { line: number; message: string }[]; view: string; dbId: number; dbTitle: string; reload: () => void }) {
   const t = useT();
-  const [busy, setBusy] = useState(false);
-  const fix = async () => {
-    setBusy(true);
-    const list = errors.slice(0, 20).map((e) => `line ${e.line}: ${e.message}`).join("\n");
-    const r = await askWorkspace(
-      [{ role: "user", text: `The view “${view}” of the database “${dbTitle}” (id ${dbId}) shows these mistakes of its template:
-${list}
-
-Repair its template (workspace_database_schema to read it, workspace_view_template_docs for the language, workspace_update_database update_view template to save it). If a recent change broke it, workspace_view_versions lists the templates before and workspace_restore_view brings one back. Keep what the view does and how it looks.` }],
-      dbId,
-    );
-    setBusy(false);
-    toast(r.ok ? t("The AI repaired the view.") : r.error, { tone: r.ok ? "ok" : "error" });
-    reload();
-  };
+  // (a problem of the view — lib/problems: on the Problems page too, and repaired the one way, with the change card under the answer)
+  const list = errors.slice(0, 20).map((e) => `line ${e.line}: ${e.message}`).join("\n");
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 print:hidden dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
       <details className="min-w-0 flex-1">
@@ -1970,9 +1963,7 @@ Repair its template (workspace_database_schema to read it, workspace_view_templa
           ))}
         </ul>
       </details>
-      <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={() => void fix()}>
-        {busy ? t("The AI is on it …") : `✨ ${t("Repair with the AI")}`}
-      </button>
+      <FixButton label={t("Repair with the AI")} report={{ kind: "view", ref: `${dbId}:${view}`, title: `View “${view}” of “${dbTitle}” has mistakes in its template`, href: `/workspace/${dbId}`, error: list }} onDone={() => reload()} />
     </div>
   );
 }

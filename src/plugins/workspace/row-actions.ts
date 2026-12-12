@@ -2,7 +2,10 @@ import { t } from "@/lib/i18n/server";
 import { IMAP_ACCOUNT } from "@/lib/mail/shared";
 import { rowKey } from "./collections";
 import { docText } from "./doc";
-import { getDatabase, getPage } from "./store";
+import { getDatabase, getPage, setCell, updateSchema } from "./store";
+
+/** The hidden text cell used for the row's suggested one-click actions. */
+export const ROW_ACTIONS_PROP = "rowactions";
 
 /**
  * Zeff's actions from a row of the Workspace (no todo needed): a draft's address (a mail in Outlook / Gmail — you send it),
@@ -46,6 +49,58 @@ export async function checkAction(raw: Record<string, unknown>, ticket = ""): Pr
   const op = spec.clean(raw, { ticket });
   if (!op) throw new Error(t("The action is incomplete."));
   return { op: op as never, href: spec.href ? spec.href(op as never) : null };
+}
+
+/** Add or replace one row suggestion without creating a todo. */
+export async function addRowActionSuggestion(rowId: number, raw: Record<string, unknown>, source: string, why: string): Promise<void> {
+  const row = getPage(rowId);
+  if (!row?.dbId) throw new Error(t("Not a row of a database."));
+  const { op } = await checkRowAction(rowId, raw);
+  let database = getDatabase(row.dbId);
+  if (!database) throw new Error(t("This database is gone."));
+  let property = database.schema.properties.find((p) => p.id === ROW_ACTIONS_PROP);
+  if (!property) {
+    updateSchema(database.id, {
+      ...database.schema,
+      properties: [...database.schema.properties, { id: ROW_ACTIONS_PROP, name: "Suggested actions", type: "text" }],
+      views: database.schema.views.map((v) => ({ ...v, hidden: [...new Set([...v.hidden, ROW_ACTIONS_PROP])] })),
+    });
+    database = getDatabase(row.dbId);
+    property = database?.schema.properties.find((p) => p.id === ROW_ACTIONS_PROP);
+  }
+  if (!property || property.type !== "text") throw new Error(t("The row's Suggested actions field isn't a text field."));
+
+  const rawValue = row.props[ROW_ACTIONS_PROP];
+  let previous: { ops: Record<string, unknown>[]; titles: string[]; sources?: string[]; why?: string } = { ops: [], titles: [] };
+  if (typeof rawValue === "string" && rawValue.trim()) {
+    const parsed: unknown = JSON.parse(rawValue);
+    if (!parsed || typeof parsed !== "object" || !Array.isArray((parsed as { ops?: unknown }).ops) || !Array.isArray((parsed as { titles?: unknown }).titles)) {
+      throw new Error(t("The row's Suggested actions could not be read."));
+    }
+    previous = parsed as typeof previous;
+  }
+
+  const { actionOf } = await import("@/plugins/actions/catalog");
+  const title = actionOf(op.type as never).title(op as never, t);
+  const ops = [...previous.ops];
+  const titles = [...previous.titles];
+  const sources = ops.map((_, i) => previous.sources?.[i] ?? "");
+  const existing = sources.indexOf(source);
+  if (existing >= 0) {
+    ops[existing] = op;
+    titles[existing] = title;
+  } else {
+    ops.push(op);
+    titles.push(title);
+    sources.push(source);
+  }
+  const whyText = previous.why?.trim();
+  setCell(rowId, ROW_ACTIONS_PROP, JSON.stringify({
+    ops,
+    titles,
+    sources,
+    why: existing >= 0 ? (whyText || why) : [whyText, why].filter(Boolean).join(" · "),
+  }));
 }
 
 /** Who a row's reply goes to, and on what: its sender's address and its subject (a mail), its chat (a message). */

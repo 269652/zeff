@@ -32,11 +32,11 @@ export async function register() {
  * A request that failed on the server: noted by its route (lib/usage — what Zeff notes about its use: names only, nothing of the
  * error or the request), in the account it was for.
  */
-export const onRequestError: Instrumentation.onRequestError = async (_error, request, context) => {
+export const onRequestError: Instrumentation.onRequestError = async (error, request, context) => {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   try {
     const header = request.headers["x-zeff-account"];
-    (await import("./instrumentation-node")).noteRequestFailed(Array.isArray(header) ? header[0] : header, context.routePath, context.routeType);
+    (await import("./instrumentation-node")).noteRequestFailed(Array.isArray(header) ? header[0] : header, context.routePath, context.routeType, error);
   } catch {
     // (noting it must never be what fails)
   }

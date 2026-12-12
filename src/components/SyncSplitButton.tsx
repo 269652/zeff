@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
-import { stopSyncAction } from "@/app/actions";
+import { stopSyncAction } from "@/app/actions/sync";
 import type { ActionState } from "@/app/action-helpers";
 import { minutesText } from "@/plugins/sync-settings";
 import { SyncIcon } from "./icons";

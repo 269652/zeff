@@ -3,7 +3,7 @@
 import { FormError } from "@/components/FormError";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { setLanguageAction } from "@/app/actions";
+import { setLanguageAction } from "@/app/actions/plugins";
 import { useLang, useT } from "@/components/I18nProvider";
 import { LANGUAGES, type Lang } from "@/lib/i18n/shared";
 

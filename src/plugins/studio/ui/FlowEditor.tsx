@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { checkFlowAction, flowCatalogAction, flowDatabasesAction, flowSecretsAction, getFlowAction, listFlowsAction, runFlowAction, saveFlowAction } from "@/plugins/workspace/actions";
+import { checkFlowAction, flowCatalogAction, flowDatabasesAction, flowSecretsAction, getFlowAction, listFlowsAction, runFlowAction, saveFlowAction } from "@/plugins/workspace/actions/flows";
 import { HistoryButton } from "@/plugins/workspace/ui/version-history";
 import { RepairButton } from "@/plugins/workspace/ui/repair-button";
 import { flowRepairRequest } from "@/plugins/workspace/repair-requests";

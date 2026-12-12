@@ -1,5 +1,5 @@
 import { slowJson } from "@/lib/slow-response";
-import { askDatabaseAction } from "@/plugins/workspace/actions";
+import { askDatabaseAction } from "@/plugins/workspace/actions/dossier";
 
 /** POST /api/workspace/ask — a view's <ask>. A route for the reason /api/workspace/lookup is one: the AI takes its time, the page goes on. */
 export async function POST(req: Request) {

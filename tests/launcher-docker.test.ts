@@ -119,7 +119,7 @@ test("the stack's supervisor: pages, sync host from its own build, work host —
   assert.deepEqual(by.sync.args.slice(-4), ["-H", "127.0.0.1", "-p", "9336"]);
   assert.equal(by.work.env.ZEFF_WORK_TOKEN, tok.work);
   const docker = fs.readFileSync(path.join(__dirname, "..", "docker", "app", "Dockerfile"), "utf8");
-  for (const needle of ["npx next build\\b", "npx next build knowledge", "\\.next-sync", "@anthropic-ai/claude-code", "@github/copilot", "@openai/codex", "^USER node$"]) assert.match(docker, new RegExp(needle, "m"), needle);
+  for (const needle of ["node scripts/build\\.mjs", "npx next build --webpack knowledge", "\\.next-sync", "@anthropic-ai/claude-code", "@github/copilot", "@openai/codex", "^USER node$"]) assert.match(docker, new RegExp(needle, "m"), needle);
 });
 
 test("the launcher: the switches rebuild the services; the window lists the containers; a service in Docker is stopped by removing its container", async () => {

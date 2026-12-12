@@ -6,7 +6,7 @@ import { toast } from "@/components/Toaster";
 import { useT } from "@/components/I18nProvider";
 import { useGrant } from "@/components/PluginFlags";
 import { gmailRowChangeAction } from "@/plugins/gmail/server-actions";
-import { draftRowReplyAction, rowActionAction } from "@/plugins/workspace/actions";
+import { draftRowReplyAction, rowActionAction } from "@/plugins/workspace/actions/rows";
 import { inboxDraftReplyAction, inboxGmailChangeAction, inboxReplyAction } from "@/app/mail/actions";
 import { IMAP_ACCOUNT } from "@/lib/mail/shared";
 

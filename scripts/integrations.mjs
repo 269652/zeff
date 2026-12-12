@@ -21,7 +21,7 @@ export function mounted(base = dir) {
   if (!fs.existsSync(base)) return [];
   return fs
     .readdirSync(base, { withFileTypes: true })
-    .filter((e) => !e.name.startsWith(".") && fs.statSync(path.join(base, e.name)).isDirectory()) // (a link counts: a checkout may be linked in)
+    .filter((e) => !e.name.startsWith(".") && fs.statSync(path.join(base, e.name), { throwIfNoEntry: false })?.isDirectory()) // (a link counts: a checkout may be linked in — one that leads nowhere, as in a Docker image, does not)
     .map((e) => ({ name: e.name, has: Object.fromEntries(["meta", "server", "client"].map((k) => [k, fs.existsSync(path.join(base, e.name, `${k}.ts`))])) }))
     .filter((m) => m.has.meta || m.has.server || m.has.client)
     .sort((a, b) => a.name.localeCompare(b.name));

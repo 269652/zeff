@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { deleteEnvLoginAction, deleteRepoEnvironmentAction, findEnvLoginAction, repoAgentDocAction, repoAgentDocsAction, repoBriefingAction, repoEnvironmentsAction, repoTicketStyleAction, saveEnvBasicAuthAction, saveEnvLoginAction, saveRepoBriefingAction, saveRepoEnvironmentAction, saveRepoTicketStyleAction, useFoundLoginAction } from "../actions";
-import type { LoginSearch, LoginTarget } from "@/plugins/knowledge/env-logins";
+import type { LoginCheck } from "../login-check";
+import { checkEnvLoginAction, checkLoginInputAction,deleteEnvLoginAction,deleteRepoEnvironmentAction, findEnvLoginAction, repoAgentDocAction, repoAgentDocsAction, repoBriefingAction, repoEnvironmentsAction, repoTicketStyleAction, saveEnvBasicAuthAction, saveEnvLoginAction, saveRepoBriefingAction, saveRepoEnvironmentAction, saveRepoTicketStyleAction, useFoundLoginAction } from "../actions";
+import type { FoundLogin, LoginSearch, LoginTarget } from "@/plugins/knowledge/env-logins";
 import { WS_CHANGED } from "./ChatPanel";
 
 /**
@@ -98,6 +99,80 @@ export function EnvForm({ repoId, env, rowId, compact = false, logins, onSaved, 
 }
 
 /** The project's environments, each to change or remove — and a new one. */
+/** "Test login": the login tried as an agent would — the address through its basic auth, then its sign-in form; what each step found below. */
+function LoginCheckButton({
+  repoId,
+  envId,
+  loginId,
+  input,
+  disabled,
+  label,
+}: {
+  repoId: number;
+  envId: string;
+  loginId?: string;
+  /** What a form holds (tried before it is kept); none: the kept login. */ input?: () => { url: string; user: string; password?: string; kind?: string; basicUser?: string; basicPassword?: string; passwordToken?: string; basicToken?: string };
+  disabled?: boolean;
+  label?: string;
+}) {
+  const t = useT();
+  // (each step shown as it comes: the address first — quick —, then the browser's sign-in; the seconds counted meanwhile)
+  const [phase, setPhase] = useState<"reach" | "signin" | null>(null);
+  const [since, setSince] = useState(0);
+  const [now, setNow] = useState(0);
+  const [check, setCheck] = useState<LoginCheck | null>(null);
+  useEffect(() => {
+    if (!phase) return;
+    const id = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(id);
+  }, [phase]);
+  const call = (p: "reach" | "signin") => (input ? checkLoginInputAction(repoId, envId, { ...input(), ...(loginId ? { loginId } : {}) }, p) : checkEnvLoginAction(repoId, envId, loginId ?? "", p));
+  const go = async () => {
+    setCheck(null);
+    setSince(Date.now());
+    setNow(Date.now());
+    try {
+      setPhase("reach");
+      const a = await call("reach");
+      if (!a.ok) return void toast(a.error, { tone: "error" });
+      setCheck(a.check);
+      if (!a.check.ok) return;
+      setPhase("signin");
+      const b = await call("signin");
+      if (!b.ok) return void toast(b.error, { tone: "error" });
+      setCheck({ ...b.check, steps: [...a.check.steps, ...b.check.steps], ok: a.check.ok && b.check.ok });
+    } catch (e) {
+      toast(e instanceof Error ? e.message : t("That didn't reach Zeff — try again."), { tone: "error" });
+    } finally {
+      setPhase(null);
+    }
+  };
+  const secs = Math.max(0, Math.round((now - since) / 1000));
+  return (
+    <>
+      <button type="button" className="btn btn-sm" disabled={!!phase || disabled} aria-busy={!!phase || undefined} onClick={() => void go()} title={t("Try this login as the agent would: the address through its basic auth, then sign in")}>
+        {phase ? `${t("Testing …")} ${secs} s` : `▶ ${label ?? t("Test login")}`}
+      </button>
+      {(check || phase) && (
+        <span className={`flex w-full flex-col gap-0.5 rounded px-2 py-1 text-xs ring-1 ${phase || !check ? "bg-zinc-50 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800" : check.ok ? "bg-emerald-50 ring-emerald-200 dark:bg-emerald-950/30 dark:ring-emerald-900" : "bg-rose-50 ring-rose-200 dark:bg-rose-950/30 dark:ring-rose-900"}`}>
+          {check && <span className="truncate text-zinc-500">{check.url}</span>}
+          {check?.steps.map((s) => (
+            <span key={s.what} className={s.ok ? "text-emerald-800 dark:text-emerald-300" : "text-rose-800 dark:text-rose-300"}>
+              {s.ok ? "✓" : "✗"} <span className="font-medium">{s.what}</span> — {s.note}
+            </span>
+          ))}
+          {phase && (
+            <span className="flex items-center gap-1.5 text-violet-700 dark:text-violet-300">
+              <span className="zeff-spinner inline-block size-3 rounded-full border-2 border-current border-t-transparent" aria-hidden />
+              {phase === "reach" ? t("1/2 — reaching the address through the basic auth …") : t("2/2 — signing in with a browser (opening it takes a few seconds) …")}
+            </span>
+          )}
+        </span>
+      )}
+    </>
+  );
+}
+
 export function RepoEnvironments({ repoId }: { repoId: number }) {
   const t = useT();
   const [data, setData] = useState<{ repo: { id: number; name: string }; envs: Env[] } | null>(null);
@@ -163,6 +238,7 @@ export function RepoEnvironments({ repoId }: { repoId: number }) {
                     <button type="button" className="cursor-pointer underline" onClick={() => void deleteEnvLoginAction(repoId, e.id, l.id).then(() => load())}>
                       {t("Remove")}
                     </button>
+                    {l.hasPassword && <LoginCheckButton repoId={repoId} envId={e.id} loginId={l.id} />}
                   </span>
                 ),
               )}
@@ -192,7 +268,35 @@ export function RepoEnvironments({ repoId }: { repoId: number }) {
  * The login of an environment from the knowledge: what it holds for the address (any source compiled into it), each login tried against it —
  * "Use it" takes it into the project (the password goes straight into the Secrets store on the server; this page never has it).
  */
-export function KnowledgeLogin({ repoId, url, envId, rowId, stepKey, initial, onUsed, mode = "basic", target, auto = true }: { repoId: number; url: string; envId: string | null; rowId?: number; /** The card's step that asked for it: it runs again with it. */ stepKey?: string; initial?: LoginSearch; onUsed?: () => void; /** basic: the HTTP basic auth in front of the address (each found one tried); form: a login on a page (a CMS backend's) — found, not tried. */ mode?: "basic" | "form"; /** Where a found login goes (default: the environment's basic auth). */ target?: LoginTarget; /** Asked by itself when it opens (a recent search given again). */ auto?: boolean }) {
+export function KnowledgeLogin({
+  repoId,
+  url,
+  envId,
+  rowId,
+  stepKey,
+  initial,
+  onUsed,
+  mode = "basic",
+  target,
+  auto = true,
+  pick,
+}: {
+  repoId: number;
+  url: string;
+  envId: string | null;
+  rowId?: number;
+  /** The card's step that asked for it: it runs again with it. */ stepKey?: string;
+  initial?: LoginSearch;
+  onUsed?: () => void;
+  /** basic: the HTTP basic auth in front of the address (each found one tried); form: a login on a page (a CMS backend's) — found, not tried. */ mode?: "basic" | "form";
+  /** Where a found login goes (default: the environment's basic auth). */ target?: LoginTarget;
+  /** Asked by itself when it opens (a recent search given again). */ auto?: boolean;
+  /**
+   * In a form: a found login only fills its fields (nothing kept, no step started — the form's own button does that) — as the login or as the
+   * basic auth; `test`: what its "Test" tries (a sign-in can't be tried in the search: it is tried here, one by one).
+   */
+  pick?: { as: ("login" | "basic")[]; onPick: (f: FoundLogin, as: "login" | "basic") => void; test?: (f: FoundLogin) => { url: string; user: string; passwordToken: string; kind?: string; basicUser?: string; basicPassword?: string; basicToken?: string }; envId: string };
+}) {
   const t = useT();
   const [search, setSearch] = useState<LoginSearch | null>(initial ?? null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -249,11 +353,22 @@ export function KnowledgeLogin({ repoId, url, envId, rowId, stepKey, initial, on
               <>„{f.source}“</>
             )}
           </span>
-          <span className={f.works ? "text-emerald-700 dark:text-emerald-400" : f.works === false ? "text-rose-700 dark:text-rose-400" : "text-zinc-500"}>{f.works ? `✓ ${t("tried — it opens the address")}` : f.works === false ? `✗ ${t("tried — it doesn't open it")}` : t("couldn't be tried")}</span>
+          {(f.works !== null || !pick?.test) && <span className={f.works ? "text-emerald-700 dark:text-emerald-400" : f.works === false ? "text-rose-700 dark:text-rose-400" : "text-zinc-500"}>{f.works ? `✓ ${t("tried — it opens the address")}` : f.works === false ? `✗ ${t("tried — it doesn't open it")}` : t("couldn't be tried")}</span>}
           <span className="flex-1" />
-          <button type="button" className={`btn btn-sm ${f.works ? "btn-primary" : ""}`} disabled={!!busy} aria-busy={busy === f.token || undefined} onClick={(e) => (e.stopPropagation(), void use(f.token))}>
-            {t("Use it")}
-          </button>
+          {pick ? (
+            <>
+              {pick.test && f.works === null && <LoginCheckButton repoId={repoId} envId={pick.envId} input={() => pick.test!(f)} label={t("Test")} />}
+              {pick.as.map((as) => (
+                <button key={as} type="button" className={`btn btn-sm ${f.works && as === "basic" ? "btn-primary" : ""}`} onClick={(e) => (e.stopPropagation(), pick.onPick(f, as))} title={as === "basic" ? t("Fill it in as the HTTP basic auth — kept with “Keep”") : t("Fill it in as the login — kept with “Keep”")}>
+                  {as === "basic" ? t("As basic auth") : t("Use it")}
+                </button>
+              ))}
+            </>
+          ) : (
+            <button type="button" className={`btn btn-sm ${f.works ? "btn-primary" : ""}`} disabled={!!busy} aria-busy={busy === f.token || undefined} onClick={(e) => (e.stopPropagation(), void use(f.token))}>
+              {t("Use it")}
+            </button>
+          )}
         </span>
       ))}
       {search?.note && !found.some((f) => f.works) && <span className="text-zinc-500">{search.note}</span>}
@@ -277,14 +392,54 @@ export function LoginForm({ repoId, envId, envs, login, kind, url, rowId, stepKe
   const [v, setV] = useState({ env: envId || envs?.[0]?.id || "", kind: login?.kind ?? kind ?? "backend", label: login?.label ?? "", url: login?.url ?? url ?? "", user: login?.user ?? "" });
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  // (the HTTP basic auth in front of where you sign in — in the same form: the backend's on its own host, else the environment's)
+  const [envViews, setEnvViews] = useState<Env[]>([]);
+  useEffect(() => {
+    void repoEnvironmentsAction(repoId).then((r) => r.ok && setEnvViews(r.envs));
+  }, [repoId]);
+  const ev = envViews.find((e) => e.id === v.env);
+  const at = (v.url || url || "").trim() || (v.kind === "backend" ? ev?.backend : "") || ev?.url || "";
+  const hostOf = (x?: string) => {
+    try {
+      return x ? new URL(x).host : "";
+    } catch {
+      return "";
+    }
+  };
+  const onBackend = !!ev && !!hostOf(at) && hostOf(at) !== hostOf(ev.url);
+  const kept = !ev ? null : !onBackend ? { user: ev.user ?? "", has: ev.hasPassword } : ev.backend && hostOf(ev.backend) === hostOf(at) ? (ev.backendUser ? { user: ev.backendUser, has: ev.hasBackendPassword } : { user: ev.user ?? "", has: ev.hasPassword }) : { user: "", has: false };
+  const [bUser, setBUser] = useState<string | null>(null);
+  const [bPass, setBPass] = useState("");
+  // (a login from the knowledge taken into a field: its password stays on the server — the form holds its token)
+  const [pwFrom, setPwFrom] = useState<FoundLogin | null>(null);
+  const [bFrom, setBFrom] = useState<FoundLogin | null>(null);
+  const basicUser = bUser ?? kept?.user ?? "";
+  const basicChanged = !!bPass || !!bFrom || (bUser !== null && bUser.trim() !== (kept?.user ?? ""));
+  const basicInput = () => (basicUser.trim() ? { basicUser: basicUser.trim(), basicPassword: bPass, ...(bFrom && !bPass ? { basicToken: bFrom.token } : {}) } : {});
+  const onPick = (f: FoundLogin, as: "login" | "basic") => {
+    if (as === "login") {
+      setV((x) => ({ ...x, user: f.user }));
+      setPassword("");
+      setPwFrom(f);
+    } else {
+      setBUser(f.user);
+      setBPass("");
+      setBFrom(f);
+    }
+  };
   const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV((x) => ({ ...x, [k]: e.target.value }));
   const kindLabel = (k: string) => (k === "backend" ? t("Backend (CMS)") : k === "frontend" ? t("Frontend login") : k === "app" ? t("App") : t("Other"));
   const save = async () => {
     setBusy(true);
     try {
-      const r = await saveEnvLoginAction(repoId, v.env, { ...(login ? { id: login.id } : {}), kind: v.kind, label: v.label || kindLabel(v.kind), url: v.url, user: v.user }, password, rowId, stepKey);
+      const r = await saveEnvLoginAction(repoId, v.env, { ...(login ? { id: login.id } : {}), kind: v.kind, label: v.label || kindLabel(v.kind), url: v.url || url || "", user: v.user }, password, rowId, stepKey, basicChanged && basicUser.trim() ? { user: basicUser.trim(), password: bPass, ...(bFrom && !bPass ? { token: bFrom.token } : {}) } : undefined, !password && pwFrom ? pwFrom.token : undefined);
       if (!r.ok) return toast(r.error, { tone: "error" });
       setPassword("");
+      setBPass("");
+      setBUser(null);
+      setPwFrom(null);
+      setBFrom(null);
+      void repoEnvironmentsAction(repoId).then((x) => x.ok && setEnvViews(x.envs));
       toast(stepKey ? t("Login kept for the project — the step runs again.") : t("Kept for the project."), { tone: "ok" });
       onSaved?.();
       window.dispatchEvent(new Event(WS_CHANGED));
@@ -316,19 +471,43 @@ export function LoginForm({ repoId, envId, envs, login, kind, url, rowId, stepKe
       </span>
       <span className="flex flex-wrap gap-1">
         <input className={`${field} flex-1`} value={v.user} onChange={set("user")} placeholder={t("User")} aria-label={t("User")} autoComplete="off" />
-        <input className={`${field} flex-1`} type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={login?.hasPassword ? t("Password kept — type to change") : t("Password")} aria-label={t("Password")} autoComplete="new-password" />
+        <input
+          className={`${field} flex-1`}
+          type="password"
+          value={password}
+          onChange={(e) => (setPassword(e.target.value), setPwFrom(null))}
+          placeholder={pwFrom ? t("Password from „{source}“", { source: pwFrom.source }) : login?.hasPassword ? t("Password kept — type to change") : t("Password")}
+          aria-label={t("Password")}
+          autoComplete="new-password"
+        />
       </span>
-      {/* (what the knowledge holds for it — looked in by itself) */}
-      {v.env && /^https?:\/\/./.test((v.url || url || "").trim()) && (
+      {ev && (
+        <>
+          <span className="text-xs text-zinc-500">{onBackend ? t("HTTP basic auth in front of the backend ({host})", { host: hostOf(at) }) : t("HTTP basic auth in front of the test system ({host})", { host: hostOf(at) || hostOf(ev.url) })}</span>
+          <span className="flex flex-wrap gap-1">
+            <input className={`${field} flex-1`} value={basicUser} onChange={(e) => (setBUser(e.target.value), setBFrom(null))} placeholder={t("Login user (HTTP basic auth)")} aria-label={t("Login user (HTTP basic auth)")} autoComplete="off" />
+            <input
+              className={`${field} flex-1`}
+              type="password"
+              value={bPass}
+              onChange={(e) => (setBPass(e.target.value), setBFrom(null))}
+              placeholder={bFrom ? t("Password from „{source}“", { source: bFrom.source }) : kept?.has && basicUser.trim() === kept.user ? t("Password kept — type to change") : t("Password (HTTP basic auth)")}
+              aria-label={t("Password (HTTP basic auth)")}
+              autoComplete="new-password"
+            />
+          </span>
+          {/* (the basic auth from the knowledge — each found one tried against the address) */}
+          {/^https?:\/\/./.test(at) && <KnowledgeLogin repoId={repoId} url={at} envId={v.env} mode="basic" pick={{ as: ["basic"], onPick, envId: v.env }} auto={!kept?.has} />}
+        </>
+      )}
+      {/* (the login from the knowledge — looked in by itself; each to try here, or to take in as the login or as the basic auth) */}
+      {v.env && /^https?:\/\/./.test(at) && (
         <KnowledgeLogin
           repoId={repoId}
-          url={(v.url || url || "").trim()}
+          url={at}
           envId={v.env}
-          rowId={rowId}
-          stepKey={stepKey}
           mode="form"
-          target={{ login: { ...(login ? { id: login.id } : {}), kind: v.kind, label: v.label || kindLabel(v.kind), url: v.url || url || "" } }}
-          onUsed={onSaved}
+          pick={{ as: ["login", "basic"], onPick, envId: v.env, test: (f) => ({ url: at, user: f.user, passwordToken: f.token, kind: v.kind, ...basicInput() }) }}
           auto={!!stepKey || !login?.hasPassword}
         />
       )}
@@ -336,6 +515,8 @@ export function LoginForm({ repoId, envId, envs, login, kind, url, rowId, stepKe
         <button type="button" className="btn btn-primary btn-sm" disabled={busy || !v.user.trim() || !v.env} aria-busy={busy || undefined} onClick={() => void save()}>
           {stepKey ? t("Keep and run the step again") : t("Keep")}
         </button>
+        {/* (what is typed tried first — no password typed: the kept one) */}
+        <LoginCheckButton repoId={repoId} envId={v.env} {...(login ? { loginId: login.id } : {})} input={() => ({ url: at, user: v.user, password, kind: v.kind, ...(pwFrom && !password ? { passwordToken: pwFrom.token } : {}), ...basicInput() })} disabled={busy || !v.user.trim() || !v.env || (!password && !pwFrom && !login?.hasPassword)} />
         {onCancel && (
           <button type="button" className="btn btn-sm" disabled={busy} onClick={onCancel}>
             {t("Cancel")}
@@ -354,13 +535,15 @@ export function BasicAuthForm({ repoId, envId, which, url, user, hasPassword, ro
   const t = useT();
   const [u, setU] = useState(user ?? "");
   const [password, setPassword] = useState("");
+  const [from, setFrom] = useState<FoundLogin | null>(null);
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
     try {
-      const r = await saveEnvBasicAuthAction(repoId, envId, which, u, password, rowId, stepKey);
+      const r = await saveEnvBasicAuthAction(repoId, envId, which, u, password, rowId, stepKey, !password && from ? from.token : undefined);
       if (!r.ok) return toast(r.error, { tone: "error" });
       setPassword("");
+      setFrom(null);
       toast(stepKey ? t("Login kept for the project — the step runs again.") : t("Kept for the project."), { tone: "ok" });
       window.dispatchEvent(new Event(WS_CHANGED));
     } finally {
@@ -377,10 +560,11 @@ export function BasicAuthForm({ repoId, envId, which, url, user, hasPassword, ro
         </a>
       </span>
       <span className="flex flex-wrap gap-1">
-        <input className={`${field} flex-1`} value={u} onChange={(e) => setU(e.target.value)} placeholder={t("Login user (HTTP basic auth)")} aria-label={t("Login user (HTTP basic auth)")} autoComplete="off" />
-        <input className={`${field} flex-1`} type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={hasPassword ? t("Password kept — type to change") : t("Password")} aria-label={t("Password")} autoComplete="new-password" />
+        <input className={`${field} flex-1`} value={u} onChange={(e) => (setU(e.target.value), setFrom(null))} placeholder={t("Login user (HTTP basic auth)")} aria-label={t("Login user (HTTP basic auth)")} autoComplete="off" />
+        <input className={`${field} flex-1`} type="password" value={password} onChange={(e) => (setPassword(e.target.value), setFrom(null))} placeholder={from ? t("Password from „{source}“", { source: from.source }) : hasPassword ? t("Password kept — type to change") : t("Password")} aria-label={t("Password")} autoComplete="new-password" />
       </span>
-      <KnowledgeLogin repoId={repoId} url={url} envId={envId} rowId={rowId} stepKey={stepKey} target={{ basic: which }} />
+      {/* (a found one fills the fields — kept, and the step run again, with the button below) */}
+      <KnowledgeLogin repoId={repoId} url={url} envId={envId} pick={{ as: ["basic"], onPick: (f) => (setU(f.user), setPassword(""), setFrom(f)), envId }} />
       <span>
         <button type="button" className="btn btn-primary btn-sm" disabled={busy || !u.trim()} aria-busy={busy || undefined} onClick={() => void save()}>
           {stepKey ? t("Keep and run the step again") : t("Keep and check again")}

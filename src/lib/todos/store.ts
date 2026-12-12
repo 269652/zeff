@@ -1,6 +1,6 @@
 /** The todos: listed, made, changed, closed — what the Ticket-Lage runs, the mail reviews, agents and you do to them. */
 // "Do in Zeff" (what plugins offer to the AI): the checks of the actions an AI proposes are registered by this.
-import "@/plugins/actions/server";
+
 import { parseTodoKnowledge, type TodoKnowledge } from "@/plugins/knowledge/shared";
 import { summaryForTicket } from "@/plugins/knowledge/repo-systems-store";
 import { repeatsByRecord, similarText } from "./similar";
@@ -8,7 +8,7 @@ import { parseTodoRecurrence } from "@/lib/calendar/recurrence";
 import { spawnNext, syncSeries } from "./recurring";
 import { absorb, mergeInto } from "./merge";
 import { jiraNoteBody } from "@/plugins/people/accounts";
-import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { emitChange } from "@/lib/events";
 import type { Todo } from "@/db/schema";
@@ -150,6 +150,7 @@ const toTodo = (r: Todo): TodoView => {
   userNotes: parse<TodoView["userNotes"]>(r.userNotes, []).filter((n) => n && typeof n.text === "string").map(withJiraStale),
   deferredAt: r.deferredAt ?? null,
   flaggedAt: r.flaggedAt ?? null,
+  hidden: !!r.hiddenAt,
   workerDone: parse<TodoView["workerDone"]>(r.workerDone ?? "null", null),
   byWorker: !!r.byWorker,
   alsoTickets: parse<string[]>(r.alsoTickets, []).filter((k) => typeof k === "string"),
@@ -251,17 +252,27 @@ export function linkTodoTicket(id: number, ticket: string, tx: Pick<ReturnType<t
   emitChange("todos");
 }
 
-export function listTodos(opts: { ticket?: string; status?: TodoStatus | "all"; tickets?: string[]; /** Closed on or after this day (YYYY-MM-DD; a day's slack is the caller's) - without reading all the others. */ doneSince?: string; /** Open, or closed on or after this day. */ openOrDoneSince?: string; byWorker?: boolean } = {}): TodoView[] {
+export function listTodos(opts: { ticket?: string; status?: TodoStatus | "all"; tickets?: string[]; hidden?: boolean; /** Closed on or after this day (YYYY-MM-DD; a day's slack is the caller's) - without reading all the others. */ doneSince?: string; /** Open, or closed on or after this day. */ openOrDoneSince?: string; byWorker?: boolean } = {}): TodoView[] {
   const status = opts.status ?? "open";
   const where = and(
     status === "all" ? undefined : eq(todos.status, status),
     opts.ticket ? onTicket(opts.ticket.trim().toUpperCase()) : undefined,
+    opts.hidden === undefined ? undefined : opts.hidden ? isNotNull(todos.hiddenAt) : isNull(todos.hiddenAt),
     opts.doneSince ? sql`${todos.doneAt} >= ${opts.doneSince}` : undefined,
     opts.openOrDoneSince ? or(eq(todos.status, "open"), sql`${todos.doneAt} >= ${opts.openOrDoneSince}`) : undefined,
     opts.byWorker === undefined ? undefined : eq(todos.byWorker, opts.byWorker),
     opts.tickets ? (opts.tickets.length ? or(...opts.tickets.map((k) => onTicket(k.trim().toUpperCase()))) : eq(todos.ticket, "")) : undefined,
   );
   return toTodos(getDb().select().from(todos).where(where).orderBy(todos.id).all());
+}
+
+/** Open todos hidden from the normal list, excluding worker-owned and merged rows. */
+export function countHiddenTodos(): number {
+  return getDb()
+    .select({ n: sql<number>`count(*)` })
+    .from(todos)
+    .where(and(eq(todos.status, "open"), isNotNull(todos.hiddenAt), eq(todos.byWorker, false), isNull(todos.mergedInto)))
+    .get()?.n ?? 0;
 }
 
 /**
@@ -298,19 +309,19 @@ export function boardTodos(tickets: string[], days = 7): TodoView[] {
 }
 
 /** The workers' own todos (the Todos page's "Worker" tab): the open ones, then those closed lately — newest first. */
-export function workerTodos(days = 14): TodoView[] {
+export function workerTodos(days = 14, hidden?: boolean): TodoView[] {
   const since = new Date(Date.now() - days * 864e5).toISOString();
-  return listTodos({ status: "all", openOrDoneSince: since.slice(0, 10), byWorker: true })
+  return listTodos({ status: "all", openOrDoneSince: since.slice(0, 10), byWorker: true, hidden })
     .filter((t) => t.byWorker && !t.mergedInto && (t.status === "open" || (t.doneAt ?? "") >= since))
     .sort((a, b) => Number(b.status === "open") - Number(a.status === "open") || b.id - a.id);
 }
 
 /** Done and dismissed todos, the latest first — all of them (up to `limit`). */
-export function doneTodos(limit = 300): TodoView[] {
+export function doneTodos(limit = 300, hidden?: boolean): TodoView[] {
   return toTodos(getDb()
     .select()
     .from(todos)
-    .where(and(inArray(todos.status, ["done", "dismissed"]), eq(todos.byWorker, false), isNull(todos.mergedInto)))
+    .where(and(inArray(todos.status, ["done", "dismissed"]), eq(todos.byWorker, false), isNull(todos.mergedInto), hidden === undefined ? undefined : hidden ? isNotNull(todos.hiddenAt) : isNull(todos.hiddenAt)))
     .orderBy(desc(todos.doneAt), desc(todos.id))
     .limit(limit)
     .all());
@@ -877,6 +888,27 @@ export function deliveryTodo(v: { ticket: string; text: string; runId: number | 
   return { todo: toTodo(row), created: true };
 }
 
+/** The source of the todo that holds a worker's drafted replies in review threads (one per ticket) — you send them with one click. */
+export const REPLY_DRAFTS_SOURCE = "Reply drafts";
+
+/** A worker's reply to a review thread, kept as a draft: an action on the ticket's one open "Reply drafts" todo (a second draft for the same thread replaces the first). */
+export function addReplyDraft(v: { ticket: string; note: string; body: string; runId?: number | null }): TodoView {
+  const ticket = v.ticket.trim().toUpperCase();
+  const op = cleanOps([{ type: "gitlab-reply", note: v.note, body: v.body }], ticket)[0];
+  if (!op || op.type !== "gitlab-reply") throw new ValidationError("That isn't a reply to a merge request comment (note:<id>).");
+  const existing = listTodos({ status: "open", ticket }).find((x) => x.source === REPLY_DRAFTS_SOURCE);
+  if (existing) return setTodoOps(existing.id, [...existing.ops.filter((o) => !(o.type === "gitlab-reply" && o.note === op.note)), op], undefined, true);
+  const now = new Date().toISOString();
+  const row = getDb()
+    .insert(todos)
+    .values({ ticket, text: "Antworten in den Review-Threads des Merge Requests senden", kind: "reply", owner: "me", status: "open", source: REPLY_DRAFTS_SOURCE, byWorker: true, refs: "[]", ops: JSON.stringify([op]), runId: v.runId ?? null, createdAt: now, updatedAt: now })
+    .returning()
+    .get();
+  runTodoCreatedHooks(row.id);
+  emitChange("todos");
+  return toTodo(row);
+}
+
 /**
  * An agent ticks off a todo it has done — its own, and one you added on the ticket (you let it work through them): done, with its note,
  * and you can open it again. A closed one stays as it is.
@@ -987,6 +1019,17 @@ export function setTodoFlagged(id: number, flagged: boolean): void {
     .update(todos)
     .set(flagged ? { flaggedAt: new Date().toISOString(), deferredAt: null } : { flaggedAt: null })
     .where(eq(todos.id, id))
+    .run();
+  emitChange("todos");
+}
+
+/** Hide an open todo from the normal list, or show it there again. */
+export function setTodoHidden(id: number, hidden: boolean): void {
+  const now = new Date().toISOString();
+  getDb()
+    .update(todos)
+    .set({ hiddenAt: hidden ? now : null, updatedAt: now })
+    .where(and(eq(todos.id, id), eq(todos.status, "open")))
     .run();
   emitChange("todos");
 }

@@ -73,7 +73,7 @@ export async function proposeDay(now = new Date()): Promise<DayProposal> {
 
   // The agents' suggestions for today.
   const { openSuggestions } = await import("@/lib/work/suggestions");
-  for (const s of openSuggestions().filter((x) => x.date === date))
+  for (const s of openSuggestions(date, date))
     rows.push({ id: `s:${s.id}`, kind: "suggestion", include: true, hours: s.hours, jobNumber: s.job?.number ?? "", description: s.description, ticket: s.ticket, from: `${s.ref} · ${s.reportedBy}`, suggestionId: s.id });
   const suggested = new Set(rows.filter((r) => r.kind === "suggestion" && r.ticket).map((r) => r.ticket!.toUpperCase()));
 

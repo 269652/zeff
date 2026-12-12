@@ -41,6 +41,7 @@ import p_studio from "./studio/plugin";
 import p_teams from "./teams/plugin";
 import p_timeline from "./timeline/plugin";
 import p_todos from "./todos/plugin";
+import p_typo3 from "./typo3/plugin";
 import p_web_search from "./web-search/plugin";
 import p_whatsapp from "./whatsapp/plugin";
 import p_work from "./work/plugin";
@@ -49,4 +50,4 @@ import p_workspace from "./workspace/plugin";
 import p_zeiterfassung from "./zeiterfassung/plugin";
 
 /** Every built-in plugin's manifest (unsorted; plugins/catalog.ts orders them). */
-export const BUILTIN_MANIFESTS = [p_accounts, p_agenda, p_auto_actions, p_backup, p_browser, p_calendar, p_cases, p_claude_cli, p_codex_cli, p_copilot_cli, p_correlations, p_documents, p_entities, p_explorer, p_finances, p_gitlab, p_gmail, p_google_calendar, p_google_drive, p_imap_mail, p_jira, p_jira_lage, p_knowledge_hub, p_lang_en, p_learn, p_llm, p_local_ai, p_lookups, p_loops, p_mail_client, p_notebook, p_notebook_node, p_notebook_python, p_notebook_rust, p_outlook, p_people, p_revolut, p_signal, p_studio, p_teams, p_timeline, p_todos, p_web_search, p_whatsapp, p_work, p_work_elevated, p_workspace, p_zeiterfassung] as const;
+export const BUILTIN_MANIFESTS = [p_accounts, p_agenda, p_auto_actions, p_backup, p_browser, p_calendar, p_cases, p_claude_cli, p_codex_cli, p_copilot_cli, p_correlations, p_documents, p_entities, p_explorer, p_finances, p_gitlab, p_gmail, p_google_calendar, p_google_drive, p_imap_mail, p_jira, p_jira_lage, p_knowledge_hub, p_lang_en, p_learn, p_llm, p_local_ai, p_lookups, p_loops, p_mail_client, p_notebook, p_notebook_node, p_notebook_python, p_notebook_rust, p_outlook, p_people, p_revolut, p_signal, p_studio, p_teams, p_timeline, p_todos, p_typo3, p_web_search, p_whatsapp, p_work, p_work_elevated, p_workspace, p_zeiterfassung] as const;

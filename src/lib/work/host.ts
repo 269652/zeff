@@ -29,14 +29,17 @@ export type HostSpawn = {
 };
 
 /** The host's /health answer — null when there is no host, it's down, or it refused. */
-async function hostHealth(): Promise<{ features: string[] } | null> {
+async function hostHealth(again = true): Promise<{ features: string[] } | null> {
   if (!hostUrl()) return null;
   try {
     const r = await fetch(`${hostUrl()}/health`, { headers: headers(), signal: AbortSignal.timeout(1500) });
     if (!r.ok) return null;
     const j = (await r.json().catch(() => ({}))) as { features?: unknown };
     return { features: Array.isArray(j.features) ? j.features.filter((f): f is string => typeof f === "string") : [] };
-  } catch {
+  } catch (e) {
+    // (a connection kept from before, which the host had closed while this process was busy: asked anew)
+    const code = (e as { cause?: { code?: string } }).cause?.code ?? "";
+    if (again && ["ECONNRESET", "EPIPE", "UND_ERR_SOCKET"].includes(code)) return hostHealth(false);
     return null;
   }
 }

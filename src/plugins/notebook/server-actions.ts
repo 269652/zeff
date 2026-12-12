@@ -18,9 +18,7 @@ export async function saveNotebookSettingsAction(fd: FormData): Promise<void> {
   setNotebookEnabled(fd.get("enabled") === "on");
   setCellTimeoutSeconds(Number(fd.get("timeout")));
   setNetworkAllowed(fd.get("network") === "on");
-  setMemoryLimit(String(fd.get("memory") ?? ""));
-  await import("@/plugins/contributions");
-  for (const l of installedLanguages()) {
+  setMemoryLimit(String(fd.get("memory") ?? ""));  for (const l of installedLanguages()) {
     setModeOf(l.id, String(fd.get(`mode.${l.id}`) ?? "auto"));
     setImageOf(l.id, String(fd.get(`image.${l.id}`) ?? ""));
   }

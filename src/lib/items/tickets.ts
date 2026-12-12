@@ -6,7 +6,7 @@ import type { TicketAction, TicketQuestion } from "@/lib/runs/shared";
 import { listTodos } from "@/lib/todos/store";
 import { nextRemindersOf } from "@/lib/reminders";
 import { t } from "@/lib/i18n/server";
-import type { TicketCard } from "@/lib/jira/ticket-card-shared";
+import { provideOwnTicketCards, type TicketCard } from "@/lib/jira/ticket-card-shared";
 import { isInstalled } from "@/plugins/state";
 import type { ExtraTodo, TicketExtras } from "./shared";
 import { itemsByKeys, listCollections, collectionItems, type Item, type ItemPhase } from "./index";
@@ -125,3 +125,7 @@ function issueOf(it: Item, board: string, status: Item["status"]): Issue {
     comments: [],
   };
 }
+
+// Own keys' hover cards for jira/store's getTicketCards — through the slot (ticket-card-shared.ts), so the jira store never
+// imports this module. Registered when this module loads: the server's start does (plugins/contributions reaches it).
+provideOwnTicketCards(itemTicketCards);

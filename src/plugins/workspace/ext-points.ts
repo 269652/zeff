@@ -21,6 +21,7 @@ import path from "node:path";
 import { currentAccountId } from "@/db/accounts";
 import { builtinLambdasPoint } from "./lambdas/store";
 import { enabledPlugins, type ExtPlugin } from "@/lib/ext/registry";
+import { isInstalled } from "@/plugins/state";
 import type { Contributor } from "@/lib/plugin-kit/extension-point";
 import { tabMenus } from "@/plugins/tab-menus-point";
 import type { TabMenuItem } from "@/plugins/tab-menus-shared";
@@ -158,8 +159,7 @@ const keptDocs: Map<string, KeptDocs> = ((globalThis as { __zeffExtKnowledgeDocs
 
 /** The pages the plugins give the knowledge server: each lambda's last answer, asked again in the background once older than everyMinutes. */
 export function pluginKnowledgeDocs(now = Date.now()): unknown[] {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const installed = (id: string) => (require("@/plugins/state") as typeof import("@/plugins/state")).isInstalled(id as never);
+  const installed = (id: string) => isInstalled(id as never);
   return enabledPlugins().flatMap((p) =>
     p.manifest.contributes.knowledgeDocs.flatMap((d) => {
       if (d.replaces && installed(d.replaces)) return [];
@@ -194,9 +194,9 @@ workspaceFormulaFunctions.provide("ext:personFormulas", () =>
 
 workspaceMetrics.provide("ext:metrics", () =>
   enabledPlugins().flatMap((p) => {
-    // (a port's Kennzahl of the built-in's name: not there while the built-in is — its own counts then)
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const installed = (id: string) => (require("@/plugins/state") as typeof import("@/plugins/state")).isInstalled(id as never);
+    // (a port's Kennzahl of the built-in's name: not there while the built-in is — its own counts then. Imported, not require()d: in
+    // the bundle a require() of it gave a module without its functions, and every Kennzahl read failed)
+    const installed = (id: string) => isInstalled(id as never);
     const list = p.manifest.contributes.metrics.map((m): MetricProvider => ({ label: m.label, unit: m.unit, what: m.what || p.manifest.name, read: () => storedMetricValue(p.id, m), ...(m.replaces ? { available: () => !installed(m.replaces!) } : {}) }));
     return list.length ? [{ plugin: who(p), impl: list }] : [];
   }),

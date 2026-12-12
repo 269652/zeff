@@ -1,4 +1,3 @@
-import "@/plugins/contributions";
 import { errorMessage } from "@/lib/errors";
 import { t } from "@/lib/i18n/server";
 import { TRUST_REVIEW } from "@/lib/trust/review";

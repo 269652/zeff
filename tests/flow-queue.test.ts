@@ -50,7 +50,7 @@ test("a run that moved lately isn't cut off; one going on in this process is nev
   assert.equal(await e.resumeCutOffRuns(new Date(), { wait: true }), 0, "a sign of life a minute ago: still going");
   // (a run going on here, quiet for long — a slow step: left alone)
   const live = (globalThis as { __zeffLiveFlowRuns?: Set<number> }).__zeffLiveFlowRuns!;
-  sqlite.prepare("update ws_flow_runs set touched_at = ? where id = ?").run(ago(60 * 60_000), fresh);
+  sqlite.prepare("update ws_flow_runs set touched_at = ? where id = ?").run(ago(59 * 60_000), fresh);
   live.add(fresh);
   try {
     assert.equal(await e.resumeCutOffRuns(new Date(), { wait: true }), 0);

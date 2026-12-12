@@ -204,7 +204,8 @@ function take(l: Live, line: string) {
       return;
     case "user":
       // Your message, as the CLI took it in (--replay-user-messages): a turn begins.
-      if (e.isReplay) {
+      // (not what a command of its own printed — "Set model to …" after a switch: no turn comes of that, it would read "working" forever)
+      if (e.isReplay && !JSON.stringify((e.message as { content?: unknown } | undefined)?.content ?? "").includes("<local-command-stdout>")) {
         l.busy = true;
         l.waiting = null;
         l.turnText = "";

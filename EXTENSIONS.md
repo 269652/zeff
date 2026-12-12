@@ -151,7 +151,7 @@ technical reference.
 - The AI makes todos of what a document asks of you and attaches documents to todos.
 - Watches local folders, takes mail attachments and files from Drive.
 
-<img src="docs/extensions/img/documents-overview.png" width="800" alt="The Documents page with its drop zone">
+<img src="docs/extensions/img/documents-overview.png" width="800" alt="The document inbox">
 
 ### Explorer
 

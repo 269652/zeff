@@ -43,7 +43,8 @@ export function useRunLog(id: number, active: boolean, live: boolean) {
         setErrors(j.errors ?? []);
         setBusy(j.status === "queued" || j.status === "running" ? (j.busy ?? null) : false);
         setLoaded(true);
-        if (j.status === "queued" || j.status === "running") timer = setTimeout(load, live ? 700 : 1200);
+        // (a hidden tab follows a running session slowly — every 5 s, not every 0.7 s)
+        if (j.status === "queued" || j.status === "running") timer = setTimeout(load, document.visibilityState !== "visible" ? 5000 : live ? 700 : 1200);
       } catch {
         if (on) timer = setTimeout(load, 5000);
       }

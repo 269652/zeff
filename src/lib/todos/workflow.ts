@@ -110,7 +110,6 @@ function sourceOf(todoId: number): { mail: ReturnType<typeof mailsByKeys> extend
 
 async function generators(): Promise<{ id: string; label: string; describe: string }[]> {
   if (!isInstalled("documents")) return [];
-  await import("@/plugins/contributions");
   return (await import("@/plugins/documents/generators")).listGenerators();
 }
 

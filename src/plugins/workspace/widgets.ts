@@ -1,4 +1,3 @@
-import "@/plugins/contributions";
 import { errorMessage } from "@/lib/errors";
 import { workspaceWidgets, type WidgetConfig, type WidgetData, type WidgetSetting, type WorkspaceWidget } from "./widget-point";
 import { currentAccountId } from "@/db/accounts";

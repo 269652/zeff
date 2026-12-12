@@ -1,5 +1,7 @@
 # Zeff on a server
 
+(For a team, with PostgreSQL and everything in one `docker compose up`: [docker/team](../team/README.md).)
+
 Zeff on a Linux server, reachable from anywhere over HTTPS, with WhatsApp and Signal still on your own computer.
 
 ```
@@ -23,7 +25,7 @@ your computer                                         server (Docker, host netwo
 
 On the server (`/srv/zeff` a volume of its own, Docker installed):
 
-1. The image, built on a computer with enough memory (the build peaks near 12 GB), from a clean checkout:
+1. The image, built on a computer with enough memory (8 GB), from a clean checkout:
    ```
    git archive HEAD | tar -x -C <dir> && docker build -t zeff-app:local -f <dir>/docker/app/Dockerfile <dir>
    docker save zeff-app:local | gzip | ssh <server> 'gunzip | docker load'

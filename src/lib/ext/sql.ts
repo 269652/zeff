@@ -1,4 +1,5 @@
 import { getSqlite } from "@/db";
+import { asPostgres } from "@/lib/kernel/db/database";
 import { storeOf } from "./stores";
 
 /**
@@ -6,7 +7,7 @@ import { storeOf } from "./stores";
  * and a key-by-key store can't do. One statement at a time (a SELECT / WITH to read, an INSERT / UPDATE / DELETE / REPLACE to write), values bound
  * (`?`), only the tables of the stores the caller may use (a plugin's own — tables of its own or the built-in's it adopted — or the flow's granted
  * `store` permission). The check is SQLite's own: the statement is EXPLAINed and every table or index it opens must belong to those stores, so no quoting trick
- * reaches another table, the master table or another database. Server only.
+ * reaches another table, the master table or another database. (In PostgreSQL: the statement runs as a role that has those tables only.) Server only.
  */
 const READ = /^\s*(select|with)\b/i;
 const WRITE = /^\s*(insert|update|delete|replace)\b/i;
@@ -19,9 +20,22 @@ export function tablesOfStores(stores: string[]): string[] {
 
 type Op = { opcode: string; p2: number; p3: number };
 
+/** In PostgreSQL: `fn` run with these tables only. */
+function only<R>(may: { read: string[]; write?: string[] }, statements: string[], fn: () => R): R {
+  const pg = asPostgres(getSqlite());
+  if (!pg) return fn();
+  try {
+    return pg.guest(may, statements, fn);
+  } catch (e) {
+    if ((e as { pgCode?: string }).pgCode === "42501") throw new Error("This statement reads or writes a table that isn't one of this plugin's stores.");
+    throw e;
+  }
+}
+
 /** Throws unless every table and index the statement opens belongs to `tables`. */
 function checkTables(sql: string, tables: string[], params: unknown[] = []): void {
   const db = getSqlite();
+  if (asPostgres(db)) return; // (`only`)
   // (the statement's values bound too: EXPLAIN of one with a `?` and no value fails)
   const rows = db.prepare(`explain ${sql}`).all(...(params as never[])) as Op[];
   const roots = new Map<number, string>();
@@ -61,13 +75,15 @@ export function sqlQuery(stores: string[], sql: string, params: unknown[] = [], 
   const max = Math.min(FIRST, Math.max(1, limit));
   const rows: Record<string, unknown>[] = [];
   let truncated = false;
-  for (const r of stmt.iterate(...(params as never[]))) {
-    if (rows.length >= max) {
-      truncated = true;
-      break;
+  only({ read: tables }, [sql], () => {
+    for (const r of stmt.iterate(...(params as never[]))) {
+      if (rows.length >= max) {
+        truncated = true;
+        break;
+      }
+      rows.push(r as Record<string, unknown>);
     }
-    rows.push(r as Record<string, unknown>);
-  }
+  });
   return { rows, truncated };
 }
 
@@ -88,11 +104,13 @@ export function sqlExec(stores: string[], statements: { sql: string; params?: un
   const changes: number[] = [];
   const lastId: (number | null)[] = [];
   db.transaction(() => {
-    for (const p of prepared) {
-      const r = p.stmt.run(...p.params);
-      changes.push(r.changes);
-      lastId.push(typeof r.lastInsertRowid === "bigint" ? Number(r.lastInsertRowid) : (r.lastInsertRowid as number) || null);
-    }
+    only({ read: [], write: tables }, statements.map((s) => s.sql), () => {
+      for (const p of prepared) {
+        const r = p.stmt.run(...p.params);
+        changes.push(r.changes);
+        lastId.push(typeof r.lastInsertRowid === "bigint" ? Number(r.lastInsertRowid) : (r.lastInsertRowid as number) || null);
+      }
+    });
   })();
   return { changes, lastId };
 }

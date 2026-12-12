@@ -43,6 +43,7 @@ export function settingsAreas(on: Set<PluginId> = installedPlugins()): SettingsA
     ...(on.has("backup") ? [{ href: "/preferences#backups", label: t("Backups"), what: t("Encrypted backups and restore") }] : []),
     ...(on.has("accounts") ? [{ href: "/accounts", label: t("Accounts"), what: t("Separate data sets, each with its own settings") }] : []),
     { href: "/settings/mobile", label: t("Mobile access"), what: t("Zeff on your phone through Tailscale — the database stays on this computer") },
+    { href: "/problems", label: t("Problems"), what: t("What went wrong in Zeff — 🩹 has the AI repair it, or it waits for the developer") },
     { href: "/diagnostics", label: t("Diagnostics"), what: t("Health of the app, its syncs and the automation Chrome") },
     { href: "/privacy", label: t("What leaves this PC"), what: t("Every outgoing connection, listed") },
     { href: "/privacy/boundaries", label: t("Data boundaries"), what: t("What may flow where: open, personal, secret") },

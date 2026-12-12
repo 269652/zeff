@@ -23,6 +23,9 @@ export default async function DiagnosticsPage() {
         <p className="text-sm text-zinc-500">
           {t("Something doesn't work? This collects what runs here — the programs found, the plugins, the sign-ins, how the last syncs went and the ends of the logs — into one text. Emails, tokens, passwords and your user folder are blacked out. Read it, then send it to whoever helps you. Zeff sends nothing by itself.")}
         </p>
+        <Link href="/problems" className="text-sm text-indigo-600 hover:underline dark:text-indigo-400">
+          🩹 {t("Problems — and the AI that repairs them")}
+        </Link>
         <Link href="/privacy" className="text-sm text-indigo-600 hover:underline dark:text-indigo-400">
           {t("What leaves this PC")}
         </Link>

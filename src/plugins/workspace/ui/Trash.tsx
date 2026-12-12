@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { confirmAction } from "@/components/confirm";
 import { toast } from "@/components/Toaster";
 import { useT } from "@/components/I18nProvider";
-import { deletePageAction, emptyTrashAction, restorePageAction } from "../actions";
+import { deletePageAction, emptyTrashAction, restorePageAction } from "../actions/pages";
 import { kindIcon } from "../model";
 
 type Item = { id: number; title: string; icon: string; kind: string; archivedAt: string; below: number };

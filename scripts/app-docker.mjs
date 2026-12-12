@@ -125,7 +125,9 @@ function ensureUp(spec) {
 function specFrom(kind, rest, env = process.env) {
   const dataDir = dataDirOf(env);
   const base = { kind, dataDir, mounts: userMounts(env), token: bridgeToken(dataDir) };
-  if (kind === "stack") return base;
+  // (ZEFF_DB=postgres and how to reach it: the stack's too — src/lib/kernel/db/config.ts)
+  const db = Object.fromEntries(Object.entries(env).filter(([k, v]) => v && /^ZEFF_(DB|PG_\w+)$/.test(k)));
+  if (kind === "stack") return Object.keys(db).length ? { ...base, env: db } : base;
   const [account = "default", port, knowledgeDir] = rest;
   return { ...base, account, port: Number(port) || 9555, ...(knowledgeDir ? { knowledgeDir } : {}) };
 }

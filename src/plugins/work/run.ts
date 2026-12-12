@@ -27,6 +27,21 @@ const gitAsync = (cwd: string, args: string[], timeout = 180000) =>
     ),
   );
 
+/**
+ * Whether the project's CaptainHook has nothing to run before a push. Its hook file still starts the DDEV container's check first (20 s and more)
+ * — for nothing; then the push goes without the hook. Any pre-push action in captainhook.json: the hook stays.
+ */
+function prePushIsEmpty(repo: string): boolean {
+  try {
+    const file = path.join(repo, "captainhook.json");
+    if (!fs.existsSync(file)) return false;
+    const hook = (JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, { enabled?: boolean; actions?: unknown[] } | undefined>)["pre-push"];
+    return !hook || hook.enabled === false || !hook.actions?.length;
+  } catch {
+    return false;
+  }
+}
+
 /** The branch pushed — the merge request as the next step (with a GitLab project). */
 export async function runGitPush(op: Extract<TodoOp, { type: "git-push" }>, ctx?: ActionContext): Promise<ActionResult> {
       // A feature branch goes out only with everything committed: what is left uncommitted where it is checked out would be missing.
@@ -45,6 +60,7 @@ export async function runGitPush(op: Extract<TodoOp, { type: "git-push" }>, ctx?
       }
       await gitAsync(op.repo, [
         "push",
+        ...(prePushIsEmpty(op.repo) ? ["--no-verify"] : []),
         "-u",
         "origin",
         `${op.branch}:refs/heads/${op.remote}`,
@@ -163,8 +179,12 @@ export async function runGitMergeMain(op: Extract<TodoOp, { type: "git-merge-mai
 /** An agent job back into implementation with the new requests — as your instruction in its chat (a round of work, checked again by its team). */
 export async function runJobRework(op: Extract<TodoOp, { type: "job-rework" }>): Promise<ActionResult> {
   const { sendJobChat } = await import("@/plugins/workspace/job-chat");
-  await sendJobChat(op.row, { text: op.instruction, mode: "work" });
-  return { what: t("{ticket}: back into implementation with the new requests — its team checks the round again.", { ticket: op.ticket }) };
+  await sendJobChat(op.row, { text: op.instruction, mode: "work", ...(op.skip ? { skip: true } : {}) });
+  return {
+    what: op.skip
+      ? t("{ticket}: back into implementation with the new requests — without code review and QA, straight back to you.", { ticket: op.ticket })
+      : t("{ticket}: back into implementation with the new requests — its team checks the round again.", { ticket: op.ticket }),
+  };
 }
 
 /** The todo handed to a worker with the instruction — a run on the Code tab (its report comes back on the todo). */

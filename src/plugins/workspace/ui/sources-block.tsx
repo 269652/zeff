@@ -125,7 +125,7 @@ function LoadedContext({ todo, ctx, onChanged }: { todo: number; ctx: TodoContex
         }}
       />
       {open && (
-        <span className="order-last mt-0.5 flex basis-full flex-col gap-1.5">
+        <span className="order-last mt-0.5 flex min-w-0 basis-full flex-col gap-1.5">
           <ContextList items={items} todoId={todo} onChanged={onChanged} />
           <LinkedPanel target={{ todoId: todo }} />
         </span>

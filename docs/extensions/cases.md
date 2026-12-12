@@ -29,8 +29,7 @@ Paying is one click away: each running case (and each payment todo with a known 
 (GiroCode)** action that opens Zeff's `/pay` page with a QR code for your banking app. Zeff never sends money; you
 scan the code and confirm in your bank.
 
-The demo's sample data has no letters with case numbers, so the demo's Cases database shows the empty overview
-("No case running."). A real case starts with a mail such as *"Your annual home contents insurance premium of
+The three cases in the screenshot are made up. A case starts with a mail such as *"Your annual home contents insurance premium of
 €84.20 is due … IBAN DE12 5001 0517 0648 4898 90, reference 2026-4471"* once the reference stands next to a word like
 "Az.", "Aktenzeichen", "Kassenzeichen" or "Verfahren", is in a letter, or appears in more than one place.
 

@@ -2,7 +2,7 @@ import { claudeLiveDriver } from "@/plugins/claude-cli/live";
 import { codexLiveDriver } from "@/plugins/codex-cli/live";
 import type { LiveView } from "@/plugins/copilot-cli/live-state";
 import { runsByStatus } from "./store";
-import { activeRunByTodo, type AskAnswer, type ClaudeAsk, type Effort, type SessionLiveView, type SessionMode, type WorkResult } from "./shared";
+import { activeRunByTodo, provideLiveSessions, type AskAnswer, type ClaudeAsk, type Effort, type SessionLiveView, type SessionMode, type WorkResult } from "./shared";
 
 /**
  * Live sessions, whatever CLI runs them: a driver per provider (Claude Code's in
@@ -140,3 +140,7 @@ export function askTitle(a: ClaudeAsk, t: (s: string) => string): string {
   if (a.tool === "AskUserQuestion") return t("A question for you");
   return `${a.tool}${a.description ? `: ${a.description}` : ""}`;
 }
+
+// The stores read live sessions through the slot in ./shared (provideLiveSessions), so they never import this module — and with
+// it the CLI drivers — statically. Registered when this module loads: the server's start does (work/runner's resumeWork).
+provideLiveSessions({ sessionView: liveSessionView, reattach: (runIds) => { for (const id of runIds) liveDriverOf(id)?.reattach([id]); } });

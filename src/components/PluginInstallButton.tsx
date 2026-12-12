@@ -3,7 +3,7 @@
 import { confirmAction } from "@/components/confirm";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
-import { setPluginInstalledAction } from "@/app/actions";
+import { setPluginInstalledAction } from "@/app/actions/plugins";
 import { EXPERIMENTAL_DISCLAIMER, pluginById, type PluginId } from "@/plugins/catalog";
 import { toast } from "./Toaster";
 import { useT } from "@/components/I18nProvider";

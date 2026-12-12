@@ -7,9 +7,9 @@
 > object to automated access to your account. You use it at your own risk; the Plugins page shows this warning with the
 > liability disclaimer before you install it.
 
-![Workspace → Settings → Data sources: the Google Keep source (0 notes in the demo) with "New database from it", "Sync now" and the Google account field](img/keep-overview.png)
+![Workspace → Settings → Data sources: the Google Keep source with its 3 notes, "New database from it", "Sync now" and the Google account field](img/keep-overview.png)
 
-The demo has no Keep notes, so the source shows "0 notes"; after a sync the count and the *Google Keep* database appear.
+After a sync the count and the *Google Keep* database appear.
 
 ## For users
 

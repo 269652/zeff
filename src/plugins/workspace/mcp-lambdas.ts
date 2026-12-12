@@ -32,7 +32,7 @@ MANIFEST (the "manifest" argument, kept as lambda.json):
   output    a function's result as a JSON schema (type, properties, required, items) — checked on every call
   web       ["api.example.org", "*.wikipedia.org"] the domains fetch may reach      zeff   ["web.search", "sql.query"] what it may call
   sql       ["todos"] the tables the functions it calls may read                     secrets ["MY_KEY"] (the user enters them in the Studio)
-  dependencies { "cheerio": "^1.0.0" } npm packages (installed without install scripts)   timeoutMs (1000–120000, 20000)   memoryMb (32–1024, 128)
+  dependencies { "cheerio": "^1.0.0" } npm packages (installed without install scripts)   timeoutMs (1000–120000, 20000; a function up to 1800000 — run for a view still stopped after 120000)   memoryMb (32–1024, 128)
 Ask for as little as it needs: the user reads this list before switching it on.
 
 HOW IT IS USED: a flow step { kind: "action", action: "lambda.invoke", input: { name, event } }; a view <data name="x" lambda="name" with="…"/>

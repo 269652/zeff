@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { widgetOutputsAction } from "../actions";
+import { widgetOutputsAction } from "../actions/apps";
 import { WS_CHANGED } from "./ChatPanel";
 
 /**

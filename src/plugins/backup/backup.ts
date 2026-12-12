@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
-import { dataDir } from "@/db";
+import { dataDir, exportDatabase } from "@/db";
 import { ACCOUNTS_DIR, currentAccountId, DEFAULT_ACCOUNT } from "@/db/accounts";
 import { getAppSettings, updateAppSettings } from "@/lib/ai";
 import { errorMessage, ValidationError } from "@/lib/errors";
@@ -140,7 +140,7 @@ function dataFiles(): ZipEntry[] {
       const full = path.join(dir, e.name);
       if (e.isDirectory()) {
         if (!skipDirs.has(path.resolve(full).toLowerCase())) walk(full);
-      } else if (e.isFile() && !/\.(db|db-wal|db-shm|log)$/i.test(e.name) && !(dir === DATA_DIR && e.name === "accounts.json")) {
+      } else if (e.isFile() && !/\.(db|db-wal|db-shm|log)$/i.test(e.name) && !(dir === DATA_DIR && (e.name === "accounts.json" || e.name === "database.json"))) {
         const st = fs.statSync(full);
         out.push({ name: path.relative(DATA_DIR, full).replace(/\\/g, "/"), data: fs.readFileSync(full), modified: st.mtime });
       }
@@ -173,13 +173,8 @@ export function runBackup(label = ""): Promise<{ ok: boolean; message: string; f
     fs.mkdirSync(dir, { recursive: true });
     const tmp = path.join(os.tmpdir(), `zeff-backup-${process.pid}-${Date.now()}.db`);
     try {
-      // The database as it is now, WAL included — SQLite's online backup.
-      const db = new Database(path.join(DATA_DIR, DB_FILE), { readonly: true, fileMustExist: true });
-      try {
-        await db.backup(tmp);
-      } finally {
-        db.close();
-      }
+      // The database as it is now — a SQLite file whichever database Zeff runs on, so a backup can be restored on either.
+      await exportDatabase(tmp);
       const entries: ZipEntry[] = [{ name: DB_FILE, data: fs.readFileSync(tmp), modified: new Date() }, ...dataFiles()];
       const zip = createZip(entries, s.backupPassword || undefined);
       const name = `${prefix()}${stamp()}${label ? `-${label}` : ""}.zip`;

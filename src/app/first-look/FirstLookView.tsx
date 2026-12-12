@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import type { FirstLook } from "@/lib/first-look";
-import { markPaidAction } from "@/plugins/workspace/actions";
+import { markPaidAction } from "@/plugins/workspace/actions/details";
 import { caseTodoAction, firstLookSeenAction, promiseDoneAction, promiseTodoAction } from "./actions";
 
 const euro = (v: number | null) => (v == null ? "" : v.toLocaleString(undefined, { style: "currency", currency: "EUR" }));

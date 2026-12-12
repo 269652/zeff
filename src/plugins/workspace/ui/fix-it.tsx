@@ -6,6 +6,7 @@ import { Markdown } from "@/components/Markdown";
 import { toast } from "@/components/Toaster";
 import { fixStateAction, startFixAction } from "../actions";
 import type { Fix, FixKind } from "../fix-session";
+import { pollWhileVisible } from "@/lib/poll-visible";
 
 /**
  * Beside something that failed: a code session fixes it (fix-session.ts). While it works, `onCheck` is called every few seconds — the
@@ -28,12 +29,12 @@ export function FixIt({ rowId, kind, onCheck }: { rowId: number; kind: FixKind; 
     // eslint-disable-next-line react-hooks/set-state-in-effect -- an earlier fix is looked up when the button appears
     void load();
     if (!working) return;
-    const every = setInterval(() => {
+    const end = pollWhileVisible(() => {
       void load();
       check.current?.();
     }, 8000);
     return () => {
-      clearInterval(every);
+      end();
       check.current?.();
     };
   }, [load, working]);

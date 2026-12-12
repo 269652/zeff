@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getTodo } from "@/lib/todos/store";
 import { parseTodoRef, todoRef } from "@/lib/todos/shared";
 import { run, pluginOff, ok, SESSION_LOG, fail, recordFromLog } from "./kit";
+import { withOptions } from "@/lib/work/question-options";
 
 /** Registers todo_progress, todo_time(_update/_delete), todo_clock_start/stop/ping, todo_needs_input. */
 export function registerTodoClockTools(server: McpServer): void {
@@ -216,6 +217,7 @@ export function registerTodoClockTools(server: McpServer): void {
       inputSchema: z.object({
         todo: z.string().min(1).describe("The todo, e.g. 'T-12'."),
         question: z.string().min(1).describe("What you're asking the user, one or two lines."),
+        options: z.array(z.string().min(1).max(200)).max(6).optional().describe("When the answer is a choice: the answers on offer (2–6, short) — the user clicks one on the job's card (and may still write their own). Give them whenever you can."),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     },
@@ -224,7 +226,7 @@ export function registerTodoClockTools(server: McpServer): void {
         const off = pluginOff("work");
         if (off) return off;
         const { agentNeedsInput } = await import("@/lib/work/agent");
-        const r = agentNeedsInput(args);
+        const r = agentNeedsInput({ todo: args.todo, question: withOptions(args.question, args.options) });
         // Waiting for the user doesn't count: its clock pauses until you go on (todo_progress).
         const id = parseTodoRef(args.todo);
         const paused = id === null ? 0 : (await import("@/lib/work/todo-clock")).clockPause(id);

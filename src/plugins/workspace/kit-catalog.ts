@@ -40,9 +40,7 @@ const safe = async <T>(f: () => T | Promise<T>, fallback: T): Promise<T> => {
 /** The catalog, or the parts of it asked for. */
 export async function kitCatalog(parts: readonly string[] = KIT_PARTS): Promise<KitCatalog> {
   const want = new Set(parts.filter((p): p is KitPart => (KIT_PARTS as readonly string[]).includes(p)));
-  if (!want.size) for (const p of KIT_PARTS) want.add(p);
-  await import("@/plugins/contributions");
-  const out: KitCatalog = { counts: {}, text: "" };
+  if (!want.size) for (const p of KIT_PARTS) want.add(p);  const out: KitCatalog = { counts: {}, text: "" };
 
   if (want.has("actions")) {
     const { flowActions } = await import("./flows/actions");

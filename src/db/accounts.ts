@@ -199,6 +199,8 @@ export const currentAccount = (): Account => accountById(currentAccountId()) ?? 
 
 /** Run something for one account — its database, its folder — whichever is active meanwhile. */
 export const withAccount = <T>(id: string, fn: () => T): T => scope.run(id, fn);
+// (the change bus — lib/events, which imports nothing — tells a change's account by this: only that account's pages follow it)
+(globalThis as { __zeffAccountNow?: () => string }).__zeffAccountNow = () => currentAccountId();
 
 /**
  * Work started now that goes on in the background (a click's sync, Lage, recap, a WhatsApp history):

@@ -32,7 +32,7 @@ licence, limited to the scope of the Order Form, to:
    available over a network for, the Licensee's customers in object code, under terms at least as protective of the
    Licensor as these.
 
-All rights not explorenzy granted remain with the Licensor.
+All rights not expressly granted remain with the Licensor.
 
 ## 3. Restrictions
 
@@ -74,13 +74,13 @@ Open Font License). Their terms continue to apply to them; this licence does not
    reasonable time by repair, a workaround or a new version. If remedy fails, the Licensee may reduce the fee or end the
    agreement for the affected Software.
 3. Warranty claims expire one year after delivery, except in cases of intent or fraudulent concealment.
-4. Versions below 1.0.0 (alpha and beta) are explorenzy provided as unfinished; for them the warranty under 1. is limited
+4. Versions below 1.0.0 (alpha and beta) are expressly provided as unfinished; for them the warranty under 1. is limited
    to the Licensor being entitled to grant the licence.
 
 ## 9. Liability
 
 1. The Licensor is liable without limitation for intent and gross negligence, for injury to life, body or health,
-   under the German Product Liability Act (Produkthaftungsgesetz) and for guarantees explorenzy given.
+   under the German Product Liability Act (Produkthaftungsgesetz) and for guarantees expressly given.
 2. For slight negligence the Licensor is liable only for the breach of an essential contractual obligation (one whose
    fulfilment makes the proper performance of the agreement possible and on which the Licensee may rely), and limited to
    the damage typical and foreseeable at the time of the agreement, at most the fees paid for the twelve months before

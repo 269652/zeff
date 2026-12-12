@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useT } from "@/components/I18nProvider";
-import { cellChoicesAction, formRelationChoicesAction, pickedLabelsAction, submitFormAction, type Result } from "../actions";
+import { cellChoicesAction } from "../actions/databases";
+import { formRelationChoicesAction, pickedLabelsAction, submitFormAction } from "../actions/forms";
+import { type Result } from "../actions/shared";
 import { fieldLabel, fieldsIn, formErrors, shownFields, stampNow, startAnswers, type Answers, type FieldItem, type FlexItem, type FormItem, type RowsItem } from "../form-spec";
 import type { FormDb, FormRow, FormRun, FormSent, RowChanges } from "../forms";
 import type { Property } from "../model";

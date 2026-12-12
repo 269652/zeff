@@ -9,6 +9,10 @@
  * below (only when it is needed) brings only what isn't in it yet.
  */
 import { EventEmitter } from "node:events";
+// Every plugin's server.ts registers its extension-point contributions here, once per process, before anything serves: the points
+// live on globalThis (lib/plugin-kit/extension-point.ts), so pages and route handlers read them without importing — and compiling —
+// every plugin's server themselves.
+import "./plugins/contributions";
 import { loadMods } from "./lib/mods/server";
 import { failInterruptedRuns } from "./lib/runs/store";
 import { accountById, accountsInstalled, listAccounts, withAccount } from "./db/accounts";
@@ -27,6 +31,7 @@ import { keepCommentsFromRuns } from "./lib/jira/comments";
 import { resumeWork } from "./lib/work/runner";
 import { writeKnowledgeInstances } from "./plugins/knowledge/instances";
 import { startExtWatcher } from "./lib/ext/work";
+import { recordProblem } from "./lib/problems";
 
 type Boot = { bootStep: (step: string) => void; bootReady: () => void } | null;
 
@@ -34,9 +39,17 @@ type Boot = { bootStep: (step: string) => void; bootReady: () => void } | null;
  * A request that failed on the server (a page while it was drawn, a route, a server action) — noted by its route, in the account
  * it was for (lib/usage: names only, nothing of the error). Never throws.
  */
-export function noteRequestFailed(account: string | undefined, routePath: string, routeType: string): void {
+export function noteRequestFailed(account: string | undefined, routePath: string, routeType: string, error?: unknown): void {
   try {
-    const note = () => void recordUse({ kind: "error", name: routePath, via: routeType, ok: false });
+    const note = () => {
+      recordUse({ kind: "error", name: routePath, via: routeType, ok: false });
+      // …and kept as a problem of that page or call (lib/problems — in this Zeff only, for the Problems page and the AI's repair): the
+      // error itself, its stack, and the id the page showed (digest).
+      if (error instanceof Error && !/NEXT_(REDIRECT|NOT_FOUND|HTTP_ERROR)/.test(String((error as { digest?: string }).digest ?? error.message))) {
+        const digest = String((error as { digest?: string }).digest ?? "");
+        recordProblem({ kind: routeType === "action" ? "action" : "page", ref: routePath, title: routeType === "action" ? `A server call failed (${routePath})` : `The page ${routePath} failed`, ...(routeType === "render" ? { href: routePath.replace(/\/\[[^\]]+\]/g, "") || "/" } : {}), error: `${error.name}: ${error.message}`, detail: { ...(error.stack ? { stack: error.stack } : {}), ...(digest ? { digest } : {}) } });
+      }
+    };
     if (account && accountById(account)) withAccount(account, note);
     else note();
   } catch {
@@ -169,7 +182,6 @@ export async function startServer(boot: Boot) {
     void (async () => {
       try {
         const { scanPlugins } = await import("./lib/ext/registry");
-        await import("./plugins/contributions");
         await Promise.all([import("./plugins/workspace/flows/engine"), import("./plugins/workspace/lambdas/run"), import("./plugins/workspace/actions/flows"), import("./lib/data-cache")]);
         for (const a of listAccounts()) withAccount(a.id, () => scanPlugins());
       } catch {

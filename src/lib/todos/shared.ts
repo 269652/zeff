@@ -228,6 +228,8 @@ export type TodoView = {
   deferredAt: string | null;
   /** When you flagged it important (null: not flagged). */
   flaggedAt: string | null;
+  /** Hidden from the normal Todos list, but still open. */
+  hidden: boolean;
   /** A worker or agent reports it done (null: none did). It stays open — closing it is yours. */
   /** `suggested`: the AI review only thinks it's done — a grey tick to confirm, nothing a worker did. */
   workerDone: { at: string; by: string; note: string | null; suggested?: boolean } | null;

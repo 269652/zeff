@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "@/components/Toaster";
 import { useT } from "@/components/I18nProvider";
-import { createPageAction, duplicateTemplateAction } from "../actions";
+import { createPageAction, duplicateTemplateAction } from "../actions/pages";
 import { kindIcon } from "../model";
 import type { TemplatePreview as Preview } from "../templates";
 import { Editor } from "./Editor";

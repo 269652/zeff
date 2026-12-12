@@ -452,7 +452,7 @@ export function isProtectedPage(id: number | null | undefined): boolean {
 /** The AI's tools may read system pages, not change them (or make pages under them). */
 function noAgentOnSystem(id: number | null | undefined): void {
   if (!inAgentScope()) return;
-  if (isProtectedPage(id)) throw new Error("System pages (the prompts, the detail views, the instructions) can only be changed by you, not by the AI.");
+  if (isProtectedPage(id)) throw new Error("System pages (the prompts, the detail views, the instructions) can only be changed by you, not by the AI — propose a prompt's new text with workspace_propose_change: it waits for the person's OK.");
   runAgentGuards(id ?? null); // (an agent routine's permissions)
 }
 

@@ -25,7 +25,7 @@ import { pastWeeksCard, statusMark } from "./past-weeks";
 import { todoContextCounts } from "./entry-context";
 import { closeSlotItems, closeWith, fullAction, fullCard, pastWeekSlotData, weekSlotData, type SlotMark } from "./time-slots";
 import { currentWeek, formatDay, formatWeekRange, isoDate, resolveWeek, shiftWeek, todayIso } from "@/lib/week";
-import { doneToday } from "@/lib/work/booking";
+import { collapseTimeLines, doneToday } from "@/lib/work/booking";
 import { openSuggestions } from "@/lib/work/suggestions";
 import { formatMinutes } from "@/lib/work/shared";
 
@@ -37,6 +37,7 @@ import { formatMinutes } from "@/lib/work/shared";
 
 type Tone = "plain" | "good" | "warn" | "bad";
 const h = (n: number) => formatHours(n);
+
 
 /** What a row offers to book with a click: the flow, its days, the button's words. */
 type Offer = { run: string; dates: string; label: string; tip: string };
@@ -277,7 +278,7 @@ export async function weekScreen(input: { week?: string; by?: string } = {}) {
 
   // --- the agents' suggestions, and what was done today
   const sdate = (iso: string) => formatDate(iso);
-  const suggestions = openSuggestions().map((s) => ({
+  const suggestions = openSuggestions(week.startIso, week.endIso).map((s) => ({
     id: s.id,
     ref: s.ref,
     date: sdate(s.date),
@@ -292,10 +293,14 @@ export async function weekScreen(input: { week?: string; by?: string } = {}) {
     // (the state that unfolds its evidence, and how much there is)
     evKey: `sev${s.id}`,
     hKey: `sh${s.id}`,
-    evLabel: t("Evidence ({n})", { n: s.todos.length + s.runs.length + s.times.length }),
+    evLabel: t("Evidence ({n})", { n: s.todos.length + s.runs.length + [...new Map(s.times.map((r) => [`${r.todo}|${r.by}`, r])).entries()].length }),
     evidence: [
       ...s.todos.map((td) => `${td.ref} ${td.text}`),
-      ...s.times.map((r) => `${r.todo} ${formatMinutes(r.minutes)}${r.note ? ` · ${r.note}` : ""} — ${r.source === "hand" ? t("You") : r.by}`),
+      ...[...new Map(s.times.map((r) => [`${r.todo}|${r.by}`, r])).entries()]
+        .map(([, r]) => {
+          const minutes = s.times.filter((x) => x.todo === r.todo && x.by === r.by).reduce((sum, x) => sum + x.minutes, 0);
+          return `${r.todo} ${formatMinutes(minutes)}${r.note ? ` · ${r.note}` : ""} — ${r.source === "hand" ? t("You") : r.by}`;
+        }),
       ...s.runs.map((r) => `${r.ref} ${r.agent}${r.minutes !== null ? ` · ${t("{n} min", { n: r.minutes })}` : ""}${r.outcome ? ` · ${r.outcome}` : ""}${r.entryLine ? ` · “${r.entryLine}”` : ""}`),
     ].join("\n") || t("No evidence — only the agent's word."),
     title: s.job || s.project ? t("Book {hours} h on {day} on {target} — with the evidence as context", { hours: h(s.hours), day: sdate(s.date), target: s.project ? s.project.title : `${s.job!.number} ${s.job!.name}` }) : t("Set a job first"),
@@ -311,15 +316,13 @@ export async function weekScreen(input: { week?: string; by?: string } = {}) {
     hoursText: h(s.hours),
     description: s.description,
     todos: s.todos.map((td) => `${td.ref} ${td.text}${td.done ? "" : ` (${t("still open")})`}`).join(" · "),
-    time: s.time
-      .filter((l) => l.kind !== "gap")
+    time: collapseTimeLines(s.time)
       .map((l) => `${l.todo} ${formatMinutes(l.minutes)}${l.by ? ` (${l.by})` : l.kind === "hand" ? ` (${t("by hand")})` : ""}`)
       .join(" · "),
     // (summed for the card — the todos done, the bookings behind the hours; each one in the drawer's timeline)
     todoCount: t("{n} todos", { n: s.todos.length }),
-    lineCount: t("{n} bookings", { n: s.time.filter((l) => l.kind !== "gap").length }),
-    timeline: s.time
-      .filter((l) => l.kind !== "gap")
+    lineCount: t("{n} bookings", { n: collapseTimeLines(s.time).length }),
+    timeline: collapseTimeLines(s.time)
       .map((l) => ({ l, ms: l.at ? new Date(l.at).getTime() : Number.NaN }))
       .sort((a, b) => (Number.isNaN(a.ms) ? 1 : Number.isNaN(b.ms) ? -1 : a.ms - b.ms))
       .map(({ l, ms }) => ({

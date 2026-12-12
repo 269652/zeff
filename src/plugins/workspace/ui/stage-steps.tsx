@@ -3,11 +3,13 @@
 import { useEffect, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { moveJiraAsBoardAction, stageStepAction } from "../actions";
 import type { StepWhat } from "../after-stages";
 import type { JobPanel as JobPanelData } from "../jobs";
-import { WS_CHANGED } from "./ChatPanel";
-import { BasicAuthForm, EnvForm, LoginForm } from "./repo-environments";
+import { notifyChanged } from "./job/use-job-act";
+import { useWorkingPulse } from "./job/use-working-pulse";
+import { postJson, warmUp } from "./job/post-json";
+import { Notice } from "./job/notice";
+import { BasicAuthForm, EnvForm, LoginForm, RepoEnvironments } from "./repo-environments";
 import { PipelineProgress } from "./pipeline-progress";
 import { ActivityList } from "./activity-list";
 import { latestLine } from "../worker-activity";
@@ -23,52 +25,55 @@ export function jiraOfferLabel(m: NonNullable<JobPanelData["jiraMove"]>, t: (s: 
  * A job in a stage after review (after-stages.ts): its steps in order — done, at work, waiting for you, failed — each with what it found and
  * what you can do (tick it off, start it anew, skip it). And the offer to move the Jira ticket where the board says it belongs now.
  */
-export function StageSteps({ rowId, after, jiraMove }: { rowId: number; after?: JobPanelData["after"]; jiraMove?: JobPanelData["jiraMove"] }) {
+export function StageSteps({ rowId, after, jiraMove, draft }: { rowId: number; after?: JobPanelData["after"]; jiraMove?: JobPanelData["jiraMove"]; /** The Jira draft waiting for you — shown under its step. */ draft?: React.ReactNode }) {
   const t = useT();
   // (your click shows at once — the board catches up after)
   const [mine, setMine] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
-  const [moved, setMoved] = useState(false);
+  // (what the board shows catching up with your click: the click's own state is dropped — a new state of the steps, or a new offer, is the board's)
   const shown = JSON.stringify(after?.steps.map((s) => [s.key, s.s]));
-  useEffect(() => setMine({}), [shown]);
-  useEffect(() => setMoved(false), [jiraMove?.to, jiraMove?.from]);
-  const working = after?.steps.some((s) => s.s === "running" || s.s === "waiting");
+  const [seen, setSeen] = useState(shown);
+  if (seen !== shown) {
+    setSeen(shown);
+    setMine({});
+  }
+  const offer = `${jiraMove?.from ?? ""}>${jiraMove?.to ?? ""}`;
+  const [moved, setMoved] = useState<string | null>(null);
+  const working = !!after?.steps.some((s) => s.s === "running" || s.s === "waiting");
   // (while a step works or waits for its check, the card reads itself again now and then)
+  useWorkingPulse(working, 8000);
+  // (the routes a click goes to are compiled when the box shows — not at the click, where the first one took half a minute)
   useEffect(() => {
-    if (!working) return;
-    const id = setInterval(() => document.visibilityState === "visible" && window.dispatchEvent(new Event(WS_CHANGED)), 8000);
-    return () => clearInterval(id);
-  }, [working]);
-  const step = async (key: string, what: StepWhat, optimistic: string, v?: { assignee?: string; comment?: string; instruction?: string }) => {
+    for (const u of ["/api/workspace/step", "/api/workspace/jira-move"]) warmUp(u);
+  }, []);
+  const step = async (key: string, what: StepWhat, optimistic: string, v?: { assignee?: string; comment?: string; instruction?: string; skip?: boolean }) => {
     setBusy(`${key}:${what}`);
     setMine((m) => ({ ...m, [key]: optimistic }));
-    try {
-      const r = await stageStepAction(rowId, key, what, v);
-      if (!r.ok) {
-        setMine((m) => ({ ...m, [key]: "" }));
-        toast(r.error, { tone: "error" });
-      } else if (r.said) toast(r.said, { tone: "ok" });
-    } catch (e) {
+    // (the card in its new column at once — a step that sends the job on or back)
+    const goes = what === "on" ? after?.next : what === "back" ? after?.back : undefined;
+    if (goes) window.dispatchEvent(new CustomEvent("ws-preview-status", { detail: { rowId, propId: "job_status", name: goes } }));
+    const r = await postJson<{ said?: string; state?: string | null }>("/api/workspace/step", { rowId, key, what, v }, t("That didn't reach Zeff — try again."));
+    if (!r.ok) {
       setMine((m) => ({ ...m, [key]: "" }));
-      toast(e instanceof Error ? e.message : t("That didn't reach Zeff — try again."), { tone: "error" });
-    } finally {
-      setBusy(null);
-      window.dispatchEvent(new Event(WS_CHANGED));
+      toast(r.error, { tone: "error" });
+    } else {
+      // (the step as it stands now — not spinning on until the board has read itself again)
+      if (r.state) setMine((m) => ({ ...m, [key]: r.state! }));
+      if (r.said) toast(r.said, { tone: "ok" });
     }
+    setBusy(null);
+    notifyChanged();
   };
   const moveJira = async () => {
     setBusy("jira");
-    setMoved(true);
-    try {
-      const r = await moveJiraAsBoardAction(rowId);
-      if (!r.ok) {
-        setMoved(false);
-        toast(r.error, { tone: "error" });
-      } else toast(r.done, { tone: "ok" });
-    } finally {
-      setBusy(null);
-      window.dispatchEvent(new Event(WS_CHANGED));
-    }
+    setMoved(offer);
+    const r = await postJson<{ done: string }>("/api/workspace/jira-move", { rowId }, t("That didn't reach Zeff — try again."));
+    if (!r.ok) {
+      setMoved(null);
+      toast(r.error, { tone: "error" });
+    } else toast(r.done, { tone: "ok" });
+    setBusy(null);
+    notifyChanged();
   };
   const icon = (s: string) => (s === "done" ? "✓" : s === "skipped" ? "⤼" : s === "failed" ? "✗" : s === "running" ? null : s === "waiting" ? "⏳" : "○");
   const tone = (s: string) =>
@@ -76,8 +81,8 @@ export function StageSteps({ rowId, after, jiraMove }: { rowId: number; after?: 
   const kindLabel = (k: string) => (k === "reachable" ? t("check") : k === "agent" ? t("agent") : k === "jira-draft" ? t("Jira draft") : k === "handoff" ? t("Jira") : k === "feedback" ? t("Jira · Teams · mail") : t("by you"));
   return (
     <div className="space-y-1.5">
-      {jiraMove && !moved && (
-        <div className="flex flex-wrap items-center gap-2 rounded-md bg-sky-50 p-2 text-sm ring-1 ring-sky-200 dark:bg-sky-950/30 dark:ring-sky-900">
+      {jiraMove && moved !== offer && (
+        <Notice tone="sky" className="flex flex-wrap items-center gap-2">
           <span className="flex-1">
             {jiraMove.to
               ? jiraMove.from
@@ -88,7 +93,7 @@ export function StageSteps({ rowId, after, jiraMove }: { rowId: number; after?: 
           <button type="button" className="btn btn-sm" disabled={!!busy} aria-busy={busy === "jira" || undefined} onClick={() => void moveJira()}>
             ⇢ {jiraOfferLabel(jiraMove, t)}
           </button>
-        </div>
+        </Notice>
       )}
       {after && (
         <div className="rounded-md bg-white p-2 ring-1 ring-zinc-200 dark:bg-zinc-950 dark:ring-zinc-800">
@@ -101,7 +106,7 @@ export function StageSteps({ rowId, after, jiraMove }: { rowId: number; after?: 
               const state = mine[s.key] || s.s;
               const ic = icon(state);
               return (
-                <li key={s.key} className="zeff-chat-in flex flex-wrap items-start gap-x-2 gap-y-0.5 text-sm">
+                <li key={s.key} className="zeff-chat-in relative flex items-start gap-x-2 text-sm">
                   <span className={`w-4 shrink-0 text-center ${tone(state)}`} aria-hidden>
                     {ic ?? <span className="zeff-spinner zeff-spinner-sweep inline-block size-3 rounded-full border-2 border-current border-t-transparent" />}
                   </span>
@@ -119,7 +124,7 @@ export function StageSteps({ rowId, after, jiraMove }: { rowId: number; after?: 
                     {state === "running" && !!s.activity?.length && (
                       <details className="mt-0.5 text-xs text-zinc-600 dark:text-zinc-400">
                         <summary className="cursor-pointer truncate text-violet-700/80 dark:text-violet-300/80">{latestLine(s.activity)}</summary>
-                        <span className="mt-1 block max-h-64 overflow-auto rounded bg-zinc-50 p-1.5 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
+                        <span className="mt-1 block rounded bg-zinc-50 p-1.5 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
                           <ActivityList steps={s.activity} />
                         </span>
                       </details>
@@ -147,19 +152,39 @@ export function StageSteps({ rowId, after, jiraMove }: { rowId: number; after?: 
                     )}
                     {s.login &&
                       state === "waiting" &&
-                      (s.login.kind === "basic-frontend" || s.login.kind === "basic-backend" ? (
+                      (s.login.kind === "all" ? (
+                        // (the whole environment to change — addresses, both basic auths, the CMS logins; then the step again)
+                        <span className="mt-1 block space-y-1.5 rounded-md bg-zinc-50 p-2 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
+                          <RepoEnvironments repoId={s.login.repo} />
+                          <button type="button" className="btn btn-primary btn-sm" disabled={!!busy} aria-busy={busy === `${s.key}:retry` || undefined} onClick={() => void step(s.key, "retry", "running")}>
+                            ↻ {t("Run the step again")}
+                          </button>
+                        </span>
+                      ) : s.login.kind === "basic-frontend" || s.login.kind === "basic-backend" ? (
                         <BasicAuthForm repoId={s.login.repo} envId={s.login.env} which={s.login.kind === "basic-backend" ? "backend" : "frontend"} url={s.login.url} user={s.login.basic?.user} hasPassword={s.login.basic?.hasPassword} rowId={rowId} stepKey={s.key} />
                       ) : (
                         <LoginForm repoId={s.login.repo} envId={s.login.env} envs={s.login.envs} kind={s.login.kind} url={s.login.url} rowId={rowId} stepKey={s.key} />
                       ))}
+                    {s.kind === "jira-draft" && ((state === "waiting" && !s.login) || state === "done") && draft}
                     {s.kind === "handoff" && state === "waiting" && <Handoff s={s} busy={!!busy} onGo={(v) => void step(s.key, "handoff", "running", v)} />}
                     {s.kind === "feedback" && state === "waiting" && <Feedback s={s} next={after.next} back={after.back} busy={busy} onGo={(what, v) => void step(s.key, what, what === "wait" ? "waiting" : "done", v)} />}
                   </span>
                   {s.kind !== "manual" && s.kind !== "feedback" && s.kind !== "handoff" && (state === "failed" || state === "waiting" || state === "running" || state === "skipped") && (
-                    <span className="flex shrink-0 gap-1">
-                      {(state === "failed" || state === "skipped" || (state === "waiting" && s.kind === "reachable")) && (
+                    // (pinned to the row's top right — the step's text and forms keep their width, nothing jumps when they come and go)
+                    <span className="absolute top-0 right-0 z-10 flex gap-1 rounded-md bg-white/90 pl-2 backdrop-blur-sm dark:bg-zinc-950/90">
+                      {(state === "failed" || state === "skipped" || (state === "waiting" && (s.kind === "reachable" || s.kind === "agent"))) && (
                         <button type="button" className="btn btn-sm" disabled={!!busy} aria-busy={busy === `${s.key}:retry` || undefined} onClick={() => void step(s.key, "retry", "running")}>
                           ↻ {s.kind === "reachable" ? t("Check now") : t("Again")}
+                        </button>
+                      )}
+                      {state === "running" && (s.kind === "agent" || s.kind === "jira-draft") && (
+                        <button type="button" className="btn btn-sm" disabled={!!busy} aria-busy={busy === `${s.key}:stop` || undefined} onClick={() => void step(s.key, "stop", "failed")} title={t("Stop the agent — “Again” starts it anew")}>
+                          ■ {t("Stop")}
+                        </button>
+                      )}
+                      {(s.kind === "agent" || (s.kind === "jira-draft" && !(state === "waiting" && !s.login))) && s.login?.kind !== "all" && (
+                        <button type="button" className="btn btn-sm" disabled={!!busy} aria-busy={busy === `${s.key}:logins` || undefined} onClick={() => void step(s.key, "logins", "waiting")} title={t("Stop the agent and change the test system's addresses and logins — then run the step again")}>
+                          🔑 {t("Logins")}
                         </button>
                       )}
                       {state !== "skipped" && (
@@ -241,11 +266,17 @@ function Handoff({ s, busy, onGo }: { s: StepView; busy: boolean; onGo: (v: { as
  * Waiting for the feedback: what came (Jira, Teams, mail) and what the AI makes of it — suggested, never done by itself: on into the next stage,
  * or back into implementation with the wishes (yours to change). Without a suggestion yet you can decide anyway.
  */
-function Feedback({ s, next, back, busy, onGo }: { s: StepView; next: string; back: string; busy: string | null; onGo: (what: "on" | "back" | "wait", v?: { instruction: string }) => void }) {
+function Feedback({ s, next, back, busy, onGo }: { s: StepView; next: string; back: string; busy: string | null; onGo: (what: "on" | "back" | "wait", v?: { instruction: string; skip?: boolean }) => void }) {
   const t = useT();
   const [wish, setWish] = useState(s.instruction ?? "");
   const [writing, setWriting] = useState(false);
-  useEffect(() => setWish(s.instruction ?? ""), [s.instruction]);
+  const [skip, setSkip] = useState(false);
+  // (a new suggestion from the AI replaces what the box held)
+  const [seenWish, setSeenWish] = useState(s.instruction ?? "");
+  if (seenWish !== (s.instruction ?? "")) {
+    setSeenWish(s.instruction ?? "");
+    setWish(s.instruction ?? "");
+  }
   const backOpen = s.suggest === "back" || writing;
   return (
     <span className="mt-1 flex flex-col gap-1 text-zinc-700 dark:text-zinc-300">
@@ -267,12 +298,18 @@ function Feedback({ s, next, back, busy, onGo }: { s: StepView; next: string; ba
         </span>
       )}
       {backOpen && <textarea className="input min-h-16 text-xs" value={wish} placeholder={t("What should be changed?")} aria-label={t("What should be changed?")} onChange={(e) => setWish(e.target.value)} />}
+      {backOpen && (
+        <label className="flex items-center gap-1.5 text-xs" title={t("Small changes: the round comes straight back to you, no code review and QA agent checks it")}>
+          <input type="checkbox" checked={skip} onChange={(e) => setSkip(e.target.checked)} />
+          {t("Without code review and QA")}
+        </label>
+      )}
       <span className="flex flex-wrap gap-1">
         <button type="button" className={`btn btn-sm ${s.suggest === "on" ? "btn-primary" : ""}`} disabled={!!busy} onClick={() => onGo("on")}>
           → {t("On to {stage}", { stage: next })}
         </button>
-        <button type="button" className={`btn btn-sm ${s.suggest === "back" ? "btn-primary" : ""}`} disabled={!!busy || (backOpen && !wish.trim())} onClick={() => (backOpen ? onGo("back", { instruction: wish }) : setWriting(true))}>
-          ↺ {t("Back to {stage}", { stage: back })}
+        <button type="button" className={`btn btn-sm ${s.suggest === "back" ? "btn-primary" : ""}`} disabled={!!busy || (backOpen && !wish.trim())} onClick={() => (backOpen ? onGo("back", { instruction: wish, ...(skip ? { skip: true } : {}) }) : setWriting(true))}>
+          {busy?.endsWith(":back") ? <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-current border-r-transparent align-[-2px]" aria-hidden /> : "↺"} {busy?.endsWith(":back") ? t("Sending it back …") : t("Back to {stage}", { stage: back })}
         </button>
         {s.suggest && (
           <button type="button" className="btn btn-sm" disabled={!!busy} onClick={() => onGo("wait")}>

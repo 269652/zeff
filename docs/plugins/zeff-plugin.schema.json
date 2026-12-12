@@ -1048,6 +1048,65 @@
             ]
           }
         },
+        "docGenerators": {
+          "default": [],
+          "description": "Documents this plugin can provide to a todo's plan (its guided steps): the newest it synced into the documents — the AI offers them where a task needs them.",
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,39}$"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "description": "Its name, as a todo's plan shows it (\"Payslips from ADP World\")."
+              },
+              "describe": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 600,
+                "description": "What it is — for the AI planning a todo to match it to what is needed (\"payslips / salary statements of the last months\")."
+              },
+              "documents": {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,39}$",
+                    "description": "The documents it is: those this plugin's sync stored with documents.add under this source."
+                  },
+                  "newest": {
+                    "default": 3,
+                    "description": "How many of them, the newest first.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 24
+                  }
+                },
+                "required": [
+                  "source"
+                ]
+              },
+              "flow": {
+                "description": "Its sync flow, run first (it fetches what is new — the payslips not taken yet); offered even before it has run once.",
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z0-9_-]+)*$"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "describe",
+              "documents"
+            ]
+          }
+        },
         "knowledgeDocs": {
           "default": [],
           "description": "Pages this plugin gives the knowledge server (its Zeff export): a lambda returns them; the last answer is kept and asked for again after everyMinutes.",

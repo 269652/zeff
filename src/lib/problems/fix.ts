@@ -1,0 +1,123 @@
+import { getProblem, setProblemStatus, type Problem, type ProblemKind } from "./index";
+
+/**
+ * The one way a problem is repaired: 🩹 on it (anywhere it shows, and on the Problems page) hands it to the Workspace assistant with
+ * all it needs — which part, the error, its stack and log, the tools to read, try and save that kind of part — and the assistant
+ * changes the smallest thing that repairs it, in what was built in Zeff (views, flows, functions, blocks); a prompt or a board's agents
+ * it only proposes (a person applies it under Review). What it changed is one undo entry: the change card shows it and takes it back. When only Zeff's own code can repair it,
+ * the assistant says so for the developer (workspace_problem_for_developer) instead of patching around it. The words it is given are a
+ * System → Prompts page ("problem-fix"), so how Zeff repairs itself is changed like any prompt. Server only.
+ */
+
+export const FIX_INSTRUCTIONS = `Something in Zeff went wrong. Repair it.
+
+{{problem}}
+
+How to look into it:
+{{look}}
+
+Rules:
+- Change the smallest thing that repairs it, in what was built in Zeff: a view's template, a flow, a function (lambda), a block, a widget, a package's part. Keep what it does and how it looks; repair, don't rebuild.
+- When the cause is how an AI step or a jobs board's agents are told to work — a prompt (workspace_prompts; the agents' rules are in the group “Agents board”) or a board's agent settings (workspace_board_agents) — propose the change with workspace_propose_change (with the problem's number); a person applies it.
+- If a recent change broke it, going back to the version before (the part's versions) is often the best repair.
+- Don't delete anyone's data. Don't widen what a flow or function may do — a flow's new permission is only asked for, the user grants it.
+- What you write into a function stays switched off until the user switches it on — say so.
+- When only a change to Zeff's own code (its TypeScript, not what was built in it) can repair it: don't write a mod and don't patch around it — call workspace_problem_for_developer with the problem's number, what you found, where, and the change you suggest. Then stop.
+- When the cause is outside Zeff (a sign-in ran out, a server is down, a password changed): change nothing, and say what the person has to do.
+- End with two or three sentences for the person who pressed the button: what was wrong, what you changed, how they see that it works now.`;
+
+const cut = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** What the assistant is told to read, try and save — by the kind of part that failed. */
+export function lookFor(p: Pick<Problem, "id" | "kind" | "ref" | "detail">): string {
+  const [head, ...rest] = p.ref.split(":");
+  const tail = rest.join(":");
+  const looks: Record<ProblemKind, string> = {
+    flow: `It is the flow “${tail || p.ref}” (page ${head}). workspace_read_flow reads it; workspace_flow_runs shows its runs with every step's log${p.detail.runId ? ` (this failure: run ${p.detail.runId})` : ""}; workspace_flow_docs is its language. Save the repair with workspace_save_flow and try it with workspace_run_flow (dry: true first). workspace_part_versions (kind flow, ref ${head}) and workspace_restore_part go back to a version before. A function it calls may be the cause: workspace_lambda_source / workspace_function_source.`,
+    lambda: `It is the function (lambda) “${p.ref}”. workspace_lambda_source reads its code, its manifest and its versions; workspace_lambda_docs says how one is written. Save the repair with workspace_save_lambda; workspace_restore_lambda brings back an earlier version. workspace_flows shows the flows that call it — a wrong input from one of them may be the cause.`,
+    view: `It is the view “${tail || "?"}” of database ${head}. workspace_database_schema shows its views and their templates; workspace_view_template_docs is the view language. Repair it with workspace_update_database (update_view); workspace_view_versions / workspace_restore_view go back to a version before.`,
+    widget: `It is a widget (page ${head}${tail ? `, block ${tail}` : ""}). workspace_widget reads and writes it, workspace_widget_docs says how one is written.`,
+    sync: `It is the sync step “${p.ref}”. If a plugin's flow does this sync (workspace_flows lists flows named like “${p.ref}.sync”), read its runs with workspace_flow_runs and repair the flow or the function it calls. A sign-in that ran out or a service that is down is nothing to repair here: say what the person has to do (Menu → Sign-ins, or wait).`,
+    page: `A page of Zeff failed to show (${p.ref || "?"}). Read the error and the stack. If something built in Zeff caused it (a view's template, a widget, a block on that page), repair that. If the stack points into Zeff's own code, it is for the developer.`,
+    action: `A server call of Zeff failed (${p.ref || "?"}) with a mistake in the code. Read the stack. If something built in Zeff fed it something wrong (a view, a flow, a function), repair that; else it is for the developer.`,
+    job: `It is a job of an agents board (row ${head}). The board's settings (its team, stages, step instructions) and the prompts in System → Prompts steer its agents: read them with workspace_board_agents and workspace_read_page; propose a change to them with workspace_propose_change (the user accepts it).`,
+    other: `Find the part it is about with workspace_search, workspace_flows and workspace_lambdas.`,
+  };
+  return looks[p.kind];
+}
+
+/** The problem in a few lines: what failed, where, its error, the top of its stack and the last lines of its log. */
+export function problemBlock(p: Problem): string {
+  const lines = [
+    `Problem ${p.id}: ${p.title}`,
+    `Kind: ${p.kind}${p.ref ? ` (${p.ref})` : ""} — seen ${p.count}×, last ${p.lastAt.slice(0, 16).replace("T", " ")}${p.returned ? " — it came back after it was repaired before" : ""}`,
+    ...(p.href ? [`Where: ${p.href}`] : []),
+    `Error: ${cut(p.error, 700)}`,
+    ...(p.detail.node ? [`Step: ${p.detail.node}`] : []),
+    ...(p.detail.via ? [`Started by: ${p.detail.via}`] : []),
+    ...(p.detail.input ? [`Input: ${cut(p.detail.input, 300)}`] : []),
+    ...(p.detail.note ? [p.detail.note] : []),
+    ...(p.detail.stack ? ["Stack (top):", cut(p.detail.stack.split("\n").slice(0, 8).join("\n"), 700)] : []),
+    ...(p.detail.logs?.length ? ["Log (last lines):", cut(p.detail.logs.slice(-8).join("\n"), 600)] : []),
+    ...(p.fix?.reply ? [`Repaired before: ${cut(p.fix.reply, 300)}`] : []),
+    `(workspace_problems with id ${p.id} reads all of it.)`,
+  ];
+  return lines.join("\n");
+}
+
+/**
+ * What the assistant is asked for a problem (the prompt page "problem-fix" with the problem filled in). The problem is kept short (its
+ * whole: workspace_problems) — the rules after it are never cut.
+ */
+export async function fixRequest(p: Problem): Promise<string> {
+  const { fillPrompt } = await import("@/lib/prompts");
+  return fillPrompt("problem-fix", FIX_INSTRUCTIONS, { problem: cut(problemBlock(p), 2500), look: lookFor(p) });
+}
+
+/** The page the assistant has open while it repairs (a flow's page, a view's database), so "this" means the part. */
+function pageOf(p: Problem): number | undefined {
+  const head = Number(p.ref.split(":")[0]);
+  return (p.kind === "flow" || p.kind === "view" || p.kind === "widget") && Number.isInteger(head) && head > 0 ? head : undefined;
+}
+
+const g = globalThis as { __zeffProblemFixes?: Map<string, string> };
+const running = () => (g.__zeffProblemFixes ??= new Map<string, string>());
+
+/**
+ * The repair started in the background (it takes minutes): the number of its job — chatJob(id) says how far it is. One per problem at
+ * a time: asked again while it runs, the same job. When it ends the problem says what came of it — fixed (with the undo entry), for
+ * the developer (the assistant said so), or open again (it failed).
+ */
+export async function startProblemFix(id: number, account: string, /** A stand-in for the AI (tests). */ ask?: Parameters<typeof import("@/plugins/workspace/agent").workspaceChat>[2]): Promise<{ job: string }> {
+  const p = getProblem(id);
+  if (!p) throw new Error(`There is no problem ${id}.`);
+  const key = `${account}:${id}`;
+  const { chatJob, startChatJob } = await import("@/plugins/workspace/chat-jobs");
+  const known = running().get(key);
+  if (known && chatJob(known) && !chatJob(known)!.done) return { job: known };
+  const request = await fixRequest(p);
+  const { workspaceChat } = await import("@/plugins/workspace/agent");
+  const { asUndoable } = await import("@/plugins/workspace/actions/shared");
+  const { answerLanguage } = await import("@/plugins/workspace/agent-run");
+  setProblemStatus(id, "fixing");
+  const job = startChatJob(async (onStep) => {
+    try {
+      const out = await asUndoable(`Repair: ${p.title}`.slice(0, 120), () => workspaceChat([{ role: "user", text: request }], pageOf(p), ask, onStep, answerLanguage()), "ai");
+      const now = getProblem(id);
+      const fix = { ...(now?.fix ?? {}), at: new Date().toISOString(), reply: out.reply, undo: out.undoId };
+      delete (fix as { error?: string }).error;
+      // (a change only a person may apply — a prompt page, a board's agents — proposed: open until it is applied under Review)
+      const { getProposal } = await import("@/lib/proposals");
+      const waiting = (fix.proposals ?? []).some((n) => getProposal(n)?.status === "open");
+      setProblemStatus(id, now?.status === "developer" ? "developer" : waiting ? "open" : "fixed", fix);
+      return out;
+    } catch (e) {
+      setProblemStatus(id, "open", { ...(getProblem(id)?.fix ?? {}), at: new Date().toISOString(), error: e instanceof Error ? e.message : String(e) });
+      throw e;
+    } finally {
+      running().delete(key);
+    }
+  });
+  running().set(key, job);
+  return { job };
+}

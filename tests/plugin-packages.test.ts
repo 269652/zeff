@@ -3,10 +3,12 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import test, { after } from "node:test";
+import test, { before,after } from "node:test";
 import { setupTempData } from "./helpers";
 
 setupTempData();
+// The registrations the server brings at start (instrumentation imports plugins/contributions): a test brings them itself.
+before(async () => void (await import("@/plugins/contributions")));
 
 /**
  * Plugins from a git repository on this computer (like ../zeff-plugins), followed through packages.json: what it lists is installed from

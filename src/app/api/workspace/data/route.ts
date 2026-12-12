@@ -1,5 +1,4 @@
 import { connection } from "next/server";
-import "@/plugins/contributions"; // (static on purpose — what this route loads reaches it anyway: docs/plugins/performance.md, "Compiling")
 import { foreignRequest, refused } from "@/lib/request-guard";
 
 export const dynamic = "force-dynamic";
@@ -19,12 +18,21 @@ export async function POST(req: Request) {
   await connection();
   const why = foreignRequest(req);
   if (why) return refused(why);
-  const b = ((await req.json().catch(() => null)) ?? {}) as { kind?: unknown; name?: unknown; input?: unknown; row?: unknown; peek?: unknown; click?: unknown };
+  const b = ((await req.json().catch(() => null)) ?? {}) as { kind?: unknown; name?: unknown; input?: unknown; row?: unknown; peek?: unknown; click?: unknown; prewarm?: unknown };
   const kind = b.kind === "lambda" || b.kind === "do" ? b.kind : "flow";
   const name = String(b.name ?? "");
   const input = b.input && typeof b.input === "object" && !Array.isArray(b.input) ? (b.input as Record<string, unknown>) : {};
   const row = Number(b.row) > 0 ? Number(b.row) : undefined;
   if (!name) return Response.json({ ok: false, error: "No name." }, { status: 400 });
+  // prewarm: a view names a lambda its closed panels would ask — its sandbox process is started ahead, nothing run (lambdas/run.ts).
+  if (b.prewarm === true) {
+    if (kind === "lambda") {
+      const { getLambda } = await import("@/plugins/workspace/lambdas/store");
+      const l = getLambda(name);
+      if (l) void (await import("@/plugins/workspace/lambdas/run")).prewarmLambda(l);
+    }
+    return Response.json({ ok: true });
+  }
   const cache = await import("@/lib/data-cache");
   const key = cache.answerKey(kind, name, input, row);
   if (b.peek === true) {

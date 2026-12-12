@@ -4,7 +4,7 @@ import { mergeAttributes, Node, NodeViewWrapper, ReactNodeViewRenderer, type Edi
 import Link from "next/link";
 import { createContext, lazy, Suspense, useContext, useEffect, useState } from "react";
 import { useT } from "@/components/I18nProvider";
-import { pageEmbedAction } from "../actions";
+import { pageEmbedAction } from "../actions/databases";
 import { DatabaseBlock } from "./DatabaseView";
 import { GripBar } from "./app-nodes";
 import { kindIcon } from "../model";

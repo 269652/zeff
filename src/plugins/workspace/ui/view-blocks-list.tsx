@@ -232,6 +232,20 @@ function Glyph({ name }: { name: string }) {
           <path d="M4 3.5V7h3.5" />
         </svg>
       );
+    case "eye":
+      return (
+        <svg viewBox="0 0 20 20" className={s} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5Z" />
+          <circle cx="10" cy="10" r="2" />
+        </svg>
+      );
+    case "hide":
+      return (
+        <svg viewBox="0 0 20 20" className={s} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5Z" />
+          <path d="m3 3 14 14" />
+        </svg>
+      );
     default:
       return <>{name}</>;
   }

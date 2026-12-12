@@ -63,6 +63,11 @@ export function FetchAttachmentsButton({ className = "btn btn-sm", short = false
     let stop = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
+      // (a hidden tab with nothing running doesn't ask — it looks again when it is in view)
+      if (document.visibilityState !== "visible" && !wasRunning.current && !starting) {
+        timer = setTimeout(poll, 8000);
+        return;
+      }
       try {
         const p = (await fetch("/api/mail-attachments", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null))) as Progress | null;
         if (stop || !p) return;

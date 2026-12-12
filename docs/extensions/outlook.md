@@ -2,7 +2,7 @@
 
 > Your work Outlook in Zeff: **Outlook Mail** reads the inbox into Zeff's inbox, **Outlook Calendar** reads your meetings so you can book them as time entries — through the automation Chrome with Outlook on the web, Microsoft's API with your own sign-in, or (calendar only) the Outlook installed on this PC. Each part is on or off by itself. **Category:** connector · **On by default:** yes (both parts) · **Beta:** no · **Needs:** the automation Chrome signed in to Outlook on the web, or Microsoft's API with your own sign-in ([Settings → Connections](#getting-started)); its mails show in [Mail & Chat](mail-client.md), its meetings feed [Time tracking](time-tracking.md) and the [Calendar](calendar.md)
 
-![Book meetings (Calendar, week 46): "Sync Outlook" on the left; in the demo the week hasn't been synced yet, so it says "click Sync Outlook" — with the note on how the sync reads Outlook and links to the meeting → job rules and Import meetings](img/outlook-calendar.png)
+![Book meetings: the week's Outlook meetings per day, the finished ones ticked with their job, Import 2 meetings and Sync Outlook](img/outlook-calendar.png)
 
 ## For users
 

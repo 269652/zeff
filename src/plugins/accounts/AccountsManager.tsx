@@ -4,7 +4,7 @@ import { confirmAction } from "@/components/confirm";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { createAccountAction, deleteAccountAction, updateAccountAction } from "@/plugins/accounts/server-actions";
-import { startSetupAction } from "@/app/actions";
+import { startSetupAction } from "@/app/actions/services";
 import { toast } from "@/components/Toaster";
 import { useT } from "@/components/I18nProvider";
 import { ACCOUNT_DOT, accountUrl, dotOf } from "./AccountSwitcher";

@@ -1,4 +1,3 @@
-import "@/plugins/contributions";
 import { normalizeSchema, type DbSchema, type Property, type Row } from "./model";
 import { allSources } from "./source-point";
 

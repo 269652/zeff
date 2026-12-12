@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import test from "node:test";
+import test, { before } from "node:test";
 import { ROOT, setupTempData } from "./helpers";
 
 // "Plan my day": the AI (a fake Claude CLI answers: tests/fake-claude-json.mjs) orders today's todos into time blocks around the
 // appointments; a block over an appointment (or another block) or outside the day is dropped. Applied, the blocks are proposed
 // appointments in the Zeff calendar — the day's replaced when planned again, a dismissed one not proposed again.
 const dir = setupTempData();
+// The registrations the server brings at start (instrumentation imports plugins/contributions): a test brings them itself.
+before(async () => void (await import("@/plugins/contributions")));
 process.env.CLAUDE_CLI = path.join(ROOT, "tests", "fake-claude-json.mjs");
 const promptFile = path.join(dir, "prompt.txt");
 process.env.FAKE_CLAUDE_PROMPT_FILE = promptFile;

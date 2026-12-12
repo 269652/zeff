@@ -4,7 +4,7 @@ import { FormError } from "@/components/FormError";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { rich } from "@/lib/i18n/rich";
-import { createContextAction } from "@/app/actions";
+import { createContextAction } from "@/app/actions/contexts";
 import { setTeamsResolvedAction } from "@/plugins/teams/server-actions";
 import { teamsDay, teamsKindLabel, teamsMarkdown, type TeamsMessageView } from "@/lib/teams/shared";
 import { CONTEXT_KIND_STYLE } from "./contextKindStyle";

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "@/components/Toaster";
 import { useT } from "@/components/I18nProvider";
-import { createDerivedDatabaseAction } from "@/plugins/workspace/actions";
+import { createDerivedDatabaseAction } from "@/plugins/workspace/actions/databases";
 import { Dropdown, MenuItem } from "@/plugins/workspace/ui/kit";
 import { createInboxAction, inboxTemplatesAction } from "../server-actions";
 

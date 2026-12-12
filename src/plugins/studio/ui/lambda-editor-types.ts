@@ -69,7 +69,7 @@ export const LAMBDA_SCHEMA = {
     zeff: { type: "array", items: { type: "string", enum: ["web.search", "web.read", "web.html", "lookup.search", "lookup.details", "extract.css", "extract.regex", "ai.extract", "ai.ask", "ai.classify", "db.query", "db.get", "time.now", "lambda.invoke"] }, description: "Zeff functions it may call (context.zeff.call) — only ones that change nothing." },
     dependencies: { type: "object", additionalProperties: { type: "string" }, description: 'npm packages: "name": "^1.2.3". Installed without their install scripts; fetch-based ones work (sockets are closed).' },
     output: { type: "object", description: "A function's output as a JSON schema (type, properties, required, items, enum)." },
-    timeoutMs: { type: "integer", minimum: 1000, maximum: 120000, description: "Stopped after this long (default 20000)." },
+    timeoutMs: { type: "integer", minimum: 1000, maximum: 1800000, description: "Stopped after this long (default 20000; a lookup at most 120000, a function 1800000 — but what a view reads, after 120000)." },
     memoryMb: { type: "integer", minimum: 32, maximum: 1024, description: "Its memory (default 128)." },
   },
   additionalProperties: false,

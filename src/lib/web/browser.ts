@@ -21,12 +21,13 @@ const TIMEOUT = 60_000;
 const STEP_TIMEOUT = 8_000;
 export const MAX_STEPS = 10;
 
-export async function launchChrome(): Promise<Browser> {
+/** `visible`: a real window on this computer's screen (a login tried where you can watch it) — else none. */
+export async function launchChrome(opts: { visible?: boolean } = {}): Promise<Browser> {
   const { chromium } = await import("playwright-core");
   let last: unknown;
   for (const channel of ["chrome", "msedge", undefined]) {
     try {
-      return await chromium.launch({ channel, headless: true });
+      return await chromium.launch({ channel, headless: !opts.visible });
     } catch (e) {
       last = e;
     }

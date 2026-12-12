@@ -394,3 +394,28 @@ export function duration(ms: number | null | undefined): string {
   const m = Math.floor((s % 3600) / 60);
   return h ? `${h}:${String(m).padStart(2, "0")} h` : `${m}:${String(s % 60).padStart(2, "0")} min`;
 }
+
+/**
+ * The result's schema as told to a worker in a repo: of the fixed operations only those that code work leads to (ticket, merge request,
+ * a message) — the others (bank transfers, calendar entries …) were a fifth of its whole order.
+ */
+export const codeResultSchema = () => {
+  const s = structuredClone(WORK_RESULT_SCHEMA) as unknown as { properties: { followUps: { items: { properties: { ops: { items: { anyOf: { properties: { type: { const: string } } }[] } } } } }; ops?: { items?: { anyOf?: { properties: { type: { const: string } } }[] } } } };
+  for (const ops of [s.properties.followUps.items.properties.ops, s.properties.ops]) {
+    if (ops?.items?.anyOf) ops.items.anyOf = ops.items.anyOf.filter((o) => /^(jira-|gitlab-|teams-|work-)/.test(o.properties.type.const));
+  }
+  return s;
+};
+
+/**
+ * Live sessions, read without the drivers: live-driver.ts registers this when it loads (the server's start does, through
+ * work/runner's resumeWork). A slot, not an import: the stores importing live-driver statically tied the CLI drivers
+ * (claude-cli, codex-cli) into every page that shows work (docs/plugins/performance.md).
+ */
+export type LiveSessionSlot = {
+  sessionView: (runId: number) => { live: import("@/plugins/copilot-cli/live-state").LiveView; session: SessionLiveView } | undefined;
+  reattach: (runIds: number[]) => void;
+};
+const gLive = globalThis as { __zeffLiveSessions?: LiveSessionSlot };
+export const provideLiveSessions = (v: LiveSessionSlot): void => void (gLive.__zeffLiveSessions = v);
+export const liveSessions = (): LiveSessionSlot | undefined => gLive.__zeffLiveSessions;

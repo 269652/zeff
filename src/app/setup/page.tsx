@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { t } from "@/lib/i18n/server";
 import Link from "next/link";
 import { connection } from "next/server";
-import { finishSetupAction, skipSetupAction } from "@/app/actions";
+import { finishSetupAction, skipSetupAction } from "@/app/actions/services";
 import { CheckAllLoginsButton, OpenAllSignInsButton } from "@/components/LoginButtons";
 import { LanguagePicker } from "@/components/LanguagePicker";
 import { availableLanguages } from "@/lib/i18n/server";

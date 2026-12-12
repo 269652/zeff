@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { checkAllLoginsAction, checkLoginAction, openAllSignInsAction, openServiceLoginAction, signInWithCredentialsAction } from "@/app/actions";
+import { checkAllLoginsAction, checkLoginAction, openServiceLoginAction, signInWithCredentialsAction } from "@/app/actions/services";
+import { openAllSignInsAction } from "@/app/actions/plugins";
 import type { ActionState } from "@/app/action-helpers";
 import { toast } from "./Toaster";
 import { useT } from "./I18nProvider";

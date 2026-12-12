@@ -6,6 +6,7 @@
  * solved), and `<FixIt kind="…">` beside the place that shows it. Server only.
  */
 import fs from "node:fs";
+import { FIX_SESSION_RULES, rulesOf } from "./job-prompts";
 import { getSqlite } from "@/db";
 import { chosenFor } from "./job-model";
 import { getPage } from "./store";
@@ -133,10 +134,8 @@ export async function startFix(rowId: number, kind: FixKind, deps?: JobDeps): Pr
     ...what.problem,
     "",
     "### Regeln",
-    "- Beheb nur dieses Problem. Produktcode änderst du nur, wenn er die Ursache ist, und sagst es dann; nichts mergen, nichts pushen.",
-    "- Wechselst du im Haupt-Checkout den Branch, nur wenn er sauber ist, und sag, in welchem Stand du ihn hinterlässt.",
-    "- Geht es nicht ohne den Nutzer (Zugang, Entscheidung): sag genau, was er tun muss.",
-    "- Antworte zum Schluss kurz auf Deutsch: Ursache, was du getan hast, ob es jetzt geht (selbst geprüft).",
+    // (System → Prompts → Agents board → "Repairing a job's setup" — job-prompts.ts)
+    rulesOf("fix-session-rules", FIX_SESSION_RULES),
   ].join("\n");
   const todo = d.addTodo({ ticket: ticket.key, text: `Beheben: ${what.title} — ${row.title}`.slice(0, 300) });
   const run = d.dispatch(todo.id, { instruction, autopilot: true, ...(folder ? { folder } : {}), ...chosenFor(rowId) });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import test, { after } from "node:test";
+import test, { after, before } from "node:test";
 import { setupTempData } from "./helpers";
 import { repoPlugin, skipWithoutRepo } from "./plugins-repo";
 
@@ -18,6 +18,9 @@ process.env.ZEFF_PLUGINS_DIR = PLUGINS;
 const MODE = process.env.ZNB_TEST_MODE === "docker" ? "docker" : "host";
 const SOURCE = repoPlugin("learn");
 const SKIP = skipWithoutRepo("learn");
+
+// The registrations the server brings at start (instrumentation imports plugins/contributions): a test brings them itself.
+before(async () => void (await import("@/plugins/contributions")));
 
 after(async () => {
   (await import("@/plugins/notebook/sessions")).endAllSessions();

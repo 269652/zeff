@@ -42,7 +42,7 @@ export function registerMergeRequestTools(server: McpServer): void {
       title: "Answer a merge request comment",
       description:
         "Post a reply in the thread of a merge request comment (note:<id> from mr_comments, or its link) — it goes out in GitLab under the user's name, through Zeff's automation Chrome. " +
-        "Reply once per thread, short and concrete: what you changed (and where — branch, commit) or the answer. Only for comments the todo or the user asks you to answer.",
+        "Reply once per thread, short and concrete: what you changed (and where — branch, commit) or the answer. Only when the user told you in so many words to post it yourself — otherwise keep your answer as a draft with mr_reply_draft.",
       inputSchema: z.object({
         note: z.string().min(1).describe("note:<id> or the comment's link."),
         body: z.string().min(1).max(8000).describe("The reply, as Markdown."),
@@ -59,6 +59,34 @@ export function registerMergeRequestTools(server: McpServer): void {
         const { postGitlabReply } = await import("@/lib/gitlab/reply");
         const r = await postGitlabReply(item.url, args.body);
         return ok(`Reply posted in ${item.ref} (${r.via === "api" ? "API" : "through the page"}): ${r.url}`);
+      }),
+  );
+
+  server.registerTool(
+    "mr_reply_draft",
+    {
+      title: "Draft an answer to a merge request comment",
+      description:
+        "Keep your reply to a review comment (note:<id> from mr_comments) as a DRAFT: Zeff shows it on the job's card, the user sends all of them with one click, and your session goes on after that. " +
+        "This is how you answer reviewers — nothing leaves Zeff until the user clicks. One draft per thread (a second one for the same thread replaces the first), short and concrete: what you changed (where) or the answer. Draft every thread, then end your turn.",
+      inputSchema: z.object({
+        ticket: z.string().min(1).describe("The ticket key the work is for, e.g. SHOP-567."),
+        note: z.string().min(1).describe("note:<id> or the comment's link."),
+        body: z.string().min(1).max(8000).describe("The reply, as Markdown."),
+      }),
+    },
+    async (args) =>
+      run(async () => {
+        if (!isInstalled("gitlab")) return fail("GitLab is not installed in Zeff (Menu → Plugins) — this tool isn't available.");
+        const { gitlabItemsByKeys } = await import("@/lib/gitlab/store");
+        const { gitlabLinkKey } = await import("@/lib/gitlab/shared");
+        const key = args.note.startsWith("note:") ? args.note : (gitlabLinkKey(args.note) ?? args.note);
+        const item = gitlabItemsByKeys([key]).get(key);
+        if (!item || item.kind !== "comment") return fail(`The comment ${args.note} isn't among the synced ones — use a key from mr_comments.`);
+        const { addReplyDraft } = await import("@/lib/todos/store");
+        const todo = addReplyDraft({ ticket: args.ticket, note: key, body: args.body });
+        const n = todo.ops.filter((o) => o.type === "gitlab-reply").length;
+        return ok(`Draft kept for ${item.ref} (${n} draft${n === 1 ? "" : "s"} waiting on ${todo.ref}). Nothing is sent yet — the user sends them from the job's card; you'll be told to go on then.`);
       }),
   );
 

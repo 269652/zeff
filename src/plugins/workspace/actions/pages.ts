@@ -6,6 +6,7 @@ import { docToMarkdown, markdownToDoc } from "../doc";
 import * as store from "../store";
 import { localDay } from "@/lib/dates";
 import { run, type Result } from "./shared";
+import { draftsReach, noteDraftFate, tellDraftFates } from "../reply-drafts";
 
 // ---------------------------------------------------------------------------
 // Pages
@@ -54,6 +55,25 @@ export async function proposeJobDeliveryAction(rowId: number) {
     const p = await (await import("../jobs")).proposeJobDelivery(Number(rowId));
     if (!p) throw new Error(t("Nothing to deliver: the worker's branch has no commits."));
     return { text: p.text };
+  });
+}
+
+/** A job's merge request: who can take it and who has it — with `userId`, given to them and a Teams draft suggested on its row. */
+export async function mrAssignAction(project: string, iid: number, userId?: number, rowId?: number) {
+  return run(async () => {
+    const { assignGitlabMr } = await import("@/lib/gitlab/reply");
+    const r = await assignGitlabMr(String(project), Number(iid), Number(userId) || undefined);
+    let messageDraftError: string | undefined;
+    if (Number(userId)) {
+      const who = r.members.find((m) => m.id === Number(userId)) ?? r.assignees.find((a) => a.id === Number(userId)) ?? r.assignees[0];
+      try {
+        if (!rowId) throw new Error(t("The ticket row is missing."));
+        await (await import("../mr-assigned")).noteMrAssigned(Number(rowId), String(project), Number(iid), who, r.url);
+      } catch (error) {
+        messageDraftError = error instanceof Error ? error.message : String(error);
+      }
+    }
+    return { ...r, ...(messageDraftError ? { messageDraftError } : {}) };
   });
 }
 
@@ -123,7 +143,14 @@ export async function jobRemoteAction(rowId: number, again = false) {
     if (!repo) return { remote: null };
     const git = await import("@/lib/work/git");
     if (again) git.forgetRemote(repo);
-    return { remote: await git.remoteReachable(repo) };
+    const remote = await git.remoteReachable(repo);
+    // The host answers on its port, only git's own check said no (a login it can't give without asking, a slow answer): not a reason to
+    // switch the buttons off — a push that fails says why itself. Out of reach (the VPN): off.
+    if (!remote.ok && remote.host) {
+      const tcp = await (await import("@/lib/gitlab/reach")).hostReachable(remote.host);
+      if (tcp.ok) return { remote: { ...remote, ok: true } };
+    }
+    return { remote };
   });
 }
 
@@ -192,20 +219,24 @@ export async function fixStateAction(rowId: number, kind: import("../fix-session
   return run(async () => ({ fix: await (await import("../fix-session")).fixState(Number(rowId), kind) }));
 }
 
-/** The delivery proposed under a job, run now: push the branch, open the merge request (the todo's actions). */
-export async function runJobDeliveryAction(rowId: number, only?: number[]) {
+/** The delivery proposed under a job, run now: push the branch, open the merge request (the todo's actions). `expect`: what the button you clicked showed. */
+export async function runJobDeliveryAction(rowId: number, only?: number[], /** What the button you clicked showed. */ expect?: { todoId?: number; type: string }) {
   return run(async () => {
     const row = store.getPage(Number(rowId));
     if (!row) throw new Error(t("No such row."));
     // The delivery as the card shows it (the todo that carries the branch's actions now).
-    const panel = (await (await import("../jobs")).jobPanels([{ id: row.id, cells: row.props }]))[row.id];
-    const todoId = panel?.delivery?.todoId;
+    // (the button says which todo it means — the whole card isn't worked out again for that: it reads GitLab, Jira, the pipeline …)
+    const todoId = expect?.todoId || (await (await import("../jobs")).jobPanels([{ id: row.id, cells: row.props }]))[row.id]?.delivery?.todoId;
     if (!todoId) throw new Error(t("No delivery is proposed for this job."));
     const { runTodoOpsNow } = await import("@/lib/ops");
     const picked = Array.isArray(only) ? only.map(Number).filter(Number.isInteger) : undefined;
     // (the report for the ticket written anew as it runs: the merge request is there by now, the newest screenshots)
     const { getTodo, setTodoOps } = await import("@/lib/todos/store");
     const todo = getTodo(Number(todoId));
+    // A step is picked by its place — and the places move up once one ran. A card not read anew would run the NEXT step under the old
+    // button's name (a second "Push" opened the merge request): only what the button said is run.
+    if (expect && ((expect.todoId && expect.todoId !== Number(todoId)) || (picked ?? []).some((i) => todo?.ops[i]?.type !== expect.type)))
+      throw new Error(t("This step is already done or has changed — nothing was run. Reload the page."));
     const at = todo?.ops.findIndex((o, i) => o.type === "jira-report" && (!picked || picked.includes(i))) ?? -1;
     // (your own text is posted as you wrote it)
     if (todo && at >= 0 && !(todo.ops[at] as { edited?: boolean }).edited) {
@@ -215,6 +246,43 @@ export async function runJobDeliveryAction(rowId: number, only?: number[]) {
     }
     const r = await runTodoOpsNow(Number(todoId), { only: picked });
     return { done: r.done };
+  });
+}
+
+/** For the card's reply drafts: does GitLab answer (the VPN)? Asked again by the card until it does. */
+export async function replyDraftsReachAction(todoId: number) {
+  return run(async () => ({ reach: await draftsReach(Number(todoId)) }));
+}
+
+/** A drafted reply thrown away (the X): the last one takes the todo with it. */
+export async function discardReplyDraftAction(todoId: number, at: number, rowId?: number) {
+  return run(async () => {
+    const { getTodo, setTodoOps, setTodoStatus, REPLY_DRAFTS_SOURCE } = await import("@/lib/todos/store");
+    const todo = getTodo(Number(todoId));
+    if (!todo || todo.status !== "open" || todo.source !== REPLY_DRAFTS_SOURCE || todo.ops[Number(at)]?.type !== "gitlab-reply") throw new Error(t("This draft is gone — reload the page."));
+    const gone = todo.ops[Number(at)] as { note: string; body: string };
+    noteDraftFate(todo.id, gone.note, gone.body, "dismissed");
+    const rest = todo.ops.filter((_, i) => i !== Number(at));
+    if (rest.some((o) => o.type === "gitlab-reply")) setTodoOps(todo.id, rest, undefined, true);
+    else {
+      setTodoStatus(todo.id, "dismissed", "Verworfen");
+      if (rowId) void tellDraftFates(Number(rowId), todo.id).catch(() => undefined);
+    }
+    return { ok: true as const };
+  });
+}
+
+/** A drafted reply's text changed on the card (before it is sent). */
+export async function setReplyDraftAction(todoId: number, at: number, body: string) {
+  return run(async () => {
+    const { getTodo, setTodoOps, REPLY_DRAFTS_SOURCE } = await import("@/lib/todos/store");
+    const todo = getTodo(Number(todoId));
+    const op = todo?.ops[Number(at)];
+    if (!todo || todo.status !== "open" || todo.source !== REPLY_DRAFTS_SOURCE || op?.type !== "gitlab-reply") throw new Error(t("This draft is gone — reload the page."));
+    const text = String(body).trim().slice(0, 8000);
+    if (!text) throw new Error(t("A reply can't be empty."));
+    setTodoOps(todo.id, todo.ops.map((o, i) => (i === Number(at) ? { ...op, body: text } : o)), undefined, true);
+    return { ok: true as const };
   });
 }
 

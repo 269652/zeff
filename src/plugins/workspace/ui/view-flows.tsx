@@ -4,7 +4,7 @@ import { shareCall } from "./share-call";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { rowLifecycleAction, runFlowAction, runLambdaAction, runUserAction, takeTransitionAction } from "../actions";
+import { rowLifecycleAction, runFlowAction, runLambdaAction, runUserAction, takeTransitionAction } from "../actions/flows";
 import { parseWith } from "../flows/with";
 import { keepAnswer, keptAnswer, keptKey, onlyHeldChanged, preloadsOf } from "./data-kept";
 
@@ -92,6 +92,19 @@ async function peekOnce(kind: DataKind, name: string, inputs: Record<string, unk
   }
 }
 
+/**
+ * A <data lambda> that waits for its moment (when= empty — a panel not yet open): its sandbox process is started ahead on the server,
+ * so the first click finds one warm instead of paying Node's start. Once per lambda while the warmth lasts; a favor, failures ignored.
+ */
+const PREWARM_EVERY_MS = 8 * 60_000;
+const prewarmedAt = new Map<string, number>();
+function prewarmLambdaAhead(name: string): void {
+  if (typeof fetch === "undefined" || !name) return;
+  if (Date.now() - (prewarmedAt.get(name) ?? 0) < PREWARM_EVERY_MS) return;
+  prewarmedAt.set(name, Date.now());
+  fetch("/api/workspace/data", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "lambda", name, prewarm: true }) }).catch(() => prewarmedAt.delete(name));
+}
+
 const RELOAD_EVENT = "zeff:flowdata-reload";
 /** Every <data> on the screen loads again (a reload button: the blocks of a page that read from flows, not only its own). */
 export function reloadFlowData(): void {
@@ -162,6 +175,7 @@ export function FlowData({ a, setData, row, reload }: { a: Record<string, string
       keptFor.current = "";
       onScreen.current = false;
       setData(name, { [name]: null, [`${name}_status`]: "", [`${name}_error`]: null, [`${name}_loading`]: false });
+      if (a.lambda) prewarmLambdaAhead(a.lambda);
       return;
     }
     const inputs = parseWith(a.with);

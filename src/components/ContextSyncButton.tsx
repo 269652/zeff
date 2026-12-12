@@ -3,7 +3,7 @@
 import { confirmAction } from "@/components/confirm";
 import { FormError } from "@/components/FormError";
 import { useState, useTransition } from "react";
-import { syncContextsToJiraAction } from "@/app/actions";
+import { syncContextsToJiraAction } from "@/app/actions/contexts";
 import type { ActionState } from "@/app/action-helpers";
 import { useT } from "@/components/I18nProvider";
 

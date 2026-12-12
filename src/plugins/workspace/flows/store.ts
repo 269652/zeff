@@ -4,6 +4,7 @@ import { createPage } from "../store";
 import { normalizeFlow, type FlowDef, type FlowPermissions } from "./types";
 import { grandfathered } from "./needs";
 import { keepPartVersion } from "../part-versions";
+import { partWentWell, recordProblem } from "@/lib/problems";
 
 /**
  * Where flows live: each is a page of the Workspace (its title, its place in the tree — an app's flows under the app) with its
@@ -259,7 +260,25 @@ export function saveFlowRun(id: number, v: { status: RunStatus; journal: Journal
   db()
     .prepare("update ws_flow_runs set status = ?, journal = ?, log = ?, output = ?, error = ?, waiting = ?, wake_at = ?, ended_at = ?, touched_at = ? where id = ?")
     .run(v.status, JSON.stringify(v.journal), JSON.stringify(v.log), v.output === undefined ? null : JSON.stringify(v.output), v.error ?? null, v.waiting ? JSON.stringify(v.waiting) : null, v.wakeAt ?? null, ended ? new Date().toISOString() : null, new Date().toISOString(), id);
+  if (v.status === "failed" || v.status === "done") noteProblem(id, v);
   emitChange("workspace");
+}
+
+/** A run that failed is a problem of its flow (lib/problems: with the step and its log, for the AI to repair); one that went well ends them. A dry run is neither. */
+function noteProblem(id: number, v: { status: RunStatus; log: LogEntry[]; error?: string | null }): void {
+  const r = db().prepare("select page_id, name, dry from ws_flow_runs where id = ?").get(id) as { page_id: number; name: string; dry: number } | undefined;
+  if (!r || r.dry) return;
+  const ref = `${r.page_id}:${r.name}`;
+  if (v.status === "done") return partWentWell("flow", ref);
+  const failed = [...v.log].reverse().find((e) => e.status === "failed");
+  recordProblem({
+    kind: "flow",
+    ref,
+    title: `Flow “${r.name}” failed${failed ? ` at “${failed.label || failed.node}”` : ""}`,
+    href: `/studio?flow=${r.page_id}`,
+    error: v.error || failed?.error || "failed",
+    detail: { runId: id, ...(failed ? { node: `${failed.label || failed.node}${failed.action ? ` (${failed.action})` : ""}`, ...(failed.logs?.length ? { logs: failed.logs } : {}) } : {}) },
+  });
 }
 
 /**

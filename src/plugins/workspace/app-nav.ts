@@ -16,14 +16,12 @@ import { navOf, renderView, viewDefaults } from "./view-template";
 export type AppNavEntry = NavEntry & { hidden: boolean; /** Where it leads (a row's page, an address); none: the view, with the entry picked (?nav=). */ href?: string };
 export type AppNav = { viewId: string; /** The view's app (people …). */ app?: string; entries: AppNavEntry[]; /** A plugin's page's (pageNavProviders): its entries can't be hidden from the tree (the plugin's own setting shows them). */ fixed?: boolean };
 
-const loaded = async () => void (await import("@/plugins/contributions"));
 const providerOf = (app: string | undefined) => (app ? appNavProviders.list().flatMap((c) => c.impl).find((p) => p.app === app) : undefined);
 /** A view's template (its own, else its app's). */
 const templateOf = (view: Pick<View, "app" | "template">): string => view.template ?? (view.app ? (viewAppMeta(view.app)?.defaultTemplate((s) => t(s)) ?? "") : "");
 
 /** Whether an app's view has a navigation (a plugin brings it, or its template has a <nav>). */
 export async function hasNav(app: string | undefined, template?: string): Promise<boolean> {
-  await loaded();
   return !!providerOf(app) || /<nav[\s>]/.test(template ?? templateOf({ app }));
 }
 
@@ -40,7 +38,6 @@ async function templateNav(dbId: number, view: View): Promise<AppNavEntry[]> {
 
 /** The databases whose view keeps its navigation in the tree, by database id. */
 export async function appNavs(): Promise<Record<number, AppNav>> {
-  await loaded();
   const out: Record<number, AppNav> = {};
   const ids = getSqlite().prepare("select id from ws_pages where kind = 'database' and archived_at is null and instr(schema, '\"nav\"') > 0").all() as { id: number }[];
   for (const { id } of ids) {

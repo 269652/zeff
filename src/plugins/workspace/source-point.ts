@@ -52,7 +52,5 @@ export const setExternalSources = (f: () => WorkspaceSource[]): void => {
   external = f;
 };
 
-export async function extSources(): Promise<WorkspaceSource[]> {
-  await import("@/plugins/contributions");
-  return allSources();
+export async function extSources(): Promise<WorkspaceSource[]> {  return allSources();
 }

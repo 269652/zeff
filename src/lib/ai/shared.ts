@@ -65,3 +65,16 @@ export const copilotModelName = (id: string) =>
 export const copilotModelFamily = (id: string) => (/^claude-/.test(id) ? "Claude" : /^gpt-/.test(id) ? "GPT" : /^gemini-/.test(id) ? "Gemini" : "Other");
 
 export const isClaudeModel = (v: string) => CLAUDE_MODELS.some((m) => m.value === v);
+
+/** A model as this AI names it: Copilot's "claude-sonnet-5.5" is the Claude CLI's "sonnet" — a choice made before a switch still holds. */
+export const modelFor = (provider: string, model: string): string => (provider === "claude" ? (/^claude-(opus|sonnet|haiku)-[0-9]+[.][0-9]+$/.exec(model)?.[1] ?? model) : model);
+
+/**
+ * Whether this AI can run that model ("": its own default, always). A model chosen for one AI ("mai-code-2" for Copilot) must not go
+ * to another after you switch: the Claude CLI takes its aliases and full ids (claude-…-5-5, no dots), the others not Claude's aliases.
+ */
+export const modelFits = (provider: string, model: string): boolean => {
+  if (!model || model === "default") return true;
+  if (provider === "claude") return isClaudeModel(model) || /^claude-[a-z0-9-]+$/.test(model.replace(/\[1m\]$/, ""));
+  return !isClaudeModel(model);
+};

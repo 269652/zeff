@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { setCellAction } from "@/plugins/workspace/actions";
+import { setCellAction } from "@/plugins/workspace/actions/databases";
 import type { Row } from "@/plugins/workspace/model";
 import type { AppViewProps, PartProps, ViewAppModule } from "@/plugins/workspace/ui/app-view";
 import { Dropdown, MenuItem } from "@/plugins/workspace/ui/kit";

@@ -1,7 +1,10 @@
 import { collectionProviders } from "@/lib/items/point";
+import "@/lib/items/tickets"; // registers the own keys' (KB-…, WS-…) hover cards for jira/store's getTicketCards (the slot in lib/jira/ticket-card-shared.ts)
 import { workspaceCollections } from "./collections";
 import { apiPoint } from "@/lib/plugins/api-point";
 import { WORKSPACE_API } from "./api";
+import { proposalSources } from "@/lib/proposals/point";
+import { CHANGE_PROPOSALS } from "./change-proposals";
 import "./routine-reports"; // (an agent's reports become final when its todo is ticked off)
 import "./routine-agent"; // (an agent routine's permissions: guards and the tools approved for its worker)
 import { workspaceWidgets } from "./widget-point";
@@ -64,6 +67,8 @@ import { quietAt } from "@/lib/sync/registry";
 collectionProviders.contribute("workspace", workspaceCollections);
 // Its methods for plugins and agents — and offered to the AI as auto actions ("zeff-do").
 apiPoint.contribute("workspace", WORKSPACE_API);
+// What the assistant may only propose (a prompt page, a board's agents): the review queue lists it, a person applies it (change-proposals.ts).
+proposalSources.contribute("workspace", [CHANGE_PROPOSALS]);
 workspaceWidgets.contribute("workspace", [...WORKSPACE_WIDGETS, ...OVERVIEW_WIDGETS, METRICS_WIDGET]);
 // Zeff's own numbers as Kennzahlen: the hours booked, the todos, the mails, the meetings.
 // (With each day list's: how much of it was done, what is open today — day-lists.ts.)

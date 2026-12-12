@@ -128,10 +128,9 @@ The left column of the Todos tab has three views:
   synced first. While it runs, the step it is on is shown with **Cancel**. Under the heading: when it ran, how many tickets it
   analysed, the model, the time and the cost.
 - **Tickets** (the Tickets part) — the briefing per ticket, with filter chips by state, the briefing's summary text, a
-  chat with the AI about a ticket, and whether you follow a ticket. In the demo there is no Jira, so the list says
-  "No open tickets on the chosen boards" and only the briefing text shows:
+  chat with the AI about a ticket, and whether you follow a ticket.
 
-  ![The Tickets view: the left column with the Briefing text "Five things are waiting for you: two replies (Lena, Jonas), the meter reading for Mr Berger by Friday, Grandma's birthday on Sunday and an invoice of €84.20. You already confirmed the dentist." and, on the right, "No open tickets on the chosen boards."](img/todos-tickets.png)
+  ![The Tickets view: the briefing's summary, filter chips by state, and each ticket with where it stands, what happened and a box to ask about it](img/todos-tickets.png)
 
 - **Recap** — what you did on a day (the last workday unless you pick another with the arrows or the calendar): a summary,
   then per ticket, written by the AI from your bookings, done todos, workers' runs, Jira, commits and GitLab. Made each

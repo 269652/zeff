@@ -24,3 +24,19 @@ test("AI usage: tokens are written down, the cost is the reported one or worked 
   assert.equal(Math.round(s.total.cost * 100) / 100, 0.25 + (2 * 1 + 0.5 * 2));
   assert.equal(s.byTask.find((g) => g.key === "briefing")!.calls, 2);
 });
+
+test("AI usage: a backend that reports no tokens is counted from what went and came back (marked as estimated)", async () => {
+  const { tokensOf, recordUsage, usageSummary, CHARS_PER_TOKEN } = await import("@/lib/ai/usage");
+  const silent = { output: { todos: [] }, model: "gpt-x", costUsd: null, durationMs: 5, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
+  const t = tokensOf(silent, 40_000);
+  assert.equal(t.guessed, true);
+  assert.equal(t.usage?.input, 40_000 / CHARS_PER_TOKEN);
+  assert.equal(t.usage?.output, Math.ceil(JSON.stringify({ todos: [] }).length / CHARS_PER_TOKEN));
+  const told = { ...silent, usage: { input: 7, output: 3, cacheRead: 0, cacheWrite: 0 } };
+  assert.deepEqual(tokensOf(told, 40_000), { usage: told.usage, guessed: false }, "what the backend reports wins");
+  assert.equal(tokensOf(silent).guessed, false, "without the prompt nothing is guessed");
+  const before = usageSummary(7).total.input;
+  recordUsage("estimate-test", "copilot", "gpt-x", silent, 8_000);
+  assert.equal(usageSummary(7).total.input - before, 2_000);
+  assert.equal(usageSummary(7).estimated, true);
+});

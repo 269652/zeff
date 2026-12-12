@@ -1,4 +1,3 @@
-import "@/plugins/contributions";
 import { getSqlite } from "@/db";
 import { currentAccountId, withAccount } from "@/db/accounts";
 import { onChange } from "@/lib/events";

@@ -76,6 +76,7 @@ export const TAG_NOTES: { tags: string[]; note: string }[] = [
   { tags: ["sources"], note: "mails, letters and appointments by their refs (refs=\"mail:<key>, doc:<id>, event:…\") as cards; todo=\"12\": that todo's whole context behind its toggle" },
   { tags: ["rowtimeline"], note: "what happened with a row, by day — nothing while no plugin tells" },
   { tags: ["workflow"], note: "a todo worked through in guided steps (todo: its id; summary: how far it is)" },
+  { tags: ["pipeline"], note: "a merged merge request's pipeline, live: waited for until it is created, then its stages and jobs to the end (project, iid; host: gitlab or github)" },
   { tags: ["girocode"], note: "a transfer as a GiroCode (the EPC QR code a banking app scans), its fields beside it" },
   { tags: ["changes"], note: 'the change card: what an action that can be undone changed — each page, view, flow and function it made or changed with what it was and what it is, the code among it that is still switched off (with its switch), and Undo. undo= the action\'s number: data.<into>.undo of a <button action="assistant" into=…>, or the `undo` a flow\'s assistant.run gives; nothing is drawn while it is empty. undone="event": sent once it was taken back' },
 ];

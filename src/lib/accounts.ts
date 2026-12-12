@@ -1,4 +1,4 @@
-import { closeAccountDb } from "@/db";
+import { closeAccountDb, setAsideAccountDb } from "@/db";
 import { accountById, addAccount, currentAccountId, removeAccount, setActiveAccount, withAccount, type Account } from "@/db/accounts";
 import { writeKnowledgeInstances } from "@/plugins/knowledge/instances";
 import { t } from "@/lib/i18n/server";
@@ -69,6 +69,7 @@ export function deleteAccount(id: string): string {
   if (id === currentAccountId()) throw new Error(t("Switch to another account first."));
   closeAccountDb(id);
   const to = removeAccount(id);
+  setAsideAccountDb(id);
   writeKnowledgeInstances(); // its knowledge server stops (its data went along to the set-aside folder)
   return to;
 }

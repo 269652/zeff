@@ -5,6 +5,7 @@ import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import { postJson } from "@/lib/post-json";
+import { pollWhileVisible } from "@/lib/poll-visible";
 
 type Dangling = { id: number; ref: string; why: string };
 
@@ -27,10 +28,10 @@ export function DanglingSessions({ waiting = false, className = "", action }: { 
         .then((d: { dangling: Dangling[] }) => alive && setList(d.dangling ?? []))
         .catch(() => {});
     void load();
-    const timer = setInterval(load, 15000);
+    const end = pollWhileVisible(load, 15000);
     return () => {
       alive = false;
-      clearInterval(timer);
+      end();
     };
   }, []);
   if (!waiting && !list.length) return null;

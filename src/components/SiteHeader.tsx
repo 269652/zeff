@@ -5,7 +5,7 @@ import { ChevronIcon } from "./icons";
 import { useRouter } from "next/navigation";
 import { usePagePathname } from "@/lib/use-page-pathname";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { saveMenuAction } from "@/app/actions";
+import { saveMenuAction } from "@/app/actions/services";
 import { inOrder, type Placement } from "@/lib/layout-shared";
 import { useUnseenActivity } from "./boards/ActivitySeen";
 import { DEFAULT_BADGE, type BadgeConfig } from "@/lib/todos/badge";

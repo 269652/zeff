@@ -125,10 +125,12 @@ export async function readItems(o: { sinceIso?: string; days?: number; branches?
     const p = projectOf(mr);
     // An open merge request's approval (shown in its state: "opened · approved").
     let approved = false;
+    let by: string[] = [];
     if (mr.state === "opened") {
       try {
-        const a = ((await get(`/projects/${mr.project_id}/merge_requests/${mr.iid}/approvals`)) as { approved?: boolean; approved_by?: unknown[] } | null) ?? {};
+        const a = ((await get(`/projects/${mr.project_id}/merge_requests/${mr.iid}/approvals`)) as { approved?: boolean; approved_by?: { user?: { name?: string } }[] } | null) ?? {};
         approved = a.approved === true || (Array.isArray(a.approved_by) && a.approved_by.length > 0);
+        by = (a.approved_by ?? []).map((x) => x.user?.name?.trim() ?? "").filter(Boolean);
       } catch {
         // no approvals to read: not approved
       }
@@ -141,7 +143,7 @@ export async function readItems(o: { sinceIso?: string; days?: number; branches?
       title: mr.title,
       body: mr.description || "",
       author: mr.author?.name ?? null,
-      state: `${mr.draft || mr.work_in_progress ? "draft · " : ""}${mr.state}${approved ? " · approved" : ""}`,
+      state: `${mr.draft || mr.work_in_progress ? "draft · " : ""}${mr.state}${approved ? ` · approved${by.length ? ` (${by.join(", ")})` : ""}` : ""}`,
       createdAt: mr.created_at,
       updatedAt: mr.updated_at,
       url: mr.web_url,
@@ -305,6 +307,22 @@ export async function openMr(v: { project: string; sourceBranch: string; targetB
   if (dryRun) return { dryRun: true };
   const mr = must(await request(`${base}/merge_requests`, { method: "POST", body: { source_branch: v.sourceBranch, target_branch: v.targetBranch, title: v.title, description: v.description, remove_source_branch: true } }), t("GitLab refused the merge request")) as Mr;
   return { url: mr.web_url, iid: mr.iid };
+}
+
+/** Who can take a merge request (the project's members from developer up, no bots) and who has it — with `userId`: given to them. */
+export async function assignMr(project: string, iid: number, userId?: number): Promise<import("./reply").MrAssign> {
+  type Member = { id: number; username: string; name: string; state: string; access_level: number };
+  let mr = (await get(mrBase(project, iid))) as Mr & { assignees?: { id: number; name: string }[] };
+  if (userId) mr = must(await request(mrBase(project, iid), { method: "PUT", body: { assignee_ids: [userId] } }), t("GitLab refused to assign !{iid}", { iid })) as typeof mr;
+  const members = userId ? [] : await list<Member>(`/projects/${encodeURIComponent(project)}/members/all`);
+  return {
+    url: mr.web_url,
+    assignees: (mr.assignees ?? []).map((a) => ({ id: a.id, name: a.name })),
+    members: members
+      .filter((m) => m.state === "active" && m.access_level >= 30 && !/^(project|group)_\d+_bot/.test(m.username))
+      .map((m) => ({ id: m.id, name: m.name }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  };
 }
 
 /** Who the connection is for — a read of the user, to test it and to show who is signed in. */

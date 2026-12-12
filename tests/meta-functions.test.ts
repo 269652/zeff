@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import test, { after } from "node:test";
+import test, { before,after } from "node:test";
 import { setupTempData } from "./helpers";
 
 // The meta API (code makes and changes Zeff's structure, each kind behind a permission) in its three ways in — Notebook cells, widgets,
 // flows — and the server functions of external plugins. Python runs on this computer here (ZNB_TEST_MODE=docker: in containers).
 setupTempData();
+// The registrations the server brings at start (instrumentation imports plugins/contributions): a test brings them itself.
+before(async () => void (await import("@/plugins/contributions")));
 process.env.ZEFF_PLUGINS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-plugins-"));
 const MODE = process.env.ZNB_TEST_MODE === "docker" ? "docker" : "host";
 

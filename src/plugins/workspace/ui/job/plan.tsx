@@ -1,0 +1,185 @@
+"use client";
+
+import { useState } from "react";
+import { useT } from "@/components/I18nProvider";
+import { approvePlanAction, replanJobAction, setCellAction } from "../../actions";
+import type { JobPanel as JobPanelData } from "../../jobs";
+import { latestLine } from "../../worker-activity";
+import { ActivityList } from "../activity-list";
+import { Notice, Fold, HEAD } from "./notice";
+import type { JobAct } from "./use-job-act";
+
+type Steps = NonNullable<JobPanelData["planSteps"]>;
+
+/** The plan's steps, ticked as the agent goes. `clamp`: how many lines of a step show; none: all of it. */
+function PlanSteps({ steps, clamp, numbered }: { steps: Steps; clamp?: 1 | 2; numbered?: boolean }) {
+  return (
+    <ol className="space-y-1">
+      {steps.map((st, i) => (
+        <li key={st.todoId ?? i} className="flex min-w-0 items-start gap-1.5 text-xs" title={st.text}>
+          <span aria-hidden className={`mt-px shrink-0 ${st.done ? "text-emerald-600 dark:text-emerald-400" : "text-zinc-400"}`}>
+            {st.done ? "☑" : "☐"}
+          </span>
+          <span className={`min-w-0 [overflow-wrap:anywhere] ${clamp === 1 ? "line-clamp-1" : clamp === 2 ? "line-clamp-2" : ""} ${st.done ? "text-zinc-500 line-through" : ""}`}>
+            {numbered && <span className="mr-1 font-medium text-zinc-500">{i + 1}.</span>}
+            {st.text}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** The approved plan while the agent works through it: its steps and how far it is. */
+export function PlanProgress({ panel }: { panel: JobPanelData }) {
+  const t = useT();
+  if (panel.plan !== undefined || !panel.planSteps?.length) return null;
+  return (
+    <Notice tone="sky" className="overflow-hidden">
+      <div className={`font-medium ${HEAD.sky}`}>
+        📝 {t("The plan")} · {panel.planSteps.filter((x) => x.done).length}/{panel.planSteps.length}
+      </div>
+      <div className="mt-1">
+        <PlanSteps steps={panel.planSteps} clamp={1} />
+      </div>
+    </Notice>
+  );
+}
+
+/** What an agent at work does right now — folded to its last line, open to all of its steps. */
+export function WorkingBox({ panel, waitsFor, working }: { panel: JobPanelData; waitsFor: string; working: boolean }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  // (a checker at work: what it does is in its own row below, not in a second box)
+  if (panel.plan !== undefined || !working || !panel.activity || panel.team?.reports.some((r) => r.now)) return null;
+  return (
+    <Notice tone="indigo" className="overflow-hidden">
+      <Fold open={open} onToggle={() => setOpen((v) => !v)} className={`w-full text-xs font-semibold ${HEAD.indigo}`}>
+        <span className="shrink-0">{panel.worker?.busy === false ? `⏸ ${waitsFor}` : `⚙ ${panel.state && panel.state !== "In Arbeit" ? `${panel.state} …` : t("Working …")}`}</span>
+        {panel.activity.length > 0 && <span className="ml-1 min-w-0 truncate font-normal text-indigo-700/80 dark:text-indigo-400/80">{latestLine(panel.activity)}</span>}
+      </Fold>
+      {open && (
+        <div className="mt-1.5 rounded bg-white/70 p-1.5 dark:bg-zinc-900/60">
+          <ActivityList steps={panel.activity} />
+        </div>
+      )}
+    </Notice>
+  );
+}
+
+const PLAN_HINTS = (t: (s: string) => string) => [t("First do what can be done now — put the open questions last"), t("Smaller steps — each one testable on its own"), t("Leave out what isn't asked for in the ticket")];
+
+/** The plan, while it is made ("Planung") and while it waits for your check ("Plan prüfen"): read it, edit it, plan it again with a note, approve it. */
+export function PlanBox({ rowId, panel, job }: { rowId: number; panel: JobPanelData; job: JobAct }) {
+  const t = useT();
+  const { busy, act } = job;
+  const [plan, setPlan] = useState(panel.plan ?? "");
+  const [editing, setEditing] = useState(false);
+  const [full, setFull] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [noteOpen, setNoteOpen] = useState(false);
+  if (panel.plan === undefined) return null;
+  const planning = panel.state === "Planung";
+  const checking = panel.state === "Plan prüfen";
+  const changed = plan !== (panel.plan ?? "");
+  const hasSteps = !!panel.planSteps?.length;
+  const saveFirst = async () => (changed ? setCellAction(rowId, "job_plan", plan) : ({ ok: true } as const));
+  return (
+    <Notice tone="sky" className="overflow-hidden">
+      {planning ? (
+        <Fold open={activityOpen} onToggle={() => setActivityOpen((v) => !v)} className={`w-full text-xs font-semibold ${HEAD.sky}`}>
+          {t("📝 Planning …")}
+          {!!panel.activity?.length && <span className="ml-auto min-w-0 truncate font-normal text-sky-700/80 dark:text-sky-400/80">{latestLine(panel.activity)}</span>}
+        </Fold>
+      ) : (
+        <div className={`text-xs font-semibold ${HEAD.sky}`}>{t("📝 Plan to check")}</div>
+      )}
+      {planning && activityOpen && (
+        <div className="mt-1.5 rounded bg-white/70 p-1.5 dark:bg-zinc-900/60">
+          <ActivityList steps={panel.activity ?? []} />
+        </div>
+      )}
+      {hasSteps && !editing && (
+        <div className="mt-1.5">
+          <PlanSteps steps={panel.planSteps!} clamp={full ? undefined : 2} numbered />
+          <button type="button" className="mt-1 text-xs text-sky-700 hover:underline dark:text-sky-400" onClick={() => setFull((v) => !v)}>
+            {full ? t("Shorter") : t("Each step in full")}
+          </button>
+        </div>
+      )}
+      {checking ? (
+        <>
+          {(editing || !hasSteps) && <textarea className="input mt-1.5 w-full font-mono text-xs" rows={Math.min(16, Math.max(4, plan.split("\n").length + 1))} value={plan} readOnly={busy} aria-label={t("The plan")} onChange={(e) => setPlan(e.target.value)} />}
+          <div className="mt-1 flex flex-wrap gap-1.5">
+            {hasSteps && (
+              <button type="button" className="btn btn-sm" onClick={() => setEditing((v) => !v)}>
+                {editing ? t("Show the steps") : t("Edit the plan")}
+              </button>
+            )}
+            {changed && (
+              <button type="button" className="btn btn-sm" disabled={busy} aria-busy={busy || undefined} onClick={() => void act(async () => { const r = await setCellAction(rowId, "job_plan", plan); return r.ok ? { ok: true as const } : r; }, t("Plan saved."))}>
+                {t("Save the plan")}
+              </button>
+            )}
+            <button type="button" className="btn btn-sm" disabled={busy} aria-expanded={noteOpen} onClick={() => setNoteOpen((v) => !v)}>
+              {t("Plan again …")}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy || !plan.trim()}
+              aria-busy={busy || undefined}
+              onClick={() =>
+                void act(async () => {
+                  const saved = await saveFirst();
+                  if (!saved.ok) return saved;
+                  const r = await approvePlanAction(rowId);
+                  return r.ok ? { ok: true as const } : r;
+                }, t("Approved — to Ready."))
+              }
+            >
+              {t("Approve the plan")}
+            </button>
+          </div>
+          {noteOpen && (
+            <div className="mt-1.5 space-y-1.5 rounded-md bg-white/70 p-1.5 dark:bg-zinc-900/60">
+              {PLAN_HINTS(t).map((q) => (
+                <label key={q} className="flex items-start gap-1.5 text-xs">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 size-3.5 shrink-0 accent-sky-600"
+                    checked={note.split("\n").includes(q)}
+                    onChange={(e) => setNote((cur) => (e.target.checked ? [...cur.split("\n").filter(Boolean), q] : cur.split("\n").filter((x) => x !== q)).join("\n"))}
+                  />
+                  <span>{q}</span>
+                </label>
+              ))}
+              <textarea className="input w-full text-xs" rows={2} value={note} placeholder={t("What should be different in the plan …")} aria-label={t("Your note on the plan")} onChange={(e) => setNote(e.target.value)} />
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={busy}
+                aria-busy={busy || undefined}
+                onClick={() =>
+                  void act(async () => {
+                    const r = await replanJobAction(rowId, note);
+                    if (r.ok) {
+                      setNote("");
+                      setNoteOpen(false);
+                    }
+                    return r.ok ? { ok: true as const } : r;
+                  }, t("The agent plans again."))
+                }
+              >
+                {note.trim() ? t("Plan again with this") : t("Plan again")}
+              </button>
+            </div>
+          )}
+        </>
+      ) : (
+        panel.plan && !hasSteps && <pre className="mt-1 max-h-48 overflow-auto font-mono text-xs whitespace-pre-wrap">{panel.plan}</pre>
+      )}
+    </Notice>
+  );
+}

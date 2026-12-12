@@ -1,5 +1,5 @@
 import { isOwnKey } from "@/lib/ticket-keys";
-import { itemTicketCards } from "@/lib/items/tickets";
+import { ownTicketCards } from "@/lib/jira/ticket-card-shared";
 import { and, asc, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
 import { getDb, schema, getSqlite } from "@/db";
 import type { JiraBoard, JiraStatusCategory, JiraTicket } from "@/db/schema";
@@ -514,7 +514,7 @@ export function getTicketCards(keys: (string | null | undefined)[]): Record<stri
   if (all.length === 0) return {};
   // Your own (KB-…, WS-…): a row's card (a moved Kanban card's too): title, status, a link to the row.
   const own = all.filter((k) => isOwnKey(k));
-  const kanbanCards = own.length ? itemTicketCards(own) : {};
+  const kanbanCards = own.length ? ownTicketCards(own) : {};
   const wanted = all.filter((k) => !kanbanCards[k]);
   if (wanted.length === 0) return kanbanCards;
   const rows = getDb().select().from(jiraTickets).where(inArray(jiraTickets.key, wanted)).all();

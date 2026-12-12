@@ -2,7 +2,7 @@
 
 > Your news, gathered from public feeds and scored for you — your interests, muted words, trusted sources, freshness, what you liked before and, if you want, what your open todos are about. **Category:** app · **On by default:** no · **Beta:** no · **Needs:** nothing; the AI features need [LLM](llm.md)
 
-![The News page before any source: the views For you, Discover, Latest, Saved, Hidden with Refresh, Discover and News settings on the left; on the right the day's line "Today 0 in → scored for you · 0 kept" with "Filter with an agent …", the "Ask your news" box and "Start with the starter pack"](img/news-overview.png)
+![The News page: the views For you, Discover, Latest, Saved and Hidden with categories on the left; the day's line, Ask your news and the scored articles, each with why it is there](img/news-overview.png)
 
 ## For users
 
@@ -28,9 +28,7 @@ news you collected with sources, keep a written description of your taste, and f
 Everything is fetched from public feeds. Nothing of yours is sent except the feed address — unless you switch on an
 AI feature, which sends headlines (and your interests/taste) to the AI backend you chose.
 
-The demo data has no news sources, so the screenshot above shows the empty start: the day's funnel line (how many
-came in, how many were scored for you, how many were kept), *Ask your news*, and **Start with the starter pack**.
-The feed fills after you add sources and the first sync runs.
+Without sources the page offers **Start with the starter pack**; the feed fills after the first sync.
 
 ### Getting started
 

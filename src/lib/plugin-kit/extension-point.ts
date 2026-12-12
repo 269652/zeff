@@ -8,7 +8,11 @@ import type { PluginId } from "@/plugins/catalog";
  * owner then reads `list()`: only the contributions of plugins that are installed (and what they build
  * on is) — so an uninstalled plugin's contribution is simply not there, and the owner never imports it.
  *
- * Server only. Contributions are registered when `@/plugins/contributions` is imported (once per process).
+ * Server only. Contributions are registered when `@/plugins/contributions` is imported — the server imports it once at its start
+ * (instrumentation-node.ts), before anything serves. The points live on globalThis: the server's layers (instrumentation, pages,
+ * route handlers) are bundles of their own, and a point read in one must see what another registered — so a page or route never
+ * needs to import the contributions (and so compile every plugin's server) itself. Tests and scripts, which run without the
+ * server's start, import `@/plugins/contributions` themselves where they read a point.
  */
 
 /** Who contributes: a built-in plugin, "core" (Zeff itself, always there), or an external plugin ("ext:<id>", through a provider). */
@@ -34,7 +38,9 @@ export type ExtensionPoint<T> = {
   provide(key: string, fn: () => Contribution<T>[]): void;
 };
 
-const points = new Map<string, ExtensionPoint<unknown>>();
+// On globalThis, not module state: each server layer gets a module instance of its own, and they must share one registry.
+const g = globalThis as { __zeffExtensionPoints?: Map<string, ExtensionPoint<unknown>> };
+const points = (g.__zeffExtensionPoints ??= new Map<string, ExtensionPoint<unknown>>());
 
 export function extensionPoint<T>(name: string): ExtensionPoint<T> {
   const existing = points.get(name);

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { before } from "node:test";
 import { setupTempData } from "./helpers";
 
 setupTempData();
+// The registrations the server brings at start (instrumentation imports plugins/contributions): a test brings them itself.
+before(async () => void (await import("@/plugins/contributions")));
 
 const IBAN = "DE22 6609 0800 0007 7773 02";
 const day = (d: number) => new Date(Date.now() + d * 864e5).toISOString().slice(0, 10);

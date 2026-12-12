@@ -3,10 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "@/components/Toaster";
 import { useT } from "@/components/I18nProvider";
-import { pressButtonAction, addRowAction, archivePageAction, restorePageAction, duplicateRowAction, loadDatabaseAction, placeRowAction, setCellAction, updateSchemaAction, type DatabaseData } from "../../actions";
+import { pressButtonAction } from "../../actions/details";
+import { addRowAction, setCellAction, updateSchemaAction, type DatabaseData } from "../../actions/databases";
+import { archivePageAction, restorePageAction } from "../../actions/pages";
+import { duplicateRowAction, placeRowAction } from "../../actions/rows";
 import { isComputed, newId, TITLE, withCell, type DbSchema } from "../../model";
 import { createReloadGate } from "./reload-gate";
 import { useLiveJobs } from "../live-jobs";
+import { postJson } from "../job/post-json";
 
 /** The views' state and the changes to the database: shared by the page and the blocks. */
 export function useDatabase(initial: DatabaseData | null, dbId: number) {
@@ -35,7 +39,7 @@ export function useDatabase(initial: DatabaseData | null, dbId: number) {
     loading.current = true;
     try {
       const ticket = gate.begin();
-      const r = await loadDatabaseAction(dbId);
+      const r = await postJson<{ data: DatabaseData }>("/api/workspace/read", { what: "database", dbId });
       if (r.ok && !gate.accept(ticket)) return;
       if (r.ok) {
         setData(r.data);
@@ -53,9 +57,19 @@ export function useDatabase(initial: DatabaseData | null, dbId: number) {
     reloadRef.current = reload;
   }, [reload]);
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the rows are fetched when the block appears
-    if (!initial) void reload();
-  }, [initial, reload]);
+    if (initial) return;
+    let live = true;
+    void postJson<{ data: DatabaseData }>("/api/workspace/read", { what: "database", dbId }).then((r) => {
+      if (!live) return;
+      if (r.ok) {
+        setData(r.data);
+        setError("");
+      } else setError(r.error);
+    });
+    return () => {
+      live = false;
+    };
+  }, [initial, dbId]);
 
   // The assistant (the chat in the sidebar) changed the workspace: the rows and the schema are read again.
   useEffect(() => {
@@ -277,7 +291,12 @@ export function useDatabase(initial: DatabaseData | null, dbId: number) {
   );
 
   void t;
-  return { data, error, reload, saveSchema, changeSchema, set, saved, isPending, press, addOption, addRow, removeRow, duplicateRow, place };
+  /** A cell shown as it will be — nothing saved: the card moves at your click; the next read says how it really went. */
+  const preview = useCallback((rowId: number, propId: string, value: unknown) => {
+    const cur = dataRef.current;
+    if (cur) setData({ ...cur, rows: withCell(cur.rows, cur.schema.properties, rowId, propId, value) });
+  }, []);
+  return { data, error, reload, preview, saveSchema, changeSchema, set, saved, isPending, press, addOption, addRow, removeRow, duplicateRow, place };
 }
 
 // ---------------------------------------------------------------------------

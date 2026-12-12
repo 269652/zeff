@@ -2,7 +2,7 @@
 
 > Reads your merge requests, their review comments and your branches from GitLab — as context for todos and workers, and for delivery (push, open MR, merge) and replies to comments on a click. **Category:** connector · **On by default:** yes · **Beta:** no · **Needs:** the automation Chrome signed in to GitLab ([Browser](browser.md)), or GitLab's API with a token or your own OAuth sign-in; git for delivery
 
-![The GitLab page in the demo: Sync now (by itself every 10 min, not synced yet), the tabs All / Merge requests / Comments / Branches at 0, the search, and the empty state](img/gitlab-overview.png)
+![The GitLab page with merge requests, review comments and a branch, the tabs All / Merge requests / Comments / Branches and Add as context on each](img/gitlab-overview.png)
 
 ## For users
 
@@ -40,9 +40,6 @@ you answer, threads get resolved, branches get merged. The GitLab plugin brings 
 - the [Code](work.md) plugin's workers get a ticket's merge requests and comments in their brief, and after an
   implementation Zeff offers *Open merge request* and, once approved, *Merge*;
 - merge requests are a Workspace source (*Open MRs* per ticket, see [Workspace](workspace.md)).
-
-In the demo the plugin is installed but nothing is synced: the page shows the empty state ("Nothing synced yet — press
-Sync now").
 
 ### Getting started
 

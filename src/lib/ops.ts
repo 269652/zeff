@@ -1,5 +1,5 @@
 // "Do in Zeff" (what plugins offer to the AI) is registered by this: the dictionary and the checks need it.
-import "@/plugins/actions/server";
+
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { opLabel, opTitle, type TodoOp, type TodoView } from "@/lib/todos/shared";
@@ -98,6 +98,7 @@ export async function runTodoOps(
       left.shift();
       ranOps.push(op);
       done.push(r.what);
+      if (op.type === "gitlab-merge") (await import("@/lib/todos/followed-merges")).followMerge({ project: op.project, iid: Number(op.iid), todo: todo.id, ticket: todo.ticket ?? "" });
       // What it left to know (a sent message): on the todo — its reference, its note.
       if (r.ref || r.todoNote) {
         const row = getDb().select({ refs: schema.todos.refs }).from(schema.todos).where(eq(schema.todos.id, todo.id)).get();

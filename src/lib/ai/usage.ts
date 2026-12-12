@@ -38,15 +38,35 @@ export function costOf(model: string, usage: AiUsage | undefined, reported: numb
   return { cost: (usage.input / 1e6) * price.inPerM + (usage.output / 1e6) * price.outPerM, estimated: true };
 }
 
-/** An answer written down (never fails the call). */
-export function recordUsage(task: string, provider: string, model: string | undefined, answer: AiAnswer<unknown>): void {
+/** About this many characters make a token (German and English text, JSON): what a backend that reports no tokens is counted with. */
+export const CHARS_PER_TOKEN = 4;
+
+/**
+ * An answer's tokens: as the backend reported them, else worked out from what went and what came back (`promptChars`; Copilot and
+ * Codex report none — without this most of what the AI reads was counted as nothing).
+ */
+export function tokensOf(answer: AiAnswer<unknown>, promptChars?: number): { usage: AiUsage | undefined; guessed: boolean } {
+  const u = answer.usage;
+  if (u && (u.input || u.output || u.cacheRead)) return { usage: u, guessed: false };
+  if (!promptChars) return { usage: u, guessed: false };
+  let out = 0;
+  try {
+    out = JSON.stringify(answer.output ?? "").length;
+  } catch {
+    // an answer that can't be written out counts as none
+  }
+  return { usage: { input: Math.ceil(promptChars / CHARS_PER_TOKEN), output: Math.ceil(out / CHARS_PER_TOKEN), cacheRead: 0, cacheWrite: 0 }, guessed: true };
+}
+
+/** An answer written down (never fails the call). `promptChars`: what went, for a backend that reports no tokens. */
+export function recordUsage(task: string, provider: string, model: string | undefined, answer: AiAnswer<unknown>, promptChars?: number): void {
   try {
     const name = answer.model ?? model ?? "";
-    const u = answer.usage;
+    const { usage: u, guessed } = tokensOf(answer, promptChars);
     const { cost, estimated } = costOf(name, u, answer.costUsd);
     table()
       .prepare("insert into ai_usage (at, task, provider, model, input, output, cache_read, cache_write, cost, estimated, ms) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(new Date().toISOString(), task, provider, name, u?.input ?? 0, u?.output ?? 0, u?.cacheRead ?? 0, u?.cacheWrite ?? 0, cost, estimated ? 1 : 0, answer.durationMs);
+      .run(new Date().toISOString(), task, provider, name, u?.input ?? 0, u?.output ?? 0, u?.cacheRead ?? 0, u?.cacheWrite ?? 0, cost, estimated || guessed ? 1 : 0, answer.durationMs);
   } catch {
     // The count never stops an answer.
   }

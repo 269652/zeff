@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { before } from "node:test";
 import { setupTempData } from "./helpers";
 
 setupTempData();
+// The registrations the server brings at start (instrumentation imports plugins/contributions): a test brings them itself.
+before(async () => void (await import("@/plugins/contributions")));
 
 async function setup(key: string) {
   const { getDb, schema } = await import("@/db");
@@ -73,8 +75,9 @@ test("what was asked about a ticket reaches its todos' briefs (workers, agents o
   const { addFollowUp } = await import("@/lib/todos/store");
   const { briefFor } = await import("@/lib/work/brief");
   const todo = addFollowUp({ ticket: "CH-5", text: "MR anpassen", kind: "other", parentId: null as unknown as number, workRunId: null, source: "test" });
-  const item = await askTicket("CH-5", "Warum vier MRs?", { ask: async () => ({ answer: "Weil die Migration in Teile zerlegt wurde." }) });
-  assert.match(briefFor(todo), /Warum vier MRs\?[\s\S]*Weil die Migration in Teile zerlegt wurde/);
+  // (A question the ticket's comments don't contain — the brief carries the last comments too, and those stay when the chat is dismissed.)
+  const item = await askTicket("CH-5", "Wie ist die Migration zerlegt?", { ask: async () => ({ answer: "Weil die Migration in Teile zerlegt wurde." }) });
+  assert.match(briefFor(todo), /Wie ist die Migration zerlegt\?[\s\S]*Weil die Migration in Teile zerlegt wurde/);
   dismissChatItem(item.id);
-  assert.doesNotMatch(briefFor(todo), /Warum vier MRs/);
+  assert.doesNotMatch(briefFor(todo), /Wie ist die Migration zerlegt/);
 });

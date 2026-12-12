@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { createFlowAction, runFlowAction } from "@/plugins/workspace/actions";
+import { createFlowAction, runFlowAction } from "@/plugins/workspace/actions/flows";
 import { askWorkspace } from "@/plugins/workspace/ui/chat-client";
 import { ASKS_EVENT } from "@/plugins/workspace/ui/flow-asks";
 import { STARTERS } from "../starters";

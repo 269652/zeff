@@ -11,7 +11,7 @@
 <line look=stepsnote>“Run now” does these steps one after another — each also works on its own.</line>
 <rows>
 {{#each data.lage.steps}}
-<listrow><ink tone=grow><ink href="{{ href }}" tip="{{ what }}" tone=medium>{{ label }}</ink><line look=sub>{{#if failed}}✗ {{else}}{{#if ok}}✓ {{/if}}{{/if}}{{ text }}</line>{{#if health}}<line look=warnline>{{ health }}</line>{{/if}}</ink>{{#if running}}<iconbtn glyph="■" label="Cancel" tip="Cancel — what it started ends with it" run="todos-ext.sync" with="key={{ key }}, stop=true" emit="todos-changed"/>{{#else}}<iconbtn glyph="⟳" label="{{ label }} now" tip="{{ label }} now — {{ what }}" run="todos-ext.sync" with="key={{ key }}, stop=false" into="synced" emit="todos-changed"/>{{/if}}</listrow>
+<listrow><ink tone=grow><ink href="{{ href }}" tip="{{ what }}" tone=medium>{{ label }}</ink><line look=sub>{{#if failed}}✗ {{#else}}{{#if ok}}✓ {{/if}}{{/if}}{{ text }}</line>{{#if health}}<line look=warnline>{{ health }}</line>{{/if}}</ink>{{#if running}}<iconbtn glyph="■" label="Cancel" tip="Cancel — what it started ends with it" run="todos-ext.sync" with="key={{ key }}, stop=true" emit="todos-changed"/>{{#else}}<iconbtn glyph="⟳" label="{{ label }} now" tip="{{ label }} now — {{ what }}" run="todos-ext.sync" with="key={{ key }}, stop=false" into="synced" emit="todos-changed"/>{{/if}}</listrow>
 {{/each}}
 </rows>
 </splitbutton>

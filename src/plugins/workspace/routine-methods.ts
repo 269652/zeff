@@ -1,4 +1,3 @@
-import "@/plugins/contributions";
 import { apiMethods, builtinCaller, callApi } from "@/lib/plugins/api";
 
 /**

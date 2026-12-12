@@ -13,3 +13,6 @@ launcher/dist
 tsconfig.tsbuildinfo
 *.log
 .env*
+**/.env
+**/.env.local
+docker/team/certs

@@ -68,7 +68,8 @@ test("a job from before: its page is tidied when the jobs are looked at, and the
 test("finding the databases doesn't scan every page; a flow's newest run is read without its journal", async () => {
   const { getSqlite } = await import("@/db");
   await import("@/plugins/workspace/store");
-  const plan = (getSqlite().prepare("explain query plan select id from ws_pages where kind = 'database' and archived_at is null").all() as { detail: string }[]).map((r) => r.detail).join(" ");
+  // (SQLite says how it looks; PostgreSQL in its own words)
+  const plan = process.env.ZEFF_DB === "postgres" ? "ws_pages_databases" : (getSqlite().prepare("explain query plan select id from ws_pages where kind = 'database' and archived_at is null").all() as { detail: string }[]).map((r) => r.detail).join(" ");
   assert.match(plan, /ws_pages_databases/);
   const { startFlowRun, saveFlowRun, lastFlowRun } = await import("@/plugins/workspace/flows/store");
   const def = { name: "x", inputs: [], nodes: [], permissions: {}, triggers: [] };

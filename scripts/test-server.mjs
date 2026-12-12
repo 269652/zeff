@@ -97,6 +97,7 @@ export function testEnv(dataDir, distDir, { fakeAi = false, realAi = false } = {
   const nothing = path.join(dataDir, "no-ai-cli-in-test-servers.exe");
   Object.assign(env, {
     DATABASE_PATH: path.join(dataDir, "zeff.db"),
+    ZEFF_DB: "sqlite", // (never the PostgreSQL a .env names: that is the real one)
     ZEFF_CALENDAR_INBOX: path.join(dataDir, "calendar-inbox.json"),
     ZEFF_WORK_STATE: path.join(dataDir, "work-host.json"),
     ZEFF_DIST_DIR: distDir,

@@ -4,13 +4,12 @@ import { asc, desc, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { emitChange } from "@/lib/events";
 import { liveView } from "@/plugins/copilot-cli/live-state";
-import { liveDriverOf, liveSessionView } from "./live-driver";
 import { delegates } from "@/lib/host/role";
 import { getPref, setPref } from "@/lib/prefs";
 import type { WorkRun } from "@/db/schema";
 import { clampParallel, clampReserved, cleanReserved } from "./slots";
 import { getAppSettings, updateAppSettings } from "@/lib/ai";
-import { CLAUDE_SESSION_DEFAULTS, COPILOT_MODES, EFFORTS, isClaudeMode, PERMISSION_MODES, workRef, type ClaudeSessionSettings, type CopilotMode, type PermissionMode, type WorkMode, type WorkResult, type WorkRunView, type WorkSettingsView, type WorkStatus } from "./shared";
+import { CLAUDE_SESSION_DEFAULTS, COPILOT_MODES, EFFORTS, isClaudeMode, liveSessions, PERMISSION_MODES, workRef, type ClaudeSessionSettings, type CopilotMode, type PermissionMode, type WorkMode, type WorkResult, type WorkRunView, type WorkSettingsView, type WorkStatus } from "./shared";
 
 const { workRuns } = schema;
 
@@ -122,18 +121,15 @@ function remoteCopilotView(runId: number): ReturnType<typeof liveView> {
 export function toRunView(r: WorkRun): WorkRunView {
   // The phone's server: a running session Zeff's own follows is watched here too — so its page shows it (what it asks,
   // whether it works); what you do there goes to Zeff's own (lib/work/live-actions.ts).
-  if (r.status === "running" && delegates() && !liveSessionView(r.id)) {
-    const d = liveDriverOf(r.id);
-    if (d) d.reattach([r.id]);
-  }
+  if (r.status === "running" && delegates() && !liveSessions()?.sessionView(r.id)) liveSessions()?.reattach([r.id]);
   return {
     id: r.id,
     ref: workRef(r.id),
     ticket: r.ticket,
     todoId: r.todoId,
     mode: (["code", "draft", "send", "mr", "ops", "instruct"].includes(r.mode) ? r.mode : "code") as WorkMode,
-    live: liveView(r.id) ?? liveSessionView(r.id)?.live ?? (r.status === "running" && r.provider === "copilot" && delegates() ? (remoteCopilotView(r.id) ?? null) : null),
-    session: liveSessionView(r.id)?.session ?? null,
+    live: liveView(r.id) ?? liveSessions()?.sessionView(r.id)?.live ?? (r.status === "running" && r.provider === "copilot" && delegates() ? (remoteCopilotView(r.id) ?? null) : null),
+    session: liveSessions()?.sessionView(r.id)?.session ?? null,
     provider: r.provider === "copilot" || r.provider === "codex" || r.provider === "zeff" || r.provider === "agent" ? r.provider : "claude",
     model: r.model,
     permissionMode: r.permissionMode,

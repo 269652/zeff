@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { createEntryFormAction, formAction, formsAction, setEntryFormAction, submitFormAction } from "../actions";
+import { createEntryFormAction, formAction, formsAction, setEntryFormAction, submitFormAction } from "../actions/forms";
 import { prefillAnswers } from "../form-spec";
 import type { FormRun } from "../forms";
 import { Modal } from "./kit";

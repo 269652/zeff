@@ -3,7 +3,7 @@
 import { confirmAction } from "@/components/confirm";
 import { FormError } from "@/components/FormError";
 import { startTransition, useId, useRef, useState, useTransition } from "react";
-import { deleteContextFileAction, fetchImagesAction } from "@/app/actions";
+import { deleteContextFileAction, fetchImagesAction } from "@/app/actions/contexts";
 import type { ActionState } from "@/app/action-helpers";
 import {
   CONTEXT_KINDS,

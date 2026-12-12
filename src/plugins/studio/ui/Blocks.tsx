@@ -7,7 +7,7 @@ import { postJson } from "@/lib/post-json";
 import { blockSignature, BLOCK_PARAM_TYPES, type BlockDef, type BlockParam } from "@/plugins/workspace/blocks";
 import { PageBlock } from "@/plugins/workspace/ui/page-block";
 import { TemplateOutline } from "./TemplateOutline";
-import { blockLibraryAction, blockVersionsAction, deleteBlockAction, installLibraryBlocksAction, listBlocksAction, removedBlocksAction, restoreBlockVersionAction, saveBlockAction } from "@/plugins/workspace/actions";
+import { blockLibraryAction, blockVersionsAction, deleteBlockAction, installLibraryBlocksAction, listBlocksAction, removedBlocksAction, restoreBlockVersionAction, saveBlockAction } from "@/plugins/workspace/actions/blocks";
 
 /**
  * The blocks of your own (workspace/blocks.ts) as a catalogue: each with how it is used, its parameters, its template or widget

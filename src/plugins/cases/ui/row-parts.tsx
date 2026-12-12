@@ -13,6 +13,7 @@ import { caseAppData } from "../view-data";
 import { ContactField } from "./ContactField";
 import { TimelineList } from "@/plugins/timeline/ui/TimelineList";
 import { KnowPanel } from "@/plugins/know/ui/KnowPanel";
+import { pollWhileVisible } from "@/lib/poll-visible";
 
 /**
  * A case's own page, client side: what its template reads as app.* (the case's bundle, read when the page opens and after each
@@ -39,8 +40,7 @@ function useCaseData(props: AppViewProps) {
   // While it is being summed up: read again every few seconds until the summary is there.
   useEffect(() => {
     if (!d?.compiling || d.compiled) return;
-    const id = setInterval(() => void load(), 8000);
-    return () => clearInterval(id);
+    return pollWhileVisible(() => void load(), 8000);
   }, [d?.compiling, d?.compiled, load]);
   const run: Run = useCallback(
     async (op) => {

@@ -14,6 +14,7 @@ import { mailAccounts, mailboxName } from "@/plugins/imap-mail/config";
 import { currentAccountId, inThisAccount, isDemoAccount } from "@/db/accounts";
 import { ABORTED, sleep, withAbort } from "@/lib/abort";
 import { emitChange } from "@/lib/events";
+import { partWentWell, recordProblem } from "@/lib/problems";
 import { noteSyncResult } from "./health";
 import { stepMinutes } from "./intervals";
 import { callHost, HostDownError } from "@/lib/host/client";
@@ -102,6 +103,9 @@ function recorded(key: SyncKey): Last {
 function record(key: SyncKey, ok: boolean, message: string): void {
   const row = { lastAt: new Date().toISOString(), lastOk: ok, lastMessage: message.slice(0, 500) };
   getDb().insert(syncState).values({ key, ...row }).onConflictDoUpdate({ target: syncState.key, set: row }).run();
+  // (a step that failed is a problem of its own — lib/problems: the Problems page, the AI's repair; one that went well ends it)
+  if (ok) partWentWell("sync", key);
+  else if (!message.includes(ABORTED)) recordProblem({ kind: "sync", ref: key, title: `Sync “${key}” failed`, href: `/settings/connections#${key}`, error: message || "failed" });
 }
 
 /**

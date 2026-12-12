@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { t } from "@/lib/i18n/server";
 import { isInstalled } from "@/plugins/state";
-import { loadDatabaseAction } from "@/plugins/workspace/actions";
+import { loadDatabaseAction } from "@/plugins/workspace/actions/databases";
 import { backlinks, breadcrumbs, getDatabase, getPage, inTemplates, templateTree, touchOpened, tree } from "@/plugins/workspace/store";
 import { PageView } from "@/plugins/workspace/ui/PageView";
 import { ArchivedNotice } from "@/plugins/workspace/ui/Trash";

@@ -118,3 +118,18 @@ test("the lookups' sources are lambdas; a change of one is kept beside Zeff's an
   store.deleteLambda("tmdb.movies");
   assert.equal(store.getLambda("tmdb.movies")!.changed, false, "reset: Zeff's again");
 });
+
+test("time limits: a function may take up to 30 minutes in the background, a lookup 2; a view's run is held to its own", async () => {
+  const { normalizeManifest } = await import("@/plugins/workspace/lambdas/types");
+  const { VIEW_TIMEOUT_MS } = await import("@/plugins/workspace/lambdas/run");
+  const fn = normalizeManifest({ name: "t.long", label: "t", what: "t", kind: "function", timeoutMs: 1_800_000 });
+  assert.equal(fn.timeoutMs, 1_800_000, "an AI step over many items is not cut off at two minutes");
+  assert.equal(normalizeManifest({ name: "t.longer", label: "t", what: "t", kind: "function", timeoutMs: 9_000_000 }).timeoutMs, 1_800_000);
+  const look = normalizeManifest({ name: "t.look", label: "t", what: "t", kind: "lookup", fields: { title: "t" }, web: ["example.com"], timeoutMs: 1_800_000 });
+  assert.equal(look.timeoutMs, 120_000);
+  assert.equal(VIEW_TIMEOUT_MS, 120_000);
+  // A view's run: the shorter of the two.
+  const { store, run } = await world();
+  const loop = store.createLambda(lam(`export async function handler() { for (;;) {} }`, { timeoutMs: 1500 }));
+  assert.match(err(await run.runLambda(loop, {}, { via: "view" })), /longer than 1\.5 s/);
+});

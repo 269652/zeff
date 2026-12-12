@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import test from "node:test";
+import test, { before } from "node:test";
 import { ROOT, setupTempData } from "./helpers";
 
 // The eval adapters on a temp database: golden sets derived from what "you" decided, each step run with a FAKE AI
 // (deterministic — no real AI is ever called here), and the CLI end to end with a fake AI module.
 const dir = setupTempData();
+// The registrations the server brings at start (instrumentation imports plugins/contributions): a test brings them itself.
+before(async () => void (await import("@/plugins/contributions")));
 const now = new Date().toISOString();
 const ago = (days: number) => new Date(Date.now() - days * 864e5).toISOString();
 

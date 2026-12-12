@@ -112,7 +112,8 @@ export function normalizeManifest(raw: unknown): LambdaManifest {
     ...(list(o.sql).filter((t) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(t)).length ? { sql: list(o.sql).filter((t) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(t)) } : {}),
     ...(Object.keys(deps).length ? { dependencies: deps } : {}),
     ...(o.output && typeof o.output === "object" ? { output: o.output as JsonSchema } : {}),
-    timeoutMs: n(o.timeoutMs, 1000, kind === "driver" ? 600000 : 120000, 20000),
+    // (a function up to 30 minutes — an AI step over many items; run for a view it is still stopped after VIEW_TIMEOUT_MS: lambdas/run.ts)
+    timeoutMs: n(o.timeoutMs, 1000, kind === "driver" ? 600000 : kind === "function" ? 1800000 : 120000, 20000),
     memoryMb: n(o.memoryMb, 32, 1024, 128),
   };
 }

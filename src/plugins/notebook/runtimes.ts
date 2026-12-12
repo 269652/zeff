@@ -73,9 +73,7 @@ export function chooseWhere(mode: Mode, dockerUp: boolean, hostFound: boolean): 
 }
 
 /** The languages of the installed plugins and where each can run — a language that can run nowhere has `where: null`. */
-export async function languageStatuses(force = false): Promise<LangStatus[]> {
-  await import("@/plugins/contributions");
-  const { dockerStatus } = await import("./runner");
+export async function languageStatuses(force = false): Promise<LangStatus[]> {  const { dockerStatus } = await import("./runner");
   const dk = await dockerStatus(force);
   return Promise.all(
     installedLanguages().map(async (l): Promise<LangStatus> => {
@@ -87,9 +85,7 @@ export async function languageStatuses(force = false): Promise<LangStatus[]> {
 }
 
 /** How to start a language's session now, or why it cannot be. */
-export async function resolveLanguage(id: string): Promise<{ lang: KernelLanguage; where: Where; image: string; hostProgram: string[] | null }> {
-  await import("@/plugins/contributions");
-  const lang = languageById(id);
+export async function resolveLanguage(id: string): Promise<{ lang: KernelLanguage; where: Where; image: string; hostProgram: string[] | null }> {  const lang = languageById(id);
   if (!lang) throw new Error(`No such language: ${String(id).slice(0, 20)} (is its plugin installed?).`);
   const { dockerStatus } = await import("./runner");
   const dk = await dockerStatus();

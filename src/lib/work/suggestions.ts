@@ -295,13 +295,14 @@ export function suggestDueTodos(today = isoDate(new Date())): SuggestionView[] {
   return due.length ? suggestWorkedOn(due.map((t) => t.id), { date: today }) : [];
 }
 
-/** The open suggestions, oldest day first — the shadow rows to take over (today's due todos included). */
-export function openSuggestions(): SuggestionView[] {
+/** The open suggestions, oldest day first — optionally in one date range (today's due todos included). */
+export function openSuggestions(from?: string, to?: string): SuggestionView[] {
   suggestDueTodos();
+  const conditions = [eq(entrySuggestions.status, "open"), ...(from ? [gte(entrySuggestions.date, from)] : []), ...(to ? [lte(entrySuggestions.date, to)] : [])];
   return getDb()
     .select()
     .from(entrySuggestions)
-    .where(eq(entrySuggestions.status, "open"))
+    .where(and(...conditions))
     .orderBy(entrySuggestions.date, entrySuggestions.id)
     .all()
     .map(toView);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { saveMailFoldersAction } from "@/app/actions";
+import { saveMailFoldersAction } from "@/app/actions/mail";
 import type { ActionState } from "@/app/action-helpers";
 import { useT } from "@/components/I18nProvider";
 

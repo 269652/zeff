@@ -1,4 +1,3 @@
-import "@/plugins/contributions";
 import { apiPoint } from "./api-point";
 import { ApiError, holdsAll, type ApiCaller, type ApiMethod, type Params } from "./api-kit";
 import "./core-api";

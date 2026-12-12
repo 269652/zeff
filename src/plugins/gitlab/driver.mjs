@@ -391,6 +391,53 @@ async function gitlabComment({ baseUrl, project, iid, body, dryRun = false } = {
   }
 }
 
+/** Runs IN a GitLab tab: a merge request's possible assignees and who has it — with userId: assigned to them. */
+async function assignViaApi({ project, iid, userId }) {
+  const proj = `/api/v4/projects/${encodeURIComponent(project)}`;
+  const base = `${proj}/merge_requests/${iid}`;
+  const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+  const get = { credentials: "same-origin", headers: { accept: "application/json" } };
+  try {
+    const r = userId
+      ? await fetch(base, { method: "PUT", credentials: "same-origin", headers: { "content-type": "application/json", accept: "application/json", "x-csrf-token": csrf }, body: JSON.stringify({ assignee_ids: [userId] }) })
+      : await fetch(base, get);
+    if (!r.ok) return { error: `GitLab answered ${r.status} for !${iid} in ${project}.` };
+    const mr = await r.json();
+    const members = [];
+    for (let page = "1", i = 0; !userId && page && i < 3; i++) {
+      const m = await fetch(`${proj}/members/all?per_page=100&page=${page}`, get);
+      if (!m.ok) return { error: `GitLab answered ${m.status} for the members of ${project}.` };
+      members.push(...(await m.json()));
+      page = m.headers.get("x-next-page") || "";
+    }
+    return {
+      url: mr.web_url,
+      assignees: (mr.assignees || []).map((a) => ({ id: a.id, name: a.name })),
+      members: members
+        .filter((m) => m.state === "active" && m.access_level >= 30 && !/^(project|group)_\d+_bot/.test(m.username))
+        .map((m) => ({ id: m.id, name: m.name }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    };
+  } catch (e) {
+    return { error: String(e?.message || e) };
+  }
+}
+
+async function gitlabAssignMr({ baseUrl, project, iid, userId = 0 } = {}) {
+  const base = String(baseUrl || "").replace(/\/+$/, "");
+  if (!project || !Number(iid)) throw new Error("project and iid are needed.");
+  const browser = await connectToChrome(CDP, { launchUrls: [`${base}/`] });
+  try {
+    const { page, signIn } = await gitlabPage(browser, base, true);
+    const r = await page.evaluate(assignViaApi, { project, iid: Number(iid), userId: Number(userId) || 0 });
+    if (isSignIn(page.url())) throw new Error(signIn);
+    if (r.error) throw new Error(r.error);
+    return JSON.stringify(r);
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
 /** Runs IN a GitLab tab: a comment's thread resolved (or opened again) through the API. */
 async function resolveViaApi({ project, iid, noteId, resolved, dryRun }) {
   const base = `/api/v4/projects/${encodeURIComponent(project)}/merge_requests/${iid}`;
@@ -605,6 +652,15 @@ const TOOLS = [
     },
   },
   {
+    name: "gitlab_assign_mr",
+    description: "A merge request's possible assignees and who has it; with userId: assigned to them. Through GitLab's API from a GitLab tab in the automation Chrome. Returns JSON { url, assignees, members }.",
+    inputSchema: {
+      type: "object",
+      properties: { baseUrl: { type: "string" }, project: { type: "string" }, iid: { type: "number" }, userId: { type: "number" } },
+      required: ["baseUrl", "project", "iid"],
+    },
+  },
+  {
     name: "gitlab_resolve",
     description:
       "Resolve (or, with resolved false, reopen) the thread of a merge request comment through GitLab's API from a GitLab tab in the automation Chrome. A comment that isn't a resolvable thread: { resolvable: false }. dryRun: only look.",
@@ -666,6 +722,7 @@ async function handle(msg) {
       if (name === "gitlab_merge_mr") return ok(id, textResult(await withTabLock("GitLab", name, () => gitlabMergeMr(args), debug)));
       if (name === "gitlab_close_mr") return ok(id, textResult(await withTabLock("GitLab", name, () => gitlabCloseMr(args), debug)));
       if (name === "gitlab_comment") return ok(id, textResult(await withTabLock("GitLab", name, () => gitlabComment(args), debug)));
+      if (name === "gitlab_assign_mr") return ok(id, textResult(await withTabLock("GitLab", name, () => gitlabAssignMr(args), debug)));
       if (name === "gitlab_resolve") return ok(id, textResult(await withTabLock("GitLab", name, () => gitlabResolve(args), debug)));
       if (name === "gitlab_open_mr") return ok(id, textResult(await withTabLock("GitLab", name, () => gitlabOpenMr(args), debug)));
       return ok(id, textResult(`Unknown tool "${name}".`, true));

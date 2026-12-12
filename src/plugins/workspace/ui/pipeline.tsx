@@ -1,12 +1,13 @@
 "use client";
 
 import { Fragment, useEffect, useId, useState } from "react";
-import { saveSyncIntervalAction } from "@/app/actions";
+import { saveSyncIntervalAction } from "@/app/actions/mail";
 import { Markdown } from "@/components/Markdown";
 import { toast } from "@/components/Toaster";
 import { minutesText } from "@/plugins/sync-settings";
 import { RunLog } from "./RunLog";
-import { previewJoinAction, previewSetAction, previewAiFilterAction, instructionsAction, newInstructionAction, rejudgeAction, sourceSyncsAction } from "../actions";
+import { previewJoinAction, previewSetAction, previewAiFilterAction, rejudgeAction, sourceSyncsAction } from "../actions/pipeline";
+import { instructionsAction, newInstructionAction } from "../actions/databases";
 import { useT } from "@/components/I18nProvider";
 import type { T } from "@/lib/i18n/shared";
 import { ATTENTIONS } from "@/lib/runs/shared";

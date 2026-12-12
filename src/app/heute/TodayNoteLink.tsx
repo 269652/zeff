@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { todayPageAction } from "@/plugins/workspace/actions";
+import { todayPageAction } from "@/plugins/workspace/actions/pages";
 
 /** "Open today's note": the Workspace's daily note (made at the first use, with your todos due). */
 export function TodayNoteLink() {

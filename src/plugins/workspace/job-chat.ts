@@ -27,9 +27,11 @@ export type ChatEntry = {
   needsCode?: boolean;
   /** What its worker does right now (its newest step) — while it works. */
   progress?: string;
+  /** The worker's question this message answers — a reply to a Rückfrage, shown as question and answer. */
+  feedback?: string;
 };
 
-type Row = { id: number; row_id: number; at: string; mode: "ask" | "work"; text: string; skip: number; run_id: number | null; todo_id: number | null; answer: string | null; failed: number; quick: number; needs_code: number };
+type Row = { id: number; row_id: number; at: string; mode: "ask" | "work"; text: string; skip: number; run_id: number | null; todo_id: number | null; answer: string | null; failed: number; quick: number; needs_code: number; question: string | null };
 
 function db() {
   const d = getSqlite();
@@ -37,6 +39,7 @@ function db() {
   const cols = new Set((d.prepare("pragma table_info(ws_job_chat)").all() as { name: string }[]).map((c) => c.name));
   if (!cols.has("quick")) d.exec("alter table ws_job_chat add column quick integer not null default 0");
   if (!cols.has("needs_code")) d.exec("alter table ws_job_chat add column needs_code integer not null default 0");
+  if (!cols.has("question")) d.exec("alter table ws_job_chat add column question text");
   return d;
 }
 
@@ -127,7 +130,7 @@ async function answerQuick(rowId: number, id: number, question: string): Promise
   }
 }
 
-export async function sendJobChat(rowId: number, v: { text: string; mode: "ask" | "work"; skip?: boolean; /** A question for a worker in the code (slower) — not the quick answer. */ deep?: boolean }, deps?: JobDeps): Promise<{ id: number } | void> {
+export async function sendJobChat(rowId: number, v: { text: string; mode: "ask" | "work"; skip?: boolean; /** A question for a worker in the code (slower) — not the quick answer. */ deep?: boolean; /** Not shown in the chat (it is kept there another way) — the worker is told all the same. */ silent?: boolean }, deps?: JobDeps): Promise<{ id: number } | void> {
   const text = v.text.trim();
   if (!text) throw new Error("A message is needed.");
   const jobs = await import("./jobs");
@@ -142,9 +145,25 @@ export async function sendJobChat(rowId: number, v: { text: string; mode: "ask" 
   }
   const d = deps ?? (await jobs.jobDeps());
   const insert = (run: number, todo: number) =>
+    !v.silent &&
     db().prepare("insert into ws_job_chat (row_id, at, mode, text, skip, run_id, todo_id) values (?, ?, ?, ?, ?, ?, ?)").run(rowId, new Date().toISOString(), v.mode, text, v.mode === "work" && v.skip ? 1 : 0, run, todo);
 
   if (v.mode === "work") {
+    // The implementer is at work right now: it is told — no second round queued behind it.
+    const runOf = (x: unknown) => Number(/^W-(\d+)$/.exec(String(x ?? ""))?.[1]) || null;
+    const now = runOf(row.props[jobs.JOB.run]);
+    const implementing = now && (runOf(row.props[jobs.JOB.implRun]) ?? now) === now ? d.run(now) : undefined;
+    if (implementing?.status === "running" && implementing.todoId && d.message) {
+      const told = await d
+        .message(implementing.id, `Neue Anweisung des Nutzers, während du arbeitest — sie geht vor:\n${text}`)
+        .then((r) => r !== false)
+        // (just finishing, or no session that takes messages: a round of its own, below)
+        .catch(() => false);
+      if (told) {
+        insert(implementing.id, implementing.todoId);
+        return;
+      }
+    }
     const shots = await import("./job-shots");
     const extra = [
       "### Anweisung des Nutzers aus dem Chat — nur diese",
@@ -183,6 +202,13 @@ export async function sendJobChat(rowId: number, v: { text: string; mode: "ask" 
   insert(run.id, todo.id);
 }
 
+/** What you answered to what the worker asked or said (from the card): in the chat as a feedback — its question, your answer. */
+export function recordFeedback(rowId: number, runId: number | null, question: string | undefined, answer: string, todoId?: number | null): void {
+  db()
+    .prepare("insert into ws_job_chat (row_id, at, mode, text, skip, run_id, todo_id, question) values (?, ?, 'work', ?, 0, ?, ?, ?)")
+    .run(rowId, new Date().toISOString(), answer.trim(), runId, todoId ?? null, (question ?? "").trim().slice(0, 1500) || null);
+}
+
 /** A job's messages, oldest first; a question's answer is taken from its run as soon as it has one. */
 export async function jobChat(rowId: number, deps?: JobDeps): Promise<ChatEntry[]> {
   const rows = db().prepare("select * from ws_job_chat where row_id = ? order by id desc limit 30").all(rowId) as Row[];
@@ -200,6 +226,10 @@ export async function jobChat(rowId: number, deps?: JobDeps): Promise<ChatEntry[
         db().prepare("update ws_job_chat set answer = ?, failed = 1, needs_code = 1 where id = ?").run(r.answer, r.id);
       }
       out.push({ id: r.id, at: r.at, mode: "ask", text: r.text, skip: false, run: null, answer: r.answer, status: r.failed ? "failed" : r.answer !== null ? "done" : "working", quick: true, needsCode: !!r.needs_code });
+      continue;
+    }
+    if (r.question) {
+      out.push({ id: r.id, at: r.at, mode: "work", text: r.text, skip: false, run: r.run_id, answer: null, status: "done", feedback: r.question });
       continue;
     }
     if (r.mode === "ask" && r.answer === null && !r.failed) {

@@ -18,6 +18,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { registerReportTimeTool, registerBookingTools } from "./tools/time";
 import { registerKnowledgeTools, registerAddKnowledgeTool } from "./tools/knowledge";
 import { registerMergeRequestTools } from "./tools/merge-requests";
+import { registerWorkerTools } from "./tools/work";
 import { registerTodoTools } from "./tools/todos";
 import { registerTodoClockTools } from "./tools/todo-clock";
 import { registerReminderTools } from "./tools/reminders";
@@ -61,11 +62,11 @@ Working on a todo (you're an agent — VS Code Copilot, Claude Code, …):
    Then call todo_context for everything Zeff knows about it (the ticket, comments, the Teams messages and mails it comes from, the user's notes, earlier runs) — read it before you start. If it lists attachments (pictures the user pasted into their notes: screenshots, mock-ups, error screens — and documents), LOOK at them with todo_attachment before you implement: a picture often shows exactly what is meant.
    Optionally call todo_progress with a short note now and then (what you're doing) — it's your log there.
    Your time is measured by the clock start_todo started: todo_clock_ping at least every 10 minutes (else it pauses as of your last ping); todo_time without minutes after each phase (a lap); todo_needs_input pauses it while you wait; todo_clock_stop when you leave the todo for other work, todo_clock_start when you come back (see "ALWAYS LOOK FOR A TODO FIRST" above).
-   Whenever you stop to ask the user something (a question, a decision, a confirmation, a review) — call todo_needs_input with the question FIRST, then ask. The todo then shows ❗ on Zeff's Todos and Code tabs so the user sees you're waiting. Once you have the answer and go on, call todo_progress (that clears the ❗) — finish_todo clears it too.
+   Whenever you stop to ask the user something (a question, a decision, a confirmation, a review) — call todo_needs_input with the question FIRST (with options: the 2–6 answers on offer, whenever the answer is a choice — the user clicks one), then ask. The todo then shows ❗ on Zeff's Todos and Code tabs so the user sees you're waiting. Once you have the answer and go on, call todo_progress (that clears the ❗) — finish_todo clears it too.
 3. When you're done — or stop — call finish_todo with: summary (it's shown on the todo as your comment — so ALWAYS a summary of what you did: first ONE sentence saying what is done now, then short bullets: what you changed, how you tested, what's still open and why, where it is — branch and commit), entry (ONE short line for the booking, same rules as report_time descriptions), outcome (done / partial / blocked), branch (the feature branch you committed on — and repo, its folder, if Zeff doesn't know the ticket's repo) and followUps for what's left (replies, comments, ticket changes — with ready drafts).
    With a branch, Zeff creates a todo for the user to TEST AND VERIFY your work by hand first; once they've ticked it off, the delivery follows (push → merge request to main, or merge straight into main — one click each). Don't create test or delivery todos yourself, and say in your summary what the user should test.
    finish_todo stops the clock and records its measured time since the last lap as one more time record on the todo (the entry line as its note) and suggests the booking itself — all the todo's records not suggested yet add up in it, with the todo and your run as evidence — so give a good one-line entry, and do NOT also call report_time for that work (it would be suggested twice). No clock ran: no time is recorded — don't make one up.
-Merge request review comments: mr_comments reads what the reviewers wrote on a merge request (with the note:<id> of each); after you dealt with a thread answer it with mr_reply (once per thread, short: what you changed and where) and, when it's settled, mr_resolve. mr_comment adds a comment outside any thread. They post in GitLab under the user's name — only for comments the todo or the user asks you to answer.
+Merge request review comments: mr_comments reads what the reviewers wrote on a merge request (with the note:<id> of each); after you dealt with a thread answer it as a draft with mr_reply_draft (the user sends drafts with one click) — mr_reply posts at once, only when told to — (once per thread, short: what you changed and where) and, when it's settled, mr_resolve. mr_comment adds a comment outside any thread. They post in GitLab under the user's name — only for comments the todo or the user asks you to answer.
 Use report_time (with todos: ['T-12'] — they're reported done with it) to suggest the booking of time measured on todos when you don't finish them with finish_todo, and complete_todo to report a todo done that nobody needs to book time for. Reporting a todo done marks it (highlighted in Zeff) — it stays open; the user closes it.`;
 
 export function registerZeffTools(server: McpServer): void {
@@ -74,6 +75,7 @@ export function registerZeffTools(server: McpServer): void {
   registerReportTimeTool(server);
   registerKnowledgeTools(server);
   registerMergeRequestTools(server);
+  registerWorkerTools(server);
   registerAddKnowledgeTool(server);
   registerTodoTools(server);
   registerTodoClockTools(server);

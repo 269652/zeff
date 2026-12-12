@@ -2,7 +2,7 @@
 
 > Several Zeffs on one computer, for example work and private. Each has its own data, settings, AI backends and installed plugins, and you switch between them. **Category:** system · **On by default:** no · **Beta:** no · **Needs:** nothing
 
-![The Accounts page in the demo before the plugin is installed: "Accounts is not installed", the plugin's description, an Install button and a link to all plugins](img/accounts-overview.png)
+![The Accounts page with two accounts, Default (active) and Work, each with its route and data folder, and the New account form](img/accounts-overview.png)
 
 ## For users
 

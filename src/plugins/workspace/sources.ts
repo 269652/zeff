@@ -1,4 +1,3 @@
-import "@/plugins/contributions";
 import { getSqlite } from "@/db";
 import { allSources } from "./source-point";
 import { listTodos } from "@/lib/todos/store";

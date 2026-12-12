@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { searchGitlabItemsAction } from "@/plugins/gitlab/server-actions";
-import { searchMailsAction } from "@/app/actions";
+import { searchMailsAction } from "@/app/actions/mail";
 import { searchTeamsMessagesAction } from "@/plugins/teams/server-actions";
 import { searchTodosAction } from "@/plugins/todos/server-actions";
 import { isChatFolder, mailLink, mailSender } from "@/lib/mail/shared";

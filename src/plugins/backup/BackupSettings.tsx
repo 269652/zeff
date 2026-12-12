@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { rich } from "@/lib/i18n/rich";
 import { importConfigAction, restoreBackupAction, runBackupAction, saveBackupSettingsAction, setDriveBackupAction, uploadBackupAction } from "@/plugins/backup/server-actions";
-import { pickFolderAction } from "@/app/actions";
+import { pickFolderAction } from "@/app/actions/services";
 import type { BackupFile, BackupSettingsView } from "./backup";
 import { toast } from "@/components/Toaster";
 import { formatDayTime } from "@/lib/format";

@@ -1,4 +1,3 @@
-import "@/plugins/contributions";
 import type { ReactNode } from "react";
 import { workspacePageApps } from "./page-apps-point";
 

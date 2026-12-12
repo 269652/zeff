@@ -4,7 +4,7 @@ import { useState } from "react";
 import { confirmAction } from "@/components/confirm";
 import { toast } from "@/components/Toaster";
 import { useT } from "@/components/I18nProvider";
-import { draftRowReplyAction, rowActionAction } from "@/plugins/workspace/actions";
+import { draftRowReplyAction, rowActionAction } from "@/plugins/workspace/actions/rows";
 import { inboxDraftReplyAction, inboxReplyAction } from "@/app/mail/actions";
 
 /**

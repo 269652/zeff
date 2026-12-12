@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useTransition } from "react";
-import { runSyncAction } from "@/app/actions";
+import { runSyncAction } from "@/app/actions/sync";
 import { toast } from "./Toaster";
 import { useT } from "./I18nProvider";
 

@@ -8,13 +8,15 @@ import { useT } from "@/components/I18nProvider";
 import { Switch } from "@/components/Switch";
 import { toast } from "@/components/Toaster";
 import { HistoryButton } from "./version-history";
-import { approveReportAction, dryRunRoutineAction, makeRoutineAction, routineChoicesAction, routineReportsAction, routineRunsAction, routineViewAction, runRoutineAction, saveRoutineAction } from "../actions";
+import { approveReportAction, makeRoutineAction, routineChoicesAction, routineReportsAction, routineRunsAction, routineViewAction, runRoutineAction, saveRoutineAction } from "../actions/routines";
+import { dryRunRoutineAction } from "../actions/details";
 import type { DryRun } from "../automation";
 import type { RoutineView } from "../routine-view";
 import type { Condition, Step, Trigger } from "../routines";
 import { FILTER_OPS } from "../model";
 import { AGENT_TOOL_GROUPS } from "../agent-tools";
 import { GripBar } from "./app-nodes";
+import { pollWhileVisible } from "@/lib/poll-visible";
 
 /**
  * The controls of an agent or an automation page — the block at the top of its page: switch it on, run it, when it runs (by hand, on
@@ -35,8 +37,7 @@ function useRoutine(pageId: number) {
   }, [load]);
   useEffect(() => {
     if (!view?.runs.some((r) => r.status === "running")) return;
-    const id = setInterval(load, 4000);
-    return () => clearInterval(id);
+    return pollWhileVisible(load, 4000);
   }, [view, load]);
   const save = async (patch: Parameters<typeof saveRoutineAction>[1]) => {
     const r = await saveRoutineAction(pageId, patch);

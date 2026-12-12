@@ -8,13 +8,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { currentAccountId, sharesWorkerSetup, withAccount } from "@/db/accounts";
 import { sendToHost, spawnOnHost, workHostUp } from "./host";
+import { todoEnv } from "./todo-env";
 import { announceRun, extWorkerRules } from "@/lib/ext/work";
 import { workerMcpServers } from "./mcp";
 import { slugify } from "@/lib/slug";
 import { aiChoice, defaultModelOf, getAppSettings } from "@/lib/ai";
 import { findClaudeCli } from "@/plugins/claude-cli/cli";
 import { COPILOT_MAX_PROMPT, findCopilotCli, runCopilot } from "@/plugins/copilot-cli/cli";
-import { isAiProvider, type AiProvider } from "@/lib/ai/shared";
+import { isAiProvider, type AiProvider, modelFits, modelFor } from "@/lib/ai/shared";
 import { asksForApproval, opsSettle, todoRef } from "@/lib/todos/shared";
 import type { TodoOp, TodoView } from "@/lib/todos/shared";
 import { linkBranchContext, linkedBranchesOf } from "./branch-context";
@@ -32,11 +33,11 @@ import { getJiraSyncConfig } from "@/lib/jira/sync";
 import { endSideWork } from "./actions";
 import { attachmentsDir, attachmentsNote, attachmentsPrompt } from "./attachments";
 import { briefFor, sessionTodoNote, taskFor, workerRules } from "./brief";
-import { knownAbout, mainRepoOf } from "./known";
+import { keepRecipe, knownAbout, mainRepoOf } from "./known";
 import { listRepos, repoForTicket } from "@/lib/repos";
 import { projectBackendForTicket } from "@/lib/code-projects";
 import { addBranchWorktree, addWorktreeAsync, baseForAsync, git, gitSummary, repoRoot, switchBranch } from "./git";
-import { sendToLive, startInteractive } from "@/plugins/copilot-cli/interactive";
+import { startInteractive, steerLive } from "@/plugins/copilot-cli/interactive";
 import { liveView as copilotSession } from "@/plugins/copilot-cli/live-state";
 import { readSessionOpts, saveSessionOpts } from "@/plugins/claude-cli/live";
 import { liveDriverFor, liveDriverOf, liveDrivers, liveIdle } from "./live-driver";
@@ -46,7 +47,7 @@ import { ensureActions } from "./ensure-actions";
 import { approvedToolsFor, grantTools } from "./approved-tools";
 import { claudeSessionSettings, createRun, getRun, getWorkSettings, runsByStatus, runsForTodos, setReservedWorkers, todoSources, toRunView, updateRun } from "./store";
 import { MAX_RESERVED, SlotPool } from "./slots";
-import { parseMrTarget, WORK_RESULT_SCHEMA, workModeOf, workRef, type SessionOptions, type WorkResult, type WorkRunView } from "./shared";
+import { parseMrTarget, WORK_RESULT_SCHEMA, workModeOf, workRef, type SessionOptions, type WorkResult, type WorkRunView, codeResultSchema } from "./shared";
 import { lastJson } from "@/lib/ai/json";
 import { chatProfileFor, isChatTodo } from "@/lib/chat";
 
@@ -121,6 +122,13 @@ export function workerEnv(runId: number, viaHost = false): Record<string, string
   // default 30 s left a scheduled agent without Zeff — it ended without doing its work.
   env.MCP_TIMEOUT ??= "120000";
   // Which run this is: `npm run deploy` doesn't wait for its own session — and needs it off this server's process tree.
+  // (what Zeff hands this todo's worker besides — a test system's logins: work/todo-env.ts, in memory only)
+  try {
+    const todoId = getRun(runId)?.todoId;
+    if (todoId) Object.assign(env, todoEnv(currentAccountId(), todoId));
+  } catch {
+    // (no run record: nothing besides)
+  }
   env.ZEFF_WORK_RUN = String(runId);
   env.ZEFF_WORK_ACCOUNT = currentAccountId();
   if (viaHost) env.ZEFF_WORK_VIA_HOST = "1";
@@ -181,6 +189,12 @@ function killTree(pid: number): void {
  * send it — see workModeOf), with the provider given or the one from the AI settings. Queued;
  * it starts as soon as a worker is free.
  */
+/** The AI a new worker on this ticket gets when none is picked: its project's, else the settings'. */
+export function nextWorkerProvider(ticket: string): AiProvider {
+  const b = projectBackendForTicket(ticket);
+  return b && isAiProvider(b) && providerAvailable(b) ? b : llmChoice("worker").provider;
+}
+
 export function dispatchTodo(
   todoId: number,
   opts: {
@@ -204,6 +218,8 @@ export function dispatchTodo(
     attachments?: { name: string; path: string }[];
     /** Tools its worker may use without asking (set by Zeff's own code — a routine's permissions —, never by a request). */
     approvedTools?: string[];
+    /** A round with one instruction (a job sent back from its chat): the brief without the ticket's other open todos. */
+    lean?: boolean;
   } = {},
 ): WorkRunView {
   if (!isInstalled("work")) throw new ValidationError(t("Code is not installed (Menu → Plugins) — without it no worker works on todos."));
@@ -265,7 +281,8 @@ export function dispatchTodo(
   const own = provider === "zeff" ? "" : provider === llmChoice("worker").provider ? llmChoice("worker").model : defaultModelOf(provider, app);
   const so = opts.session ?? {};
   // (The Code settings' model is a Claude/Copilot one: ChatGPT gets its own default.)
-  const model = so.model?.trim() || (provider !== "codex" && provider === aiChoice().provider ? s.model || own : own) || null;
+  // (only a model this AI has — one left from another AI is passed over: its own default then)
+  const model = [so.model?.trim(), provider !== "codex" && provider === aiChoice().provider ? s.model : "", own].map((x) => modelFor(provider, x ?? "")).find((x) => !!x && modelFits(provider, x)) || null;
   // Claude resumes its session — in the folder it ran in (Claude keeps sessions by folder), so it knows everything said and done.
   const waitFor = prev && (prev.status === "queued" || prev.status === "running") ? prev : undefined;
   // A live session (the Code settings): its mode — yours from the composer, else the settings' (yours or Zeff's own runs).
@@ -296,7 +313,7 @@ export function dispatchTodo(
     todoId,
     mode: m.mode,
     provider,
-    model: resume || waitFor ? (opts.provider || so.model ? model : (prev!.model ?? model)) : model,
+    model: resume || waitFor ? (opts.provider || so.model || !modelFits(provider, prev!.model ?? "") ? model : (prev!.model ?? model)) : model,
     permissionMode: live ? liveMode : provider === "claude" ? s.permissionMode : provider === "copilot" ? "allow-all-tools" : null,
     repo: resume ? resume.repo : (waitFor?.repo ?? repoDir),
     // (A conversation goes on where it worked; a new run starts where you chose.)
@@ -307,7 +324,7 @@ export function dispatchTodo(
       : resume || waitFor
       ? `## Deine Anweisung (vom Nutzer — sie geht vor)\n${instruction}`
       : instruction
-        ? `${briefFor(todo, { others: !isChecker(opts.session) })}
+        ? `${briefFor(todo, { others: !isChecker(opts.session) && !opts.lean })}
 
 ## Deine Anweisung (vom Nutzer — sie geht vor)
 ${instruction}`
@@ -463,9 +480,7 @@ async function start(id: number): Promise<void> {
   // A chat whose stored conversation was changed since its session last spoke (a lesson's messages edited in Learn's
   // database): a fresh session, with that conversation in its prompt — not the old session resumed (conversation-guard.ts).
   const chatTodo = getTodo(r.todoId);
-  if (chatTodo && isChatTodo(chatTodo)) {
-    await import("@/plugins/contributions");
-    const { freshContext, freshStarted } = await import("./conversation-guard");
+  if (chatTodo && isChatTodo(chatTodo)) {    const { freshContext, freshStarted } = await import("./conversation-guard");
     const context = freshContext(r.todoId);
     if (context !== null) {
       r = updateRun(id, { sessionId: null, cwd: null, branch: null, base: null, baseSha: null, prompt: `${context}\n\n${r.prompt}` }) ?? r;
@@ -522,7 +537,7 @@ async function start(id: number): Promise<void> {
     // (Your instructions and context from the LLM plugin first — for every worker.)
     const rules = workerRules([llmPreamble(), s.instructions, repoRules, extWorkerRules()].filter((x) => x.trim()).join("\n\n"), { conversation: !!so?.conversation, live: !!so && !!liveDriverFor(r.provider) });
     // A conversation going on: just your words. A task: the brief, what to do, and its result as JSON at the end (a live Claude task — without --json-schema).
-    const tail = `\n\nAntworte am Ende mit dem Ergebnis als JSON in einem \`\`\`json-Block, nach diesem JSON-Schema:\n${JSON.stringify(WORK_RESULT_SCHEMA)}`;
+    const tail = `\n\nAntworte am Ende mit dem Ergebnis als JSON in einem \`\`\`json-Block, nach diesem JSON-Schema:\n${JSON.stringify(r.repo ? codeResultSchema() : WORK_RESULT_SCHEMA)}`;
     const isolation = r.workspace === "checkout" || (!r.workspace && s.isolation === "checkout") ? "checkout" : "worktree";
     const task = taskFor(mode, {
       todo,
@@ -546,7 +561,6 @@ async function start(id: number): Promise<void> {
     // The MCP servers the project works with, and the links on the ticket each reads (a Figma design in a comment): told to every program's worker.
     const tools = !resume && !chat && r.repo ? await (await import("@/plugins/work/mcp-tools")).projectToolsNote({ repo: r.repo, ticket: r.ticket, provider: r.provider }).catch((e) => (console.error(`[work] ${workRef(id)}: its tools`, e), "")) : "";
     // Its rules and tools: the plain chat's, or a plugin's kind of chat (registered from the plugins' server modules).
-    if (chat) await import("@/plugins/contributions");
     const profile = chat ? await chatProfileFor(todo, llmPreamble()) : null;
     const prompt = resume && so ? r.prompt : chat ? r.prompt : `${r.prompt}\n\n${known ? `${known}\n\n` : ""}${tools ? `${tools}\n\n` : ""}${task}${sessionTodoNote(todo)}${so && !so.conversation ? tail : ""}`;
     updateRun(id, { cwd, branch, base, baseSha, prompt });
@@ -592,7 +606,7 @@ async function start(id: number): Promise<void> {
     if (r.provider === "copilot") {
       const cli = findCopilotCli();
       if (!cli) throw new Error(t("The Copilot CLI wasn't found (npm install -g @github/copilot, or set COPILOT_CLI)."));
-      const tail = `\n\nAntworte am Ende mit einem JSON-Objekt nach diesem JSON-Schema, in einem \`\`\`json-Block:\n${JSON.stringify(WORK_RESULT_SCHEMA)}`;
+      const tail = `\n\nAntworte am Ende mit einem JSON-Objekt nach diesem JSON-Schema, in einem \`\`\`json-Block:\n${JSON.stringify(r.repo ? codeResultSchema() : WORK_RESULT_SCHEMA)}`;
       // A live session (it asks you for permissions on the Code tab, you can write to it, switch it to autopilot).
       if (s.copilotMode !== "headless") {
         // The session writes its log itself (as it goes), not a process' output.
@@ -689,7 +703,7 @@ async function start(id: number): Promise<void> {
  * through the work host and is taken in when the CLI is idle (or at its next step) - no new run.
  * Throws with the reason when it can't (not running, no host, the CLI is just finishing).
  */
-export async function messageRunningSession(runId: number, text: string): Promise<void> {
+export async function messageRunningSession(runId: number, text: string, opts: { now?: boolean } = {}): Promise<void> {
   const r = getRun(runId);
   if (!r) throw new NotFoundError(`${workRef(runId)} not found.`);
   const message = text.trim();
@@ -702,8 +716,8 @@ export async function messageRunningSession(runId: number, text: string): Promis
   // Its chat's stored conversation changed (a lesson's messages edited): a fresh session takes the message instead.
   if (await (await import("./conversation-guard")).freshInstead(runId, message)) return;
   if (driver?.view(runId)) await driver.send(runId, message, []);
-  // (in the middle of a turn it says so — "Copilot is still at it" — and the message isn't lost: whoever sent it keeps it)
-  else if (copilot) sendToLive(runId, message.slice(0, 8000));
+  // (in the middle of a turn it is kept for the next one — `now`: the turn is stopped for it)
+  else if (copilot) steerLive(runId, message.slice(0, 8000), opts.now);
   else if (!(await sendToHost(runId, message))) throw new ValidationError(`${workRef(runId)} can't take a message right now - it is just finishing (or the work host isn't running). Send it again in a moment.`);
   addTodoInstruction(r.todoId, message, runId);
 }
@@ -906,6 +920,9 @@ export async function deliveryPlan(r: WorkRun, res?: { summary?: string; entry?:
   return { text, ops, branch: direct ? local : remote, local, direct };
 }
 
+/** Live sessions a restart ended in the middle: interrupted, whatever they had written so far. */
+const cutShort = ((globalThis as { __zeffWorkCutShort?: Set<number> }).__zeffWorkCutShort ??= new Set<number>());
+
 /** Runs being finished right now (finishing can wait for Copilot), so a second exit signal doesn't finish them twice. */
 const finishing = ((globalThis as { __zeffWorkFinishing?: Set<number> }).__zeffWorkFinishing ??= new Set<number>());
 
@@ -1009,12 +1026,18 @@ async function finish(r: WorkRun, gone: boolean): Promise<void> {
   } else {
     const output = readOutput(id);
     result = normalizeResult(lastJson(output));
-    if (!result && r.provider === "copilot" && output.trim() && getRun(id)?.status === "running") result = await structureCopilotReport(r, output);
+    if (!result && r.provider === "copilot" && output.trim() && getRun(id)?.status === "running" && !cutShort.has(id)) result = await structureCopilotReport(r, output);
     if (!result) error = readErrors(id) || t("Copilot gave no result in the asked-for format.");
     if (getRun(id)?.status !== "running") return; // stopped meanwhile
   }
   let gitText = codeLike(r.mode) && r.cwd && r.baseSha ? gitSummary(r.cwd, r.baseSha) : "";
   if (result) {
+    // (how the tests run here, as it found it: kept for the repo's next runs — known.ts)
+    try {
+      if (r.repo && keepRecipe(r.repo, id, result.summary)) console.log(`[work] ${workRef(id)}: test recipe kept for ${mainRepoOf(r.repo)}`);
+    } catch (e) {
+      console.error(`[work] ${workRef(id)}: keeping its test recipe`, e);
+    }
     if (codeLike(r.mode) && r.branch && getRun(id)?.status === "running") gitText += await proposeDelivery(r, result);
     try {
       if (!appliedAlready) ensureActions(applyOutcome(r, result).added);
@@ -1091,6 +1114,8 @@ export function resumeWork(): void {
       if (r.pid && alive(r.pid)) killTree(r.pid);
       const why = t("Zeff was restarted — that ended the interactive session. Run it again to start a new one.");
       fs.appendFileSync(/*turbopackIgnore: true*/ errPath(r.id), `${why}\n`);
+      // (cut off in the middle: interrupted — its half a report is no result, nothing goes on from it as if done)
+      cutShort.add(r.id);
       void finalize(r.id, true);
       continue;
     }

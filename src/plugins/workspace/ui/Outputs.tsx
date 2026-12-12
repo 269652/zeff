@@ -6,7 +6,7 @@ import { useTransition } from "react";
 import { toast } from "@/components/Toaster";
 import { useT } from "@/components/I18nProvider";
 import { LabelPicker } from "@/app/privacy/boundaries/LabelPicker";
-import { setCollectionAction } from "../actions";
+import { setCollectionAction } from "../actions/databases";
 
 /**
  * What goes out of the Workspace's databases: into the Ticket-Lage (its notes and boards as context — what was "in the

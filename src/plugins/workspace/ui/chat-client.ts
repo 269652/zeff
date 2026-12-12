@@ -1,6 +1,6 @@
 "use client";
 
-import { startWorkspaceChatAction, workspaceChatJobAction } from "../actions";
+import { startWorkspaceChatAction, workspaceChatJobAction } from "../actions/ai";
 import type { ChatStep } from "../agent";
 import type { ChatOutcome } from "../chat-jobs";
 

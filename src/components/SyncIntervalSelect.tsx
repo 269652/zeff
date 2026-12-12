@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { saveSyncIntervalAction } from "@/app/actions";
+import { saveSyncIntervalAction } from "@/app/actions/mail";
 import { minutesText } from "@/plugins/sync-settings";
 import { toast } from "./Toaster";
 import { useT } from "@/components/I18nProvider";

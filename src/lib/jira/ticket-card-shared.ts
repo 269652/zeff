@@ -1,5 +1,15 @@
 import type { JiraStatusCategory } from "@/db/schema";
 
+/**
+ * Cards for own ticket keys (KB-…, WS-…) come from lib/items/tickets, which registers itself here when it loads (the server's
+ * start loads it through the plugins' contributions). A slot, not an import: jira/store importing lib/items statically tied the
+ * jira, items, todos and repos stores into one ~180-module cluster that every page compiled (docs/plugins/performance.md).
+ */
+type OwnTicketCards = (keys: string[]) => Record<string, TicketCard>;
+const g = globalThis as { __zeffOwnTicketCards?: OwnTicketCards };
+export const provideOwnTicketCards = (fn: OwnTicketCards): void => void (g.__zeffOwnTicketCards = fn);
+export const ownTicketCards: OwnTicketCards = (keys) => g.__zeffOwnTicketCards?.(keys) ?? {};
+
 /** What the ticket hover card shows — server-free, so client components can take it as a prop. */
 export type TicketCard = {
   key: string;

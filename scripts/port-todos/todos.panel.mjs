@@ -75,6 +75,7 @@ export async function handler(event, context) {
     nTime: d.time.length,
     totalTime: d.totalMinutes ? minutes(d.totalMinutes) : "",
     mrs: d.mrs,
+    pipelines: d.pipelines ?? [],
     planned: d.planned,
     nPlanned: d.planned.reduce((n, p) => n + p.steps.length, 0),
     sources: d.sources.map((s) => ({ ...s, when: stamp(s.at) })),

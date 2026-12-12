@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
-import { setPluginInstalledAction } from "@/app/actions";
+import { setPluginInstalledAction } from "@/app/actions/plugins";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "./Toaster";
 

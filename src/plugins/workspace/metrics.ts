@@ -1,4 +1,3 @@
-import "@/plugins/contributions"; // (the plugins' Kennzahlen registered)
 import { currentAccountId } from "@/db/accounts";
 import { getPref, setPref } from "@/lib/prefs";
 import { ValidationError } from "@/lib/errors";

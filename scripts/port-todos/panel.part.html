@@ -188,6 +188,7 @@
 </row>
 </col>
 </section>
+{{#each data.p.pipelines}}<pipeline project="{{ project }}" iid="{{ iid }}"/>{{/each}}
 {{#if data.p.mrs}}
 <section title="Merge requests" collapsible=true open=true>
 <col gap=1>{{#each data.p.mrs}}<small><a href="{{ url }}">MR {{ ref }} ↗</a> <muted>{{ title }}{{#if state}} ({{ state }}){{/if}}</muted></small>{{/each}}</col>

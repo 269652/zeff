@@ -4,32 +4,45 @@ import Database from "better-sqlite3";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import * as schema from "./schema";
-import { accountDbPath, accountDir, currentAccountId } from "./accounts";
+import { accountDbPath, accountDir, BASE_DIR, currentAccountId, DEFAULT_ACCOUNT } from "./accounts";
+import { configuredEngine, engineMismatch, writeMarker } from "@/lib/kernel/db/config";
+import { withSetupLock, type PgDatabase } from "@/lib/kernel/db/database";
+import { connectPostgres, openPostgres } from "@/lib/kernel/db/open";
+import { setAside } from "@/lib/kernel/db/transfer";
 import { ensureWorkspaceTables } from "@/plugins/workspace/ddl";
 
 export type Db = BetterSQLite3Database<typeof schema>;
 
 const MIGRATIONS_DIR = path.join(process.cwd(), "drizzle");
 
+/** The database file of a restore that waits (Settings → Backups, data/restore-pending with a ".ready" mark) — null: none does. */
+function pendingRestore(dbPath: string): string | null {
+  const pending = path.join(path.dirname(dbPath), "restore-pending");
+  if (!fs.existsSync(path.join(pending, ".ready"))) return null;
+  const db = path.join(pending, path.basename(dbPath));
+  return fs.existsSync(db) ? db : null;
+}
+
 /**
- * A restore waiting (Settings → Backups, data/restore-pending with a ".ready" mark): put in place
- * before the database opens — the database file (its old WAL gone with it) and the data files
- * beside it. The state before was backed up when the restore was staged.
+ * A restore waiting: put in place before the database opens — the database file (its old WAL gone with it; in PostgreSQL its rows are
+ * in already) and the data files beside it. The state before was backed up when the restore was staged.
  */
-function applyPendingRestore(dbPath: string): void {
+function applyPendingRestore(dbPath: string, opts: { database: boolean } = { database: true }): void {
   const dir = path.dirname(dbPath);
   const pending = path.join(dir, "restore-pending");
-  if (!fs.existsSync(path.join(pending, ".ready"))) return;
-  const db = path.join(pending, path.basename(dbPath));
-  if (!fs.existsSync(db)) return;
-  for (const f of [`${dbPath}-wal`, `${dbPath}-shm`]) fs.rmSync(f, { force: true });
-  fs.copyFileSync(db, dbPath);
+  const db = pendingRestore(dbPath);
+  if (!db) return;
+  if (opts.database) {
+    for (const f of [`${dbPath}-wal`, `${dbPath}-shm`]) fs.rmSync(f, { force: true });
+    fs.copyFileSync(db, dbPath);
+  }
   const walk = (from: string) => {
     for (const e of fs.readdirSync(from, { withFileTypes: true })) {
       const src = path.join(from, e.name);
       const rel = path.relative(pending, src);
       if (e.isDirectory()) walk(src);
-      else if (e.name !== ".ready" && src !== db) {
+      // (which database the data are in is this Zeff's, not the backup's; in PostgreSQL the database file's -wal and -shm aren't either)
+      else if (e.name !== ".ready" && e.name !== "database.json" && src !== db && (opts.database || !src.startsWith(`${db}-`))) {
         fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
         fs.copyFileSync(src, path.join(dir, rel));
       }
@@ -60,7 +73,44 @@ function migrateOnce(db: Db): void {
   }
 }
 
-function createDb(dbPath: string): { db: Db; sqlite: Database.Database } {
+/** The account's database, on the engine Zeff is set to (ZEFF_DB, src/lib/kernel/db). */
+function createDb(id: string): { db: Db; sqlite: Database.Database } {
+  const wrong = engineMismatch(BASE_DIR, accountDbPath(DEFAULT_ACCOUNT));
+  if (wrong) throw new Error(wrong);
+  return configuredEngine() === "postgres" ? createPostgres(id) : createSqlite(accountDbPath(id));
+}
+
+/** A new account's database, in memory: where its tables in PostgreSQL come from. */
+export function emptyDatabase(): Database.Database {
+  const sqlite = new Database(":memory:");
+  migrateOnce(drizzle(sqlite, { schema }));
+  ensureWorkspaceTables(sqlite);
+  return sqlite;
+}
+
+/** In PostgreSQL: used as the SQLite one is (PgDatabase has better-sqlite3's methods, and understands SQLite's SQL). */
+function createPostgres(id: string): { db: Db; sqlite: Database.Database } {
+  const dbPath = accountDbPath(id);
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  const pg: PgDatabase = openPostgres(id, BASE_DIR, {
+    empty: emptyDatabase,
+    restore: () => pendingRestore(dbPath),
+    restored: () => applyPendingRestore(dbPath, { database: false }),
+  });
+  const sqlite = pg as unknown as Database.Database;
+  const db = drizzle(sqlite, { schema });
+  try {
+    withSetupLock(pg, () => migrateOnce(db));
+    ensureWorkspaceTables(sqlite);
+    if (id === DEFAULT_ACCOUNT) writeMarker(BASE_DIR, "postgres");
+  } catch (e) {
+    pg.close();
+    throw e;
+  }
+  return { db, sqlite };
+}
+
+function createSqlite(dbPath: string): { db: Db; sqlite: Database.Database } {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   applyPendingRestore(dbPath);
   const sqlite = new Database(dbPath);
@@ -91,7 +141,7 @@ function connection(): { db: Db; sqlite: Database.Database } {
   const id = currentAccountId();
   let hit = open.get(id);
   if (!hit) {
-    hit = createDb(accountDbPath(id));
+    hit = createDb(id);
     open.set(id, hit);
   }
   return hit;
@@ -104,6 +154,44 @@ export const getSqlite = (): Database.Database => connection().sqlite;
 
 /** The data folder of the account this runs for (beside its database: work logs, context files). */
 export const dataDir = () => accountDir(currentAccountId());
+
+/** An account's SQLite file opened once, so that its tables are as this Zeff has them (before a move to PostgreSQL — scripts/db.mts). */
+export function prepareSqlite(id: string): void {
+  createSqlite(accountDbPath(id)).sqlite.close();
+}
+
+/**
+ * The account's database as it is now, into a SQLite file (a backup's). From PostgreSQL in a process of its own: it reads everything, and
+ * this one goes on answering meanwhile.
+ */
+export async function exportDatabase(file: string): Promise<void> {
+  const id = currentAccountId();
+  if (configuredEngine() !== "postgres") {
+    const src = new Database(accountDbPath(id), { readonly: true, fileMustExist: true });
+    try {
+      await src.backup(file); // (its WAL included)
+    } finally {
+      src.close();
+    }
+    return;
+  }
+  const { execFile } = await import("node:child_process");
+  const script = path.join(/*turbopackIgnore: true*/ process.cwd(), "scripts", "db.mts");
+  await new Promise<void>((done, failed) => {
+    execFile(process.execPath, ["--import", "tsx", script, "export", "--account", id, "--file", file], { cwd: process.cwd(), windowsHide: true, maxBuffer: 1 << 24 }, (e, out, err) => (e ? failed(new Error(String(err || out || e.message).trim())) : done()));
+  });
+}
+
+/** A removed account's data in PostgreSQL set aside (a SQLite account's go with its folder). */
+export function setAsideAccountDb(id: string): void {
+  if (configuredEngine() !== "postgres") return;
+  const pg = connectPostgres(id, BASE_DIR);
+  try {
+    setAside(pg, "deleted");
+  } finally {
+    pg.close();
+  }
+}
 
 /** An account's connection closed (before its folder is moved away). */
 export function closeAccountDb(id: string): void {
