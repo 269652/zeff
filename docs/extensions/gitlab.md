@@ -56,6 +56,12 @@ you answer, threads get resolved, branches get merged. The GitLab plugin brings 
 
 ![GitLab settings: the Connection card (Automation Chrome or GitLab's API; picking the API shows the token / OAuth fields) and below it Sync now with the Address field (https://gitlab.com)](img/gitlab-settings.png)
 
+**In a team's setup** (a template whose `guide` names `gitlab-projects` — setup-templates/README.md): GitLab's
+address from `GITLAB_URL` in `.env`, *Open GitLab to sign in* in the automation Chrome, then **your projects**
+(`gitlab_projects`: the ones you are a member of, most recently active first, searchable). Each ticked project is cloned
+into a folder next to Zeff (SSH when this PC has a key, else HTTPS; a clone there already is taken as it is) and added to
+**Repos** with the Jira board whose tickets go to it — where the agents work on a ticket (`src/plugins/gitlab/setup.ts`).
+
 ### Using it
 
 - **Browse and search** on `/gitlab`: the tabs filter by kind (with counts), the search matches title, text, ref,
@@ -177,6 +183,8 @@ flowchart LR
 
 **MCP tools** (Zeff's MCP server, available while GitLab is installed): `mr_comments` (a merge request's review comments
 with their `note:<id>` keys and code positions), `mr_reply`, `mr_resolve`, `mr_comment`.
+
+**Driver tools** (`driver.mjs`, also through the API): … `gitlab_projects` (your projects, read only — the setup's list).
 
 **Routes**: `/api/connectors/gitlab/connect` and `/api/connectors/gitlab/callback` (the generic OAuth connector routes).
 

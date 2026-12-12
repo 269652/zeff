@@ -6,7 +6,8 @@ import { setLanguage, t } from "@/lib/i18n/server";
 import { slugify } from "@/lib/slug";
 import { configPrefRows, getPref, isConfigPref, setPref } from "@/lib/prefs";
 import { setSyncInterval, syncIntervals } from "@/lib/sync/intervals";
-import { addSource } from "@/lib/ext/sources";
+import { enabledPlugins } from "@/lib/ext/registry";
+import { addSource, origin } from "@/lib/ext/sources";
 import { PLUGINS, isPluginId } from "@/plugins/catalog";
 import { chosenPlugins, setInstalled } from "@/plugins/state";
 
@@ -38,7 +39,12 @@ export type SetupTemplate = {
   kind: SetupKind | "any";
   /** Shown above the steps — what the company wants new people to know. */
   welcome?: string;
+  /** Built-in plugins in and out; "*" in `install`: every plugin a person chooses (what `remove` names stays out). */
   plugins?: { install?: string[]; remove?: string[] };
+  /** Plugins from the plugin sources (Plugins → Browse) installed and switched on, with their app (Self Improvement: "introspection-ext"). */
+  extPlugins?: string[];
+  /** The guided steps the plugins bring (lib/setup/steps.ts), right after the first question, in this order: "jira-connect", "gitlab-projects" … */
+  guide?: string[];
   /** Plugin repositories added as sources (Plugins → Browse lists them) — a company's own collection. */
   pluginSources?: { url: string; branch?: string }[];
   /** Git repositories mounted into `integrations/<name>/` (code compiled into Zeff; only from a template shipped with it, see integrations.ts). */
@@ -54,15 +60,17 @@ export type SetupTemplate = {
 };
 
 /** What the wizard keeps of the template it started from. */
-export type ChosenTemplate = { id: string; name: string; welcome?: string; skipSteps: SkippableStep[] };
+export type ChosenTemplate = { id: string; name: string; welcome?: string; skipSteps: SkippableStep[]; guide?: string[] };
 
 const ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const PLUGIN_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const DATA_DIR = path.join(BASE_DIR, "setup-templates");
 
 /**
  * What each answer installs when no template says otherwise. Work: Microsoft 365, Teams, Jira with its board overview, GitLab,
- * the time sheet, Copilot as the AI — no Claude CLI, no chats, no Keep. Private: Gmail and Google Calendar, people, letters
- * and money, documents — no work plugins (GitLab included). Chats and Keep stay the person's own choice there.
+ * the time sheet, Copilot as the AI, and Self Improvement (the AI's ideas for Zeff, tried and kept or rolled back) — no Claude CLI,
+ * no chats, no Keep. (Problems is Zeff's own: always there.) Private: Gmail and Google Calendar, people, letters and money,
+ * documents — no work plugins (GitLab included). Chats and Keep stay the person's own choice there.
  */
 export const BUILTIN_TEMPLATES: SetupTemplate[] = [
   {
@@ -75,6 +83,7 @@ export const BUILTIN_TEMPLATES: SetupTemplate[] = [
       install: ["outlook-mail", "outlook-calendar", "teams", "jira", "jira-lage", "gitlab", "zeiterfassung", "llm", "auto-actions", "copilot-cli"],
       remove: ["gmail", "imap-mail", "whatsapp", "signal", "keep", "claude-cli", "cases", "finances", "revolut"],
     },
+    extPlugins: ["introspection-ext"],
     source: "built-in",
   },
   {
@@ -119,6 +128,8 @@ export function parseTemplate(raw: unknown): SetupTemplate {
     kind: asSetupKind(v.kind) ?? "any",
     welcome: text(v.welcome),
     plugins: { install: strings(plugins.install), remove: strings(plugins.remove) },
+    extPlugins: strings(v.extPlugins).filter((id) => PLUGIN_ID.test(id)),
+    guide: strings(v.guide).filter((id) => PLUGIN_ID.test(id)),
     pluginSources: (Array.isArray(v.pluginSources) ? v.pluginSources : []).filter(isRecord).filter((x) => typeof x.url === "string").map((x) => ({ url: String(x.url), ...(typeof x.branch === "string" ? { branch: x.branch } : {}) })),
     integrations: (Array.isArray(v.integrations) ? v.integrations : []).filter(isRecord).filter((x) => typeof x.name === "string" && typeof x.url === "string").map((x) => ({ name: String(x.name), url: String(x.url), ...(typeof x.branch === "string" ? { branch: x.branch } : {}) })),
     prefs: Object.fromEntries(entries(v.prefs).filter(([k]) => isConfigPref(k))),
@@ -164,7 +175,9 @@ export function listTemplates(): SetupTemplate[] {
 
 export const templateById = (id: string) => listTemplates().find((x) => x.id === id);
 /** The plugins a template names that this Zeff doesn't know (a typo, or a plugin of a newer version) — left out when it is applied. */
-export const unknownPlugins = (tpl: SetupTemplate): string[] => [...(tpl.plugins?.remove ?? []), ...(tpl.plugins?.install ?? [])].filter((id) => !isPluginId(id));
+export const unknownPlugins = (tpl: SetupTemplate): string[] => [...(tpl.plugins?.remove ?? []), ...(tpl.plugins?.install ?? [])].filter((id) => id !== "*" && !isPluginId(id));
+/** The plugins a person chooses (not a plugin's parts, not the accounts switch) — what "*" in a template's `install` means. */
+const choosable = (): string[] => PLUGINS.filter((p) => !p.partOf && p.id !== "accounts").map((p) => p.id);
 /** The standard for an answer: the built-in one, unless a company's file of the same id replaces it. */
 export const standardTemplate = (kind: SetupKind): SetupTemplate => templateById(kind) ?? BUILTIN_TEMPLATES.find((x) => x.id === kind)!;
 /** The templates offered for an answer besides its standard: its own and those for both, by name. */
@@ -189,8 +202,10 @@ export type AppliedTemplate = { installed: string[]; removed: string[]; unknown:
  * (`setup:kind`, `setup:template`), the wizard goes by them.
  */
 export function applyTemplate(tpl: SetupTemplate, kind: SetupKind): AppliedTemplate {
-  const install = tpl.plugins?.install ?? [];
   const remove = tpl.plugins?.remove ?? [];
+  const named = tpl.plugins?.install ?? [];
+  // ("*": every plugin a person chooses, but those `remove` names)
+  const install = named.includes("*") ? [...new Set([...named.filter((id) => id !== "*"), ...choosable().filter((id) => !remove.includes(id))])] : named;
   const out: AppliedTemplate = { installed: [], removed: [], unknown: unknownPlugins(tpl), prefs: 0, sync: 0, sources: [] };
   // Out first, then in: a plugin named in both stays in.
   for (const id of remove.filter((id) => isPluginId(id) && !install.includes(id))) {
@@ -216,8 +231,50 @@ export function applyTemplate(tpl: SetupTemplate, kind: SetupKind): AppliedTempl
     }
   }
   setPref("setup:kind", kind);
-  setPref("setup:template", { id: tpl.id, name: tpl.name, welcome: tpl.welcome, skipSteps: tpl.skipSteps ?? [] } satisfies ChosenTemplate);
+  setPref("setup:template", { id: tpl.id, name: tpl.name, welcome: tpl.welcome, skipSteps: tpl.skipSteps ?? [], guide: tpl.guide ?? [] } satisfies ChosenTemplate);
   if (tpl.language) setLanguage(tpl.language);
+  return out;
+}
+
+export type ExtPluginResult = { id: string; state: "on" | "failed"; app?: string; message?: string };
+
+/**
+ * A template's plugins from the plugin sources (`extPlugins`): each installed from the source that has it (when it isn't in the plugins
+ * folder yet — shared by every account), switched on in this account with what it asks for granted, and its app set up — as when
+ * someone switches it on in Plugins → Browse. A built-in's port switches the port's way. Never throws: what went wrong is in the results.
+ */
+export async function bringExtPlugins(tpl: SetupTemplate): Promise<ExtPluginResult[]> {
+  const out: ExtPluginResult[] = [];
+  if (!tpl.extPlugins?.length) return out;
+  const reg = await import("@/lib/ext/registry");
+  const src = await import("@/lib/ext/sources");
+  const { rememberInPackages } = await import("@/lib/ext/packages-sync");
+  const { setUpOnSwitch } = await import("@/lib/ext/plugin-app");
+  const { PORTS } = await import("@/plugins/ports");
+  // (the sources as last checked; checked anew only when one isn't found there)
+  let known: Awaited<ReturnType<typeof src.checkAll>> | null = null;
+  const where = async (id: string, fresh: boolean) => {
+    if (fresh || !known) known = await src.checkAll({ fresh }).catch(() => []);
+    return known.find((s) => s.plugins.some((p) => p.id === id))?.source.id ?? null;
+  };
+  for (const id of tpl.extPlugins) {
+    try {
+      if (!reg.scanPlugins(true).plugins.some((p) => p.id === id)) {
+        const sourceId = (await where(id, false)) ?? (await where(id, true));
+        if (!sourceId) throw new Error(t("No plugin source has “{id}” — add its repository under Plugins → Sources.", { id }));
+        const r = await src.installFromSource(sourceId, id);
+        if (r.conflicts.length) throw new Error(t("{id} waits for its conflicts to be settled (Plugins → Browse).", { id }));
+        rememberInPackages(id);
+      }
+      const port = PORTS.find((p) => p.plugin === id);
+      if (port) await port.switch();
+      else if (!reg.isEnabled(id)) reg.setEnabled(id, true);
+      const app = port ? "" : await setUpOnSwitch(id);
+      out.push({ id, state: "on", ...(app ? { app: app.replace(/^ · /, "") } : {}) });
+    } catch (e) {
+      out.push({ id, state: "failed", message: e instanceof Error ? e.message : String(e) });
+    }
+  }
   return out;
 }
 
@@ -227,9 +284,12 @@ export const setupTemplateChosen = () => getPref<ChosenTemplate | null>("setup:t
 
 /** This account as a template: its plugins, its configuration preferences, its sync intervals — for the next person at the company. */
 export function templateFromAccount(v: { name: string; kind: SetupKind | "any"; description?: string }): SetupTemplate {
-  // The plugins a person chooses (not a plugin's parts, not the accounts switch).
-  const all = PLUGINS.filter((p) => !p.partOf && p.id !== "accounts").map((p) => p.id);
+  const all = choosable();
   const on = chosenPlugins();
+  // (the plugins from the sources that are on here: the next person gets them too)
+  const ext = enabledPlugins()
+    .map((p) => p.id)
+    .filter((id) => !!origin(id));
   return parseTemplate({
     zeffSetupTemplate: 1,
     id: slugify(v.name, { max: 60 }), // "Müller & Söhne GmbH" → "muller-sohne-gmbh"
@@ -237,6 +297,7 @@ export function templateFromAccount(v: { name: string; kind: SetupKind | "any"; 
     kind: v.kind,
     description: v.description || undefined,
     plugins: { install: all.filter((id) => on.has(id)), remove: all.filter((id) => !on.has(id)) },
+    ...(ext.length ? { extPlugins: ext } : {}),
     prefs: Object.fromEntries(configPrefRows().map((p) => [p.key, readJson(p.value, (s) => s)])),
     syncEvery: Object.fromEntries(syncIntervals().map((e) => [e.key, e.everyMinutes])),
   });

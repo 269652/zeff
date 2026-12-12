@@ -325,6 +325,14 @@ export async function assignMr(project: string, iid: number, userId?: number): P
   };
 }
 
+/** The projects you are a member of, most recently active first (up to 100) — by name with `search`. The driver's gitlab_projects, with the token. */
+export async function listProjects(search = ""): Promise<import("./reply").GitlabProject[]> {
+  type P = { id: number; path_with_namespace: string; name_with_namespace: string; ssh_url_to_repo?: string; http_url_to_repo?: string; web_url?: string; default_branch?: string; last_activity_at?: string };
+  const q = new URLSearchParams({ membership: "true", simple: "true", archived: "false", order_by: "last_activity_at" });
+  if (search.trim()) q.set("search", search.trim().slice(0, 100));
+  return (await list<P>(`/projects?${q}`, 1)).map((p) => ({ id: p.id, path: p.path_with_namespace, name: p.name_with_namespace, ssh: p.ssh_url_to_repo ?? "", http: p.http_url_to_repo ?? "", web: p.web_url ?? "", branch: p.default_branch ?? "", at: p.last_activity_at ?? "" }));
+}
+
 /** Who the connection is for — a read of the user, to test it and to show who is signed in. */
 export async function whoAmI(): Promise<{ username: string; name: string }> {
   const me = (await get("/user")) as User;

@@ -21,8 +21,11 @@ export async function switchAccountAction(id: string): Promise<ActionState & { h
   }
 }
 
-/** A new account — empty, or with another's settings and configuration (and, `shareChrome`, its sign-ins). Its id. */
-export async function createAccountAction(v: { name: string; color: string; copyFrom?: string; shareChrome?: boolean }): Promise<ActionState & { id?: string }> {
+/**
+ * A new account — empty, or with another's settings and configuration (and, `shareChrome`, its sign-ins), and from a setup template
+ * when one is chosen (its setup then goes on with the template's guided steps). Its id and its route.
+ */
+export async function createAccountAction(v: { name: string; color: string; copyFrom?: string; shareChrome?: boolean; template?: string }): Promise<ActionState & { id?: string; prefix?: string }> {
   try {
     const off = await accountsOn();
     if (off) return { ok: false, error: off };
@@ -31,11 +34,14 @@ export async function createAccountAction(v: { name: string; color: string; copy
       color: String(v.color ?? ""),
       copyFrom: v.copyFrom ? String(v.copyFrom) : undefined,
       shareChrome: !!v.shareChrome,
+      template: v.template ? String(v.template) : undefined,
     });
     revalidatePath("/accounts");
+    const { prefixOf } = await import("@/lib/account-routes");
     return {
       ok: true,
       id: account.id,
+      prefix: prefixOf(account),
       message: copied ? t("Account “{name}” created — {n} settings taken over.", { name: account.name, n: copied }) : t("Account “{name}” created.", { name: account.name }),
     };
   } catch (err) {

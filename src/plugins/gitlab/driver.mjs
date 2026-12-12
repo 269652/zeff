@@ -438,6 +438,36 @@ async function gitlabAssignMr({ baseUrl, project, iid, userId = 0 } = {}) {
   }
 }
 
+/** Runs IN a GitLab tab: the projects you are a member of, most recently active first — by name with `search`. Read only. */
+async function projectsViaApi({ search }) {
+  const q = new URLSearchParams({ membership: "true", simple: "true", archived: "false", order_by: "last_activity_at", per_page: "100" });
+  if (search) q.set("search", search);
+  try {
+    const r = await fetch(`/api/v4/projects?${q}`, { credentials: "same-origin", headers: { accept: "application/json" } });
+    if (!r.ok) return { error: `GitLab answered ${r.status} for your projects.` };
+    const list = (await r.json()) || [];
+    return {
+      projects: list.map((p) => ({ id: p.id, path: p.path_with_namespace, name: p.name_with_namespace, ssh: p.ssh_url_to_repo || "", http: p.http_url_to_repo || "", web: p.web_url || "", branch: p.default_branch || "", at: p.last_activity_at || "" })),
+    };
+  } catch (e) {
+    return { error: String(e?.message || e) };
+  }
+}
+
+async function gitlabProjects({ baseUrl, search = "" } = {}) {
+  const base = String(baseUrl || "").replace(/\/+$/, "");
+  const browser = await connectToChrome(CDP, { launchUrls: [`${base}/`] });
+  try {
+    const { page, signIn } = await gitlabPage(browser, base, true);
+    const r = await page.evaluate(projectsViaApi, { search: String(search || "").trim().slice(0, 100) });
+    if (isSignIn(page.url())) throw new Error(signIn);
+    if (r.error) throw new Error(r.error);
+    return JSON.stringify(r);
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
 /** Runs IN a GitLab tab: a comment's thread resolved (or opened again) through the API. */
 async function resolveViaApi({ project, iid, noteId, resolved, dryRun }) {
   const base = `/api/v4/projects/${encodeURIComponent(project)}/merge_requests/${iid}`;
@@ -693,6 +723,16 @@ const TOOLS = [
       required: ["baseUrl", "project", "sourceBranch", "targetBranch", "title"],
     },
   },
+  {
+    name: "gitlab_projects",
+    description:
+      "The GitLab projects you are a member of (most recently active first, up to 100), by name with search — through GitLab's API from a GitLab tab in the automation Chrome. Read only. Returns JSON { projects: [{ id, path, name, ssh, http, web, branch, at }] }.",
+    inputSchema: {
+      type: "object",
+      properties: { baseUrl: { type: "string" }, search: { type: "string", description: "a part of the project's name" } },
+      required: ["baseUrl"],
+    },
+  },
 ];
 
 function send(msg) {
@@ -725,6 +765,7 @@ async function handle(msg) {
       if (name === "gitlab_assign_mr") return ok(id, textResult(await withTabLock("GitLab", name, () => gitlabAssignMr(args), debug)));
       if (name === "gitlab_resolve") return ok(id, textResult(await withTabLock("GitLab", name, () => gitlabResolve(args), debug)));
       if (name === "gitlab_open_mr") return ok(id, textResult(await withTabLock("GitLab", name, () => gitlabOpenMr(args), debug)));
+      if (name === "gitlab_projects") return ok(id, textResult(await withTabLock("GitLab", name, () => gitlabProjects(args), debug)));
       return ok(id, textResult(`Unknown tool "${name}".`, true));
     } catch (e) {
       log("tool error:", String(e));

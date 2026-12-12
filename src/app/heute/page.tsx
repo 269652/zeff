@@ -27,6 +27,7 @@ import { TodayDayLists } from "./TodayDayLists";
 import { peopleHome, personHref } from "@/plugins/workspace/people-database";
 import { inDaysText, upcomingTitle } from "@/plugins/people/shared";
 import { isInstalled } from "@/plugins/state";
+import { shownTodayCards } from "@/plugins/today-cards-modules";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: t("Today") };
@@ -274,7 +275,7 @@ export default async function HeutePage({ searchParams }: { searchParams: Promis
   if (!isInstalled("todos")) return <PluginNotInstalled id="todos" />;
   const sp = await searchParams;
   // The review queue and the open loops are parts of Today (/review and /loops lead here).
-  const [review, { run, asking, reportedDone, waiting, meetings, appointments, day, unanswered, hours, problems, sourceIssues, reminders, loopNudges, next, today, now }] = await Promise.all([reviewItems(), heuteData()]);
+  const [review, { run, asking, reportedDone, waiting, meetings, appointments, day, unanswered, hours, problems, sourceIssues, reminders, loopNudges, next, today, now }, cards] = await Promise.all([reviewItems(), heuteData(), shownTodayCards()]);
 
   const problem = problemLabels();
   const phase = phaseOf(now);
@@ -358,6 +359,10 @@ export default async function HeutePage({ searchParams }: { searchParams: Promis
             <span className="block text-zinc-600 dark:text-zinc-300">{t("What Zeff found in your last 30 days — forgotten promises, what falls due, unbooked time.")}</span>
           </Link>
         )}
+        {/* What plugins put here for you (lib/today/cards.ts): the agents board and how a ticket gets there, for someone new. */}
+        {cards.map((c) => (
+          <div key={c.id}>{c.node}</div>
+        ))}
         {isInstalled("workspace") && <TodayNoteLink />}
         {hours && (
           <Link href="/feierabend" className="block text-xs text-indigo-600 hover:underline dark:text-indigo-400">

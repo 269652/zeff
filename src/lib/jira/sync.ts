@@ -31,8 +31,11 @@ export type JiraSyncConfig = {
 
 const DEFAULT_FIELDS = "summary,description,status,created,updated,resolutiondate,issuetype,priority,assignee";
 
-/** The Jira values of Zeff Secrets, for the Jira MCP server's environment (mcp-atlassian reads the same names) — only these, none of the others. */
-const JIRA_SECRET_NAMES = ["JIRA_URL", "JIRA_USERNAME", "JIRA_PERSONAL_TOKEN", "JIRA_API_TOKEN"];
+/**
+ * The Jira values of Zeff Secrets, for the Jira MCP server's environment (mcp-atlassian reads the same names) — only these, none of the
+ * others; Confluence's address and token too, when set (the same server reads Confluence with them).
+ */
+const JIRA_SECRET_NAMES = ["JIRA_URL", "JIRA_USERNAME", "JIRA_PERSONAL_TOKEN", "JIRA_API_TOKEN", "CONFLUENCE_URL", "CONFLUENCE_PERSONAL_TOKEN"];
 function jiraSecretEnv(): Record<string, string> {
   return Object.fromEntries(JIRA_SECRET_NAMES.map((n) => [n, getSecret(n)]).filter(([, v]) => v));
 }

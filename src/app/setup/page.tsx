@@ -24,14 +24,17 @@ import { chosenPlugins, installedPlugins } from "@/plugins/state";
 import { SetupKind } from "@/components/SetupKind";
 import { ImportSetupTemplate, SaveSetupTemplate } from "@/components/SetupTemplateTools";
 import { setupKind, setupTemplateChosen, templatesFor, type SetupKind as Kind } from "@/lib/setup/templates";
+import { guidedSteps } from "@/plugins/setup-steps-modules";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: t("Setup") };
 }
 
 const ALL_STEPS = [{ id: "kind" }, { id: "start" }, { id: "plugins" }, { id: "configure" }, { id: "sync" }, { id: "logins" }, { id: "data" }, { id: "done" }] as const;
-type StepId = (typeof ALL_STEPS)[number]["id"];
-const stepLabels = (): Record<StepId, string> => ({
+type FixedStep = (typeof ALL_STEPS)[number]["id"];
+/** A fixed step, or a guided one a plugin brings ("g:jira-connect" — lib/setup/steps.ts). */
+type StepId = FixedStep | `g:${string}`;
+const stepLabels = (): Record<FixedStep, string> => ({
   kind: t("Work or private"),
   start: t("What you use"),
   plugins: t("All plugins"),
@@ -55,7 +58,11 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
   const chosenTemplate = setupTemplateChosen();
   // A copy of an account has been decided already (no question); a template leaves out the steps it has answered itself.
   const skipped = new Set<StepId>([...(chosenTemplate?.skipSteps ?? []), ...(from ? (["kind"] as const) : [])]);
-  const STEPS = ALL_STEPS.filter((s) => !skipped.has(s.id));
+  // The template's guided steps (its plugins bring them), right after the first question.
+  const guided = guidedSteps(chosenTemplate?.guide ?? []);
+  const fixed = ALL_STEPS.filter((s) => !skipped.has(s.id)) as { id: StepId }[];
+  const STEPS: { id: StepId }[] = [...fixed.filter((s) => s.id === "kind"), ...guided.map((g) => ({ id: `g:${g.id}` as const })), ...fixed.filter((s) => s.id !== "kind")];
+  const guide = (id: StepId) => (id.startsWith("g:") ? guided.find((g) => `g:${g.id}` === id) : undefined);
   // Not answered yet: the first question waits for its answer (no "Next" past it).
   const unanswered = !from && !kind;
   const step: StepId = STEPS.find((s) => s.id === sp.step)?.id ?? (unanswered ? "kind" : (STEPS.find((s) => s.id !== "kind")?.id ?? "done"));
@@ -63,14 +70,21 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
   const next = STEPS[n + 1];
   const on = installedPlugins();
   const set = chosenPlugins();
-  const labels = stepLabels();
+  const fixedLabels = stepLabels();
+  const labels = Object.fromEntries(STEPS.map((s) => [s.id, guide(s.id)?.label() ?? fixedLabels[s.id as FixedStep]])) as Record<StepId, string>;
+  // (the guided steps already done: ✓ in the list; where they lead on: offered at the end)
+  const doneGuided = new Set(
+    (await Promise.all(guided.map(async (g) => ((await Promise.resolve().then(() => g.done?.()).catch(() => false)) ? g.id : null)))).filter((x): x is string => !!x),
+  );
+  const onwards = step === "done" ? (await Promise.all(guided.map((g) => Promise.resolve().then(() => g.next?.()).catch(() => null)))).filter((x): x is { href: string; label: string } => !!x) : [];
+  const current = guide(step);
   const prev = n > 0 ? STEPS[n - 1] : null;
   const offer = (k: Kind) => templatesFor(k).map(({ id, name, description }) => ({ id, name, description }));
   // Before the first AI run: is there an AI to run it (its CLI found, the local AI's address set)?
   const ai = step === "data" && on.has("llm") ? aiChoice().provider : null;
   const aiFound = ai ? aiProviders().some((p) => p.id === ai && p.found) : true;
   // What a step is for, in a line (under its name).
-  const intro: Record<StepId, string> = {
+  const intro: Record<FixedStep, string> = {
     kind: t("Is this account for work or for your private life? Zeff then installs the plugins that fit — you can change every one of them in the next steps."),
     start: t("Tick what you use — Zeff installs what reads it. Every other feature is in the next step; all of it can be changed later."),
     plugins: t("Everything Zeff can do. Install what you need — later under Menu → Plugins too."),
@@ -93,6 +107,11 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
             <li key={s.id}>
               <Link href={`/setup?step=${s.id}`} className={`flex gap-2 rounded px-2 py-1 ${s.id === step ? "bg-zinc-200 font-medium dark:bg-zinc-800" : "text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"}`}>
                 <span className="w-4 text-right tabular-nums">{i + 1}.</span> {labels[s.id]}
+                {doneGuided.has(s.id.slice(2)) && s.id.startsWith("g:") && (
+                  <span className="text-emerald-600 dark:text-emerald-400" aria-label={t("done")}>
+                    ✓
+                  </span>
+                )}
               </Link>
             </li>
           ))}
@@ -113,8 +132,15 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
         <div className="h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800" role="progressbar" aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={n + 1} aria-label={t("Setup progress")}>
           <div className="h-full rounded-full bg-indigo-600 transition-[width] dark:bg-indigo-400" style={{ width: `${Math.round(((n + 1) / STEPS.length) * 100)}%` }} />
         </div>
-        {intro[step] && !(step === "logins" && from?.sharedChrome) && <p className="text-sm text-zinc-600 dark:text-zinc-300">{intro[step]}</p>}
+        {current ? (
+          <p className="text-sm text-zinc-600 dark:text-zinc-300">{current.intro()}</p>
+        ) : (
+          intro[step as FixedStep] && !(step === "logins" && from?.sharedChrome) && <p className="text-sm text-zinc-600 dark:text-zinc-300">{intro[step as FixedStep]}</p>
+        )}
       </header>
+
+      {/* A guided step: drawn by the plugin that brings it. */}
+      {current && (await current.render())}
 
       {from && step === "start" && (
         <section className="card border-indigo-200 bg-indigo-50 p-4 text-sm dark:border-indigo-900 dark:bg-indigo-950/40">
@@ -265,6 +291,15 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
             <Link href="/privacy" className="text-indigo-600 hover:underline dark:text-indigo-400">{t("What leaves this PC")}</Link> ·{" "}
             <Link href="/diagnostics" className="text-indigo-600 hover:underline dark:text-indigo-400">{t("Diagnostics")}</Link>
           </p>
+          {onwards.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {onwards.map((o) => (
+                <Link key={o.href} href={o.href} className="btn btn-primary btn-sm">
+                  {o.label}
+                </Link>
+              ))}
+            </div>
+          )}
           <SaveSetupTemplate kind={kind} />
           <form action={finishSetupAction}>
             <button type="submit" className="btn btn-primary btn-sm">

@@ -328,6 +328,12 @@ The *Automations* and *Automation runs* databases list every routine (what start
 every run with its steps. Everything an AI answer, an automation run or a bulk edit did can be undone as a whole under
 **Workspace settings → History** (kept 30 days, the last 40).
 
+**A team's agents board.** A setup template whose `guide` names `agents-board` makes one as soon as it is chosen
+(*Agents board*, a favorite, at `/workspace/agents-board`; one there already is taken) and explains in its step how a
+ticket gets there: open it on the team's Jira board in Zeff → *🤖 Send to the agents* (it lands in *Eingang*) → *▶ Hand it
+to the agents* → it comes back in *Zur Prüfung*. **Today** shows the same as a card with a link to the board until
+*Got it* (`src/plugins/workspace/agents-board.ts`, `agents-board-setup.tsx`).
+
 #### The ticket workbench: from Ready to done
 
 A ticket handed to an agent board doesn't end when the code is written. Open its row (or its card) and the **workbench**

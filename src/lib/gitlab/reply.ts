@@ -65,6 +65,21 @@ export async function resolveGitlabThread(noteUrl: string, resolved: boolean, op
 
 export type MrAssign = { url: string; assignees: { id: number; name: string }[]; members: { id: number; name: string }[] };
 
+/** A GitLab project as the setup lists it: its path (group/sub/project), its name, where it is cloned from. */
+export type GitlabProject = { id: number; path: string; name: string; ssh: string; http: string; web: string; branch: string; at: string };
+
+/** The GitLab projects you are a member of, most recently active first — by name with `search` (gitlab_projects; with a token: the API). */
+export async function gitlabProjects(search = ""): Promise<GitlabProject[]> {
+  if (driverOf("gitlab") === "api") return (await import("./api")).listProjects(search);
+  const base = getGitlabSettings().baseUrl.replace(/\/+$/, "");
+  const { resultToPayload } = await import("@/lib/mcp/stdio");
+  const out = await runDriver("gitlab", "GitLab", async (call) => resultToPayload(await call("gitlab_projects", { baseUrl: base, search })), 120000);
+  const r = answerOf(out) as { projects?: GitlabProject[] };
+  // (a GitLab driver of its own — a plugin's — that doesn't know the tool yet)
+  if (!Array.isArray(r?.projects)) throw new Error(typeof out === "string" && out.trim() ? out.slice(0, 300) : t("GitLab gave no answer."));
+  return r.projects;
+}
+
 const assignCache = new Map<string, { at: number; r: MrAssign }>();
 
 /**

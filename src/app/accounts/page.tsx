@@ -22,6 +22,11 @@ export default async function AccountsPage() {
   if (!isInstalled("accounts")) return <PluginNotInstalled id="accounts" />;
   const current = currentAccountId();
   const accounts = listAccounts().map((a) => ({ ...a, host: a.host ?? "", slug: slugOf(a), prefix: prefixOf(a), dir: accountDir(a.id), current: a.id === current, workerSetup: sharesWorkerSetup(a.id) }));
+  // The setup templates a new account can start from (a company's, Work, Private …): its setup then goes on from there.
+  const { listTemplates } = await import("@/lib/setup/templates");
+  const templates = listTemplates()
+    .map(({ id, name, description, kind }) => ({ id, name: t(name), description: description ? t(description) : "", kind }))
+    .sort((a, b) => Number(a.id === "work" || a.id === "private") - Number(b.id === "work" || b.id === "private") || a.name.localeCompare(b.name));
   return (
     <div className="page">
       <div className="page-aside">
@@ -35,7 +40,7 @@ export default async function AccountsPage() {
           )}
         </p>
       </div>
-      <AccountsManager accounts={accounts} />
+      <AccountsManager accounts={accounts} templates={templates} />
     </div>
   );
 }

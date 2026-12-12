@@ -21,6 +21,28 @@ A `*.json` file here is offered in the setup assistant's first step (work or pri
 `kind`: `work`, `private` or `any`. `skipSteps` may name `start`, `plugins`, `configure`, `sync`, `logins`. A file with the id `work` or `private` replaces that standard.
 Also read from `<data>/setup-templates/` and from the folder in `ZEFF_SETUP_TEMPLATES`. No secrets in a template.
 
+`"install": ["*"]` turns on every plugin a person can choose — except the ones `remove` names.
+
+## A team's start: guided steps
+
+```json
+"extPlugins": ["introspection-ext"],
+"guide": ["jira-connect", "jira-boards", "gitlab-projects", "agents-board"]
+```
+
+- `extPlugins`: plugins from the plugin sources (Self Improvement is `introspection-ext`), installed and switched on with their apps.
+- `guide`: steps the plugins bring, shown right after the first question, in this order:
+  - `jira-connect` — Jira's and Confluence's addresses (filled in from `.env`; with no `.env` it offers to make one from
+    `.env.example`), the sign-in in Zeff's browser, then a Personal Access Token made there for each — kept in the account's
+    Secrets, for Zeff and for the agents' Jira MCP;
+  - `jira-boards` — the team's boards to follow (their tickets come in at once);
+  - `gitlab-projects` — GitLab's address and sign-in, then the team's projects: each cloned next to Zeff and added to Repos
+    with its Jira board;
+  - `agents-board` — the agents board, made as soon as the template is chosen, and how a ticket gets there. Today shows a
+    card with the same until it is dismissed.
+
+A company's own template can use all of it.
+
 ## A company's own plugins
 
 Two more fields bring a company's code along:

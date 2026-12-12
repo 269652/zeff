@@ -8,31 +8,18 @@ import { revalidateAll, type ActionState } from "@/app/action-helpers";
 /** The setup's first question: work or private — and, for a company's template, which one. Applies it, then on to the next step. */
 export async function chooseSetupKindAction(kind: string, templateId?: string): Promise<ActionState> {
   try {
-    const { applyTemplate, asSetupKind, standardTemplate, templateById } = await import("@/lib/setup/templates");
+    const { asSetupKind, standardTemplate, templateById } = await import("@/lib/setup/templates");
     const k = asSetupKind(kind);
     if (!k) return { ok: false, error: t("Choose work or private.") };
     const tpl = templateId ? templateById(templateId) : standardTemplate(k);
     if (!tpl) return { ok: false, error: t("Unknown template.") };
-    applyTemplate(tpl, k);
-    // What the template mounts (a company's own code, cloned once) — said above the steps, since Zeff starts again to load it.
-    const { mountIntegrations } = await import("@/lib/setup/integrations");
-    const mounted = mountIntegrations(tpl);
-    const note = mounted
-      .map((m) => (m.state === "mounted" ? t("{name} was downloaded — restart Zeff once to use it.", { name: m.name }) : m.state === "failed" ? t("{name} could not be downloaded: {why}", { name: m.name, why: m.message ?? "" }) : m.state === "skipped" ? t("{name} was not downloaded: {why}", { name: m.name, why: m.message ?? "" }) : ""))
-      .filter(Boolean)
-      .join(" ");
-    if (note) {
-      const { setPref } = await import("@/lib/prefs");
-      const { setupTemplateChosen } = await import("@/lib/setup/templates");
-      const chosen = setupTemplateChosen();
-      if (chosen) setPref("setup:template", { ...chosen, welcome: [chosen.welcome, note].filter(Boolean).join("\n\n") });
-    }
-    (await import("@/plugins/knowledge/instances")).writeKnowledgeInstances();
+    await (await import("@/lib/setup/choose")).startFromTemplate(tpl, k);
     revalidateAll();
   } catch (err) {
     return { ok: false, error: errorMessage(err) };
   }
-  redirect("/setup?step=start");
+  // (on to the next step: the template's first guided one, else "What you use")
+  redirect("/setup");
 }
 
 /** A template pasted (or dropped as a file) in the setup: kept in the data folder, offered from then on. */

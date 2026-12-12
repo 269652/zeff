@@ -21,11 +21,14 @@ export function switchAccount(id: string): Account {
  * A new account — empty, or with the settings and configuration of another (AI backends, LLM
  * instructions, installed plugins, repos, boards, report rules, the menu, sync intervals …), not
  * its data. `shareChrome`: it uses the other's automation Chrome — its sign-ins — instead of its own.
- * Its setup assistant is to come (not taken over as done).
+ * `template`: a setup template taken for it at once (its plugins, its guided steps — lib/setup/templates.ts), so its setup
+ * assistant starts with the template's first guided step. Its setup assistant is to come (not taken over as done).
  */
-export async function createAccount(v: { name: string; color: string; copyFrom?: string; shareChrome?: boolean }): Promise<{ account: Account; copied: number }> {
+export async function createAccount(v: { name: string; color: string; copyFrom?: string; shareChrome?: boolean; template?: string }): Promise<{ account: Account; copied: number }> {
   const from = v.copyFrom ? accountById(v.copyFrom) : undefined;
   if (v.copyFrom && !from) throw new Error(t("The account to copy from doesn't exist."));
+  const tpl = v.template ? (await import("@/lib/setup/templates")).templateById(v.template) : undefined;
+  if (v.template && !tpl) throw new Error(t("Unknown template."));
   const account = addAccount(v.name, v.color, from && v.shareChrome ? from.id : undefined);
   let copied = 0;
   if (from) {
@@ -52,6 +55,10 @@ export async function createAccount(v: { name: string; color: string; copyFrom?:
     const { setPref } = await import("@/lib/prefs");
     updateAppSettings({ setupDoneAt: null });
     if (from) setPref("setup:from", { id: from.id, name: from.name, sharedChrome: !!v.shareChrome });
+    if (tpl) {
+      const choose = await import("@/lib/setup/choose");
+      await choose.startFromTemplate(tpl, choose.kindOf(tpl));
+    }
   });
   writeKnowledgeInstances(); // with Knowledge taken over, its own knowledge server
   return { account, copied };

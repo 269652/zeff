@@ -33,14 +33,20 @@ function ColorPicker({ value, onChange, disabled }: { value: string; onChange: (
   );
 }
 
-/** The accounts: switch, rename and recolor, remove — and a new one. */
-export function AccountsManager({ accounts }: { accounts: Row[] }) {
+type Template = { id: string; name: string; description: string; kind: string };
+
+/**
+ * The accounts: switch, rename and recolor, remove — and a new one, from a setup template (a company's, Work, Private): made, it opens
+ * at once in its own route at its setup, which goes on with what the template guides through (sign-ins, boards, projects …).
+ */
+export function AccountsManager({ accounts, templates = [] }: { accounts: Row[]; templates?: Template[] }) {
   const t = useT();
   const router = useRouter();
   const [pending, start] = useTransition();
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState({ name: "", color: "indigo", slug: "", host: "", workerSetup: false });
-  const [fresh, setFresh] = useState({ name: "", color: "emerald", copyFrom: "", shareChrome: true });
+  const [fresh, setFresh] = useState({ name: "", color: "emerald", copyFrom: "", shareChrome: true, template: "" });
+  const chosen = templates.find((x) => x.id === fresh.template);
   // The account just made: its setup assistant one click away.
   const [made, setMade] = useState<{ id: string; name: string } | null>(null);
 
@@ -181,11 +187,12 @@ export function AccountsManager({ accounts }: { accounts: Row[] }) {
         onSubmit={(e) => {
           e.preventDefault();
           start(async () => {
-            const r = await createAccountAction({ name: fresh.name, color: fresh.color, copyFrom: fresh.copyFrom || undefined, shareChrome: !!fresh.copyFrom && fresh.shareChrome });
-            if (done(r) && r?.id) {
-              setMade({ id: r.id, name: fresh.name.trim() });
-              setFresh({ name: "", color: "emerald", copyFrom: "", shareChrome: true });
-            }
+            const r = await createAccountAction({ name: fresh.name, color: fresh.color, copyFrom: fresh.copyFrom || undefined, shareChrome: !!fresh.copyFrom && fresh.shareChrome, template: fresh.template || undefined });
+            if (!done(r) || !r?.id) return;
+            // From a template: straight into its setup, in the new account's own route (this tab).
+            if (fresh.template) return window.location.assign(accountUrl({ id: r.id, prefix: r.prefix ?? "" }, accounts.map((x) => x.host), "/setup"));
+            setMade({ id: r.id, name: fresh.name.trim() });
+            setFresh({ name: "", color: "emerald", copyFrom: "", shareChrome: true, template: "" });
           });
         }}
       >
@@ -198,6 +205,22 @@ export function AccountsManager({ accounts }: { accounts: Row[] }) {
           <span className="text-zinc-600 dark:text-zinc-300">{t("Colour")}</span>
           <ColorPicker value={fresh.color} onChange={(color) => setFresh({ ...fresh, color })} disabled={pending} />
         </div>
+        {templates.length > 0 && (
+          <label className="block space-y-1 text-sm">
+            <span className="text-zinc-600 dark:text-zinc-300">{t("Start from")}</span>
+            <select className="input w-full" value={fresh.template} onChange={(e) => setFresh({ ...fresh, template: e.target.value })}>
+              <option value="">{t("— no template (the setup asks) —")}</option>
+              {templates.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+            <span className="block text-xs text-zinc-500">
+              {chosen ? chosen.description || t("Its plugins are switched on; the setup goes on with what it guides you through.") : t("A template switches on its plugins at once and guides the setup — a company's own one, or Zeff's Work and Private.")}
+            </span>
+          </label>
+        )}
         <label className="block space-y-1 text-sm">
           <span className="text-zinc-600 dark:text-zinc-300">{t("Take over settings from")}</span>
           <select className="input w-full" value={fresh.copyFrom} onChange={(e) => setFresh({ ...fresh, copyFrom: e.target.value })}>
@@ -226,7 +249,7 @@ export function AccountsManager({ accounts }: { accounts: Row[] }) {
           </label>
         )}
         <button type="submit" className="btn btn-primary" disabled={pending || !fresh.name.trim()} aria-busy={!!pending || undefined}>
-          {t("Create")}
+          {pending && fresh.template ? t("Creating and switching on its plugins …") : fresh.template ? t("Create and set up") : t("Create")}
         </button>
       </form>
     </div>

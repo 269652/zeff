@@ -107,6 +107,11 @@ built. No Node, npm or checkout needed.
    Zeff runs on `https://127.0.0.1:1337`).
 3. Follow **Setup** in the app: plugins, sign-ins, first data.
 
+A team starts from its company's template (Accounts → New account → *Start from*, or the setup's first question): it
+switches on what the team uses and guides through signing in to Jira and Confluence (Zeff makes its own tokens there),
+the team's Jira boards and GitLab projects, to the agents board. The addresses come from `.env`, or from a new `.env` made
+from `.env.example`. See [setup-templates](setup-templates/README.md).
+
 An update replaces the program and keeps the data (Windows `app\data`, macOS `~/Library/Application Support/Zeff`,
 Linux `~/.local/share/zeff`). Every archive has a `.sha256` next to it and a `README.txt` inside.
 

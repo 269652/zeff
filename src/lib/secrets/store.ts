@@ -81,6 +81,9 @@ export function getSecret(name: string, fallback = ""): string {
   return (storedValue(name) ?? process.env[name] ?? fallback).trim();
 }
 
+/** Where a secret comes from now: this account's own, the environment's (`.env`, the same for every account), or nowhere. */
+export const secretFrom = (name: string): "account" | "env" | null => (storedValue(name)?.trim() ? "account" : process.env[name]?.trim() ? "env" : null);
+
 export function setSecret(name: string, value: string): void {
   if (!NAME.test(name)) throw new Error(`“${name}” is not a valid name (capital letters, digits and _).`);
   const v = value.trim();
