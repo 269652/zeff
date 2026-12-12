@@ -6,6 +6,7 @@ import { listAttention } from "@/lib/attention";
 import { activityNewsIds } from "@/lib/todos/activity";
 import { getWorkSettings } from "@/lib/work/store";
 import { getTodoBadge, openTodoCounts } from "@/lib/todos/badge-store";
+import { openProblemCount } from "@/lib/problems";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { headers } from "next/headers";
@@ -184,6 +185,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             account={headerAccount(on)}
             bare={setupPending}
             backupMenu={on.has("backup")}
+            problems={setupPending ? 0 : openProblemCount()}
           />
           {isDemoAccount() && <DemoBar />}
           <SafeModeBar />

@@ -29,7 +29,7 @@ import type { T } from "@/lib/i18n/shared";
 export type HeaderTab = { href: string; label: string; short: string; also?: string[]; /** Its plugin gives a dropdown (a split button). */ menu?: boolean };
 
 /** A menu entry. */
-export type MenuLink = { href: string; label: string; hint: string };
+export type MenuLink = { href: string; label: string; hint: string; /** A number beside its name (Problems: how many are open). */ count?: number };
 /** An application: in the header, in the menu's "Apps", or hidden. */
 export type MenuApp = MenuLink & { place: Placement };
 /** A plugin's entries — its pages and its settings — folded under its name. */
@@ -38,6 +38,7 @@ export type MenuGroup = { id: string; name: string; items: MenuLink[] };
 /** Zeff's own pages, in the menu drawer (after the apps and the plugins'). */
 const menuEntries = (t: T) => [
   // (the installed plugins' pages come first: Jobs, Projects, Schedule, Analysis — Zeiterfassung —, Jira, Calendar, Teams, Mail, GitLab, Repos …)
+  { href: "/problems", label: t("Problems"), hint: t("What went wrong in Zeff — 🩹 has the AI repair it, or it waits for the developer") },
   { href: "/tags", label: t("Tags"), hint: t("Tags & entry types") },
   { href: "/context", label: t("Context"), hint: t("Colleagues' messages & links") },
   { href: "/mcp", label: "MCP", hint: t("Connect an agent") },
@@ -83,6 +84,7 @@ export function SiteHeader({
   account,
   bare = false,
   backupMenu = false,
+  problems = 0,
 }: {
   /** Your open todos (and how many are late) — the Todos tab's count. */
   openTodos?: { open: number; late: number; today?: number };
@@ -101,6 +103,8 @@ export function SiteHeader({
   bare?: boolean;
   /** The Backups plugin is installed: the header's Backup menu (a fresh backup, saved on this device). */
   backupMenu?: boolean;
+  /** How many problems need someone (lib/problems: open, or for the developer) — the number beside Problems in the menu. */
+  problems?: number;
   /** Each installed plugin's pages and settings — expandable. */
   pluginGroups?: MenuGroup[];
   /** Settings, folded open: Zeff's own and every installed plugin's settings page. */
@@ -114,7 +118,9 @@ export function SiteHeader({
   // The menu: the apps, the installed plugins' pages (a group each), then Zeff's own.
   // (An entry a group already has - Settings' /settings/mail, /settings/connections … - is not listed twice.)
   const grouped = new Set([...pluginGroups, ...(settingsGroup ? [settingsGroup] : [])].flatMap((g) => g.items.map((i) => i.href.split("#")[0])));
-  const zeff = inOrder(menuEntries(t), (l) => l.href, order).filter((l) => !grouped.has(l.href.split("#")[0]));
+  const zeff = inOrder(menuEntries(t), (l) => l.href, order)
+    .filter((l) => !grouped.has(l.href.split("#")[0]))
+    .map((l) => (l.href === "/problems" ? { ...l, count: problems } : l));
   const menu = [...apps.filter((a) => a.place === "menu"), ...pluginGroups.flatMap((g) => g.items), ...(settingsGroup?.items ?? []), ...zeff];
   // The search finds every page the menu has (the hidden ones too) — each once (a section's link counts as its page).
   const palettePages = [...apps, ...pluginGroups.flatMap((g) => g.items), ...(settingsGroup?.items ?? []), ...menuEntries(t)]
@@ -260,7 +266,14 @@ export function SiteHeader({
             active ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
           }`}
         >
-          <span className="block text-sm font-medium">{l.label}</span>
+          <span className="block text-sm font-medium">
+            {l.label}
+            {!!l.count && (
+              <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 align-[1px] text-xs font-semibold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200" title={t("{amount} open", { amount: l.count })}>
+                {l.count}
+              </span>
+            )}
+          </span>
           <span className={`block text-xs ${active ? "text-zinc-300 dark:text-zinc-600" : "text-zinc-500 dark:text-zinc-400"}`}>{l.hint}</span>
         </Link>
       </li>
