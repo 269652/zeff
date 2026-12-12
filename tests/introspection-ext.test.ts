@@ -456,7 +456,7 @@ test("tried by Zeff's assistant on your click only — on trial, steered into th
   assert.deepEqual([none.status, none.error], ["failed", "There is no pitch yet — pitch it first."]);
 });
 
-test("kept: the trial ends — the suggestion is done, its entry of the history no longer held, the change as it is", { skip }, async () => {
+test("kept: the trial ends — its entry of the history no longer held, the change as it is; the flow asks for nothing (an update gives it no permission)", { skip }, async () => {
   await world();
   const { runFlow } = await import("@/plugins/workspace/flows/engine");
   const { findDatabase } = await import("@/plugins/workspace/api");
@@ -473,8 +473,10 @@ test("kept: the trial ends — the suggestion is done, its entry of the history 
   assert.equal(kept.status, "done", String(kept.error));
   assert.deepEqual(kept.output, { message: "Kept — it stays as it is." });
   assert.equal(undoMod.undoEntries().find((e) => e.id === undoId)!.held, false);
-  assert.equal((await suggestions()).find((s) => s.id === row)!.status, "Done");
   assert.equal(w.getPage(scratch)!.title, "Scratch on trial");
+  // (the page marks it done — <on event="kept"> — so the flow needs no permission an update would have to give it)
+  const { packagePermissions } = await import("@/plugins/workspace/package-life");
+  assert.ok(!packagePermissions(pkgFile()).flows.some((x) => x.startsWith("Keep a change on trial")), packagePermissions(pkgFile()).flows.join(" | "));
 });
 
 test("in the menu: Self Improvement opens its page", { skip }, async () => {
@@ -530,5 +532,7 @@ test("the workbench: a pitched suggestion shows its pitch, the order and “Try 
   assert.ok(b.flat.some((n) => n.t === "on" && n.a.event === "unbuilt" && n.a.action === "set" && n.a.prop === "pstatus" && n.a.value === "s5" && n.a.row === String(builtRow.id)), "taken back: the suggestion is pitched again");
   const again = b.flat.filter((n) => n.t === "button" && n.a.run === "introspection.build");
   assert.deepEqual(again.map((n) => [n.a.label, n.a.with]), [["Steer", '{"steer": ""}']], "on trial it is steered, not built twice");
-  assert.ok(b.flat.some((n) => n.t === "button" && n.a.run === "introspection.keep" && n.a.row === String(builtRow.id)), "and kept");
+  assert.ok(b.flat.some((n) => n.t === "button" && n.a.run === "introspection.keep" && n.a.emit === "kept" && n.a.row === String(builtRow.id)), "and kept");
+  // (kept: the suggestion is done — s4 is “Done”)
+  assert.ok(b.flat.some((n) => n.t === "on" && n.a.event === "kept" && n.a.action === "set" && n.a.prop === "pstatus" && n.a.value === "s4" && n.a.row === String(builtRow.id)), "kept: done");
 });
