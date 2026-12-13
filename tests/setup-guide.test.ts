@@ -89,6 +89,28 @@ test(".env: the addresses read from it (never another key); none: one made from 
   else process.env.GITLAB_URL = before;
 });
 
+test("Jira boards: the REST client's answer (an MCP envelope, ids as Jira's numbers) read as the step's list", async () => {
+  const { jiraRest } = await import("@/lib/jira/rest");
+  const { resultToPayload } = await import("@/lib/mcp/stdio");
+  const { boardList } = await import("@/plugins/jira/setup");
+  const fetch = async (url: string) => {
+    const u = new URL(url);
+    assert.equal(u.pathname, "/rest/agile/1.0/board");
+    assert.equal(u.searchParams.get("name"), "Shop");
+    const body = { values: [{ id: 12, name: "Shop Team", type: "scrum" }, { id: 7, name: "Shop Ops", type: "kanban" }, { name: "no id" }] };
+    return { ok: true, status: 200, statusText: "", text: async () => JSON.stringify(body) };
+  };
+  const { call } = jiraRest({ base: "https://jira.example.com", token: "PAT" }, { fetch });
+  const answer = await call("jira_get_agile_boards", { board_name: "Shop", limit: 50 });
+  assert.ok(!Array.isArray(answer), "the client answers in an envelope, not a bare list");
+  assert.deepEqual(boardList(resultToPayload(answer)), [
+    { id: 12, name: "Shop Team", type: "scrum" },
+    { id: 7, name: "Shop Ops", type: "kanban" },
+  ]);
+  assert.deepEqual(boardList({ values: [{ id: "3", name: "A", type: "kanban" }] }), [{ id: 3, name: "A", type: "kanban" }]);
+  assert.deepEqual(boardList(null), []);
+});
+
 test("GitLab projects: cloned only from your GitLab (SSH first with a key), into <folder>/<name>; no path out of the folder", async () => {
   const { cloneUrls, cloneDir, hostOfClone, isProjectPath } = await import("@/plugins/gitlab/setup");
   const p = { ssh: "git@git.team.test:web/shop.git", http: "https://git.team.test/web/shop.git" };

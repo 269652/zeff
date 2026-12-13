@@ -117,10 +117,22 @@ export type BoardHit = { id: number; name: string; type: string; on: boolean };
 export async function searchBoards(q: string): Promise<BoardHit[]> {
   const c = (await import("@/lib/jira/connection")).jiraRestClient();
   if (!c) throw new Error(t("Connect Jira first (the step before)."));
-  const found = (await c.call("jira_get_agile_boards", { ...(q.trim() ? { board_name: q.trim() } : {}), limit: 50 })) as { id: string; name: string; type: string }[];
+  // (the client answers as an MCP tool does — the list inside its envelope)
+  const { resultToPayload } = await import("@/lib/mcp/stdio");
+  const payload = resultToPayload(await c.call("jira_get_agile_boards", { ...(q.trim() ? { board_name: q.trim() } : {}), limit: 50 }));
+  const found = boardList(payload);
   const { enabledBoardIds } = await import("@/lib/jira/store");
   const on = new Set(enabledBoardIds());
-  return found.map((b) => ({ id: Number(b.id), name: b.name, type: b.type, on: on.has(Number(b.id)) })).filter((b) => Number.isFinite(b.id) && b.id > 0);
+  return found.map((b) => ({ ...b, on: on.has(b.id) }));
+}
+
+/** The boards in a jira_get_agile_boards answer (a list, or Jira's own page with `values`), the ones without a number left out. */
+export function boardList(payload: unknown): { id: number; name: string; type: string }[] {
+  const o = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
+  const list = Array.isArray(payload) ? payload : Array.isArray(o.values) ? o.values : Array.isArray(o.boards) ? o.boards : [];
+  return (list as Record<string, unknown>[])
+    .map((b) => ({ id: Number(b?.id), name: String(b?.name ?? ""), type: String(b?.type ?? "") }))
+    .filter((b) => Number.isFinite(b.id) && b.id > 0);
 }
 
 /** The boards followed from now on (the next Jira sync brings their tickets, each board a database in the Workspace); the rest left as they are. */
