@@ -185,6 +185,7 @@ that decide rights stay until phase 4.
 | Sandboxes | `sandbox/quickjs.ts` | `src/plugins/workspace/flows/sandbox.ts` |
 | Connections | `connections/mcp-stdio.ts`, `chrome.ts` (the automation Chrome), `git.ts`, `exec.ts` | `src/lib/mcp/stdio.ts`, part of `src/plugins/drivers.ts`, `src/lib/git.ts`, `src/lib/exec.ts` |
 | Problem sink | `problems.ts` | `src/lib/problems/index.ts` |
+| Texts | `words.ts` (new: the kernel's `t`, told the language by `lib/i18n/server`) | `t` from `src/lib/i18n/server.ts` |
 | Safe mode, start guard, contract, release, keep-awake | `safe-mode.ts`, `boot-guard.ts`, `contract.ts`, `release.ts`, `keep-awake.ts` | `src/lib/kernel/*`, `src/lib/keep-awake.ts` |
 
 **The kernel no longer reaches up.**
@@ -203,6 +204,11 @@ that decide rights stay until phase 4.
   integrations' steps, reminders, calendar todos) are contributed under `core:`.
 - **Mods don't hook the kernel** (`scripts/mods/analyze.cjs`), as `lib/kernel/` before; this is also the speed item "the kernel is
   exempt". No installed mod hooked a moved function.
+- **The kernel loads from the bottom up.** No import cycle may pass through `src/kernel` or an old path that re-exports it
+  (`tests/layers.test.ts`). The first build of phase 2 failed on one: the accounts imported `lib/i18n/server`, which imports the
+  accounts and the prefs back through their old paths, and a module above read `currentAccountId` before it was there ("Cannot
+  access … before initialization"). The kernel's texts now come from `kernel/words.ts`: `t("…")` as everywhere, in the account's
+  language once `lib/i18n/server` has loaded and told it how (`setTranslator`), English before that.
 
 `src/lib/sync-scheduler.ts` is gone (only the start imported it), so the list in `tests/layers.allow.json` is down to 125.
 `tests/kernel-clock.test.ts` checks the clock, the fast lane, the sync jobs and their order, the table registry, and that the

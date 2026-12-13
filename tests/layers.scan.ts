@@ -48,6 +48,55 @@ export function lowerReachingUp(): string[] {
   return [...filesUnder(path.join(SRC, "lib")), ...filesUnder(path.join(SRC, "db"))].filter((f) => importsOf(f).some((s) => s.startsWith("@/plugins/") || s === "@/plugins" || s.startsWith("@/os/") || s === "@/os")).map(rel);
 }
 
+/** The modules a file loads when it runs (imports of types only left out — they load nothing), as files of src. */
+function loadsOf(file: string): string[] {
+  const text = fs.readFileSync(file, "utf8");
+  const out = new Set<string>();
+  for (const m of text.matchAll(/^\s*(?:import|export)\s+(?!type\b)(?:[^;'"`]*?\bfrom\s*)?["']([^"']+)["']/gm)) {
+    const spec = m[1];
+    const base = spec.startsWith("@/") ? path.join(SRC, spec.slice(2)) : spec.startsWith(".") ? path.resolve(path.dirname(file), spec) : null;
+    if (!base) continue;
+    const hit = [base, `${base}.ts`, `${base}.tsx`, path.join(base, "index.ts"), path.join(base, "index.tsx")].find((c) => fs.existsSync(c) && fs.statSync(c).isFile());
+    if (hit && /\.tsx?$/.test(hit)) out.add(hit);
+  }
+  return [...out];
+}
+
+/**
+ * The import cycles (each as its files) that pass through one of the files `through` picks. The kernel must load from the bottom up:
+ * in a cycle, a module above may read a binding of the kernel before it is there ("Cannot access … before initialization" — a cycle
+ * through the shim @/db/accounts broke a build in phase 2).
+ */
+export function cyclesThrough(through: (file: string) => boolean): string[][] {
+  const files = filesUnder(SRC).filter((f) => !/\.test\.tsx?$/.test(f));
+  const graph = new Map(files.map((f) => [f, loadsOf(f)]));
+  let n = 0;
+  const index = new Map<string, number>(), low = new Map<string, number>(), stack: string[] = [], onStack = new Set<string>(), out: string[][] = [];
+  const visit = (v: string) => {
+    index.set(v, n);
+    low.set(v, n++);
+    stack.push(v);
+    onStack.add(v);
+    for (const w of graph.get(v) ?? []) {
+      if (!index.has(w)) {
+        visit(w);
+        low.set(v, Math.min(low.get(v)!, low.get(w)!));
+      } else if (onStack.has(w)) low.set(v, Math.min(low.get(v)!, index.get(w)!));
+    }
+    if (low.get(v) !== index.get(v)) return;
+    const part: string[] = [];
+    let w: string;
+    do {
+      w = stack.pop()!;
+      onStack.delete(w);
+      part.push(w);
+    } while (w !== v);
+    if (part.length > 1 && part.some(through)) out.push(part.map(rel).sort());
+  };
+  for (const f of files) if (!index.has(f)) visit(f);
+  return out;
+}
+
 export const ALLOW_FILE = path.join(ROOT, "tests", "layers.allow.json");
 
 if (process.argv.includes("--write")) {

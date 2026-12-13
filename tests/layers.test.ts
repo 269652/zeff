@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { ALLOW_FILE, ROOT, filesUnder, importsOf, lowerReachingUp, rel } from "./layers.scan";
+import { ALLOW_FILE, ROOT, cyclesThrough, filesUnder, importsOf, lowerReachingUp, rel } from "./layers.scan";
 
 /**
  * The layers (docs/kernel-and-os.md): a layer uses only the layers below it — the kernel (src/kernel) nothing of the OS or a plugin, the
@@ -15,6 +15,12 @@ const allowed = (JSON.parse(fs.readFileSync(ALLOW_FILE, "utf8")) as { lowerReach
 test("the kernel imports nothing of the OS or a plugin", () => {
   for (const f of filesUnder(path.join(ROOT, "src", "kernel")))
     for (const s of importsOf(f)) assert.ok(!s.startsWith("@/os") && !s.startsWith("@/plugins"), `${rel(f)} imports ${s}`);
+});
+
+test("no import cycle passes through the kernel or a path that re-exports it", () => {
+  const shim = (f: string) => /Moved to the kernel/.test(fs.readFileSync(f, "utf8").slice(0, 400));
+  const cycles = cyclesThrough((f) => rel(f).startsWith("src/kernel/") || shim(f));
+  assert.deepEqual(cycles, [], `the kernel must load from the bottom up — these import each other in a ring:\n${cycles.map((c) => c.join(" → ")).join("\n")}`);
 });
 
 test("the OS uses the kernel and the Workspace's runtime — no other plugin", () => {

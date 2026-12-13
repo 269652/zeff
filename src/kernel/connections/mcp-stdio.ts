@@ -4,7 +4,7 @@
  */
 import { spawn } from "node:child_process";
 import { ABORTED, onAbort } from "@/lib/abort";
-import { t } from "@/lib/i18n/server";
+import { t } from "@/kernel/words";
 import { resolveBareCommand } from "@/lib/prerequisites-shared";
 
 /** What to add to "cannot start": a program that isn't installed (ENOENT) — the config may bring its own hint (`notFoundHint`). */

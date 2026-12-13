@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { t } from "@/lib/i18n/server";
+import { t } from "@/kernel/words";
 import { findGit, installCommand } from "@/lib/prerequisites-shared";
 
 /**

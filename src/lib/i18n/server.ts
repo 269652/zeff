@@ -1,5 +1,6 @@
-import { currentAccountId } from "@/db/accounts";
-import { getPref, setPref } from "@/lib/prefs";
+import { currentAccountId } from "@/kernel/storage/accounts";
+import { getPref, setPref } from "@/kernel/storage/prefs";
+import { setTranslator } from "@/kernel/words";
 import { setFormatResolver } from "@/lib/format";
 import { DEFAULT_LANG, LANGS, LANGUAGES, isLang, translate, type Lang, type Vars } from "./shared";
 
@@ -39,6 +40,9 @@ export function setLanguage(lang: string): Lang {
 
 /** A text in the account's language. */
 export const t = (text: string, vars?: Vars): string => translate(getLanguage(), text, vars);
+
+// The kernel's texts too (kernel/words.ts: it doesn't import this module). Through t, so a mod's hook on it counts for them as well.
+setTranslator((text, vars) => t(text, vars));
 
 /** The language for a render (the root layout: <html lang>, the browser's I18nProvider). */
 export const applyLanguage = (): Lang => getLanguage();

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { t } from "@/lib/i18n/server";
+import { t } from "@/kernel/words";
 import { zeffUserDir } from "../../../scripts/browser-find.mjs";
 import { cdpEndpoint } from "../../../scripts/cdp-endpoint.mjs";
 import * as workUnit from "next/dist/server/app-render/work-unit-async-storage.external";

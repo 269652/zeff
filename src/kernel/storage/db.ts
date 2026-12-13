@@ -18,13 +18,26 @@ export type Db = BetterSQLite3Database<typeof schema>;
  * no plugin). The old path @/db registers the Workspace's, so all that open the database through it have them as before.
  */
 type EnsureTables = (sqlite: Database.Database) => void;
-const tableOwners = ((globalThis as { __zeffTableOwners?: Map<string, EnsureTables> }).__zeffTableOwners ??= new Map<string, EnsureTables>());
+type Connection = { db: Db; sqlite: Database.Database };
+type Kept = { __zeffTableOwners?: Map<string, EnsureTables>; __zeffDbs?: Map<string, Connection> };
+
+// (Functions, not constants: a module above may register while this one is still loading — an import cycle through the old path
+// @/db —, and a function declaration is there from the start, where a const would not be yet.)
+function tableOwners(): Map<string, EnsureTables> {
+  return ((globalThis as Kept).__zeffTableOwners ??= new Map());
+}
+
+/** One connection per account, kept across Next.js hot reloads in development. */
+function openConnections(): Map<string, Connection> {
+  return ((globalThis as Kept).__zeffDbs ??= new Map());
+}
 
 export function registerTables(owner: string, ensure: EnsureTables): void {
-  const known = tableOwners.has(owner);
-  tableOwners.set(owner, ensure);
+  const owners = tableOwners();
+  const known = owners.has(owner);
+  owners.set(owner, ensure);
   if (known) return; // (a hot reload evaluates the module again: those open have them)
-  for (const [id, { sqlite }] of open) {
+  for (const [id, { sqlite }] of openConnections()) {
     try {
       ensure(sqlite);
     } catch (e) {
@@ -33,9 +46,9 @@ export function registerTables(owner: string, ensure: EnsureTables): void {
   }
 }
 
-const ensureTables = (sqlite: Database.Database) => {
-  for (const ensure of tableOwners.values()) ensure(sqlite);
-};
+function ensureTables(sqlite: Database.Database): void {
+  for (const ensure of tableOwners().values()) ensure(sqlite);
+}
 
 const MIGRATIONS_DIR = path.join(process.cwd(), "drizzle");
 
@@ -156,13 +169,10 @@ function createSqlite(dbPath: string): { db: Db; sqlite: Database.Database } {
   return { db, sqlite };
 }
 
-// One connection per account, kept across Next.js hot reloads in development.
-const globalForDb = globalThis as unknown as { __zeffDbs?: Map<string, { db: Db; sqlite: Database.Database }> };
-const open = (globalForDb.__zeffDbs ??= new Map());
-
 /** The database of the account this runs for (the active one, or the one `withAccount` set). */
-function connection(): { db: Db; sqlite: Database.Database } {
+function connection(): Connection {
   const id = currentAccountId();
+  const open = openConnections();
   let hit = open.get(id);
   if (!hit) {
     hit = createDb(id);
@@ -219,6 +229,7 @@ export function setAsideAccountDb(id: string): void {
 
 /** An account's connection closed (before its folder is moved away). */
 export function closeAccountDb(id: string): void {
+  const open = openConnections();
   const hit = open.get(id);
   if (!hit) return;
   open.delete(id);
