@@ -9,12 +9,12 @@ import { SourcesView } from "@/plugins/workspace/ui/Sources";
 import { OutputsView } from "@/plugins/workspace/ui/Outputs";
 import { PackagesView } from "@/plugins/workspace/ui/Packages";
 
-const TABS = ["sources", "outputs", "pipelines", "history", "apps", "packages"] as const;
+const TABS = ["sources", "lookups", "outputs", "pipelines", "history", "apps", "packages"] as const;
 type Tab = (typeof TABS)[number];
 const isTab = (v: string): v is Tab => (TABS as readonly string[]).includes(v);
 
-const label = (tab: Tab) => ({ sources: t("Data sources"), outputs: t("Outputs"), pipelines: t("Pipelines"), history: t("History"), apps: t("Apps"), packages: t("Packages") })[tab];
-const ICON: Record<Tab, string> = { sources: "🔌", outputs: "📤", pipelines: "⛓", history: "↩", apps: "◫", packages: "📦" };
+const label = (tab: Tab) => ({ sources: t("Data sources"), lookups: t("Lookups"), outputs: t("Outputs"), pipelines: t("Pipelines"), history: t("History"), apps: t("Apps"), packages: t("Packages") })[tab];
+const ICON: Record<Tab, string> = { sources: "🔌", lookups: "🔎", outputs: "📤", pipelines: "⛓", history: "↩", apps: "◫", packages: "📦" };
 
 export async function generateMetadata({ params }: { params: Promise<{ tab: string }> }): Promise<Metadata> {
   const { tab } = await params;
@@ -58,6 +58,34 @@ export default async function WorkspaceSettingsPage({ params, searchParams }: { 
 async function body(tab: Tab, ok?: string) {
   if (tab === "packages") return <PackagesView ok={ok} />;
   if (tab === "sources") return <SourcesView sources={sourcesOverview()} />;
+  if (tab === "lookups") {
+    // (what a view's <lookup> can search: the plugins' sources — Lookups', a flow that is a lookup … — each with whether it is ready)
+    const { lookupSources } = await import("@/plugins/workspace/lookups");
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-zinc-500">{t("Search fields in your Workspace views: type, pick a suggestion, and its data becomes a row. Ask the Workspace chat for one, e.g. “a field to add films from TMDB”. What you type goes to the service you search.")}</p>
+        <p className="text-xs text-zinc-500">
+          {t("The keys of the films, books and Google sources are the Lookups plugin's settings:")}{" "}
+          <Link href="/plugins" className="underline">
+            {t("Plugins")}
+          </Link>
+        </p>
+        <section className="card space-y-2 p-4">
+          <h2 className="text-sm font-semibold">{t("Sources")}</h2>
+          <ul className="space-y-1 text-sm">
+            {lookupSources().map((s) => (
+              <li key={s.id} className="flex flex-wrap items-baseline gap-2">
+                <span className="font-medium">{s.label}</span>
+                <code className="text-xs text-zinc-500">{s.id}</code>
+                <span className="text-xs text-zinc-500">{s.missing?.() ?? t("Ready.")}</span>
+              </li>
+            ))}
+          </ul>
+          {!lookupSources().length && <p className="text-xs text-zinc-500">{t("None yet — the Lookups plugin brings films, series, books and Wikipedia (Plugins).")}</p>}
+        </section>
+      </div>
+    );
+  }
   if (tab === "outputs") {
     const { listCollections } = await import("@/lib/items");
     const { hasOwnLabel } = await import("@/plugins/workspace/sensitivity");

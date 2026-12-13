@@ -424,6 +424,7 @@ const CORE: FlowAction[] = [
   },
   {
     name: "lookup.search",
+    view: "click",
     group: "lookup",
     label: "Look up (search)",
     summary: "Searches a lookup source (TMDB films and series, Open Library, Wikipedia, Google Books …, and flows that are lookups): hits.",

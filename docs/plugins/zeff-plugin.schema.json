@@ -1941,6 +1941,69 @@
                   "type": "string",
                   "maxLength": 100
                 }
+              },
+              "try": {
+                "description": "A button beside the setting, once it is set: the action done on a click (as yours: os/rights.ts) and what came of it said — an error says itself.",
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60,
+                    "description": "The button's words: “Try TMDB”."
+                  },
+                  "do": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$",
+                    "description": "An action a click may do (<button do=…> names the same) — a search with the key, a connection test."
+                  },
+                  "with": {
+                    "default": {},
+                    "description": "What it is asked with.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 60
+                    },
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 500
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        }
+                      ]
+                    }
+                  },
+                  "is": {
+                    "description": "Where in its answer it worked (none: an answer at all).",
+                    "type": "string",
+                    "maxLength": 200,
+                    "pattern": "^!?[A-Za-z_]\\w*(\\.\\w+)*(\\s*(&&|\\|\\|)\\s*!?[A-Za-z_]\\w*(\\.\\w+)*)*$"
+                  },
+                  "ok": {
+                    "default": "",
+                    "description": "What it says when it worked — {{ … }} reads the answer: “It works: {{ hits | pluck('title') | take(3) | join(' · ') }}”.",
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "no": {
+                    "default": "",
+                    "description": "What it says when it answered but `is` doesn't hold.",
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "label",
+                  "do"
+                ]
               }
             },
             "required": [

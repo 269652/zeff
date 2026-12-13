@@ -4,18 +4,19 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { setupTempData } from "./helpers";
+import { repoPlugin, skipWithoutRepo } from "./plugins-repo";
 
 setupTempData();
 
 /**
  * Lambdas: a function's own Node process — it reads its own folder only, writes nothing, starts nothing; its fetch goes through Zeff
  * (the domains its manifest names, never a private address), so do the Zeff functions it names; what it returns is checked against its
- * kind; a secret never shows in an error or its log. The lookups' sources are lambdas, and a change of one stays beside Zeff's.
+ * kind; a secret never shows in an error or its log. A plugin's lambdas (the Lookups plugin's sources): a change of one stays beside the plugin's.
  */
 
 async function world() {
   const { setInstalled } = await import("@/plugins/state");
-  for (const id of ["workspace", "lookups", "studio"]) setInstalled(id, true);
+  for (const id of ["workspace", "studio"]) setInstalled(id, true);
   await import("@/plugins/contributions");
   return { store: await import("@/plugins/workspace/lambdas/store"), run: await import("@/plugins/workspace/lambdas/run") };
 }
@@ -106,8 +107,14 @@ test("time and errors: an endless loop is stopped, a throw comes back with its m
   assert.match(err(await run.runLambda(call, { fn: "notify" })), /may not call “notify”/);
 });
 
-test("the lookups' sources are lambdas; a change of one is kept beside Zeff's and reset gives Zeff's back", async () => {
+test("a plugin's lambdas (the Lookups plugin's sources): a change of one is kept beside the plugin's and reset gives the plugin's back", { skip: skipWithoutRepo("lookups-ext") }, async () => {
   const { store } = await world();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-lambdas-plugin-"));
+  process.env.ZEFF_PLUGINS_DIR = dir;
+  fs.cpSync(repoPlugin("lookups-ext"), path.join(dir, "lookups-ext"), { recursive: true });
+  const reg = await import("@/lib/ext/registry");
+  reg.scanPlugins(true);
+  reg.setEnabled("lookups-ext", true);
   const builtin = store.getLambda("tmdb.movies")!;
   assert.ok(builtin.builtin && !builtin.changed && builtin.files["index.mjs"].includes("api.themoviedb.org") && builtin.files["lib.mjs"].includes("getJson"));
   for (const id of ["tmdb.movies", "tmdb.tv", "wikipedia", "openlibrary", "google.books", "google.knowledge", "web.search"]) assert.ok(store.getLambda(id), id);
@@ -116,7 +123,8 @@ test("the lookups' sources are lambdas; a change of one is kept beside Zeff's an
   assert.equal(store.getLambda("tmdb.movies")!.changed, true);
   assert.throws(() => store.saveLambda({ manifest: { ...builtin.manifest, name: "x.y" }, files: builtin.files, previous: "tmdb.movies" }), /keeps its name/);
   store.deleteLambda("tmdb.movies");
-  assert.equal(store.getLambda("tmdb.movies")!.changed, false, "reset: Zeff's again");
+  assert.equal(store.getLambda("tmdb.movies")!.changed, false, "reset: the plugin's again");
+  reg.setEnabled("lookups-ext", false);
 });
 
 test("time limits: a function may take up to 30 minutes in the background, a lookup 2; a view's run is held to its own", async () => {

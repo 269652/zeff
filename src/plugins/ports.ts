@@ -9,7 +9,6 @@ export type Port = { builtin: string; plugin: string; switch: () => Promise<unkn
 const stepMinutesOf = (key: string) => async () => (await import("@/lib/sync/intervals")).stepMinutes(key as never);
 
 export const PORTS: Port[] = [
-  { builtin: "lookups", plugin: "lookups-ext", switch: async () => (await import("./lookups/to-plugin")).switchLookupsToPlugin() },
   { builtin: "web-search", plugin: "web-search-ext", switch: async () => (await import("./web-search/to-plugin")).switchWebSearchToPlugin() },
   { builtin: "browser", plugin: "browser-ext", switch: async () => (await import("./browser/to-plugin")).switchBrowserToPlugin() },
   { builtin: "correlations", plugin: "correlations-ext", switch: async () => (await import("./correlations/to-plugin")).switchCorrelationsToPlugin() },

@@ -565,6 +565,15 @@ The functions are the plugin's own (`contributes.functions`) and do only what yo
   - The plugin's own functions get every value as `inputs.zeffSettings` (secrets in clear). No other plugin sees them, and they are not
     kept with the run.
   - `required` settings not set yet show as *needs setting up* on the card.
+  - `try`: a button beside a setting once it is set — `{ label, do, with, is, ok, no }`. A click does the action `do` (one a
+    click may do: os/rights.ts) with `with` and says what came of it: `ok` where `is` holds in the answer (or without `is`), else
+    `no` — each a text with `{{ … }}` read from the answer (the flows' expressions); an error says itself. The Lookups plugin's
+    TMDB key:
+
+    ```json
+    { "label": "Try TMDB", "do": "lookup.search", "with": { "source": "tmdb.movies", "query": "Dune" }, "is": "hits",
+      "ok": "It works: {{ hits | pluck('title') | take(3) | join(' · ') }}", "no": "No results — the key works, the search found nothing." }
+    ```
 
 ## `contributes.oauth` — signing in to a service
 

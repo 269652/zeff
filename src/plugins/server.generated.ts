@@ -19,7 +19,6 @@ import "./keep/server";
 import "./know/server";
 import "./knowledge/server";
 import "./llm/server";
-import "./lookups/server";
 import "./loops/server";
 import "./mail-client/server";
 import "./notebook-node/server";

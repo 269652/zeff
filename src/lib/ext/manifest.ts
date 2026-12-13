@@ -344,15 +344,6 @@ const toolDecl = z.object({
     .default([]),
   readOnly: z.boolean().default(false).describe("It only reads: the AI may call it without asking where its tools are limited to reading."),
 });
-const settingDecl = z.object({
-  key: z.string().regex(/^[a-zA-Z][\w]{0,39}$/),
-  label: z.string().min(1).max(60),
-  kind: z.enum(["text", "secret", "number", "checkbox", "select"]).default("text").describe("secret: kept encrypted, never shown again once saved (an API key)."),
-  help: z.string().max(300).default(""),
-  required: z.boolean().default(false),
-  default: z.union([z.string().max(500), z.number(), z.boolean()]).optional(),
-  options: z.array(z.string().max(100)).max(50).optional(),
-});
 const oauthDecl = z.object({
   id: shortId.describe("Its id (unique in the plugin): <plugin>.<id> in the oauth actions and a flow's permissions."),
   label: z.string().min(1).max(60),
@@ -368,14 +359,35 @@ const oauthDecl = z.object({
 /** A kernel action a view may do (<data do>, <button do>) — by its name: jira.connection, workspace.agents-board … (lib/setup/steps.ts runs it). */
 const viewActionName = z.string().regex(/^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+$/, "a kernel action's name: jira.connection").max(80);
 const actionInput = z.record(z.string().max(60), z.union([z.string().max(500), z.number(), z.boolean()])).default({});
+/** Where in an action's answer something holds: dotted paths, joined by && or ||, each may start with ! (os: holds()). */
+const answerPath = z
+  .string()
+  .regex(/^!?[A-Za-z_]\w*(\.\w+)*(\s*(&&|\|\|)\s*!?[A-Za-z_]\w*(\.\w+)*)*$/, 'a dotted path in its answer ("connected", "board.id"), several joined by && or || (&& binds closer) — each may start with ! (not)')
+  .max(200);
 const checkDecl = z.object({
   do: viewActionName.describe("A kernel action a view may do by itself (it only reads — <data do=…> names the same)."),
   with: actionInput.describe("What it is asked with."),
-  is: z
-    .string()
-    .regex(/^!?[A-Za-z_]\w*(\.\w+)*(\s*(&&|\|\|)\s*!?[A-Za-z_]\w*(\.\w+)*)*$/, 'a dotted path in its answer ("connected", "board.id"), several joined by && or || (&& binds closer) — each may start with ! (not)')
-    .max(200)
-    .describe("Where in its answer it holds: true, a text, a number other than 0, a list with something in it."),
+  is: answerPath.describe("Where in its answer it holds: true, a text, a number other than 0, a list with something in it."),
+});
+const settingDecl = z.object({
+  key: z.string().regex(/^[a-zA-Z][\w]{0,39}$/),
+  label: z.string().min(1).max(60),
+  kind: z.enum(["text", "secret", "number", "checkbox", "select"]).default("text").describe("secret: kept encrypted, never shown again once saved (an API key)."),
+  help: z.string().max(300).default(""),
+  required: z.boolean().default(false),
+  default: z.union([z.string().max(500), z.number(), z.boolean()]).optional(),
+  options: z.array(z.string().max(100)).max(50).optional(),
+  try: z
+    .object({
+      label: z.string().min(1).max(60).describe("The button's words: “Try TMDB”."),
+      do: viewActionName.describe("An action a click may do (<button do=…> names the same) — a search with the key, a connection test."),
+      with: actionInput.describe("What it is asked with."),
+      is: answerPath.optional().describe("Where in its answer it worked (none: an answer at all)."),
+      ok: z.string().max(300).default("").describe("What it says when it worked — {{ … }} reads the answer: “It works: {{ hits | pluck('title') | take(3) | join(' · ') }}”."),
+      no: z.string().max(300).default("").describe("What it says when it answered but `is` doesn't hold."),
+    })
+    .optional()
+    .describe("A button beside the setting, once it is set: the action done on a click (as yours: os/rights.ts) and what came of it said — an error says itself."),
 });
 const blockName = z.string().regex(/^[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)+$/, "a block's name: team-setup.jira-boards").max(80);
 const setupStepDecl = z.object({

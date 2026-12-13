@@ -32,7 +32,7 @@ function db() {
 /** How many earlier states of a lambda are kept. */
 const KEEP_VERSIONS = 30;
 
-let cache: { at: number; list: Map<string, Lambda> } | null = null;
+let cache: { at: number; from: string; list: Map<string, Lambda> } | null = null;
 
 function readFolder(folder: string): Lambda | null {
   try {
@@ -71,9 +71,12 @@ const folders = new Map<string, { sign: string; lambda: Lambda | null }>();
 
 /** Zeff's own lambdas (the installed plugins'), as they come — a folder read again only when its files changed. */
 export function builtinLambdas(): Map<string, Lambda> {
-  if (cache && Date.now() - cache.at < 5000) return cache.list;
+  // (kept 5 s — or until a plugin that brings lambdas comes or goes: its lambdas there at once)
+  const points = builtinLambdasPoint.list();
+  const from = points.map((c) => `${c.plugin}=${c.impl.dir}`).join("|");
+  if (cache && cache.from === from && Date.now() - cache.at < 5000) return cache.list;
   const list = new Map<string, Lambda>();
-  for (const c of builtinLambdasPoint.list()) {
+  for (const c of points) {
     // (a built-in plugin's folder is relative to the checkout; an external plugin's is where its plugin is — absolute)
     const dir = path.resolve(process.cwd(), c.impl.dir);
     let names: string[] = [];
@@ -98,7 +101,7 @@ export function builtinLambdas(): Map<string, Lambda> {
       if (kept.lambda) list.set(kept.lambda.manifest.name, { ...kept.lambda, plugin: c.plugin });
     }
   }
-  cache = { at: Date.now(), list };
+  cache = { at: Date.now(), from, list };
   return list;
 }
 

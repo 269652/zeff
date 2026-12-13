@@ -57,7 +57,7 @@ export type Lambda = {
   /** A built-in changed by you (reset gives back Zeff's). */
   changed: boolean;
   updatedAt: string | null;
-  /** Whose it is: the plugin that brings it ("lookups", or "ext:<id>" for an external plugin's) — its secrets come from there. */
+  /** Whose it is: the plugin that brings it (a built-in's id, or "ext:<id>" for an external plugin's: lookups-ext) — its secrets come from there. */
   plugin?: string;
   /** Written or changed by the AI and not switched on by you yet: it is kept, shown and can be tried in the Studio, but nothing runs it. */
   held?: boolean;

@@ -2,32 +2,31 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import test, { afterEach, before, beforeEach } from "node:test";
+import base, { afterEach, before, beforeEach } from "node:test";
 import { setupTempData } from "./helpers";
-import { repoPlugin } from "./plugins-repo";
+import { repoPlugin, skipWithoutRepo } from "./plugins-repo";
 
 setupTempData();
 // The registrations the server brings at start (instrumentation imports plugins/contributions): a test brings them itself.
 before(async () => void (await import("@/plugins/contributions")));
 
 /**
- * ZEFF_LOOKUPS_EXT=1 (tests/lookups-ext.test.ts): the same tests against Lookups as an external plugin from the zeff-plugins
- * repository (plugins/lookups-ext) instead of the built-in one — the port is 1:1 when both pass.
+ * Lookups — the plugin from the zeff-plugins repository (plugins/lookups-ext: its sources as lambdas, its keys as encrypted plugin
+ * settings); the built-in it replaced passed these same tests. Skipped where the repository isn't beside Zeff.
  */
-const EXT = process.env.ZEFF_LOOKUPS_EXT === "1";
+const skip = skipWithoutRepo("lookups-ext");
+const test = ((name: string, ...rest: unknown[]) => (skip ? base(name, { skip }, () => {}) : (base as (...a: unknown[]) => unknown)(name, ...rest))) as typeof base;
 before(async () => {
-  if (!EXT) return;
+  if (skip) return;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-lookups-ext-"));
   process.env.ZEFF_PLUGINS_DIR = dir;
   fs.cpSync(repoPlugin("lookups-ext"), path.join(dir, "lookups-ext"), { recursive: true });
   const reg = await import("@/lib/ext/registry");
   reg.scanPlugins(true);
   reg.setEnabled("lookups-ext", true);
-  (await import("@/plugins/state")).setInstalled("lookups", false);
 });
-/** The TMDB key, where the Lookups in use keep it: the built-in's settings, or the plugin's (encrypted). */
+/** The TMDB key: the plugin's setting (encrypted). */
 async function setTmdbKey(key: string) {
-  if (!EXT) return (await import("@/plugins/lookups/config")).saveLookupConfig({ tmdbKey: key });
   const reg = await import("@/lib/ext/registry");
   const ps = await import("@/lib/ext/plugin-settings");
   const m = reg.getPlugin("lookups-ext")!.manifest;

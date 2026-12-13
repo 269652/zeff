@@ -1,8 +1,11 @@
 # Lookups
 
-> Search fields for your own Workspace views: type a title, pick a suggestion, and its data becomes a row — films and series, books, Wikipedia articles, Google's Knowledge Graph and web results. **Category:** Connector · **On by default:** yes · **Beta:** no · **Needs:** [Workspace](workspace.md); optional keys (TMDB, Google); the web source needs [Web search](web-search.md)
+> Search fields for your own Workspace views: type a title, pick a suggestion, and its data becomes a row — films and series, books, Wikipedia articles, Google's Knowledge Graph and web results. **A plugin** from the plugins repository ([lookups-ext](../../../zeff-plugins/plugins/lookups-ext)) · **Category:** Connector · **Beta:** no · **Needs:** [Workspace](workspace.md); optional keys (TMDB, Google); the web source needs [Web search](web-search.md)
 
-![Settings → Lookups: the TMDB and Google keys, and the list of sources with what each still needs](img/lookups-overview.png)
+![The old Settings → Lookups: the TMDB and Google keys, and the list of sources with what each still needs — now the plugin's card (the keys) and Workspace settings → Lookups (the sources)](img/lookups-overview.png)
+
+Lookups was a built-in of Zeff; it is a plugin now. An account that had the built-in on got the plugin switched on at its
+first start with this version, its keys carried over (encrypted) — [plugins/retired-ports.ts](../../src/plugins/retired-ports.ts).
 
 ## For users
 
@@ -22,15 +25,16 @@ rating, genres, poster and overview, each filled into the database's properties 
 | Google Knowledge Graph | `google.knowledge` | People, places, works, organisations as things (not pages) | Google API key |
 | Web search | `web.search` | Pages and PDFs of the web; the document's whole text becomes the row's page | [Web search](web-search.md) installed and working |
 
-The demo comes without keys: Settings → Lookups lists Open Library, TMDB (films and series), Web search and Wikipedia as
-*Ready* and the two Google sources as "Add a Google API key under Settings → Lookups."
+The demo comes without keys: Workspace settings → Lookups lists Open Library, TMDB (films and series), Web search and Wikipedia as
+*Ready* and the two Google sources as needing a Google API key.
 
 ### Getting started
 
-1. Lookups is on by default (Menu → Plugins, category *Connector*). It needs the [Workspace](workspace.md).
-2. Optional: open **Settings → Lookups** (`/settings/lookups`) and add
+1. Lookups is a plugin (Menu → Plugins: install it from the plugins repository under *Sources*, then switch it on). It needs the
+   [Workspace](workspace.md).
+2. Optional: open its card's **⚙️ Settings** on the Plugins page and add
    - a **TMDB API key** (free for personal, non-commercial use: an account at themoviedb.org, then Settings → API; the
-     key or the read access token both work) — for ratings and German series titles; *Try TMDB* searches "Dune" to check it;
+     key or the read access token both work) — for ratings and German series titles; *Try TMDB* (once it is set) searches "Dune" to check it;
    - a **Google API key** from console.cloud.google.com with the *Books API* and the *Knowledge Graph Search API*
      switched on — for Google Books and the Knowledge Graph.
 3. Put a search field into a view: ask the Workspace chat, e.g. "a field to add films from TMDB", or write the
@@ -72,9 +76,10 @@ source like the built-in ones.
 
 | Setting | Where | What it changes |
 | --- | --- | --- |
-| TMDB API key | Settings → Lookups | TMDB for films and series (ratings, German series titles) instead of Wikidata/Wikipedia and TVmaze. Left empty when saving: the stored key stays. |
-| Google API key | Settings → Lookups | Enables Google Books and the Google Knowledge Graph. Left empty: the stored key stays. |
-| Try TMDB | Settings → Lookups | One search for "Dune" — shows the first three hits or the error. |
+| TMDB API key | Plugins → Lookups → ⚙️ Settings | TMDB for films and series (ratings, German series titles) instead of Wikidata/Wikipedia and TVmaze. Left empty when saving: the stored key stays. |
+| Google API key | Plugins → Lookups → ⚙️ Settings | Enables Google Books and the Google Knowledge Graph. Left empty: the stored key stays. |
+| Try TMDB | Plugins → Lookups → ⚙️ Settings (once the key is set) | One search for "Dune" — shows the first three hits or the error (the setting's `try`, docs/plugins/manifest.md). |
+| The sources | Workspace settings → Lookups (`/workspace/settings/lookups`; `/settings/lookups` leads there) | Every source a view's `<lookup>` can search — this plugin's, other plugins', flows that are lookups — each with what it still needs. |
 
 Keys are never shown again after saving. A Studio secret named `TMDB_KEY` or `GOOGLE_KEY` takes precedence over the
 key saved here.
@@ -94,11 +99,10 @@ key saved here.
 
 ### Overview
 
-The Lookups plugin is almost only data: seven **lookup lambdas** in
-[lambdas/](../../src/plugins/lookups/lambdas) (each a folder with `lambda.json` and `index.mjs`; the shared helpers
-[_lib.mjs](../../src/plugins/lookups/lambdas/_lib.mjs) are given to each as `lib.mjs`), the keys
-([config.ts](../../src/plugins/lookups/config.ts)) and the settings page. [server.ts](../../src/plugins/lookups/server.ts)
-contributes the folder to the Workspace's `workspace.lambdas` point.
+The Lookups plugin is almost only data: seven **lookup lambdas** in its `lambdas/` folder (each a folder with
+`lambda.json` and `index.mjs`; the shared helpers `_lib.mjs` are given to each as `lib.mjs`) and its two settings, the keys
+(`TMDB_KEY`, `GOOGLE_KEY`, kept encrypted). Its manifest's `contributes.lambdas` gives the folder to the Workspace's
+`workspace.lambdas` point.
 
 The Workspace does the rest: [workspace/lambdas/store.ts](../../src/plugins/workspace/lambdas/store.ts) lists built-in
 and your own lambdas; [workspace/lambdas/sources.ts](../../src/plugins/workspace/lambdas/sources.ts) turns every lambda
@@ -106,7 +110,7 @@ of kind `lookup` into a `LookupSource` (`search` → hits, `details` → fields,
 [workspace/lookups.ts](../../src/plugins/workspace/lookups.ts) merges those with the sources other plugins contribute
 (`workspace.lookups`) and flow-defined sources, searches (at most 8 hits, queries under 2 characters return nothing) and
 adds the row. [workspace/lambdas/run.ts](../../src/plugins/workspace/lambdas/run.ts) runs a lambda in a sandboxed Node
-process and hands it `TMDB_KEY` / `GOOGLE_KEY` from the Lookups settings when it names them in `secrets`.
+process and hands it `TMDB_KEY` / `GOOGLE_KEY` from the plugin's settings when it names them in `secrets`.
 
 ```mermaid
 sequenceDiagram
@@ -134,27 +138,19 @@ actions run one after another.
 
 | Field | Value |
 | --- | --- |
-| id | `lookups` |
+| id | `lookups-ext` |
 | name | Lookups |
 | category | `connector` |
-| order | 127 |
-| defaultInstalled | `true` |
-| dependsOn | `workspace` |
-| requires | "Films, series, Wikipedia and Open Library work as they are; your own free TMDB key makes films and series better …; Google Books and the Knowledge Graph need a Google API key." |
-| settings | `/settings/lookups` — "The API keys of the sources" |
-| routes | `/settings/lookups` |
-| syncSteps, features | — |
+| contributes | `lambdas` (the folder), `settings` (`TMDB_KEY` with its `try`, `GOOGLE_KEY`), `locales` (de, es) |
 
 ### Files
 
 | File | What it is |
 | --- | --- |
-| [plugin.ts](../../src/plugins/lookups/plugin.ts) | The manifest. |
-| [server.ts](../../src/plugins/lookups/server.ts) | Contributes `src/plugins/lookups/lambdas` to `workspace.lambdas`. |
-| [config.ts](../../src/plugins/lookups/config.ts) | The keys (pref `lookups.config`), the TMDB credit line. |
-| [server-actions.ts](../../src/plugins/lookups/server-actions.ts) | Save the keys; *Try TMDB*. |
-| [lambdas/](../../src/plugins/lookups/lambdas) | `tmdb.movies`, `tmdb.tv`, `wikipedia`, `openlibrary`, `google.books`, `google.knowledge`, `web.search`; `_lib.mjs` shared helpers. |
-| [app/settings/lookups/page.tsx](../../src/app/settings/lookups/page.tsx) | The settings page and the source list. |
+| zeff-plugins/plugins/lookups-ext/zeff-plugin.json | The manifest: the lambdas, the keys, *Try TMDB*. |
+| zeff-plugins/plugins/lookups-ext/lambdas/ | `tmdb.movies`, `tmdb.tv`, `wikipedia`, `openlibrary`, `google.books`, `google.knowledge`, `web.search`; `_lib.mjs` shared helpers. |
+| [app/workspace/settings/[tab]/page.tsx](../../src/app/workspace/settings/[tab]/page.tsx) | Workspace settings → Lookups: the source list. |
+| [plugins/retired-ports.ts](../../src/plugins/retired-ports.ts) | The move from the built-in: the plugin on, the keys (pref `lookups.config`) carried over. |
 | [workspace/lookups.ts](../../src/plugins/workspace/lookups.ts), [workspace/lookup-point.ts](../../src/plugins/workspace/lookup-point.ts) | Sources, search, adding a row; the `workspace.lookups` point. |
 | [workspace/actions/lookups.ts](../../src/plugins/workspace/actions/lookups.ts) | `lookupSearchAction`, `lookupAddAction`. |
 | [app/api/workspace/lookup/route.ts](../../src/app/api/workspace/lookup/route.ts) | `POST /api/workspace/lookup` (JSON only). |

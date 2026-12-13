@@ -7,7 +7,6 @@ import { checkedUrl } from "../flows/actions";
 import { resolveAction } from "../flows/capabilities";
 import { ensureDeclared } from "../flows/declare";
 import type { FlowPermissions } from "../flows/types";
-import { getLookupConfig } from "@/plugins/lookups/config";
 import { getPlugin } from "@/lib/ext/registry";
 import { getLanguage } from "@/lib/i18n/server";
 import { pluginSettings } from "@/lib/ext/plugin-settings";
@@ -64,14 +63,11 @@ const slot = async (lane: Lane) => {
   };
 };
 
-/** The secrets a lambda may read: your Studio secrets, and the Lookups settings' keys as TMDB_KEY / GOOGLE_KEY — only those it names. */
+/** The secrets a lambda may read: your Studio secrets, and an external plugin's lambda its plugin's settings — only those it names. */
 export function secretsFor(m: Pick<LambdaManifest, "secrets">, plugin?: string): Record<string, string> {
   const all: Record<string, string> = { ...secretValues() };
   // An external plugin's lambda: its plugin's settings (lib/ext/plugin-settings.ts) — its own, never another plugin's — over yours.
   if (plugin?.startsWith("ext:")) Object.assign(all, extSettingsFor(plugin.slice(4)));
-  const c = getLookupConfig();
-  if (c.tmdbKey && !all.TMDB_KEY) all.TMDB_KEY = c.tmdbKey;
-  if (c.googleKey && !all.GOOGLE_KEY) all.GOOGLE_KEY = c.googleKey;
   return Object.fromEntries((m.secrets ?? []).filter((k) => all[k]).map((k) => [k, all[k]]));
 }
 

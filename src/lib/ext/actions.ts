@@ -40,6 +40,28 @@ export async function saveExtPluginSettingsAction(id: string, values: Record<str
   }
 }
 
+/**
+ * A setting's `try` (its manifest): the action done as your click — os/rights.ts says whether a click may — and what came of it in the
+ * setting's own words (ok / no, {{ … }} read from the answer); an error says itself.
+ */
+export async function tryExtPluginSettingAction(id: string, key: string): Promise<{ ok: boolean; message: string }> {
+  try {
+    const plugin = getPlugin(String(id));
+    if (!plugin) return { ok: false, message: t("This plugin isn't in the plugins folder any more.") };
+    const tr = plugin.manifest.contributes.settings.find((s) => s.key === String(key))?.try;
+    if (!tr) return { ok: false, message: t("There is nothing to try here.") };
+    const { doViewAction, holds } = await import("@/plugins/workspace/flows/view-actions");
+    const answer = await doViewAction(tr.do, tr.with);
+    const yes = !tr.is || holds(answer, tr.is);
+    const words = yes ? tr.ok : tr.no;
+    const { fill } = await import("@/plugins/workspace/flows/expr");
+    const said = words ? fill(t(words), answer && typeof answer === "object" ? (answer as Record<string, unknown>) : { value: answer }) : "";
+    return { ok: yes, message: typeof said === "string" && said ? said : yes ? t("It works.") : t("It answered, but not as it should.") };
+  } catch (err) {
+    return { ok: false, message: errorMessage(err) };
+  }
+}
+
 /** A built-in plugin replaced by its port from the plugins repository (plugins/ports.ts): its settings carried over, the port on, the built-in off. */
 export async function switchToPortAction(builtin: string): Promise<{ ok: boolean; error?: string; message?: string }> {
   try {

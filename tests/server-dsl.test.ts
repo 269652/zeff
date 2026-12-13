@@ -494,7 +494,7 @@ test("the SQL replacements give the same answers as the kernel reads they replac
 
 test("lambdas call capabilities: read.* by name, only the tables the manifest grants, never a writing one or a program", async () => {
   const { setInstalled } = await import("@/plugins/state");
-  for (const id of ["workspace", "lookups", "studio", "todos"]) setInstalled(id, true);
+  for (const id of ["workspace", "studio", "todos"]) setInstalled(id, true);
   await import("@/plugins/contributions");
   const store = await import("@/plugins/workspace/lambdas/store");
   const run = await import("@/plugins/workspace/lambdas/run");

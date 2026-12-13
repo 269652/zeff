@@ -286,8 +286,6 @@ test("the Studio's tree: a node inserted into a branch, moved, removed; what a n
 
 test("the Studio's apps: each kind makes a database whose screen and detail page draw without errors, its flows checked", async () => {
   const { w, s } = await world();
-  const { setInstalled } = await import("@/plugins/state");
-  setInstalled("lookups", true);
   const { createApp, APP_KINDS } = await import("@/plugins/studio/apps");
   const { renderView } = await import("@/plugins/workspace/view-template");
   const { viewAppMeta, DETAIL_PAGE } = await import("@/plugins/workspace/view-apps");

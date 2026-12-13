@@ -33,6 +33,8 @@ export const MOVED_PAGES: MovedPage[] = [
   to("/kalender/einstellungen", "/settings/calendar"),
   to("/workspace/settings", "/workspace/settings/sources"),
   to("/workspace/sources", "/workspace/settings/sources"),
+  // Lookups is a plugin now (its keys on its card); the sources a view's <lookup> can search are the Workspace's.
+  to("/settings/lookups", "/workspace/settings/lookups"),
   to("/settings/all", "/settings"),
   // The review queue and the open loops are a part of Today (a loops view: ?view= → ?loops=).
   to("/review", "/heute#review"),

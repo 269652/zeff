@@ -129,6 +129,12 @@ export async function startServer(boot: Boot) {
   }
   try {
     for (const a of listAccounts()) {
+      // Built-ins that left for their port (Lookups): the port on where you had the built-in, what it kept carried over — once
+      // it is in the plugins folder.
+      await withAccount(a.id, async () => {
+        const { moveRetiredToPorts, RETIRED_PORTS_ONCE } = await import("./plugins/retired-ports");
+        await onceDone(RETIRED_PORTS_ONCE, moveRetiredToPorts, (through) => through === true);
+      }).catch((e) => console.error("[plugins] moving retired built-ins to their ports failed", e));
       // The ids of plugins that went (kanban, notes, keep-write) out of what you set — once.
       await withAccount(a.id, async () => {
         await onceDone(RETIRED_PLUGINS_ONCE, rewriteRetiredPlugins);
