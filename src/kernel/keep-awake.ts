@@ -5,10 +5,12 @@ import { accountDir, DEFAULT_ACCOUNT } from "@/kernel/storage/accounts";
 
 /**
  * Communications mode: while it is on, this computer doesn't go to sleep by itself — Teams, mail, the automation Chrome and the syncs
- * keep running, and you stay reachable. The screen may still turn off, and closing the lid still puts it to sleep (the computer's
- * own lid setting). One for the whole computer (not per account): kept in the data folder, so it is on again after Zeff restarts.
+ * keep running, and you stay reachable. The screen may still turn off — except on a Windows computer with Modern Standby (most laptops
+ * now): it goes to sleep as soon as its screen turns off by itself, whatever else asks it to stay awake, so there the screen stays on
+ * too (lock it with Win+L when you leave). Closing the lid still puts it to sleep (the computer's own lid setting). One for the whole computer (not per account): kept in the data folder, so it is on again after Zeff restarts.
  * A small helper process holds the computer awake and ends with Zeff:
- * - Windows: PowerShell asks SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
+ * - Windows: PowerShell asks SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED), with ES_DISPLAY_REQUIRED when the computer has
+ *   Modern Standby (GetPwrCapabilities' AoAc);
  * - macOS: caffeinate -i;
  * - Linux: systemd-inhibit (sleep and idle).
  * Server only (the web server: the one the header's button asks).
@@ -37,9 +39,12 @@ function helper(): ChildProcess | null {
   const opts = { stdio: "ignore" as const, windowsHide: true };
   if (process.platform === "win32") {
     const script = [
-      "$k = Add-Type -Name Awake -Namespace Zeff -PassThru -MemberDefinition '[DllImport(\"kernel32.dll\")] public static extern uint SetThreadExecutionState(uint f);'",
-      // ES_CONTINUOUS (0x80000000) | ES_SYSTEM_REQUIRED (0x1), said again every 30 s while Zeff runs
-      `while (Get-Process -Id ${pid} -ErrorAction SilentlyContinue) { [void]$k::SetThreadExecutionState([uint32]2147483649); Start-Sleep -Seconds 30 }`,
+      "$k = Add-Type -Name Awake -Namespace Zeff -PassThru -MemberDefinition '[DllImport(\"kernel32.dll\")] public static extern uint SetThreadExecutionState(uint f); [DllImport(\"powrprof.dll\")] [return: MarshalAs(UnmanagedType.U1)] public static extern bool GetPwrCapabilities(byte[] c);'",
+      // (Modern Standby: SYSTEM_POWER_CAPABILITIES.AoAc, its 21st byte — the screen turning off by itself is sleep there, so it stays on)
+      "$c = New-Object byte[] 128; $aoac = $k::GetPwrCapabilities($c) -and $c[20] -ne 0",
+      // ES_CONTINUOUS (0x80000000) | ES_SYSTEM_REQUIRED (0x1), with Modern Standby | ES_DISPLAY_REQUIRED (0x2); said again every 30 s while Zeff runs
+      "$f = if ($aoac) { [uint32]2147483651 } else { [uint32]2147483649 }",
+      `while (Get-Process -Id ${pid} -ErrorAction SilentlyContinue) { [void]$k::SetThreadExecutionState($f); Start-Sleep -Seconds 30 }`,
     ].join("; ");
     return spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", script], opts);
   }
