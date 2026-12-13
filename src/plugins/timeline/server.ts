@@ -1,5 +1,5 @@
 import { apiPoint } from "@/lib/plugins/api-point";
-import { questionViews } from "@/plugins/questions/view-point";
+import { questionViews } from "@/plugins/workspace/data-views/view-point";
 import { scheduledTasks } from "@/lib/plugin-kit/scheduled-tasks";
 import { TIMELINE_API } from "./api";
 import { TIMELINE_VIEW } from "./question-view";

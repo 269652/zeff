@@ -1,11 +1,11 @@
 /**
- * The timeline as a view of structured questions (the Questions plugin's point, questions/view-point.ts): its events by
+ * The timeline as a data view (the point workspace/data-views/view-point.ts — data.views, data.query, the Questions plugin): its events by
  * entity, kind, source and date — so "Wann zuletzt mit Y gesprochen?" is `last` over Y's mails and messages, "wie oft im
  * September?" a count per day, week or month. An entity by its name as the timeline resolves it (a person, a ticket key, a
  * project, a page) and as the Entities plugin does (an organisation, a place, a project by an alias or a domain). Only the
  * events the asker may see (boundaries.ts). Server only.
  */
-import type { Item, QueryView } from "@/plugins/questions/view-types";
+import type { Item, QueryView } from "@/plugins/workspace/data-views/view-types";
 import { SOURCES } from "./shared";
 
 /** At most this many events are read for one question (newest first). */
@@ -29,7 +29,7 @@ export const TIMELINE_VIEW: QueryView = {
   async items(f, ctx) {
     const { eventsBetween, eventsFor } = await import("./store");
     const { eventFilter, visibleEvents } = await import("./boundaries");
-    const { clearanceOf, has } = await import("@/plugins/questions/view-types");
+    const { clearanceOf, has } = await import("@/plugins/workspace/data-views/view-types");
     let refs: string[] | null = null;
     const entity = typeof f.entity === "string" ? f.entity.trim() : "";
     if (entity) {

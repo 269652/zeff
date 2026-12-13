@@ -9,7 +9,7 @@ import { registerAiQualityTool } from "@/lib/learning/mcp";
 import { registerCorrelationTools } from "@/plugins/correlations/mcp";
 import { registerEntityTools } from "@/plugins/entities/mcp";
 import { registerJiraPickTools } from "@/plugins/jira-lage/mcp";
-import { registerQuestionTools } from "@/plugins/questions/mcp";
+import { registerQuestionTools } from "@/plugins/workspace/data-views/mcp";
 import { registerTimelineTools } from "@/plugins/timeline/mcp";
 import { registerKnowTools } from "@/plugins/know/mcp";
 import { registerLoopTools } from "@/plugins/loops/mcp";

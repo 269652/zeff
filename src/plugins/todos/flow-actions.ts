@@ -1077,18 +1077,21 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     name: "prompts.fill",
     group: "ai",
     label: "A prompt as you wrote it (System → Prompts)",
-    summary: "The prompt of this key as the page System → Prompts has it (your changes win), else the template given; {{name}} filled from vars. Also the extra instructions for an AI step (step: its name in Settings → Context), and the room a prompt has (reserve characters kept free).",
-    input: [f("key", "text", { required: true }), f("template", "text", { required: true }), f("vars", "json"), f("step", "text"), f("reserve", "number")],
+    summary: "The prompt of this key as the page System → Prompts has it (your changes win), else the template given — none: the text of the plugin's own prompt file (manifest prompts); {{name}} filled from vars. Also the extra instructions for an AI step (step: its name in Settings → Context), and the room a prompt has (reserve characters kept free).",
+    input: [f("key", "text", { required: true }), f("template", "text", { help: "Leave out for a prompt a plugin brings (manifest prompts): its file's text." }), f("vars", "json"), f("step", "text"), f("reserve", "number")],
     output: "{ text, raw, extra, room }",
     run: async (i) => {
-      const { fillPrompt, promptText } = await import("@/lib/prompts");
+      const { allPrompts, fillPrompt, promptText } = await import("@/lib/prompts");
       const { extraBlock } = await import("@/lib/runs/context-prefs");
       const { promptRoom } = await import("@/lib/ai/batch-job");
       const { COPILOT_MAX_PROMPT } = await import("@/plugins/copilot-cli/cli");
       const vars = i.vars && typeof i.vars === "object" ? Object.fromEntries(Object.entries(i.vars as Record<string, unknown>).map(([k, v]) => [k, text(v)])) : {};
+      const ext = text(i.template) ? undefined : allPrompts().find((e) => e.ext && e.key === text(i.key));
+      const template = text(i.template) || (ext ? await ext.builtIn() : "");
+      if (!template) throw new Error(`No template for the prompt “${text(i.key)}” — give one, or bring it as a prompt of your plugin (manifest prompts).`);
       return {
-        text: fillPrompt(text(i.key), text(i.template), vars),
-        raw: promptText(text(i.key), text(i.template)),
+        text: fillPrompt(text(i.key), template, vars),
+        raw: promptText(text(i.key), template),
         extra: text(i.step) ? extraBlock(text(i.step) as never) : "",
         room: promptRoom(COPILOT_MAX_PROMPT - (Number(i.reserve) || 9000)),
       };

@@ -1768,7 +1768,8 @@
                 "type": "string",
                 "enum": [
                   "web.search",
-                  "bank.statement"
+                  "bank.statement",
+                  "data.ask"
                 ],
                 "description": "A service of the kernel (lib/kernel/contract.ts KERNEL_SERVICES)."
               },

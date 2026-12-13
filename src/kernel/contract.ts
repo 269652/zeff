@@ -14,15 +14,7 @@ import { API_VERSION } from "@/lib/ext/manifest";
  * one contract. Data only.
  */
 export const CONTRACT_VERSION = API_VERSION;
-/**
- * Services: places in the kernel that one plugin fills (`contributes.services`), each with a fixed shape — what the rest of Zeff calls
- * stays the same whichever plugin answers (a built-in, or a port of it). Its answer is checked against the shape.
- */
-export const KERNEL_SERVICES = {
-  "web.search": { input: "{ query: text, count?: 1–10, site?: domain, language?: de|en|… }", output: "{ hits: [{ title, url, snippet }] }" },
-  "bank.statement": { input: "{ csv: text, name?: the file's name }", output: "{ account, bookings: [{ date: YYYY-MM-DD, amount (out < 0), currency?, text, counterparty?, iban?, reference? }] } — throws when it is no statement" },
-} as const;
-export type KernelService = keyof typeof KERNEL_SERVICES;
+export { KERNEL_SERVICES, type KernelService } from "./services";
 
 /** The oldest contract version this kernel still speaks: a package or plugin made for an older one is refused (none yet: 1). */
 export const OLDEST_CONTRACT = 1;
@@ -61,7 +53,8 @@ export const KERNEL_CONTRACT = {
     "notebook.kernelLanguages": { form: "kernel", via: "functions" },
     // A plugin asks for your word through the review queue (reviewSources); proposals are how built-ins fill it.
     "proposals.sources": { form: "covered", by: "reviewSources" },
-    "questions.views": { form: "owner", owner: "questions" },
+    // The views over Zeff's own data that data.views offers and data.query runs (workspace/data-views): a built-in's own (the timeline's) — a plugin's lambdas read them.
+    "questions.views": { form: "owner", owner: "workspace" },
     // The places of the time report other plugins fill (cards, marks, approvals, a jobs column, closing steps) — as data: plugins/zeiterfassung/time-slots.ts.
     "zeiterfassung.slots": { form: "owner", owner: "zeiterfassung" },
     // The buttons other plugins put beside the Todos screen's tabs (an integration's exports): read by todos.actions, drawn by the Todos plugin.

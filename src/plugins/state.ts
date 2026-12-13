@@ -30,8 +30,6 @@ export const PROVIDED_BY: Partial<Record<PluginId, { port: string; /** Its own s
   keep: { port: "keep-ext", steps: ["keep"] },
   // (the review of the todos for actions: the port's flow takes the step; the briefing runs the flow — lib/runs/run.ts)
   "auto-actions": { port: "auto-actions-ext", steps: ["autoactions"] },
-  // (structured questions: the port's lambda plans and phrases — questions/ask.ts askStructured asks it; the query layer is the kernel's: data.views, data.query)
-  questions: { port: "questions-ext", steps: [] },
   // (what you should know: the port's flows summarize — know/server-actions.ts and the People matching step run them; the brief itself is the kernel's: brief.get)
   know: { port: "know-ext", steps: [] },
   // (open loops: the port's lambdas work them out — loops/query.ts reads their answer; your word and the closings are its flows)

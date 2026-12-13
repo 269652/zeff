@@ -314,10 +314,13 @@ once its port is 1:1 and the accounts are on it.
   problem. **Google Drive** waits for your click (Plugins → its card): its sign-in has to learn the new address to come back to.
 - **Built-ins gone:** Lookups (its sources are the plugin's lambdas, its keys the plugin's settings with *Try TMDB* — a setting's
   `try`, a kit piece; the source list is the Workspace's). An account that still had it got the plugin at its next start, the keys
-  carried over (`plugins/retired-ports.ts`) — the way for every built-in that goes.
+  carried over (`plugins/retired-ports.ts`, once per built-in) — the way for every built-in that goes. **Questions** (structured
+  questions): the plugin fills the kernel's service `data.ask`; the views over your data stay the Workspace's
+  (`workspace/data-views`: `data.views`, `data.query` for every plugin's lambdas); its prompts are its own files, pages of
+  System → Prompts (manifest `prompts`, a kit piece).
 - **Next:** the other built-ins leave one at a time. Most can't simply be deleted: their port still uses parts of them (the
   replies, settings pages, readers — `state.ts` PROVIDED_BY), which move into the kernel (generic) or the plugin first. Those no
-  account uses go first (Outlook mail, IMAP mail, Keep, Revolut, Questions, Know, Knowledge).
+  account uses go first (Outlook mail, IMAP mail, Keep, Revolut, Know, Knowledge).
 - **People's core** (contacts, claims, links, circles, the graph) into people-ext — so the People built-in can go — is a work of
   its own: other plugins read it (Cases, Todos, auto-actions); it gets a plan of its own.
 

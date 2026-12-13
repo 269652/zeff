@@ -1,7 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { errorMessage } from "@/lib/errors";
-import { isInstalled } from "@/plugins/state";
 import type { QueryResultView } from "./shared";
 
 type Helpers = {
@@ -26,8 +25,8 @@ export function resultText(r: QueryResultView): string {
 
 /**
  * Structured questions over the MCP: ask_structured — a question answered from the user's data by the AI (plan, run,
- * phrase), or a query an agent writes itself (run as it is, no AI), or, with nothing, the views it can ask. Registered
- * where Zeff's other tools are; while the plugin isn't installed it says so.
+ * phrase — the plugin that fills the kernel's service data.ask), or a query an agent writes itself (run as it is, no AI), or, with
+ * nothing, the views it can ask. Registered where Zeff's other tools are; while no plugin answers questions about the data it says so.
  */
 export function registerQuestionTools(server: McpServer, h: Helpers): void {
   server.registerTool(
@@ -46,7 +45,8 @@ export function registerQuestionTools(server: McpServer, h: Helpers): void {
     },
     async ({ question, query }: { question?: string; query?: Record<string, unknown> }) =>
       h.run(async () => {
-        if (!isInstalled("questions")) return h.fail("Structured questions are not installed in Zeff (Menu → Plugins) — this tool isn't available.");
+        const { askStructured, canAsk } = await import("./ask");
+        if (!(await canAsk())) return h.fail("Questions about your data are not switched on in Zeff (Menu → Plugins → Questions) — this tool isn't available.");
         const ctx = { via: "mcp" as const };
         const { listViews, runQuery } = await import("./views");
         if (query) {
@@ -57,8 +57,8 @@ export function registerQuestionTools(server: McpServer, h: Helpers): void {
           }
         }
         if (question?.trim()) {
-          const { askStructured } = await import("./ask");
-          const r = await askStructured(question.trim(), [], { context: ctx });
+          const r = await askStructured(question.trim(), [], "mcp");
+          if (!r) return h.fail("Questions about your data are not switched on in Zeff (Menu → Plugins → Questions).");
           if (r.kind === "text") return h.ok(`That isn't a question about the data${r.why ? ` (${r.why})` : ""} — try search_knowledge.`);
           const src = r.answer.sources.map((s) => `[${s.n}] ${s.title}${s.url ? ` ${s.url}` : ""}`);
           return h.ok([r.answer.answer, src.length ? `\nSources:\n${src.join("\n")}` : "", "", ...r.answer.queries.map(resultText)].join("\n"));

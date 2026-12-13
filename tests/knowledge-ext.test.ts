@@ -57,7 +57,6 @@ async function setupOnce() {
   fs.cpSync(repoPlugin("knowledge-ext"), path.join(dir, "knowledge-ext"), { recursive: true });
   const { setInstalled } = await import("@/plugins/state");
   for (const id of ["workspace", "todos", "llm", "claude-cli", "knowledge"]) setInstalled(id as never, true);
-  setInstalled("questions" as never, false); // (a question about text: no structured plan to try first)
   await import("@/plugins/contributions");
   const reg = await import("@/lib/ext/registry");
   reg.scanPlugins(true);

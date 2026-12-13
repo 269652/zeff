@@ -22,7 +22,7 @@ export type KnowledgeAnswer = {
   model: string | null;
   durationMs: number | null;
   /** Answered from Zeff's own data (the Structured questions plugin): the queries it was computed from — shown as "how it was computed". */
-  structured?: { queries: import("@/plugins/questions/shared").QueryResultView[] };
+  structured?: { queries: import("@/plugins/workspace/data-views/shared").QueryResultView[] };
 };
 export type KnowledgeTurn = { role: "user" | "assistant"; text: string };
 export type KnowledgeStatus = {

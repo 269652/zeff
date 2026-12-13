@@ -7,6 +7,7 @@ import { proposalSources } from "@/lib/proposals/point";
 import { CHANGE_PROPOSALS } from "./change-proposals";
 import "./routine-reports"; // (an agent's reports become final when its todo is ticked off)
 import "./routine-agent"; // (an agent routine's permissions: guards and the tools approved for its worker)
+import "./data-views/flow-actions"; // (data.views, data.query, data.answer: the views over Zeff's own data, for lambdas and flows)
 import { workspaceWidgets } from "./widget-point";
 import { workspaceMetrics } from "./metric-point";
 import fs from "node:fs";

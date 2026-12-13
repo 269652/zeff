@@ -1,6 +1,6 @@
 # Knowledge
 
-> What Zeff knows, three ways — what you should know right now (before a meeting, beside a mail, a ticket or a person), questions about numbers and dates answered from your own data, and Confluence's pages as a searchable knowledge graph — each part switched on or off by itself. **Category:** App · **On by default:** yes (What you should know and Structured questions on; Confluence knowledge off) · **Beta:** no · **Needs:** What you should know: [Timeline](timeline.md) (its AI summary: [LLM](llm.md)); Structured questions: [LLM](llm.md); Confluence knowledge: the knowledge server (started by the launcher), Knowledge matching: [LLM](llm.md)
+> What Zeff knows, two ways — what you should know right now (before a meeting, beside a mail, a ticket or a person), and Confluence's pages as a searchable knowledge graph — each part switched on or off by itself. Questions about numbers and dates answered from your own data are the Questions plugin's (questions-ext). **Category:** App · **On by default:** yes (What you should know on; Confluence knowledge off) · **Beta:** no · **Needs:** What you should know: [Timeline](timeline.md) (its AI summary: [LLM](llm.md)); Confluence knowledge: the knowledge server (started by the launcher), Knowledge matching: [LLM](llm.md)
 
 ![The demo person Lena Hoffmann in the Workspace: the What you should know panel on the right, with "You owe" — her mail asking for the three slides for Thursday's presentation — and the Sum up button](img/knowledge-overview.png)
 
@@ -8,22 +8,22 @@
 
 ### What it does
 
-*Knowledge* (`knowledge-hub`) is a hub for three parts. Each keeps the id it had as an extension of its own and is
+*Knowledge* (`knowledge-hub`) is a hub for two parts. Each keeps the id it had as an extension of its own and is
 switched on or off by itself in Menu → Plugins:
 
 | Part | id | On by default | In one line |
 | --- | --- | --- | --- |
 | [What you should know](#what-you-should-know) | `know` | yes | Context just in time: who they are, your last contacts, what's still open between you, money, a birthday — beside an appointment, a mail, a chat, a ticket, a person or a case. |
-| [Structured questions](#structured-questions) | `questions` | yes | "How much did I spend on craftsmen in 2026?", "When did I last talk to Anna?" answered from your own data with the numbers, the rows linked and the query shown. |
 | [Confluence knowledge](#confluence-knowledge) | `knowledge` | no | Confluence pages (and what Zeff syncs) compiled into a searchable knowledge graph; a chat that answers with sources; the matching pages on each todo; search for agents. |
 
 ### Getting started
 
-1. Menu → Plugins → *Knowledge* (category *App*): the hub and its three parts. *What you should know* and *Structured
-   questions* are on; switch on *Confluence knowledge* if you have a knowledge server.
+1. Menu → Plugins → *Knowledge* (category *App*): the hub and its two parts. *What you should know* is on; switch on
+   *Confluence knowledge* if you have a knowledge server.
 2. *What you should know* needs the [Timeline](timeline.md); its AI summary needs [LLM](llm.md).
-3. *Structured questions* needs [LLM](llm.md); you ask it in the knowledge chat (`/knowledge`, which comes with
-   Confluence knowledge) or an agent asks it over MCP (`ask_structured`).
+3. *Structured questions* are the Questions plugin (Menu → Plugins → Questions, `questions-ext`; needs [LLM](llm.md));
+   you ask them in the knowledge chat (`/knowledge`, which comes with Confluence knowledge) or an agent asks over MCP
+   (`ask_structured`).
 4. *Confluence knowledge* needs the knowledge server (`knowledge/`, a server of its own): the launcher (Zeff.exe) starts
    it; every further account with this extension gets its own server with its own database. Confluence's address and
    token are set in Zeff's `.env` (`CONFLUENCE_URL` and either `CONFLUENCE_PERSONAL_TOKEN` or `CONFLUENCE_USERNAME` +
@@ -59,7 +59,8 @@ meeting, as a module of Workspace rows and pages (people, cases, mail conversati
 
 #### Structured questions
 
-Ask in the knowledge chat a question about numbers and dates: "Which tickets cost me the most time this month?", "How
+*The Questions plugin* (zeff-plugins `plugins/questions-ext`) — it fills the kernel's service `data.ask`; the views are
+Zeff's own, for every plugin's lambdas (`data.views`, `data.query`). Ask in the knowledge chat a question about numbers and dates: "Which tickets cost me the most time this month?", "How
 many todos did I finish in October?", "When did I last write to Thomas?". The AI decides whether it is a data question;
 if so it plans up to three queries over named, read-only *views* of your data, Zeff runs them, and the AI answers with
 the exact numbers, citing the rows ([1], [2] …) as links, with "how it was computed" shown under the answer. A text
@@ -111,11 +112,12 @@ running? The launcher (Zeff.exe) starts it."
 
 | Setting | Where | What it changes |
 | --- | --- | --- |
-| What you should know / Structured questions / Confluence knowledge | Menu → Plugins → Knowledge | Each part on or off. |
+| What you should know / Confluence knowledge | Menu → Plugins → Knowledge | Each part on or off. |
+| Structured questions | Menu → Plugins → Questions | The Questions plugin on or off. |
 | Knowledge matching (`todo-knowledge`) | Menu → Plugins → Confluence knowledge → extension | The step after the briefing that picks knowledge per todo (on by default; needs LLM). |
-| AI tasks *What you should know*, *Structured questions*, *Knowledge matching* | Settings → AI → Tasks | Backend and model of each ([LLM](llm.md)). |
+| AI tasks *What you should know*, *Structured questions* (the Questions plugin's), *Knowledge matching* | Settings → AI → Tasks | Backend and model of each ([LLM](llm.md)). |
 | Knowledge matching instructions | Settings → AI → *Knowledge matching* | Extra instructions for that step. |
-| Prompts *What you should know*, the planner and phrasing of structured questions | Workspace → System → Prompts | The AI's instructions. |
+| Prompts *What you should know*, the planner and phrasing of structured questions (the Questions plugin's files) | Workspace → System → Prompts → Knowledge | The AI's instructions. |
 | Rules for the systems' picking stage | Settings → Todos | Your own rules for which addresses belong to a project ("" = the built-in ones). |
 | `CONFLUENCE_URL`, `CONFLUENCE_PERSONAL_TOKEN` or `CONFLUENCE_USERNAME` + `CONFLUENCE_API_TOKEN` | Zeff's `.env` | Where the knowledge server reads Confluence. |
 | `KNOWLEDGE_URL`, `KNOWLEDGE_TOKEN` | Environment | The first account's knowledge server (default port 9555) and its token. |
@@ -138,9 +140,9 @@ running? The launcher (Zeff.exe) starts it."
 
 ### Overview
 
-The hub ([knowledge-hub/plugin.ts](../../src/plugins/knowledge-hub/plugin.ts)) is a manifest with three `features`;
-their code stays in [know/](../../src/plugins/know), [questions/](../../src/plugins/questions) and
-[knowledge/](../../src/plugins/knowledge). `isInstalled("know" | "questions" | "knowledge")` checks each part.
+The hub ([knowledge-hub/plugin.ts](../../src/plugins/knowledge-hub/plugin.ts)) is a manifest with two `features`;
+their code stays in [know/](../../src/plugins/know) and [knowledge/](../../src/plugins/knowledge).
+`isInstalled("know" | "knowledge")` checks each part. Structured questions left for the Questions plugin (below).
 
 **What you should know.** `briefFor(refs)` ([know/brief.ts](../../src/plugins/know/brief.ts)) collects people
 (facts, role, away, birthday, money, last contact), open loops (`openLoopsFor`, [know/loops.ts](../../src/plugins/know/loops.ts) —
@@ -152,11 +154,14 @@ for 2–5 points with source numbers, and keeps the result in `ai_memo` (scope `
 switched off (pref `know.autoSummary`). UI: [know/ui/KnowPanel.tsx](../../src/plugins/know/ui/KnowPanel.tsx),
 [know/ui/MeetingSoon.tsx](../../src/plugins/know/ui/MeetingSoon.tsx).
 
-**Structured questions.** [questions/ask.ts](../../src/plugins/questions/ask.ts): one AI call routes and plans
-(`kind: structured | text`, ≤ 3 queries); `validateQuery` checks each against the views (a failing plan goes back once
-with the error); `runQuery` ([questions/views.ts](../../src/plugins/questions/views.ts)) runs it in code; a second call
-phrases the answer citing rows. `chatAnswer` is the knowledge chat's router (null → the knowledge server answers).
-Every view and item passes `sensitivityGate` (the data boundaries).
+**Structured questions.** The Questions plugin's lambda `questions.ask` (zeff-plugins `plugins/questions-ext`) fills the
+kernel's service `data.ask`: one AI call routes and plans (`kind: structured | text`, ≤ 3 queries) over the views of
+`data.views`; `data.query` checks each against its view (a failing plan goes back once with the error) and runs it in
+code ([workspace/data-views/views.ts](../../src/plugins/workspace/data-views/views.ts)); a second call phrases the answer
+citing rows. Its two prompts are its files, pages of System → Prompts (manifest `prompts`). `chatAnswer`
+([workspace/data-views/ask.ts](../../src/plugins/workspace/data-views/ask.ts)) is the knowledge chat's router — the flow
+action `data.answer` (null → the knowledge server answers). Every view and item passes `sensitivityGate` (the data
+boundaries).
 
 **Confluence knowledge.** [knowledge/client.ts](../../src/plugins/knowledge/client.ts) talks to the knowledge server
 (`knowledge/`, its own Next app, `/api/status`, `/search`, `/related`, `/links`, `/repo-sources`, `/ask`, `/page`,
@@ -191,13 +196,13 @@ flowchart LR
 
 ### Manifest
 
-| Field | Hub | `know` | `questions` | `knowledge` |
-| --- | --- | --- | --- | --- |
-| name | Knowledge | What you should know | Structured questions | Confluence knowledge |
-| category | `app` | (feature) | (feature) | (feature) |
-| order | 159 | 176 | 165 | 160 |
-| defaultInstalled | `true` | `true` | `true` | `false` |
-| dependsOn | — | `timeline` | `llm` | — |
+| Field | Hub | `know` | `knowledge` |
+| --- | --- | --- | --- |
+| name | Knowledge | What you should know | Confluence knowledge |
+| category | `app` | (feature) | (feature) |
+| order | 159 | 176 | 160 |
+| defaultInstalled | `true` | `true` | `false` |
+| dependsOn | — | `timeline` | — |
 | requires | — | — | — | the knowledge server (the launcher starts it; one per account) |
 | apps | — | — | — | `/knowledge` "Chat" |
 | routes | — | — | — | `/knowledge`, `/graph` |
@@ -215,11 +220,12 @@ flowchart LR
 | [know/server-actions.ts](../../src/plugins/know/server-actions.ts) | `knowBriefAction`, `knowSummarizeAction`, `knowRateAction`. |
 | [know/mcp.ts](../../src/plugins/know/mcp.ts) | `meeting_brief`, `context_brief`. |
 | [know/ui/KnowPanel.tsx](../../src/plugins/know/ui/KnowPanel.tsx), [MeetingSoon.tsx](../../src/plugins/know/ui/MeetingSoon.tsx) | The panel; Today's "meeting soon". |
-| [questions/ask.ts](../../src/plugins/questions/ask.ts) | Plan, run, phrase; `chatAnswer`; prompts. |
-| [questions/views.ts](../../src/plugins/questions/views.ts), [view-types.ts](../../src/plugins/questions/view-types.ts) | Registry, validation, aggregation, sensitivity gate; types. |
-| [questions/builtin-views.ts](../../src/plugins/questions/builtin-views.ts) | The built-in views. |
-| [questions/view-point.ts](../../src/plugins/questions/view-point.ts) | The `questions.views` point. |
-| [questions/mcp.ts](../../src/plugins/questions/mcp.ts) | `ask_structured`. |
+| [workspace/data-views/ask.ts](../../src/plugins/workspace/data-views/ask.ts) | A question in words asked of the plugin that fills `data.ask`; `chatAnswer`. |
+| [workspace/data-views/views.ts](../../src/plugins/workspace/data-views/views.ts), [view-types.ts](../../src/plugins/workspace/data-views/view-types.ts) | Registry, validation, aggregation, sensitivity gate; types. |
+| [workspace/data-views/builtin-views.ts](../../src/plugins/workspace/data-views/builtin-views.ts) | The built-in views. |
+| [workspace/data-views/view-point.ts](../../src/plugins/workspace/data-views/view-point.ts) | The `questions.views` point. |
+| [workspace/data-views/flow-actions.ts](../../src/plugins/workspace/data-views/flow-actions.ts) | `data.views`, `data.query`, `data.answer`. |
+| [workspace/data-views/mcp.ts](../../src/plugins/workspace/data-views/mcp.ts) | `ask_structured`. |
 | [knowledge/client.ts](../../src/plugins/knowledge/client.ts) | The knowledge server's API client. |
 | [knowledge/instances.ts](../../src/plugins/knowledge/instances.ts) | One knowledge server per account (`knowledge-instances.json`). |
 | [knowledge/export.ts](../../src/plugins/knowledge/export.ts) | Zeff's context as documents for the server. |
@@ -250,7 +256,7 @@ flowchart LR
 | Sync step | `knowledgerel` | Knowledge matching, with every briefing (workdays, at the briefing's interval) — new and changed todos only. |
 | With the briefing | `prepareMeetingBriefs` | Meeting summaries for the next 3 hours (in the People matching step). |
 | AI task | `know-summary` | "What you should know" summary. |
-| AI task | `questions-structured` | Plan and phrase structured questions. |
+| AI task | `questions-ext.structured` | Plan and phrase structured questions (the Questions plugin's). |
 | AI task | `knowledge-relations` (idempotent) | Picks from the knowledge base's hits what really fits each todo. |
 | Context step | `knowledge` | Extra instructions for Knowledge matching (Settings → AI). |
 
@@ -262,7 +268,7 @@ The knowledge server's own compile and answer run through its own AI setting (Co
 | --- | --- | --- |
 | `meeting_brief` | know | The brief before a meeting (`event`, `occurrence`; without: the next meeting with someone known in it, from 30 minutes ago to 24 hours ahead). |
 | `context_brief` | know | What you should know about a ref (`person:12`, `ticket:PROJ-7`, `page:31`) or a name. |
-| `ask_structured` | questions | A `question` (AI plans) or a `query` (run as is); with neither, the views. Read-only. |
+| `ask_structured` | Questions plugin | A `question` (AI plans) or a `query` (run as is); with neither, the views. Read-only; there while a plugin fills `data.ask`. |
 | `search_knowledge` | knowledge | Pages and entities for a query (limit 1–15, default 6), filtered by clearance. |
 | `add_knowledge` | knowledge | Keep a text or a URL in the knowledge base. Never secrets or guesses. |
 | `search_context` | core | Everything Zeff keeps (knowledge, mails, Teams, GitLab, Jira, notes, facts, todos, documents, pages, people). |
@@ -272,7 +278,7 @@ Server actions: `knowBriefAction`, `knowSummarizeAction`, `knowRateAction`, `ask
 
 ### Extension points
 
-- Provides **`questions.views`** ([questions/view-point.ts](../../src/plugins/questions/view-point.ts)): a plugin adds a
+- The Workspace provides **`questions.views`** ([workspace/data-views/view-point.ts](../../src/plugins/workspace/data-views/view-point.ts)): a built-in adds a
   `QueryView` (`name`, `description`, `plugin`, `filters`, `dims`, `measures`, `items(filters, ctx)`) with
   `questionViews.contribute("<plugin>", [view])`; the Timeline does.
 - *What you should know* is placed by other plugins: the calendar's event details, Today, and the Workspace detail

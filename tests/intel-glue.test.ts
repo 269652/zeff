@@ -14,7 +14,7 @@ const ago = (days: number) => new Date(Date.now() - days * 864e5).toISOString();
 
 async function setup() {
   const { setInstalled } = await import("@/plugins/state");
-  for (const p of ["workspace", "people", "todos", "cases", "finances", "calendar", "questions", "llm", "timeline", "entities", "correlations", "zeiterfassung", "whatsapp", "signal", "teams"]) setInstalled(p, true);
+  for (const p of ["workspace", "people", "todos", "cases", "finances", "calendar", "llm", "timeline", "entities", "correlations", "zeiterfassung", "whatsapp", "signal", "teams"]) setInstalled(p, true);
   await import("@/plugins/contributions");
 }
 
@@ -41,7 +41,7 @@ test("questions × boundaries: the bank is personal — an agent without the per
   const { getSqlite } = await import("@/db");
   getSqlite().prepare("insert into bank_transactions (id, account, date, amount, text, counterparty, imported_at) values ('q1', 'DE1', '2026-10-01', -80, 'Farbe', 'Maler Müller GmbH', ?)").run(ago(0));
   const { withClearance, setSourceLabel } = await import("@/lib/boundaries");
-  const v = await import("@/plugins/questions/views");
+  const v = await import("@/plugins/workspace/data-views/views");
   const names = (c: "open" | "personal") => withClearance(c, () => v.listViews({ via: "mcp" }).map((x) => x.name));
   assert.ok(names("personal").includes("bank_transactions"));
   assert.ok(!names("open").includes("bank_transactions"), "personal by default: closed to an agent without the permission");
@@ -60,7 +60,7 @@ test("questions × boundaries: messages per their source's label — WhatsApp pe
   await mail("wa:q1", "wa:Julia", "Julia", "Kommst du morgen?", "2026-09-10T10:00:00.000Z");
   await mail("q-m1", "conv-q1", "Julia", "Das Angebot", "2026-09-11T10:00:00.000Z");
   const { withClearance, setSourceLabel } = await import("@/lib/boundaries");
-  const { runQuery } = await import("@/plugins/questions/views");
+  const { runQuery } = await import("@/plugins/workspace/data-views/views");
   const count = (c: "open" | "personal") => withClearance(c, () => runQuery({ view: "messages", aggregate: "count", filters: { from: "2026-09-10", to: "2026-09-11" } }, { via: "mcp" })).then((r) => r.rows.map((x) => x.ref).sort());
   assert.deepEqual(await count("personal"), ["mail:q-m1", "mail:wa:q1"]);
   assert.deepEqual(await count("open"), ["mail:q-m1"], "WhatsApp is personal");
@@ -74,8 +74,8 @@ test("questions × boundaries: a Workspace database by its label — a journal i
   const store = await import("@/plugins/workspace/store");
   const { withClearance } = await import("@/lib/boundaries");
   const { setDatabaseLabel } = await import("@/plugins/workspace/sensitivity");
-  const { runQuery } = await import("@/plugins/questions/views");
-  const { workspaceDatabases } = await import("@/plugins/questions/builtin-views");
+  const { runQuery } = await import("@/plugins/workspace/data-views/views");
+  const { workspaceDatabases } = await import("@/plugins/workspace/data-views/builtin-views");
   const journal = store.createPage({ title: "Tagebuch", kind: "database" });
   store.addRow(journal, { title: "Ein guter Tag" });
   const tasks = store.createPage({ title: "Einkauf", kind: "database" });
@@ -105,7 +105,7 @@ test("questions × timeline: a timeline view — “when did I last talk to Y”
   recordEvent({ at: "2026-09-04T09:00:00.000Z", kind: "mail", source: "mail", sourceRef: "g2", title: "Angebot", refs: [`person:${anna}`] });
   recordEvent({ at: "2026-09-20T09:00:00.000Z", kind: "meeting", source: "calendar", sourceRef: "g3", title: "Jour fixe", refs: [`person:${anna}`] });
   recordEvent({ at: "2026-09-21T09:00:00.000Z", kind: "mail", source: "mail", sourceRef: "g4", title: "Andere", refs: ["person:999"] });
-  const { listViews, runQuery } = await import("@/plugins/questions/views");
+  const { listViews, runQuery } = await import("@/plugins/workspace/data-views/views");
   assert.ok(listViews({ via: "chat" }).some((x) => x.name === "timeline"), "the timeline's view is offered");
   const last = await runQuery({ view: "timeline", aggregate: "last", filters: { entity: "Anni" } }, { via: "chat" });
   assert.equal(last.total.value, "2026-09-20T09:00:00.000Z");
@@ -140,7 +140,7 @@ test("questions × entities: time entries by a project's name or alias (projectO
   addEntityLink(`project:${project.id}`, "org", `org:${org}`);
   createEntry({ jobNumber: "EN-1", date: "2026-07-02", hours: 3, description: "Login" }, "web");
   createEntry({ jobNumber: "EN-2", date: "2026-07-03", hours: 2, description: "Anderes" }, "web");
-  const { runQuery } = await import("@/plugins/questions/views");
+  const { runQuery } = await import("@/plugins/workspace/data-views/views");
   const hours = (filters: Record<string, unknown>) => runQuery({ view: "time_entries", aggregate: "sum", filters: { from: "2026-07", to: "2026-07", ...filters } }, { via: "chat" }).then((r) => r.total.value);
   assert.equal(await hours({ project: "KP" }), 3, "a project's alias, through projectOf");
   assert.equal(await hours({ org: "Acme" }), 3, "an organisation: the entries of its projects");

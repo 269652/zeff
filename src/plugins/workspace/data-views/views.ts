@@ -5,7 +5,7 @@ import { isInstalled } from "@/plugins/state";
 import type { QueryGroup, QueryResultView, QueryRow } from "./shared";
 
 /**
- * Structured questions' query layer: a registry of named read-only views over Zeff's own data (time entries, bank
+ * The data views (data.views, data.query; the Questions plugin asks over them): a registry of named read-only views over Zeff's own data (time entries, bank
  * transactions, calendar events, todos, messages, Workspace databases …). A view says what it holds for the AI — its
  * description, its typed filters, what it can be grouped by and what it can add up — and reads its items itself, with
  * the filters bound as values (never SQL from outside). A query names a view, filters, a grouping and an aggregation as

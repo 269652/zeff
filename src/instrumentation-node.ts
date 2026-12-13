@@ -129,11 +129,11 @@ export async function startServer(boot: Boot) {
   }
   try {
     for (const a of listAccounts()) {
-      // Built-ins that left for their port (Lookups): the port on where you had the built-in, what it kept carried over — once
-      // it is in the plugins folder.
+      // Built-ins that left for their port (Lookups, Questions): the port on where you had the built-in, what it kept carried over —
+      // once each, as soon as the port is in the plugins folder.
       await withAccount(a.id, async () => {
-        const { moveRetiredToPorts, RETIRED_PORTS_ONCE } = await import("./plugins/retired-ports");
-        await onceDone(RETIRED_PORTS_ONCE, moveRetiredToPorts, (through) => through === true);
+        const { moveRetiredToPorts } = await import("./plugins/retired-ports");
+        await moveRetiredToPorts();
       }).catch((e) => console.error("[plugins] moving retired built-ins to their ports failed", e));
       // Phase 5: the built-ins still on switched to their ports (but one that needs your click) — once; one that fails is a problem.
       await withAccount(a.id, async () => {

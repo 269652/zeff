@@ -211,7 +211,7 @@ All other tasks are declared by the plugins that use them; at the time of writin
 | Documents | `doc-todos`, `doc-relations` |
 | Jira briefing | `board-lage` |
 | Keep | `note-todos`, `note-relations` |
-| [Knowledge](knowledge.md) | `know-summary`, `knowledge-relations` (idempotent), `questions-structured` |
+| [Knowledge](knowledge.md) | `know-summary`, `knowledge-relations` (idempotent) — structured questions: the Questions plugin's `questions-ext.structured` |
 | Open loops | `loops-close` |
 | News | `news-funnel`, `news-ask`, `news-discover`, `news-similar`, `news-taste`, `news-feeds`, `news-digest`, `news-retag` |
 | People | `people-dates`, `people-compile`, `people-extract`, `people-import`, `people-greeting`, `people-normalize`, `people-classify` |

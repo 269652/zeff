@@ -664,11 +664,14 @@ whichever plugin answers: a built-in, or a port of it. The answer is checked aga
 | --- | --- | --- |
 | `web.search` | `{ query, count?, site?, language? }` | `{ hits: [{ title, url, snippet }] }` (only http(s) addresses) |
 | `bank.statement` | `{ csv, name? }` | `{ account, bookings: [{ date, amount, currency?, text, counterparty?, iban?, reference? }] }` (each booking checked; throws when the CSV is no statement) |
+| `data.ask` | `{ question, history: [{ role, text }], via: chat \| mcp }` | `{ kind: "text", why? }` (not a question about the data) or `{ kind: "structured", answer: { answer, sources: [{ n, title, url, heading, excerpt }], queries, model, durationMs } }` (links held to Zeff's pages or the web) |
 
 `web.search` is used by flows, by the lookups' web source and by Learn's research. While the built-in Web search is installed, it
 answers; otherwise the first plugin that is on and fills the service does. `bank.statement` is how the kernel reads a bank statement
 (`src/lib/bank/statements.ts`: an import — the action `bank.import` —, a statement among the documents and the note it is kept as); a
-plugin that fills it answers, else the built-in Revolut while it is on.
+plugin that fills it answers, else the built-in Revolut while it is on. `data.ask` is a question in words about the person's own
+data: the knowledge chat asks it first (`data.answer`) and agents through the MCP tool `ask_structured` — the Questions plugin fills
+it, planning queries over `data.views` and running them with `data.query`. An answer in another shape is a problem of the lambda.
 
 Lambdas also reach the kernel's own actions (name them in `lambda.json`'s `"zeff"`). These include `web.read` (a page as text, never
 the machine's own network) and `ai.websearch` (a search through the Claude login, no key needed).
@@ -759,8 +762,8 @@ as `<plugin id>.<id>` — the flow action `ai.json` with `task=…` (a lambda as
 
 Each is a page under System → Prompts → its group (one of Zeff's groups), made the first time the Workspace looks, with the text of
 the plugin's file (Markdown). The page is where you change the prompt; reset puts the file's text back. An untouched page follows the
-file when the plugin's update changes it. The plugin's code reads the prompt with the flow action `prompts.fill` (`key`, its own
-text as `template`, `vars` for the `{{name}}` placeholders): the page's text when you changed it, else the template. The key must
+file when the plugin's update changes it. The plugin's code reads the prompt with the flow action `prompts.fill` (`key`, `vars` for
+the `{{name}}` placeholders, no `template`): the page's text when you changed it, else the file's. The key must
 be one Zeff's own prompts don't have (a key Zeff has stays Zeff's); the pages are there while the plugin is on.
 
 ### SQL over a plugin's stores (`sql.query`, `sql.exec` — capability J)

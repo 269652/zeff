@@ -33,6 +33,7 @@ test("the built-in Lookups moved to its plugin: on where you had it, the keys al
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-lookups-move-"));
   process.env.ZEFF_PLUGINS_DIR = dir;
   fs.cpSync(repoPlugin("lookups-ext"), path.join(dir, "lookups-ext"), { recursive: true });
+  fs.cpSync(repoPlugin("questions-ext"), path.join(dir, "questions-ext"), { recursive: true });
   reg.scanPlugins(true);
   assert.equal(await moveRetiredToPorts(), true);
   assert.equal(reg.isEnabled("lookups-ext"), true);
@@ -46,6 +47,9 @@ test("the built-in Lookups moved to its plugin: on where you had it, the keys al
   reg.setEnabled("lookups-ext", false);
   getDb().insert(schema.plugins).values({ id: "lookups", installed: false, changedAt: "2026-01-01T00:00:00.000Z" }).run();
   setPref("lookups.config", { tmdbKey: "old-1111" });
+  assert.equal(await moveRetiredToPorts(), true);
+  assert.equal(getPref("lookups.config", null) !== null, true, "once done, never again");
+  (await import("@/db")).getSqlite().prepare("delete from migrations_done where key like 'plugins.retired%'").run();
   assert.equal(await moveRetiredToPorts(), true);
   assert.equal(reg.isEnabled("lookups-ext"), false, "you had switched the built-in off");
   assert.equal(ps.pluginSettings("lookups-ext", reg.getPlugin("lookups-ext")!.manifest).TMDB_KEY, "mine-7890");

@@ -1,5 +1,6 @@
 import path from "node:path";
 import { z } from "zod";
+import { KERNEL_SERVICES, type KernelService } from "@/kernel/services";
 import { PROMPT_GROUPS } from "@/lib/prompts/groups";
 import { PLUGIN_CATEGORIES } from "./categories";
 
@@ -481,7 +482,7 @@ const contributes = z.object({
   pageNav: z.array(pageNavDecl).max(5).default([]).describe("Entries under its pages in the Workspace tree, given by a plugin function."),
   reviewSources: z.array(reviewSourceDecl).max(10).default([]).describe("Things that wait for your word in the review queue, listed and decided by plugin functions."),
   services: z
-    .array(z.object({ name: z.enum(["web.search", "bank.statement"]).describe("A service of the kernel (lib/kernel/contract.ts KERNEL_SERVICES)."), lambda: z.string().regex(/^[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)*$/).max(80).describe("Its lambda (kind function) that answers in the service's shape.") }))
+    .array(z.object({ name: z.enum(Object.keys(KERNEL_SERVICES) as [KernelService, ...KernelService[]]).describe("A service of the kernel (lib/kernel/contract.ts KERNEL_SERVICES)."), lambda: z.string().regex(/^[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)*$/).max(80).describe("Its lambda (kind function) that answers in the service's shape.") }))
     .max(10)
     .default([])
     .describe("Places of the kernel it fills (web.search …): what Zeff calls stays the same, this plugin answers."),
