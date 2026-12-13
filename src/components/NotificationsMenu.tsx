@@ -7,13 +7,15 @@ import type { Attention } from "@/lib/attention";
 import { grantAllAskedAction, keepRepairAction, rollBackRepairAction } from "@/os/actions";
 import { answerReminderAction } from "@/plugins/todos/server-actions";
 import { useDismiss } from "@/components/useDismiss";
+import { PluginMerge, PluginUpdateItems, usePluginUpdates } from "./ext/PluginUpdates";
 import { toast } from "./Toaster";
 import { useT } from "./I18nProvider";
 
 /**
  * The header's 🔔: everything that needs you in one list — sign-ins, questions, reminders, sources that aren't well (lib/attention), and
  * what the OS adds (src/os/notifications.ts): flows waiting for permissions (all granted with one button, after you saw what they ask),
- * problems that need someone, repairs on trial (kept or rolled back here). The number on the bell counts them.
+ * problems that need someone, repairs on trial (kept or rolled back here) — and the plugin updates that are out (Update / Later, here).
+ * The number on the bell counts them.
  */
 
 const ICON: Record<Attention["kind"], string> = { login: "🔑", question: "❗", source: "📡", reminder: "🔔", permissions: "🔐", problem: "🩹", trial: "🧪" };
@@ -36,8 +38,10 @@ export function NotificationsMenu({ items }: { items: Attention[] }) {
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
   const [busy, setBusy] = useState("");
-  useDismiss(root, open, () => setOpen(false));
-  const count = items.reduce((n, a) => n + (a.kind === "problem" ? 1 : a.kind === "permissions" ? (a.flows?.length ?? 1) : 1), 0);
+  const plugins = usePluginUpdates();
+  // (the merge of an update opens over the page: the menu stays open behind it, not closed by a click in it)
+  useDismiss(root, open && !plugins.merging, () => setOpen(false));
+  const count = items.reduce((n, a) => n + (a.kind === "problem" ? 1 : a.kind === "permissions" ? (a.flows?.length ?? 1) : 1), 0) + plugins.updates.length;
 
   const act = (id: string, fn: () => Promise<Result>) => {
     setBusy(id);
@@ -66,7 +70,7 @@ export function NotificationsMenu({ items }: { items: Attention[] }) {
         aria-expanded={open}
         aria-controls="notifications-menu"
         aria-label={count ? t("Notifications: {n}", { n: count }) : t("Notifications")}
-        title={t("What needs you: sign-ins, questions, flows waiting for permissions, problems, repairs on trial")}
+        title={t("What needs you: sign-ins, questions, flows waiting for permissions, problems, repairs on trial, plugin updates")}
         onClick={() => setOpen((o) => !o)}
       >
         <BellIcon />
@@ -76,7 +80,7 @@ export function NotificationsMenu({ items }: { items: Attention[] }) {
         <div id="notifications-menu" role="dialog" aria-label={t("Notifications")} className="absolute right-0 z-50 mt-2 flex max-h-[calc(100dvh-5rem)] w-[26rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-zinc-950">
           <div className="border-b border-zinc-200 px-3 py-2 text-sm font-semibold dark:border-zinc-800">{t("Notifications")}</div>
           <ul className="min-h-0 flex-1 divide-y divide-zinc-100 overflow-y-auto dark:divide-zinc-900">
-            {!items.length && <li className="px-3 py-4 text-sm text-zinc-500">{t("Nothing needs you right now.")}</li>}
+            {!items.length && !plugins.updates.length && <li className="px-3 py-4 text-sm text-zinc-500">{t("Nothing needs you right now.")}</li>}
             {items.map((a) => (
               <li key={a.key} className="space-y-1.5 px-3 py-2 text-sm">
                 <div className="flex gap-2">
@@ -127,9 +131,11 @@ export function NotificationsMenu({ items }: { items: Attention[] }) {
                 </div>
               </li>
             ))}
+            <PluginUpdateItems updates={plugins.updates} busy={plugins.busy} update={plugins.update} later={plugins.later} />
           </ul>
         </div>
       )}
+      <PluginMerge merging={plugins.merging} onClose={plugins.closeMerge} />
     </div>
   );
 }

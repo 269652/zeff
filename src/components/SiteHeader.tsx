@@ -16,7 +16,6 @@ import { McpMenu } from "./McpMenu";
 import { NotificationsMenu } from "./NotificationsMenu";
 import { CommsModeButton } from "./CommsModeButton";
 import type { Attention } from "@/lib/attention";
-import { PluginUpdates } from "./ext/PluginUpdates";
 import { BackupMenu } from "./BackupMenu";
 import { Search } from "./Search";
 import { openSearch } from "@/lib/search/shared";
@@ -463,7 +462,6 @@ export function SiteHeader({
                 <span className="hidden lg:inline">{t("Search")}</span>
               </button>
               {backupMenu && <BackupMenu />}
-              <PluginUpdates />
               <NotificationsMenu items={notifications} />
               <SyncMenu />
               <McpMenu />
