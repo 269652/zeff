@@ -464,10 +464,11 @@ export function SiteHeader({
               </button>
               {backupMenu && <BackupMenu />}
               <PluginUpdates />
-              {commsMode && <CommsModeButton on={commsMode.on} />}
               <NotificationsMenu items={notifications} />
               <SyncMenu />
               <McpMenu />
+              {/* Communications mode: at the right edge, last. */}
+              {commsMode && <CommsModeButton on={commsMode.on} />}
             </div>
           )}
         </div>
