@@ -197,11 +197,18 @@ test("ai.reach and ai.unattended: the AI agents that reach the connected systems
   assert.deepEqual(r.connected, ["jira"], "GitLab isn't connected here: not counted");
   assert.deepEqual((r.paths as { via: string; name: string; systems: string[]; auto: boolean }[]).map((p) => [p.via, p.name, p.systems.join(","), p.auto]), [["agent", "Nightly reviewer", "jira", true], ["board", "Dev board", "jira", true]]);
   assert.match(String(r.why), /^AI agents reach jira: agent “Nightly reviewer” \(by itself\)/);
+  // Agents that start by themselves: their work waits for your click (push, merge request, merge) — kept.
   const u = await act("ai.unattended");
-  assert.equal(u.ok, false);
+  assert.equal(u.ok, true, JSON.stringify(u));
   assert.deepEqual(u.starts, [{ via: "board", name: "Dev board" }, { via: "agent", name: "Nightly reviewer" }]);
-  assert.deepEqual(u.unasked, ["the board “Dev board”: autopilot"]);
-  assert.match(String(u.why), /by themselves: board “Dev board”, agent “Nightly reviewer”; without asking: the board/);
+  // A Claude worker that may push by itself (bypass): code gets in without your click.
+  const { updateAppSettings, getAppSettings } = await import("@/lib/ai");
+  const was = getAppSettings().workPermissionMode;
+  updateAppSettings({ workPermissionMode: "bypassPermissions" });
+  const b = await act("ai.unattended");
+  updateAppSettings({ workPermissionMode: was });
+  assert.equal(b.ok, false);
+  assert.match(String(b.why), /^Code may get in without your click: Work: Claude's runs bypass every permission/);
   // (an AI from outside on Zeff's MCP that read the tickets)
   getSqlite().prepare("insert into usage_days (day, kind, name, ref, via, n, fails, ms) values (?, 'tool', 'ticket_brief', '', 'session', 4, 0, 0)").run(new Date().toISOString().slice(0, 10));
   assert.ok(((await act("ai.reach", { systems: "jira" })).paths as { via: string }[]).some((p) => p.via === "mcp"));

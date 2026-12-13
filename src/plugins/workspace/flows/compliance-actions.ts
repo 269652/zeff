@@ -300,7 +300,7 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
         { do: "ai.providers", with: { only: "copilot" }, is: "ok", what: "Every AI task of Zeff runs on that one AI — the approved tool. only: copilot, claude, codex or local (the one the rules approve)." },
         { do: "ai.guard", with: {}, is: "ok", what: "No stored password, token or key reaches an AI: each is cut out of every prompt (the local AI's too)." },
         { do: "ai.reach", with: { systems: "gitlab, jira, confluence" }, is: "ok", what: "No AI agent reaches these systems through Zeff (agent routines, a board's agents, AI workers, an AI on Zeff's MCP) — for a rule that keeps AI agents away from internal systems; name only the systems the rule names." },
-        { do: "ai.unattended", with: {}, is: "ok", what: "No AI agent changes code by itself (boards taking cards alone, scheduled agents, flows starting AI work sessions) or without asking (bypass, autopilot) — for a rule that AI must not change code on its own." },
+        { do: "ai.unattended", with: {}, is: "ok", what: "No code gets into a repository or a deployment without the person's click: AI agents work in worktrees of their own, pushing and merging are a click — no flow pushes or merges by itself, no AI worker may push by itself — for a rule that AI must not change code (or deploy) on its own." },
         { do: "secrets.written", with: {}, is: "ok", what: "No stored password, token or key is written out in Zeff's own code (flows, lambdas, blocks, views, plugins) — for a rule against hardcoded or committed secrets." },
       ],
       providers: ["copilot", "claude", "codex", "local"],
@@ -479,24 +479,23 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
     name: "ai.unattended",
     view: "auto",
     group: "ai",
-    label: "AI: agents that change code by themselves",
+    label: "AI: code that gets in without your click",
     summary:
-      "Whether an AI agent changes code without you: a board whose agents take Ready cards by themselves, an agent routine that runs on a schedule or an event, a flow that starts or steers AI work sessions by itself — and the settings that let agents work without asking (Claude's bypass mode, Copilot's autopilot, a board's autopilot). ok: none.",
+      "Whether code gets into a repository or a deployment without your click. In Zeff an AI agent works in a worktree of its own and what it did waits for you — the push, the merge request and the merge are your click — unless a flow pushes or merges by itself (work.session-git, gitlab.merge or a GitLab driver's merge, on a schedule or an event) or an AI worker may push by itself (Claude's bypass mode; Copilot's workers may never push). ok: none. starts: the agents that start work by themselves (a board taking Ready cards, an agent on a schedule, a flow starting AI work sessions) — what they do waits for your click all the same.",
     input: [],
-    output: "{ ok, starts: [{ via, name }], unasked: [what], why }",
+    output: "{ ok, by: [{ via, name }], starts: [{ via, name }], why }",
     run: async () => {
+      const by: { via: string; name: string }[] = [];
       const starts: { via: string; name: string }[] = [];
-      const unasked: string[] = [];
       const { getSqlite } = await import("@/db");
       for (const b of getSqlite().prepare("select title, schema from ws_pages where archived_at is null and schema is not null and instr(schema, '\"agents\"') > 0").all() as { title: string; schema: string }[]) {
-        let agents: { auto?: boolean; autopilot?: boolean } | undefined;
+        let agents: { auto?: boolean } | undefined;
         try {
-          agents = (JSON.parse(b.schema) as { agents?: { auto?: boolean; autopilot?: boolean } }).agents;
+          agents = (JSON.parse(b.schema) as { agents?: { auto?: boolean } }).agents;
         } catch {
           continue;
         }
         if (agents?.auto) starts.push({ via: "board", name: b.title });
-        if (agents?.autopilot) unasked.push(`the board “${b.title}”: autopilot`);
       }
       const { listRoutines } = await import("../routines");
       for (const r of listRoutines()) if (r.kind === "agent" && r.enabled && r.triggers.some((x) => x.kind === "schedule" || x.kind === "event")) starts.push({ via: "agent", name: r.title });
@@ -504,20 +503,23 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
       const { namedActions } = await import("./needs");
       for (const fl of listFlows()) {
         if (fl.enabled === false || !fl.triggers.some((x) => x.kind !== "manual")) continue;
-        if (namedActions(fl.nodes).some((a) => /^work\.session-(start|send|git)$/.test(a) || a === "assistant.run")) starts.push({ via: "flow", name: fl.title || fl.name });
+        const names = namedActions(fl.nodes);
+        const name = fl.title || fl.name;
+        // (what delivers: a push or merge request of a session, a merge — the GitLab plugin's own, or its driver asked to merge)
+        if (names.some((a) => a === "work.session-git" || a === "gitlab.merge") || (names.includes("driver.call") && /"(merge|push)"/i.test(JSON.stringify(fl.nodes)))) by.push({ via: "flow", name });
+        else if (names.some((a) => /^work\.session-(start|send)$/.test(a) || a === "assistant.run")) starts.push({ via: "flow", name });
       }
       try {
         const { getWorkSettings, claudeSessionSettings } = await import("@/lib/work/store");
-        const w = getWorkSettings();
         const c = claudeSessionSettings();
-        if (w.permissionMode === "bypassPermissions") unasked.push("Work: Claude's runs bypass every permission");
-        if (c.autoMode === "bypassPermissions" || c.mode === "bypassPermissions") unasked.push("Work → Live sessions: Claude bypasses every permission");
-        if (w.copilotMode !== "interactive") unasked.push(`Work: Copilot runs ${w.copilotMode}`);
+        // (Copilot's workers are denied git push whatever their mode — lib/work/runner.ts; Claude's only by asking)
+        if (getWorkSettings().permissionMode === "bypassPermissions") by.push({ via: "setting", name: "Work: Claude's runs bypass every permission — a worker may push by itself" });
+        if (c.autoMode === "bypassPermissions" || c.mode === "bypassPermissions") by.push({ via: "setting", name: "Work → Live sessions: Claude bypasses every permission — a session may push by itself" });
       } catch {
         /* (no Work here) */
       }
-      const parts = [starts.length ? `by themselves: ${starts.slice(0, 4).map((s) => `${s.via} “${s.name}”`).join(", ")}${starts.length > 4 ? ` and ${starts.length - 4} more` : ""}` : "", unasked.length ? `without asking: ${unasked.slice(0, 3).join(", ")}${unasked.length > 3 ? ` and ${unasked.length - 3} more` : ""}` : ""].filter(Boolean);
-      return { ok: !parts.length, starts, unasked, ...(parts.length ? { why: `AI agents change code ${parts.join("; ")}` } : {}) };
+      const why = by.length ? `Code may get in without your click: ${by.slice(0, 4).map((x) => (x.via === "setting" ? x.name : `${x.via} “${x.name}”`)).join(", ")}${by.length > 4 ? ` and ${by.length - 4} more` : ""}` : undefined;
+      return { ok: !by.length, by, starts, ...(why ? { why } : {}) };
     },
   },
   {
