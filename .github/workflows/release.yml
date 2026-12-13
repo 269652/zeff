@@ -21,11 +21,13 @@ jobs:
       matrix:
         include:
           - { name: windows-x64, os: windows-latest }
-          - { name: macos-arm64, os: macos-latest }
-          - { name: macos-x64, os: macos-15-intel }
+          # optional: a failed build doesn't hold the release up; it goes out without that archive.
+          - { name: macos-arm64, os: macos-latest, optional: true }
+          - { name: macos-x64, os: macos-15-intel, optional: true }
           # The oldest supported Ubuntu: the bundle runs on what's newer.
           - { name: linux-x64, os: ubuntu-22.04 }
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.optional == true }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
@@ -55,10 +57,12 @@ jobs:
 
       - name: Check the archive (unpack, bare PATH, start, pages, bundle checks)
         shell: bash
+        # A glob, not ls: the step runs with pipefail, and ls fails on the pattern this platform has no file for.
         run: |
-          archive=$(ls dist/release/Zeff-*.zip dist/release/Zeff-*.tar.gz 2>/dev/null | head -n 1)
-          test -n "$archive"
-          npm run release:check -- "$archive"
+          shopt -s nullglob
+          archives=(dist/release/Zeff-*.zip dist/release/Zeff-*.tar.gz)
+          test "${#archives[@]}" -gt 0
+          npm run release:check -- "${archives[0]}"
 
       - uses: actions/upload-artifact@v5
         with:
@@ -72,6 +76,11 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      # The release's own notes: docs/releases/<tag>.md, when the tag has one ("What's new").
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: docs/releases
+
       - uses: actions/download-artifact@v5
         with:
           path: dist
@@ -80,17 +89,22 @@ jobs:
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+        # The download table lists only the archives that were built (an optional build may be missing).
         run: |
-          cat > notes.md <<'EOF'
-          ## Download
-
-          | System | File | Start |
-          | --- | --- | --- |
-          | Windows 10/11 | `Zeff-*-windows-x64.zip` | unzip, start `Zeff\Zeff.exe` |
-          | macOS, Apple Silicon | `Zeff-*-macos-arm64.zip` | move `Zeff.app` to Applications, open it (see below) |
-          | macOS, Intel | `Zeff-*-macos-x64.zip` | same |
-          | Ubuntu 22.04+ (x64) | `Zeff-*-linux-x64.tar.gz` | `tar -xzf Zeff-*.tar.gz && Zeff/zeff` |
-
+          has() { compgen -G "dist/$1" > /dev/null; }
+          {
+            if [ -f "docs/releases/$GITHUB_REF_NAME.md" ]; then cat "docs/releases/$GITHUB_REF_NAME.md"; echo; fi
+            echo '## Download'
+            echo
+            echo '| System | File | Start |'
+            echo '| --- | --- | --- |'
+            if has 'Zeff-*-windows-x64.zip'; then echo '| Windows 10/11 | `Zeff-*-windows-x64.zip` | unzip, start `Zeff\Zeff.exe` |'; fi
+            if has 'Zeff-*-macos-arm64.zip'; then echo '| macOS, Apple Silicon | `Zeff-*-macos-arm64.zip` | move `Zeff.app` to Applications, open it (see below) |'; fi
+            if has 'Zeff-*-macos-x64.zip'; then echo '| macOS, Intel | `Zeff-*-macos-x64.zip` | move `Zeff.app` to Applications, open it (see below) |'; fi
+            if has 'Zeff-*-linux-x64.tar.gz'; then echo '| Ubuntu 22.04+ (x64) | `Zeff-*-linux-x64.tar.gz` | `tar -xzf Zeff-*.tar.gz && Zeff/zeff` |'; fi
+            echo
+          } > notes.md
+          cat >> notes.md <<'EOF'
           No Node or npm needed. The first start offers to set up https://zeff (hosts entry and Zeff's own
           certificate, admin rights). Details for each system: `README.txt` in the archive. Each archive has a
           `.sha256` next to it (`sha256sum -c Zeff-*.sha256`, or `Get-FileHash` on Windows).
@@ -100,10 +114,15 @@ jobs:
           WhatsApp, Keep; Edge is in every Windows 10/11), Git for the Work tab, uv (`uvx`) for the Jira sync,
           and the Claude / Codex / Copilot CLI for the AI plugins you use.
 
+          EOF
+          if has 'Zeff-*-macos-*.zip'; then cat >> notes.md <<'EOF'
           **macOS:** Zeff.app isn't signed by an Apple developer account. On the first start macOS refuses:
           System Settings → Privacy & Security → "Open Anyway" — or once in Terminal:
           `xattr -dr com.apple.quarantine /Applications/Zeff.app`
 
+          EOF
+          fi
+          cat >> notes.md <<'EOF'
           **Updating:** replace the program, keep your data — Windows: `app\data` and `app\knowledge\data`;
           macOS: `~/Library/Application Support/Zeff`; Linux: `~/.local/share/zeff`.
 
