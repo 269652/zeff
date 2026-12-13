@@ -7,6 +7,14 @@ import path from "node:path";
 import type { AiAnswer } from "@/lib/ai/shared";
 import { toolDirs } from "@/lib/prerequisites-shared";
 
+/** Why the Copilot CLI failed, in plain words where it is your plan's limit (its own words after) — else as it said it. */
+export function copilotFailed(code: number | null, said: string): string {
+  if (/exceeded your (monthly )?quota|quota (is )?exceeded|premium requests?.*(limit|used up|exhausted)/i.test(said))
+    return `Your GitHub Copilot plan's monthly quota is used up: every AI task on Copilot fails until it renews at the start of next month, or until you allow more on github.com → Settings → Copilot (a budget for more requests). Copilot said: ${said}`;
+  if (/rate.?limit|too many requests/i.test(said)) return `GitHub Copilot is asked too often just now — try again in a few minutes. Copilot said: ${said}`;
+  return `The Copilot CLI failed (exit ${code}): ${said}`;
+}
+
 /** How to start the Copilot CLI: a program and the arguments before ours. */
 export type CopilotCommand = { command: string; args: string[]; where: string };
 
@@ -123,7 +131,7 @@ ${JSON.stringify(schema)}`;
     child.on("close", (code) =>
       finish(() => {
         if (code !== 0) {
-          reject(new Error(`The Copilot CLI failed (exit ${code}): ${(stderr || stdout).trim().slice(0, 600)}`));
+          reject(new Error(copilotFailed(code, (stderr || stdout).trim().slice(0, 600))));
           return;
         }
         try {
