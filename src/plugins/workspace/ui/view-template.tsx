@@ -57,6 +57,7 @@ import { PackageUpdateNote } from "./package-update-note";
 import { parseWith } from "../flows/with";
 import type { BlockDef } from "../blocks";
 import { useLinkedState } from "./linked-state";
+import { useReportRefreshing } from "@/components/RefreshLine";
 
 /**
  * A view drawn from its template (view-template.ts): the nodes as this page's own components — tiles, tabs, lists, a table of cells,
@@ -1392,14 +1393,13 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
   const firstLoad = !shown && !ready && !waitedLong;
   const loading = firstLoad ? <LoadingScreen label={t("Loading")} size={loader} /> : null;
   const theme = themeStyle(findTheme(r.nodes) ?? {});
-  // (A <data> showing its last answer while the new one is on its way: a thin line at the top says so — it takes no room, so nothing jumps.)
+  // (A <data> showing its last answer while the new one is on its way: a thin line on the header's lower edge says so — RefreshLine.)
   const refreshing = Object.keys(flowData).some((k) => k.endsWith("_status") && (flowData[k] === "stale" || flowData[k] === "loading") && flowData[k.slice(0, -7)] != null);
-  const refreshLine = refreshing ? <div aria-hidden className="ws-refresh pointer-events-none absolute inset-x-0 top-0 h-0.5 overflow-hidden rounded-full bg-indigo-500/10 print:hidden"><div className="ws-refresh-bar h-full w-1/3 rounded-full bg-indigo-500/50" /></div> : null;
+  useReportRefreshing(refreshing);
   if (nav && !inTree && props.view.nav !== "off")
     return (
       <div className={`relative flex flex-col gap-5 md:flex-row md:items-start ${firstLoad ? "zeff-first-load" : ""}`} data-print-root style={theme as CSSProperties} aria-busy={firstLoad || undefined} data-awaiting={firstLoad ? [...awaited, ...(app.loading ? ["app"] : []), ...(needsSettings && !settingsIn ? ["settings"] : [])].join(" ") : undefined}>
         {loading}
-        {refreshLine}
         <ViewNav title={nav.title} entries={nav.entries} active={(e) => (e.state ? (r.state[e.state] ?? "") === (e.value ?? "") : false)} onPick={go} />
         <div className="min-w-0 flex-1 space-y-5">
           {!onErrors && <PackageUpdateNote dbId={props.data.id} reload={props.reload} />}
@@ -1410,7 +1410,6 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
   return (
     <div className={`relative space-y-5 ${firstLoad ? "zeff-first-load" : ""}`} data-print-root style={theme as CSSProperties} aria-busy={firstLoad || undefined} data-awaiting={firstLoad ? [...awaited, ...(app.loading ? ["app"] : []), ...(needsSettings && !settingsIn ? ["settings"] : [])].join(" ") : undefined}>
       {loading}
-      {refreshLine}
       {!onErrors && <PackageUpdateNote dbId={props.data.id} reload={props.reload} />}
       {!onErrors && r.errors.length > 0 && <TemplateTrouble errors={r.errors} view={props.view.name} dbId={props.data.id} dbTitle={props.data.title} reload={props.reload} />}
       <Level nodes={r.nodes} ext={ext} />

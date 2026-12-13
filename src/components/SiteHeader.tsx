@@ -15,6 +15,7 @@ import { SyncMenu } from "./SyncMenu";
 import { McpMenu } from "./McpMenu";
 import { NotificationsMenu } from "./NotificationsMenu";
 import { HeaderItems } from "./HeaderItems";
+import { RefreshLine } from "./RefreshLine";
 import type { HeaderItem } from "@/os/header-items";
 import { CommsModeButton } from "./CommsModeButton";
 import type { Attention } from "@/lib/attention";
@@ -476,6 +477,8 @@ export function SiteHeader({
             </div>
           )}
         </div>
+        {/* A view showing its last answer while a newer one loads: a line on the header's lower edge (RefreshLine). */}
+        <RefreshLine />
       </header>
 
       {/* On a phone: an app's bar at the bottom, a thumb away — the two main screens (your todos, the chat with Zeff's

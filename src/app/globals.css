@@ -748,3 +748,11 @@ button[aria-busy="true"]:empty::before {
     animation: zeff-chat-in 0.25s ease-out;
   }
 }
+
+/* A view showing its last answer while a newer one loads: a thin line that runs on the header's lower edge (components/RefreshLine.tsx). */
+@keyframes ws-refresh-run {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
+}
+.ws-refresh-bar { animation: ws-refresh-run 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .ws-refresh-bar { animation: none; width: 100%; } }
