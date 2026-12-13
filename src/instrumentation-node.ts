@@ -135,6 +135,12 @@ export async function startServer(boot: Boot) {
         const { moveRetiredToPorts, RETIRED_PORTS_ONCE } = await import("./plugins/retired-ports");
         await onceDone(RETIRED_PORTS_ONCE, moveRetiredToPorts, (through) => through === true);
       }).catch((e) => console.error("[plugins] moving retired built-ins to their ports failed", e));
+      // Phase 5: the built-ins still on switched to their ports (but one that needs your click) — once; one that fails is a problem.
+      await withAccount(a.id, async () => {
+        const { switchToPorts, PORTS_SWITCH_ONCE } = await import("./plugins/ports");
+        const r = await onceDone(PORTS_SWITCH_ONCE, switchToPorts);
+        if (r?.switched.length || r?.failed.length) console.log(`[plugins] ${a.id}: switched to their plugins: ${r.switched.join(", ") || "—"}${r.failed.length ? ` · failed (a problem each): ${r.failed.join(", ")}` : ""}`);
+      }).catch((e) => console.error("[plugins] switching the built-ins to their plugins failed", e));
       // The ids of plugins that went (kanban, notes, keep-write) out of what you set — once.
       await withAccount(a.id, async () => {
         await onceDone(RETIRED_PLUGINS_ONCE, rewriteRetiredPlugins);

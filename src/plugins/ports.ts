@@ -60,3 +60,47 @@ export async function portOf(builtin: string): Promise<Port | null> {
   const { scanPlugins } = await import("@/lib/ext/registry");
   return scanPlugins().plugins.some((p) => p.id === port.plugin) ? port : null;
 }
+
+/** Built-ins whose switch needs you (a sign-in its service has to learn anew — Google Drive's address to come back to): only by your click. */
+const BY_CLICK = new Set(["google-drive"]);
+export const PORTS_SWITCH_ONCE = "plugins.switchedToPorts@1";
+
+/**
+ * Phase 5 (docs/kernel-and-os.md): every built-in of this account that is on, switched to its port — as *Switch to the plugin* on its card
+ * does, the settings carried over — where the port is in the plugins folder and not on yet, but one that needs your click. One that fails
+ * stays the built-in and is a problem (with why), the others go on. What was switched, what failed.
+ */
+export async function switchToPorts(): Promise<{ switched: string[]; failed: string[] }> {
+  const { isInstalled } = await import("@/plugins/state");
+  const reg = await import("@/lib/ext/registry");
+  const there = new Set(reg.scanPlugins(true).plugins.map((p) => p.id));
+  const switched: string[] = [];
+  const failed: string[] = [];
+  for (const port of PORTS) {
+    if (BY_CLICK.has(port.builtin) || !there.has(port.plugin) || reg.getPlugin(port.plugin)?.enabled) continue;
+    let on = false;
+    try {
+      on = isInstalled(port.builtin as never);
+    } catch {
+      continue;
+    }
+    if (!on) continue;
+    try {
+      await port.switch();
+      await (await import("@/lib/ext/packages-sync")).rememberPort(port.plugin).catch(() => false);
+      switched.push(port.builtin);
+    } catch (e) {
+      failed.push(port.builtin);
+      const { recordProblem } = await import("@/kernel/problems");
+      recordProblem({
+        kind: "action",
+        ref: `ports.switch:${port.builtin}`,
+        title: `Switching ${port.builtin} to its plugin ${port.plugin}`,
+        href: "/plugins",
+        error: e instanceof Error ? e.message : String(e),
+        detail: { stack: e instanceof Error ? e.stack : undefined, via: "the switch at start (plugins/ports.ts switchToPorts)", note: `PORTS "${port.builtin}" → its switch; the built-in stays on — Plugins → its card → Switch to the plugin tries again` },
+      });
+    }
+  }
+  return { switched, failed };
+}
