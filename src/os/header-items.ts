@@ -1,7 +1,7 @@
 import { enabledPlugins } from "@/lib/ext/registry";
 
 /**
- * Buttons in the header, beside the bell: what a plugin keeps within one click on every page (the Compliance plugin's shield and its
+ * Buttons at the header's right end (before the communications circle): what a plugin keeps within one click on every page (the Compliance plugin's shield and its
  * rules). Each is an emoji declared in the plugin's manifest (contributes.headerItems) that opens a block of its package under it, shown
  * while its check holds, with a red dot while its alert holds. The kernel knows none of them. Server only.
  */

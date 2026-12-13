@@ -117,7 +117,7 @@ export function SiteHeader({
   notifications?: Attention[];
   /** Communications mode (lib/keep-awake.ts): the small circle — this computer kept awake while it is on. Not given: no circle. */
   commsMode?: { on: boolean };
-  /** The plugins' buttons beside the bell (manifest headerItems): an emoji each, its block opening under it. */
+  /** The plugins' buttons at the header's right end (manifest headerItems): an emoji each, its block opening under it. */
   headerItems?: HeaderItem[];
   /** Each installed plugin's pages and settings — expandable. */
   pluginGroups?: MenuGroup[];
@@ -468,10 +468,11 @@ export function SiteHeader({
                 <span className="hidden lg:inline">{t("Search")}</span>
               </button>
               {backupMenu && <BackupMenu />}
-              <HeaderItems items={headerItems} />
               <NotificationsMenu items={notifications} />
               <SyncMenu />
               <McpMenu />
+              {/* The plugins' buttons (manifest headerItems): at the right end, before the communications circle. */}
+              <HeaderItems items={headerItems} />
               {/* Communications mode: at the right edge, last. */}
               {commsMode && <CommsModeButton on={commsMode.on} />}
             </div>

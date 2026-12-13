@@ -2407,7 +2407,7 @@
         },
         "headerItems": {
           "default": [],
-          "description": "Buttons in the header, beside the bell: each an emoji that opens a block of its packages under it, shown while its check holds, with a red dot while its alert holds.",
+          "description": "Buttons at the header's right end (before the communications circle): each an emoji that opens a block of its packages under it, shown while its check holds, with a red dot while its alert holds.",
           "maxItems": 3,
           "type": "array",
           "items": {

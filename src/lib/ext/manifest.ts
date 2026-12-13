@@ -484,7 +484,7 @@ const contributes = z.object({
   reviewLinks: z.array(reviewLinkDecl).max(10).default([]).describe("Things waiting on a page of their own: the review queue shows how many and links there."),
   setupSteps: z.array(setupStepDecl).max(10).default([]).describe("Steps of the setup assistant, for what only this plugin knows how to set up (a sign-in, what to follow): each a block of its packages. A setup template names the ones it wants in its guide."),
   todayCards: z.array(todayCardDecl).max(5).default([]).describe("Cards in Today's side column (a way in for someone new): each a block of its packages, shown while its check holds."),
-  headerItems: z.array(headerItemDecl).max(3).default([]).describe("Buttons in the header, beside the bell: each an emoji that opens a block of its packages under it, shown while its check holds, with a red dot while its alert holds."),
+  headerItems: z.array(headerItemDecl).max(3).default([]).describe("Buttons at the header's right end (before the communications circle): each an emoji that opens a block of its packages under it, shown while its check holds, with a red dot while its alert holds."),
   probes: z.array(probeDecl).max(20).default([]).describe("Checks the clock keeps on what the plugin set up (a sign-in, a board, a folder): one that stops holding is a problem of the plugin's, over when it holds again (src/os/probes.ts)."),
   workspacePackages: z.array(relPath).max(20).default([]).describe("Workspace apps it brings: package files (JSON — a page exported with its databases, widgets, flows), offered under New → templates and made with one click."),
   locales: z

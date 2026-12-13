@@ -197,7 +197,7 @@ a list with something —, `!path` its opposite, several joined by `&&` (all of 
 
 ### `headerItems`
 
-Buttons in the header, beside the bell (at most 3): an emoji (`icon`) that opens a **block of the plugin's packages** under it —
+Buttons at the header's right end, before the communications circle (at most 3): an emoji (`icon`) that opens a **block of the plugin's packages** under it —
 a popover, drawn by the view language like any block, read when it opens. `show` is a check as above (none: always there);
 while `alert` holds, a red dot sits on the button (something there needs you). Both are asked each time the header is drawn,
 so keep them quick. The label is the button's name and tooltip, translated with the plugin's `locales`. The Compliance plugin
