@@ -198,10 +198,11 @@ async function buildApp() {
     run(process.execPath, [path.join(app, "scripts", "integrations.mjs")], { cwd: app, env });
     if (release) {
       // The build's workers would each create and migrate a fresh database at once ("database is locked"):
-      // one made and migrated first, outside the bundle.
+      // one made and migrated first, outside the bundle. @/db only re-exports the kernel's (export *), which tsx's
+      // CommonJS output gives an ESM import as default only — so getDb is looked up on both.
       fs.rmSync(path.dirname(buildDb), { recursive: true, force: true });
       env.DATABASE_PATH = buildDb;
-      run(process.execPath, ["--import", "tsx", "--input-type=module", "-e", 'const { getDb } = await import("@/db"); getDb();'], { cwd: app, env });
+      run(process.execPath, ["--import", "tsx", "--input-type=module", "-e", 'const m = await import("@/db"); (m.getDb ?? m.default.getDb)();'], { cwd: app, env });
     }
     step("Building Zeff (next build)");
     run(process.execPath, [next, "build", "--webpack"], { cwd: app, env: { ...env, CIRCLE_NODE_TOTAL: "1" } });
