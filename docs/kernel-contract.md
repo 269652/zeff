@@ -28,7 +28,7 @@ update, `appsBlockingKernel(version)` (in `package-life.ts`) names the installed
 | Surface | Source of truth in the code | Count (2026-12-03) |
 | --- | --- | --- |
 | Extension points | `extensionPoint<…>("name")` anywhere in `src/` | 34 |
-| What a manifest may contribute | the `contributes` schema in `lib/ext/manifest.ts` | 39 |
+| What a manifest may contribute | the `contributes` schema in `lib/ext/manifest.ts` | 40 |
 | `zeff.*` in server functions and Notebook cells | `accessFor` in `plugins/notebook/zeff-access.ts` | 16 |
 | `zeff.*` in widgets | `CALL_METHODS` in `lib/widgets/bridge.ts` | 25 |
 | Meta operations (structure) | `META_OPS` in `plugins/workspace/meta.ts` | 18 |

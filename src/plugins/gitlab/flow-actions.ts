@@ -75,6 +75,35 @@ const SETUP_ACTIONS: FlowAction[] = [
     },
   },
   {
+    name: "gitlab.health",
+    group: "gitlab",
+    label: "How GitLab holds up",
+    summary:
+      "For the probes that keep an eye on a team's setup: whether Zeff still reaches your GitLab (through the token, or a GitLab tab already open in the automation Chrome — nothing is opened, nothing typed) and whether each GitLab project in Repos is still a clone where Repos says. signedInOk: reached, or not asked (no token and no tab: nothing to tell); reposOk: every project's folder is there.",
+    input: [],
+    output: "{ configured, api, state, ok, signedInOk, error, user, repos: [{ name, path, project, ok }], missing: [name], reposOk }",
+    run: async () => {
+      const setup = await import("./setup");
+      const s = await setup.gitlabSetupState();
+      const configured = s.from !== "example";
+      const sign = configured ? await setup.signinCheck(false).catch((e: unknown) => ({ signedIn: null, state: "error" as const, error: e instanceof Error ? e.message : String(e), api: s.api })) : { signedIn: null, state: "none" as const, api: s.api };
+      const repos = s.repos.filter((r) => !!r.project).map((r) => ({ name: r.name, path: r.path, project: r.project, ok: r.ok }));
+      const missing = repos.filter((r) => !r.ok).map((r) => r.name);
+      return {
+        configured,
+        api: sign.api,
+        state: sign.state,
+        ok: sign.state === "ok",
+        signedInOk: sign.state !== "signin" && sign.state !== "error",
+        error: "error" in sign && sign.error ? sign.error : null,
+        user: sign.signedIn?.user ?? null,
+        repos,
+        missing,
+        reposOk: missing.length === 0,
+      };
+    },
+  },
+  {
     name: "gitlab.save-address",
     group: "gitlab",
     label: "Keep your GitLab's address",

@@ -13,6 +13,9 @@ import { TodoBadgePill } from "./TodoBadgePill";
 import { LookDot } from "./BadgeLookProvider";
 import { SyncMenu } from "./SyncMenu";
 import { McpMenu } from "./McpMenu";
+import { NotificationsMenu } from "./NotificationsMenu";
+import { CommsModeButton } from "./CommsModeButton";
+import type { Attention } from "@/lib/attention";
 import { PluginUpdates } from "./ext/PluginUpdates";
 import { BackupMenu } from "./BackupMenu";
 import { Search } from "./Search";
@@ -85,6 +88,8 @@ export function SiteHeader({
   bare = false,
   backupMenu = false,
   problems = 0,
+  notifications = [],
+  commsMode,
 }: {
   /** Your open todos (and how many are late) — the Todos tab's count. */
   openTodos?: { open: number; late: number; today?: number };
@@ -105,6 +110,10 @@ export function SiteHeader({
   backupMenu?: boolean;
   /** How many problems need someone (lib/problems: open, or for the developer) — the number beside Problems in the menu. */
   problems?: number;
+  /** What needs you (lib/attention and src/os/notifications.ts): the 🔔 menu and its number. */
+  notifications?: Attention[];
+  /** Communications mode (lib/keep-awake.ts): the small circle — this computer kept awake while it is on. Not given: no circle. */
+  commsMode?: { on: boolean };
   /** Each installed plugin's pages and settings — expandable. */
   pluginGroups?: MenuGroup[];
   /** Settings, folded open: Zeff's own and every installed plugin's settings page. */
@@ -455,6 +464,8 @@ export function SiteHeader({
               </button>
               {backupMenu && <BackupMenu />}
               <PluginUpdates />
+              {commsMode && <CommsModeButton on={commsMode.on} />}
+              <NotificationsMenu items={notifications} />
               <SyncMenu />
               <McpMenu />
             </div>

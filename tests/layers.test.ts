@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { ALLOW_FILE, ROOT, filesUnder, importsOf, lowerReachingUp, rel } from "./layers.scan";
+
+/**
+ * The layers (docs/kernel-and-os.md): a layer uses only the layers below it — the kernel (src/kernel) nothing of the OS or a plugin, the
+ * OS (src/os) the kernel and the Workspace's runtime but no other plugin. The kernel's places of today (src/lib, src/db) still reach up in
+ * many files: those are listed in tests/layers.allow.json, and the list may only get shorter.
+ */
+
+const allowed = (JSON.parse(fs.readFileSync(ALLOW_FILE, "utf8")) as { lowerReachingUp: string[] }).lowerReachingUp;
+
+test("the kernel imports nothing of the OS or a plugin", () => {
+  for (const f of filesUnder(path.join(ROOT, "src", "kernel")))
+    for (const s of importsOf(f)) assert.ok(!s.startsWith("@/os") && !s.startsWith("@/plugins"), `${rel(f)} imports ${s}`);
+});
+
+test("the OS uses the kernel and the Workspace's runtime — no other plugin", () => {
+  const ok = (s: string) => !s.startsWith("@/plugins") || s.startsWith("@/plugins/workspace/") || s === "@/plugins/state";
+  for (const f of filesUnder(path.join(ROOT, "src", "os"))) for (const s of importsOf(f)) assert.ok(ok(s), `${rel(f)} imports ${s}`);
+});
+
+test("src/lib and src/db: no new file reaches up into a plugin or the OS — and the list of those that still do only gets shorter", () => {
+  const now = lowerReachingUp();
+  const added = now.filter((f) => !allowed.includes(f));
+  assert.deepEqual(added, [], `these import a plugin or the OS from below — move what they need down (or into the plugin): ${added.join(", ")}`);
+  const gone = allowed.filter((f) => !now.includes(f));
+  assert.deepEqual(gone, [], `these no longer reach up: take them off tests/layers.allow.json — ${gone.join(", ")}`);
+});

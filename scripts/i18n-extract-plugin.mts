@@ -30,9 +30,12 @@ for (const f of packages) for (const src of templates(JSON.parse(fs.readFileSync
 
 const zeff = collectKeys();
 type Step = { label?: string; intro?: string; next?: { label?: string } };
-const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8")) as { contributes?: { locales?: Record<string, string>; setupSteps?: Step[] } };
+type Probe = { label?: string; fix?: string };
+const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8")) as { contributes?: { locales?: Record<string, string>; setupSteps?: Step[]; probes?: Probe[] } };
 // (a setup step's label, its intro and its way on: the plugin's texts too — lib/setup/steps.ts says them in your language)
 for (const st of manifest.contributes?.setupSteps ?? []) for (const k of [st.label, st.intro, st.next?.label]) if (k) words.add(k);
+// (a probe's label and its fix: os/probes.ts says them in your language, on the problem a failing probe records)
+for (const p of manifest.contributes?.probes ?? []) for (const k of [p.label, p.fix]) if (k) words.add(k);
 manifest.contributes ??= {};
 manifest.contributes.locales ??= {};
 for (const lang of ["de", "es"]) {

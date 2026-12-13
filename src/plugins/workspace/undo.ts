@@ -21,6 +21,11 @@ export type UndoExtra =
   | { kind: "function"; plugin: string; name: string; code: string }
   | { kind: "block"; name: string; def: unknown | null }
   | { kind: "mod"; id: string; version: string | null; enabled?: boolean }
+  /**
+   * What a flow held and asked for before its permissions were granted (src/os/flow-permissions.ts): put back exactly — a version's
+   * restore keeps the permissions a flow has now, so a grant is taken back here. Taking rights away is the safe way round.
+   */
+  | { kind: "flow-grants"; pageId: number; permissions: unknown; requested: unknown }
   /** A lambda as it was stored before (null: it wasn't — a new one, or a built-in as Zeff ships it). */
   | { kind: "lambda"; name: string; before: { manifest: string; files: string; builtin: number; held: number } | null };
 type Scope = { before: Map<number, Raw>; made: Set<number>; extra: Map<string, UndoExtra> };
@@ -207,6 +212,13 @@ export async function undo(id: number): Promise<{ restored: number; trashed: num
 /** One change beside the pages put back. */
 async function undoExtra(x: UndoExtra): Promise<void> {
   switch (x.kind) {
+    case "flow-grants": {
+      const { getFlow, saveFlow } = await import("./flows/store");
+      const cur = getFlow(x.pageId);
+      if (!cur) throw new Error("That flow is gone.");
+      saveFlow(x.pageId, { ...cur, permissions: x.permissions ?? {}, requested: x.requested ?? undefined });
+      return;
+    }
     case "part":
       await (await import("./part-restore")).restorePart(x.version);
       return;

@@ -30,6 +30,7 @@ import { isInstalled } from "@/plugins/state";
 import { shownTodayCards } from "@/lib/today/cards";
 import { BlockSeedProvider } from "@/plugins/workspace/ui/block-seed";
 import { PageBlock } from "@/plugins/workspace/ui/page-block";
+import { RepairsOnTrial } from "@/components/problems/RepairsOnTrial";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: t("Today") };
@@ -368,6 +369,10 @@ export default async function HeutePage({ searchParams }: { searchParams: Promis
               <PageBlock key={`${c.plugin}.${c.id}`} block={c.block} params={{}} pageId={0} />
             ))}
           </BlockSeedProvider>
+        )}
+        {/* What Zeff repaired by itself, on trial (src/os/auto-fix.ts): Keep or Roll back. */}
+        {isInstalled("workspace") && (
+          <RepairsOnTrial items={(await import("@/os/auto-fix")).repairsOnTrial().map((p) => ({ id: p.id, title: p.title, at: p.fix?.at ?? p.lastAt, reply: (p.fix?.reply ?? "").slice(0, 300) }))} />
         )}
         {isInstalled("workspace") && <TodayNoteLink />}
         {hours && (

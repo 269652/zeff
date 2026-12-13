@@ -7,6 +7,7 @@ import { activityNewsIds } from "@/lib/todos/activity";
 import { getWorkSettings } from "@/lib/work/store";
 import { getTodoBadge, openTodoCounts } from "@/lib/todos/badge-store";
 import { openProblemCount } from "@/lib/problems";
+import { commsMode } from "@/lib/keep-awake";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { headers } from "next/headers";
@@ -127,7 +128,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const on = installedPlugins();
   // These independent reads otherwise form a small request-time waterfall.
   const [attention, requestHeaders, pluginStrings, peopleIndex, personHrefs] = await Promise.all([
-    setupPending ? Promise.resolve([]) : listAttention(),
+    setupPending ? Promise.resolve([]) : Promise.all([listAttention(), import("@/os/notifications").then((m) => m.osAttention())]).then(([own, os]) => [...own, ...os]),
     headers(),
     import("@/lib/i18n/plugin-strings"),
     on.has("people") ? import("@/plugins/people/store").then((m) => m.peopleIndex()) : Promise.resolve([]),
@@ -186,6 +187,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             bare={setupPending}
             backupMenu={on.has("backup")}
             problems={setupPending ? 0 : openProblemCount()}
+            notifications={attention}
+            commsMode={setupPending ? undefined : { on: commsMode().on }}
           />
           {isDemoAccount() && <DemoBar />}
           <SafeModeBar />

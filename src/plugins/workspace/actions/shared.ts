@@ -44,8 +44,8 @@ export function collectionSwitches(dbId: number): { briefing: boolean; knowledge
 }
 
 /** An action done as one that can be undone: its result, and the id of its entry in the history (null: it changed nothing, or was too big to keep). */
-export async function asUndoable<T extends object>(label: string, fn: () => Promise<T> | T, actor: "you" | "ai" | "source" = "you"): Promise<T & { undoId: number | null }> {
+export async function asUndoable<T extends object>(label: string, fn: () => Promise<T> | T, actor: "you" | "ai" | "source" = "you", opts: import("../undo").UndoOpts = {}): Promise<T & { undoId: number | null }> {
   const { undoable } = await import("../undo");
-  const { value, undoId } = await undoable(label, fn, actor);
+  const { value, undoId } = await undoable(label, fn, actor, opts);
   return { ...value, undoId };
 }

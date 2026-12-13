@@ -9,7 +9,11 @@ import { getSqlite } from "@/db";
  * goes; one that comes back after a fix is open again. Recording never fails the caller. Server only.
  */
 
-export const PROBLEM_KINDS = ["flow", "lambda", "view", "widget", "sync", "page", "action", "job", "other"] as const;
+/**
+ * task: a job on the clock (a plugin's scheduled task) · probe: a check a plugin keeps on what it set up (contributes.probes) stopped
+ * holding · drift: an outside answer (an API, a page) came in a shape the part didn't expect — with a short, redacted sample of it.
+ */
+export const PROBLEM_KINDS = ["flow", "lambda", "view", "widget", "sync", "page", "action", "job", "task", "probe", "drift", "other"] as const;
 export type ProblemKind = (typeof PROBLEM_KINDS)[number];
 
 /**
@@ -34,7 +38,25 @@ export type ProblemDetail = {
   digest?: string;
   /** Anything else worth reading, in a line or two. */
   note?: string;
+  /** What an outside answer looked like (drift): cut short, tokens and e-mail addresses taken out. */
+  sample?: string;
 };
+
+/**
+ * Whose a problem is — who repairs it: a part of an app (a plugin's flow, function, view, block, probe) is repaired by the assistant, on
+ * trial; the kernel's or the OS's own code only by the developer. Given when it is recorded where the part is known; else the OS
+ * works it out (src/os/owners.ts).
+ */
+export type ProblemOwner = {
+  layer: "kernel" | "os" | "app";
+  /** The plugin (or Workspace package) it belongs to. */
+  plugin?: string;
+  version?: string;
+  /** Which of its parts: a block, a flow, a lambda, a probe, a driver, a step. */
+  part?: string;
+};
+
+export const OWNER_LAYERS = ["kernel", "os", "app"] as const;
 
 export type ProblemFix = {
   at: string;
@@ -46,6 +68,15 @@ export type ProblemFix = {
   developer?: { analysis: string; where?: string; suggestion?: string };
   /** The repair is a change only a person may apply (a prompt page, a board's agents): the proposals waiting under Review. */
   proposals?: number[];
+  /** Zeff started it by itself (src/os/auto-fix.ts) — not someone's 🩹. */
+  auto?: boolean;
+  /** The change is on trial: kept until it is kept or rolled back (its undo entry is held). */
+  trial?: boolean;
+  /** When the change on trial was kept (it held) — or rolled back (it came back, or someone took it back). */
+  kept?: string;
+  rolledBack?: string;
+  /** An automatic repair that didn't hold: no automatic try again — it waits for someone. */
+  autoFailed?: string;
 };
 
 /** A repair proposed (workspace_propose_change): the problem waits for a person to apply it. */
@@ -71,9 +102,11 @@ export type Problem = {
   fix: ProblemFix | null;
   /** It came back after it was fixed. */
   returned: boolean;
+  /** Whose it is, when that was known as it was recorded (src/os/owners.ts works it out otherwise). */
+  owner: ProblemOwner | null;
 };
 
-export type ProblemInput = { kind: ProblemKind; ref?: string; title: string; href?: string | null; error: string; detail?: ProblemDetail };
+export type ProblemInput = { kind: ProblemKind; ref?: string; title: string; href?: string | null; error: string; detail?: ProblemDetail; owner?: ProblemOwner };
 
 const ready = new WeakSet<Database.Database>();
 
@@ -85,6 +118,8 @@ function table(): Database.Database {
     create index if not exists problems_status on problems (status, last_at);
     create index if not exists problems_ref on problems (kind, ref);
   `);
+  // (the owner came later: a column added to the problems kept before)
+  if (!(d.prepare("pragma table_info(problems)").all() as { name: string }[]).some((c) => c.name === "owner")) d.exec("alter table problems add column owner text");
   ready.add(d);
   return d;
 }
@@ -117,10 +152,28 @@ function cleanDetail(d: ProblemDetail | undefined): ProblemDetail {
   if (d.via) out.via = cut(d.via, 60);
   if (d.digest) out.digest = cut(d.digest, 60);
   if (d.note) out.note = cut(d.note, 600);
+  if (d.sample) out.sample = redact(cut(d.sample, 800));
   return out;
 }
 
-type Raw = { id: number; kind: string; ref: string; title: string; href: string | null; error: string; detail: string; count: number; first_at: string; last_at: string; status: string; fix: string | null; returned: number };
+function cleanOwner(o: ProblemOwner | undefined): ProblemOwner | null {
+  if (!o || !(OWNER_LAYERS as readonly string[]).includes(o.layer)) return null;
+  return { layer: o.layer, ...(o.plugin ? { plugin: cut(o.plugin, 80) } : {}), ...(o.version ? { version: cut(o.version, 40) } : {}), ...(o.part ? { part: cut(o.part, 120) } : {}) };
+}
+
+/**
+ * Text from outside, safe to keep and to show the assistant: what looks like a token, a key, a password or a session (long runs of
+ * letters and digits, "Bearer …", a value under such a name) and e-mail addresses taken out.
+ */
+export function redact(text: string): string {
+  return String(text ?? "")
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "<email>")
+    .replace(/\b(bearer|basic|token)\s+[\w.~+/=-]{8,}/gi, "$1 <secret>")
+    .replace(/("?(?:[\w-]*(?:token|secret|password|passwd|pwd|api[_-]?key|apikey|authorization|cookie|session)[\w-]*)"?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}&]+)/gi, "$1<secret>")
+    .replace(/[A-Za-z0-9_\-+/=]{32,}/g, "<secret>");
+}
+
+type Raw = { id: number; kind: string; ref: string; title: string; href: string | null; error: string; detail: string; count: number; first_at: string; last_at: string; status: string; fix: string | null; returned: number; owner?: string | null };
 
 const parse = <T>(s: string | null, fallback: T): T => {
   if (!s) return fallback;
@@ -145,6 +198,7 @@ const toProblem = (r: Raw): Problem => ({
   status: (PROBLEM_STATUSES as readonly string[]).includes(r.status) ? (r.status as ProblemStatus) : "open",
   fix: parse<ProblemFix | null>(r.fix, null),
   returned: r.returned === 1,
+  owner: cleanOwner(parse<ProblemOwner | undefined>(r.owner ?? null, undefined)),
 });
 
 /** How long a problem that is over (fixed, gone, dismissed) is kept after it was last seen. */
@@ -171,14 +225,15 @@ export function recordProblem(p: ProblemInput): number | null {
     const sig = signatureOf(p.kind, ref, error);
     const at = new Date().toISOString();
     const detail = JSON.stringify(cleanDetail(p.detail));
+    const owner = cleanOwner(p.owner);
     const old = d.prepare("select id, status from problems where signature = ?").get(sig) as { id: number; status: ProblemStatus } | undefined;
     if (!old) {
-      const r = d.prepare("insert into problems (kind, ref, title, href, error, detail, signature, first_at, last_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(p.kind, ref, cut(p.title, 200) || p.kind, p.href ?? null, error, detail, sig, at, at);
+      const r = d.prepare("insert into problems (kind, ref, title, href, error, detail, signature, first_at, last_at, owner) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(p.kind, ref, cut(p.title, 200) || p.kind, p.href ?? null, error, detail, sig, at, at, owner ? JSON.stringify(owner) : null);
       prune(d);
       return Number(r.lastInsertRowid);
     }
     const back = old.status === "fixed" || old.status === "gone";
-    d.prepare(`update problems set count = count + 1, last_at = ?, error = ?, detail = ?, title = ?, href = coalesce(?, href)${back ? ", status = 'open', returned = 1" : ""} where id = ?`).run(at, error, detail, cut(p.title, 200) || p.kind, p.href ?? null, old.id);
+    d.prepare(`update problems set count = count + 1, last_at = ?, error = ?, detail = ?, title = ?, href = coalesce(?, href), owner = coalesce(?, owner)${back ? ", status = 'open', returned = 1" : ""} where id = ?`).run(at, error, detail, cut(p.title, 200) || p.kind, p.href ?? null, owner ? JSON.stringify(owner) : null, old.id);
     return old.id;
   } catch {
     return null;
@@ -192,6 +247,20 @@ export function partWentWell(kind: ProblemKind, ref: string): void {
   } catch {
     // never fails the caller
   }
+}
+
+/**
+ * An outside answer in a shape the part didn't expect (an API changed, a page was rebuilt): a problem of kind drift, with a short
+ * sample of what came (redacted) — so whoever repairs the part sees what it has to read now. `part` is what read it ("jira.boards").
+ */
+export function noteDrift(d: { part: string; title: string; expected: string; got: unknown; href?: string | null; owner?: ProblemOwner }): number | null {
+  let sample: string;
+  try {
+    sample = typeof d.got === "string" ? d.got : JSON.stringify(d.got, (_k, v) => (typeof v === "string" && v.length > 120 ? `${v.slice(0, 117)}…` : v));
+  } catch {
+    sample = String(d.got);
+  }
+  return recordProblem({ kind: "drift", ref: d.part, title: d.title, href: d.href ?? null, error: `Expected ${d.expected} — got another shape.`, detail: { sample: sample ?? "(nothing)" }, ...(d.owner ? { owner: d.owner } : {}) });
 }
 
 /** The problem a server error was kept as, by the id the page showed (its digest) — the browser only gets a generic message. */
@@ -254,6 +323,8 @@ export function developerReport(p: Problem): string {
     ...(p.detail.stack ? ["", "## Stack", "```", p.detail.stack, "```"] : []),
     ...(p.detail.logs?.length ? ["", "## Log", "```", ...p.detail.logs, "```"] : []),
     ...(p.detail.node || p.detail.via || p.detail.input || p.detail.note ? ["", "## Context", ...(p.detail.node ? [`- Step: ${p.detail.node}`] : []), ...(p.detail.via ? [`- Started by: ${p.detail.via}`] : []), ...(p.detail.input ? [`- Input: ${p.detail.input}`] : []), ...(p.detail.note ? [`- ${p.detail.note}`] : [])] : []),
+    ...(p.owner ? ["", `- Owner: ${p.owner.layer}${p.owner.plugin ? ` · ${p.owner.plugin}${p.owner.version ? ` ${p.owner.version}` : ""}` : ""}${p.owner.part ? ` · ${p.owner.part}` : ""}`] : []),
+    ...(p.detail.sample ? ["", "## What came (sample, redacted)", "```", p.detail.sample, "```"] : []),
     ...(d ? ["", "## What the AI found", d.analysis, ...(d.where ? ["", `Where: ${d.where}`] : []), ...(d.suggestion ? ["", "## Suggested change", d.suggestion] : [])] : []),
   ].join("\n");
 }

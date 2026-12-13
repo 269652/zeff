@@ -27,7 +27,7 @@ Also read from `<data>/setup-templates/` and from the folder in `ZEFF_SETUP_TEMP
 
 ```json
 "extPlugins": ["introspection-ext", "todos-ext", "team-setup"],
-"guide": ["jira-connect", "jira-boards", "gitlab-projects", "agents-board"]
+"guide": ["jira-connect", "jira-boards", "gitlab-projects", "mcp-connect", "agents-board"]
 ```
 
 - `extPlugins`: plugins from the plugin sources (Self Improvement is `introspection-ext`, the team's steps `team-setup`),
@@ -42,8 +42,15 @@ Also read from `<data>/setup-templates/` and from the folder in `ZEFF_SETUP_TEMP
   - `gitlab-projects` — GitLab's address (`GITLAB_URL` in `.env` is used as it is) and the sign-in (checked as the step opens,
     and for three minutes after *Open GitLab to sign in*), then the team's projects: each cloned next to Zeff and added to
     Repos with its Jira board;
+  - `mcp-connect` — the agents' MCP servers: Figma given to the agent programs here (Copilot, Claude) and signed in (the
+    program opens Figma's sign-in; you confirm there), and Jira's server checked — Zeff gives it to the agents itself, with the
+    token `jira-connect` made (it needs uv: Plugins → This PC installs it);
   - `agents-board` — the agents board, made as soon as the template is chosen, and how a ticket gets there. Today shows a
     card with the same until it is dismissed (`contributes.todayCards`).
+
+  The plugin also keeps an eye on what it set up (`contributes.probes`): Jira's token and the followed boards, their databases,
+  GitLab's sign-in, the cloned projects, the agents board and Jira's sync are checked by the clock; one that stops holding is a
+  problem (the Problems page, the 🔔), repaired by Zeff on trial where it can be.
 
   A step is changed where it is kept — its block, in Zeff (Workspace → Blocks) or in the plugin — never in Zeff's code.
 

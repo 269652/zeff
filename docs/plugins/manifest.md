@@ -171,7 +171,8 @@ Steps of the setup assistant and cards in Today's side column, each a **block of
 do (`<button do="…">`, `<data do="…">`; `src/plugins/workspace/flows/user-actions.ts`). A setup template names the steps it
 wants in its `guide`. Whether a step is done, where the last one leads on and whether a card shows are **checks**: a kernel
 action a view may read by itself, and where in its answer it holds (`is`: a dotted path — true, a text, a number other than 0,
-a list with something —, `!path` its opposite, several joined by `&&`).
+a list with something —, `!path` its opposite, several joined by `&&` (all of them) or `||` (one of them; `&&` binds closer:
+`a || b && c` is `a || (b && c)`)).
 
 ```json
 "setupSteps": [
@@ -192,7 +193,32 @@ a list with something —, `!path` its opposite, several joined by `&&`).
 
 `start` runs when a template naming the step is taken (before anyone sees it); `next` leads on from the last step, to an
 `href` inside Zeff or to the address in an answer (`from`). Label, intro and next's label are translated with the plugin's
-`locales`. The Team setup plugin (zeff-plugins `plugins/team-setup`) is the example: four steps and a card.
+`locales`. The Team setup plugin (zeff-plugins `plugins/team-setup`) is the example: five steps, a card and seven probes.
+
+### `probes`
+
+Checks Zeff's clock runs again and again, so what a plugin set up once is seen to break later — a token expired, a board renamed,
+a folder moved — before anyone trips over it. A probe is a **check** as above (`do`, `with`, `is`), how often it runs
+(`every`: minutes, 5–1440, default 60) and the `fix`: what to do when it fails, in words for a person and for the AI repair.
+
+```json
+"probes": [
+  {
+    "id": "jira-connected",
+    "label": "Jira answers with Zeff's token",
+    "check": { "do": "jira.health", "is": "ok || !configured" },
+    "every": 60,
+    "fix": "Sign in to Jira in the automation Chrome and make the tokens again (the setup's Jira & Confluence step).",
+    "href": "/settings/connections#jira"
+  }
+]
+```
+
+A probe that doesn't hold — or whose action throws — records a problem of kind `probe` (Problems page, owned by the plugin), with
+the paths it checked, what came (redacted), the fix and `href` as the place to look; the next time it holds, the problem closes
+by itself. Its action must be one a view may read by itself (`AUTO_ACTIONS` in `src/plugins/workspace/flows/user-actions.ts`;
+for health checks: `jira.health`, `gitlab.health`, `sync.step`, `mcp.servers`, `workspace.agents-board`). Label and fix are
+translated with the plugin's `locales`. At most 20 per plugin.
 
 ### `workerMcpServers`
 

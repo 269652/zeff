@@ -29,7 +29,7 @@ export const KIT_ACTIONS: FlowAction[] = [
     group: "zeff",
     label: "What stands in the way",
     summary:
-      "What of what is built needs you or a repair, found from Zeff's own records — names and numbers, never content: flows that failed lately (their last error, cut short), flows that wait for permissions they ask for, functions the AI wrote that are still switched off, installed apps whose own checks fail. Each finding: { key (stable), kind, title, why, href, page, ref, fix } — fix: what would help, in words. Ready for proposal.sync.",
+      "What of what is built needs you or a repair, found from Zeff's own records — names and numbers, never content: flows that failed lately (their last error, cut short), flows that wait for permissions they ask for, functions the AI wrote that are still switched off, installed apps whose own checks fail, and the problems Zeff recorded that need someone (kind problem: a failed job, a probe that stopped holding, an answer in a new shape — with whose it is). Each finding: { key (stable), kind, title, why, href, page, ref, fix } — fix: what would help, in words. Ready for proposal.sync.",
     input: [f("days", "number", { default: 14, help: "How far back failures count" })],
     output: "{ findings: [{ key, kind, title, why, href, page, ref, fix }], counts }",
     run: async (i) => (await import("../kit-health")).kitHealth({ days: Number(i.days) || 14 }),

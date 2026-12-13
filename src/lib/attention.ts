@@ -98,10 +98,13 @@ export async function openInAutomationChrome(url: string, label: string): Promis
   }
 }
 
-/** Something that needs you: a service to sign in to, an agent's question, a source that isn't well (source health). */
+/**
+ * Something that needs you: a service to sign in to, an agent's question, a source that isn't well (source health), a reminder — and
+ * what the OS adds (src/os/notifications.ts): flows waiting for permissions, problems that need someone, repairs on trial.
+ */
 export type Attention = {
   key: string;
-  kind: "login" | "question" | "source" | "reminder";
+  kind: "login" | "question" | "source" | "reminder" | "permissions" | "problem" | "trial";
   title: string;
   body: string;
   at: string;
@@ -117,6 +120,12 @@ export type Attention = {
   step?: string;
   /** false: shown in Zeff, but no desktop notification (yet) — a source that isn't well, until it has lasted a while. */
   notify?: boolean;
+  /** permissions: the flows that wait, and what each asks (they can all be granted at once). */
+  flows?: { pageId: number; title: string; asks: string[] }[];
+  /** trial: the problem whose repair is on trial (kept or rolled back from here). */
+  problemId?: number;
+  /** How many it stands for (problems). */
+  count?: number;
 };
 
 /** A source that isn't well pings the desktop only once it has lasted this long — a failure that mends itself needn't. */

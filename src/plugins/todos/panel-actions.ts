@@ -426,6 +426,25 @@ export const PANEL_ACTIONS: FlowAction[] = [
     },
   },
   {
+    name: "sync.step",
+    group: "sync",
+    label: "Whether a sync step keeps up",
+    summary:
+      "One sync step (key) for a probe: whether it runs by itself (scheduled: every N minutes), when it last went and whether well, and whether it is late — its last run longer ago than twice its interval (late), outside the quiet hours. fresh: not late and its last run went well (or it isn't scheduled). A key Zeff doesn't have: known false.",
+    input: [f("key", "text", { required: true })],
+    output: "{ key, known, scheduled, everyMinutes, lastAt, lastOk, lastMessage, late, fresh }",
+    run: async (i) => {
+      const key = String(i.key ?? "").trim();
+      const { syncOverview, quietAt } = await import("@/lib/sync/registry");
+      const s = syncOverview().steps.find((x) => x.key === key);
+      if (!s) return { key, known: false, scheduled: false, everyMinutes: 0, lastAt: null, lastOk: null, lastMessage: null, late: false, fresh: true };
+      const every = Number(s.everyMinutes) || 0;
+      // (late only when the whole time it should have run twice was outside the quiet hours — not at 8 in the morning)
+      const late = every > 0 && !quietAt() && !quietAt(new Date(Date.now() - 2 * every * 60000)) && (!s.lastAt || Date.now() - Date.parse(s.lastAt) > 2 * every * 60000);
+      return { key, known: true, scheduled: every > 0, everyMinutes: every, lastAt: s.lastAt, lastOk: s.lastOk, lastMessage: s.lastMessage, late, fresh: every === 0 || (!late && s.lastOk !== false) };
+    },
+  },
+  {
     name: "sync.run",
     group: "sync",
     label: "Run a sync step — or stop it",

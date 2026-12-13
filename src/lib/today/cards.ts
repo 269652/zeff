@@ -14,6 +14,6 @@ export async function shownTodayCards(): Promise<TodayCard[]> {
   const all = enabledPlugins().flatMap((p) => p.manifest.contributes.todayCards.map((c) => ({ plugin: p.id, ...c })));
   if (!all.length) return [];
   const { checkHolds } = await import("@/plugins/workspace/flows/view-actions");
-  const shown = await Promise.all(all.map(async (c) => (!c.show || (await checkHolds(c.show, `today card ${c.plugin}.${c.id}`)) ? { plugin: c.plugin, id: c.id, block: c.block } : null)));
+  const shown = await Promise.all(all.map(async (c) => (!c.show || (await checkHolds(c.show, `today card ${c.id}`, c.plugin)) ? { plugin: c.plugin, id: c.id, block: c.block } : null)));
   return shown.filter((c): c is TodayCard => !!c);
 }

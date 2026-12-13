@@ -369,7 +369,7 @@ const checkDecl = z.object({
   with: actionInput.describe("What it is asked with."),
   is: z
     .string()
-    .regex(/^!?[A-Za-z_]\w*(\.\w+)*(\s*&&\s*!?[A-Za-z_]\w*(\.\w+)*)*$/, 'a dotted path in its answer ("connected", "board.id"), several joined by && — each may start with ! (not)')
+    .regex(/^!?[A-Za-z_]\w*(\.\w+)*(\s*(&&|\|\|)\s*!?[A-Za-z_]\w*(\.\w+)*)*$/, 'a dotted path in its answer ("connected", "board.id"), several joined by && or || (&& binds closer) — each may start with ! (not)')
     .max(200)
     .describe("Where in its answer it holds: true, a text, a number other than 0, a list with something in it."),
 });
@@ -390,6 +390,18 @@ const setupStepDecl = z.object({
     .refine((n) => !n.href !== !n.from, { message: "next leads to an href or to the address in an answer (from) — one of them" })
     .optional()
     .describe("Where the setup's last step leads on, once this step is done."),
+});
+/**
+ * A probe: a check a plugin keeps on what it set up, asked by the clock (src/os/probes.ts). It doesn't hold: a problem of the plugin's
+ * (kind probe), for the assistant to repair or for you to set right; it holds again: the problem is over.
+ */
+const probeDecl = z.object({
+  id: shortId.describe("Its id (unique in the plugin)."),
+  label: z.string().min(1).max(80).describe('What it keeps an eye on, said as what holds ("Jira is connected").'),
+  check: checkDecl.describe("What is asked (a kernel action a view may do by itself), and where in its answer it holds."),
+  every: z.number().int().min(5).max(1440).default(60).describe("How often it is asked, in minutes (5–1440)."),
+  fix: z.string().max(300).default("").describe("What sets it right when it doesn't hold, in words (the setup step to open, what to sign in to) — kept with the problem, read by the assistant."),
+  href: z.string().regex(/^\/(?!\/)[^\s]{0,300}$/).optional().describe("Where in Zeff it is set right."),
 });
 const todayCardDecl = z.object({
   id: shortId.describe("Its id (unique in the plugin)."),
@@ -448,6 +460,7 @@ const contributes = z.object({
   reviewLinks: z.array(reviewLinkDecl).max(10).default([]).describe("Things waiting on a page of their own: the review queue shows how many and links there."),
   setupSteps: z.array(setupStepDecl).max(10).default([]).describe("Steps of the setup assistant, for what only this plugin knows how to set up (a sign-in, what to follow): each a block of its packages. A setup template names the ones it wants in its guide."),
   todayCards: z.array(todayCardDecl).max(5).default([]).describe("Cards in Today's side column (a way in for someone new): each a block of its packages, shown while its check holds."),
+  probes: z.array(probeDecl).max(20).default([]).describe("Checks the clock keeps on what the plugin set up (a sign-in, a board, a folder): one that stops holding is a problem of the plugin's, over when it holds again (src/os/probes.ts)."),
   workspacePackages: z.array(relPath).max(20).default([]).describe("Workspace apps it brings: package files (JSON — a page exported with its databases, widgets, flows), offered under New → templates and made with one click."),
   locales: z
     .record(z.string().regex(/^[a-z]{2}$/, "a language code: de, es …"), relPath)
@@ -492,7 +505,7 @@ export const manifestSchema = z
       .describe("Where newer versions of it are: a GitHub repository (one repository may hold many plugins, each in a folder with its own zeff-plugin.json and version). Plugins → Sources checks it and updates on a click."),
     apiVersion: z.number().int().min(1).max(API_VERSION).describe(`The extension API version it was written for (this Zeff speaks up to ${API_VERSION}).`),
     permissions: z.array(permissionId).max(30).default([]).describe("What it may do (granted by you): exec, network, prompt, and the permissions plugins bring (work.read, todos.write, workspace.write …)."),
-    contributes: contributes.default({ workerRules: [], workCommands: [], workerMcpServers: {}, workPanels: [], apps: [], hooks: {}, workspacePackages: [], functions: [], flowActions: [], lookups: [], sources: [], fieldTypes: [], chats: [], schedules: [], locales: {}, formulaFunctions: [], metrics: [], personFormulas: [], docGenerators: [], knowledgeDocs: [], aiTasks: [], stores: [], appViews: [], rowBadges: [], seriesProviders: [], tabMenus: [], widgets: [], pageNav: [], reviewSources: [], reviewLinks: [], setupSteps: [], todayCards: [], tools: [], settings: [], services: [], oauth: [] }),
+    contributes: contributes.default({ workerRules: [], workCommands: [], workerMcpServers: {}, workPanels: [], apps: [], hooks: {}, workspacePackages: [], functions: [], flowActions: [], lookups: [], sources: [], fieldTypes: [], chats: [], schedules: [], locales: {}, formulaFunctions: [], metrics: [], personFormulas: [], docGenerators: [], knowledgeDocs: [], aiTasks: [], stores: [], appViews: [], rowBadges: [], seriesProviders: [], tabMenus: [], widgets: [], pageNav: [], reviewSources: [], reviewLinks: [], setupSteps: [], todayCards: [], probes: [], tools: [], settings: [], services: [], oauth: [] }),
   })
   .superRefine((m, ctx) => {
     const has = (p: Permission) => m.permissions.includes(p);
@@ -566,6 +579,7 @@ export const manifestSchema = z
     }
     dup(m.contributes.setupSteps, "setupSteps");
     dup(m.contributes.todayCards, "todayCards");
+    dup(m.contributes.probes, "probes");
     for (const key of ["setupSteps", "todayCards"] as const)
       if (m.contributes[key].length && !m.contributes.workspacePackages.length) ctx.addIssue({ code: "custom", path: ["contributes", key], message: `${key} are blocks of its packages, but it has no workspacePackages` });
     m.contributes.apps.forEach((a, i) => {

@@ -87,8 +87,15 @@ export async function gitlabProjectsAs(search = ""): Promise<{ projects: GitlabP
   const { resultToPayload } = await import("@/lib/mcp/stdio");
   const out = await runDriver("gitlab", "GitLab", async (call) => resultToPayload(await call("gitlab_projects", { baseUrl: base, search })), 120000);
   const r = answerOf(out) as { projects?: GitlabProject[]; user?: unknown };
-  // (a GitLab driver of its own — a plugin's — that doesn't know the tool yet)
-  if (!Array.isArray(r?.projects)) throw new Error(typeof out === "string" && out.trim() ? out.slice(0, 300) : t("GitLab gave no answer."));
+  const { noteDrift, partWentWell } = await import("@/lib/problems");
+  if (!Array.isArray(r?.projects)) {
+    // (an answer in a shape this doesn't read — a GitLab driver of its own, a plugin's, that doesn't know the tool yet, or a changed
+    // one: recorded with a sample, so whoever repairs the reading sees what came)
+    if (r && typeof r === "object")
+      noteDrift({ part: "gitlab.projects", title: t("GitLab's projects came in a shape Zeff doesn't read"), expected: "{ projects: [{ id, path, name, ssh, http, … }], user }", got: r, owner: { layer: "kernel", part: "src/lib/gitlab/reply.ts gitlabProjectsAs" } });
+    throw new Error(typeof out === "string" && out.trim() ? out.slice(0, 300) : t("GitLab gave no answer."));
+  }
+  partWentWell("drift", "gitlab.projects");
   return { projects: r.projects, user: typeof r.user === "string" ? r.user : "" };
 }
 

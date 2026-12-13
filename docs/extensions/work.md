@@ -253,6 +253,19 @@ servers. The tools workers and outside agents use live in [src/mcp/tools](../../
 `todo_progress`, `todo_needs_input`, `finish_todo`, `todo_note`, `add_todo`, `complete_todo`. Booking tools
 (`report_time` …) are kept from workers: Zeff books their runs. A send run also gets Zeff's Jira connection.
 
+**The worker programs' own MCP servers, from a view** ([mcp-flow-actions.ts](../../src/plugins/work/mcp-flow-actions.ts) —
+flow actions a view may do; the Team setup plugin's *Agents' MCP* step is built from them):
+
+- `mcp.servers` (read by itself): the servers each worker program (Claude Code, Copilot CLI) has, Zeff's own and the known
+  presets (`figma`, `figma-desktop`, `atlassian`, `linear`, `sentry`), each with whether it is there, connected or needs a
+  sign-in, as last checked (nothing is connected to); `byName` by name (`-` as `_`: `byName.zeff_jira`); whether `uvx` is there for Zeff's Jira MCP.
+- `mcp.check` (a click): connects to each server — slow, so only on a click.
+- `mcp.add` (a click): adds a preset, by its name only, to every worker program there, at user scope.
+- `mcp.signin` (a click): starts the server's sign-in in each program that has it and isn't connected.
+
+`zeff-jira` is not added to the programs' settings: Zeff gives it (mcp-atlassian through `uvx`, with the token from the
+account's Secrets) to each send run.
+
 **API routes** (`/api/work/…`, only from Zeff's own pages unless noted): `attach` (upload files), `branches?path=`,
 `folders?path=`, `dangling` (GET list, POST end them), `exit` (work host only, with its token), `:id/live` (answer,
 send, mode, model, effort, interrupt, shell …), `:id/log?from=`, `:id/prompt`, `:id/session` (diff, files, procs;

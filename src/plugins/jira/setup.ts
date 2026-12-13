@@ -134,6 +134,10 @@ export async function searchBoards(q: string): Promise<BoardHit[]> {
   const { resultToPayload } = await import("@/lib/mcp/stdio");
   const payload = resultToPayload(await c.call("jira_get_agile_boards", { ...(q.trim() ? { board_name: q.trim() } : {}), limit: 50 }));
   const found = boardList(payload);
+  // (an answer in a shape boardList doesn't know — Jira or its REST client changed: a drift problem with a sample of what came)
+  const { noteDrift, partWentWell } = await import("@/lib/problems");
+  if (boardListKnown(payload)) partWentWell("drift", "jira.boards");
+  else noteDrift({ part: "jira.boards", title: t("Jira's boards came in a shape Zeff doesn't read"), expected: "a list of boards, or Jira's page with values", got: payload, owner: { layer: "kernel", part: "src/plugins/jira/setup.ts boardList" } });
   const { enabledBoardIds } = await import("@/lib/jira/store");
   const on = new Set(enabledBoardIds());
   const account = (await import("@/db/accounts")).currentAccountId();
@@ -150,6 +154,12 @@ const seenBoards = () => (g.__zeffJiraSeenBoards ??= new Map());
 export async function seenBoard(id: number): Promise<{ name: string; type: string } | null> {
   const account = (await import("@/db/accounts")).currentAccountId();
   return seenBoards().get(`${account}:${id}`) ?? null;
+}
+
+/** Whether boardList knows the answer's shape: a list, or a page with values or boards. */
+export function boardListKnown(payload: unknown): boolean {
+  const o = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
+  return Array.isArray(payload) || Array.isArray(o.values) || Array.isArray(o.boards);
 }
 
 /** The boards in a jira_get_agile_boards answer (a list, or Jira's own page with `values`), the ones without a number left out. */
@@ -214,4 +224,61 @@ export async function boardDatabasesNow(): Promise<{ error?: string }> {
     recordProblem({ kind: "action", ref, title: t("The followed Jira boards as databases in the Workspace"), error, detail: { stack: e instanceof Error ? e.stack : undefined, via: "jira.follow-boards (the Jira boards setup step)", note: "plugins/jira/setup.ts boardDatabasesNow → plugins/jira-lage/to-workspace.ts syncJiraBoardDatabases" } });
     return { error };
   }
+}
+
+export type JiraHealth = {
+  /** Zeff has Jira's address and a token (its REST API is in use). */
+  configured: boolean;
+  /** The token answers: who it signs in as. */
+  ok: boolean;
+  user: string | null;
+  error: string | null;
+  /** The boards followed, each found in Jira under its name (readable: null — not asked, Jira didn't answer) and its database. */
+  boards: { id: number; name: string; readable: boolean | null; href: string | null }[];
+  /** Every followed board found in Jira (true while Jira doesn't answer: that is the connection's to say). */
+  boardsOk: boolean;
+  /** Every followed board has its database in the Workspace (true without the Workspace or Jira's boards plugin). */
+  databasesOk: boolean;
+};
+
+const healthKept = (globalThis as { __zeffJiraHealth?: Map<string, { at: number; value: JiraHealth }> });
+
+/**
+ * How Jira holds up, for the Team setup's probes (src/os/probes.ts): the token asked who it is, each followed board looked for in Jira by
+ * its name (renamed or gone: not found), and whether it has its database. Asked again after a minute at the earliest (three probes read
+ * it). Names and numbers only — no ticket is read.
+ */
+export async function jiraHealth(): Promise<JiraHealth> {
+  const account = (await import("@/db/accounts")).currentAccountId();
+  const kept = (healthKept.__zeffJiraHealth ??= new Map()).get(account);
+  if (kept && Date.now() - kept.at < 60000) return kept.value;
+  const { jiraRestClient, checkJiraRest, withTimeout } = await import("@/lib/jira/connection");
+  const followed = await followedBoards();
+  const c = jiraRestClient();
+  const withDb = async () => {
+    const { isInstalled } = await import("@/plugins/state");
+    return isInstalled("jira-lage") && isInstalled("workspace");
+  };
+  const databasesOk = !(await withDb()) || followed.every((b) => !!b.href);
+  let value: JiraHealth;
+  if (!c) value = { configured: false, ok: false, user: null, error: null, boards: followed.map((b) => ({ id: b.id, name: b.name, readable: null, href: b.href })), boardsOk: true, databasesOk };
+  else {
+    const check = await withTimeout(checkJiraRest(), 20000, "Jira").catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
+    const ok = !!check?.ok;
+    const { resultToPayload } = await import("@/lib/mcp/stdio");
+    const boards = await Promise.all(
+      followed.slice(0, 20).map(async (b) => {
+        if (!ok) return { id: b.id, name: b.name, readable: null, href: b.href };
+        try {
+          const payload = resultToPayload(await withTimeout(c.call("jira_get_agile_boards", { board_name: b.name, limit: 50 }), 15000, `Jira's board ${b.name}`));
+          return { id: b.id, name: b.name, readable: boardList(payload).some((x) => x.id === b.id), href: b.href };
+        } catch {
+          return { id: b.id, name: b.name, readable: null, href: b.href };
+        }
+      }),
+    );
+    value = { configured: true, ok, user: check?.ok ? check.user : null, error: check && !check.ok ? check.error : null, boards, boardsOk: boards.every((b) => b.readable !== false), databasesOk };
+  }
+  healthKept.__zeffJiraHealth!.set(account, { at: Date.now(), value });
+  return value;
 }

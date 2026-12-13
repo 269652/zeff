@@ -108,6 +108,26 @@ refCardProviders.contribute("workspace", [PAGE_REF_CARD]);
 // Its clock work, once a minute in every account (the sync scheduler runs the point): the automations due,
 // the engines fed, the folders' numbers taken — each its own task, so one failing never stops the others.
 scheduledTasks.contribute("workspace", [
+  // The plugins' probes that are due (src/os/probes.ts): what they set up checked — one that stops holding is a problem.
+  {
+    id: "probes",
+    run: async () => {
+      await (await import("@/os/probes")).runDueProbes();
+    },
+  },
+  // Repairs on trial (src/os/auto-fix.ts): those that came back rolled back, those quiet a week kept, one new one started — every 5 minutes.
+  {
+    id: "auto-fix",
+    safeModeOff: true,
+    run: async () => {
+      const { currentAccountId } = await import("@/db/accounts");
+      const account = currentAccountId();
+      const last = ((globalThis as { __zeffAutoFixAt?: Map<string, number> }).__zeffAutoFixAt ??= new Map());
+      if (Date.now() - (last.get(account) ?? 0) < 5 * 60000) return;
+      last.set(account, Date.now());
+      await (await import("@/os/auto-fix")).autoFixRound({ account });
+    },
+  },
   // The pipelines with a clock that are due (their AI outside the quiet hours).
   {
     id: "pipelines",

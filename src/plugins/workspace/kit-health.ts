@@ -4,14 +4,15 @@ import { t } from "@/lib/i18n/server";
 /**
  * What of what is built stands in the way — found in Zeff's own records, so that whoever looks (a plugin's flow, the assistant) can
  * propose a repair where it is needed: flows that failed lately, flows that wait for permissions they ask for, functions the AI wrote
- * that nothing may run yet, installed apps whose own checks fail. Each finding has a stable key (the same finding is the same
+ * that nothing may run yet, installed apps whose own checks fail, and the problems Zeff recorded that need someone (lib/problems: a job, a
+ * probe, an answer in a new shape …, with whose it is). Each finding has a stable key (the same finding is the same
  * proposal), names and numbers in `why` — never what a run was given or answered — and the last error apart (`error`: for a repair,
  * not for a brief). In the person's language (they are proposed to them). Server only.
  */
 
 export type HealthFinding = {
   key: string;
-  kind: "flow-fails" | "flow-waits" | "function-held" | "app-checks";
+  kind: "flow-fails" | "flow-waits" | "function-held" | "app-checks" | "problem";
   title: string;
   why: string;
   /** Where to look at it (a page of Zeff). */
@@ -122,7 +123,33 @@ export async function kitHealth(o: { days?: number; now?: Date } = {}): Promise<
     /* (no packages) */
   }
 
-  const counts = { "flow-fails": 0, "flow-waits": 0, "function-held": 0, "app-checks": 0 } as Record<HealthFinding["kind"], number>;
+  // The problems that need someone (lib/problems): open, or waiting for the developer — with whose they are (src/os/owners.ts). A
+  // flow already found failing above is not told twice.
+  try {
+    const { listProblems } = await import("@/lib/problems");
+    const { ownerOf, ownerLine } = await import("@/os/owners");
+    for (const p of listProblems({ limit: 100 }).filter((x) => x.status === "open" || x.status === "developer")) {
+      if (p.kind === "flow" && findings.some((f) => f.kind === "flow-fails" && f.ref === p.ref.split(":")[0])) continue;
+      const owner = await ownerOf(p);
+      findings.push({
+        key: `health.problem.${p.id}`,
+        kind: "problem",
+        title: p.title,
+        why: t("Seen {n}× since {first}, last {last} — {owner}.", { n: p.count, first: p.firstAt.slice(0, 10), last: p.lastAt.slice(0, 16).replace("T", " "), owner: ownerLine(owner) }),
+        href: p.href ?? "/problems",
+        ref: String(p.id),
+        fix:
+          p.status === "developer" || owner.layer !== "app"
+            ? t("Only a change to Zeff's own code repairs it — the Problems page has the report for the developer.")
+            : t("Let the assistant repair it (🩹 on the Problems page) — or Zeff tries by itself, on trial."),
+        error: p.error.replace(/\s+/g, " ").slice(0, 200),
+      });
+    }
+  } catch {
+    /* (no problems kept yet) */
+  }
+
+  const counts = { "flow-fails": 0, "flow-waits": 0, "function-held": 0, "app-checks": 0, problem: 0 } as Record<HealthFinding["kind"], number>;
   for (const f of findings) counts[f.kind]++;
   return { findings, counts };
 }

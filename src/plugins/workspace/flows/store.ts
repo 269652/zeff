@@ -264,12 +264,28 @@ export function saveFlowRun(id: number, v: { status: RunStatus; journal: Journal
   emitChange("workspace");
 }
 
-/** A run that failed is a problem of its flow (lib/problems: with the step and its log, for the AI to repair); one that went well ends them. A dry run is neither. */
-function noteProblem(id: number, v: { status: RunStatus; log: LogEntry[]; error?: string | null }): void {
+/**
+ * A run that failed is a problem of its flow (lib/problems: with the step and its log, for the AI to repair); one that went well ends them. A dry run is neither.
+ * A sync flow that ran to its end but says it didn't work (its output's ok: false — a sign-in gone, a source that answered wrong) is a
+ * problem of its sync step: it ran, but nothing came in.
+ */
+function noteProblem(id: number, v: { status: RunStatus; log: LogEntry[]; error?: string | null; output?: unknown }): void {
   const r = db().prepare("select page_id, name, dry from ws_flow_runs where id = ?").get(id) as { page_id: number; name: string; dry: number } | undefined;
   if (!r || r.dry) return;
   const ref = `${r.page_id}:${r.name}`;
-  if (v.status === "done") return partWentWell("flow", ref);
+  if (v.status === "done") {
+    partWentWell("flow", ref);
+    const out = v.output && typeof v.output === "object" ? (v.output as { ok?: unknown; message?: unknown }) : null;
+    const sync = getFlow(r.page_id)?.sync;
+    if (!sync) return;
+    if (out?.ok === false) {
+      const message = typeof out.message === "string" && out.message.trim() ? out.message : "It ran, but said it didn't work (ok: false).";
+      // (a sync stopped by hand is no problem)
+      if (message.trim() !== "Stopped.")
+        recordProblem({ kind: "sync", ref: `flow:${r.name}`, title: `Sync “${sync.label}” didn't work`, href: `/studio?flow=${r.page_id}`, error: message, detail: { runId: id, note: `The sync flow ${r.name} ended with ok: false.` } });
+    } else partWentWell("sync", `flow:${r.name}`);
+    return;
+  }
   const failed = [...v.log].reverse().find((e) => e.status === "failed");
   recordProblem({
     kind: "flow",

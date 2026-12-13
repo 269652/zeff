@@ -27,7 +27,7 @@ export default async function ProblemsPage() {
           {t("What went wrong in Zeff, kept with what is needed to repair it. 🩹 hands one to the AI: it repairs the smallest thing in what was built in Zeff — a view, a flow, a function, a prompt — and shows you what it changed, to keep or take back. What only a change to Zeff's own code can repair waits here for the developer.")}
         </p>
       </div>
-      <ProblemsView initial={listProblems({ all: true, limit: 300 })} />
+      <ProblemsView initial={listProblems({ all: true, limit: 300 })} autoFix={(await import("@/os/auto-fix")).autoFixOn()} />
     </div>
   );
 }

@@ -23,3 +23,30 @@ export async function accountTag(): Promise<string> {
   const name = listAccounts().find((a) => a.id === activeAccountId())?.name ?? "";
   return name ? ` ${name}` : "";
 }
+
+/**
+ * One turn of the clock's tasks in the current account: each installed plugin's, in its own try. A task that fails is a problem of its
+ * plugin (lib/problems, kind task: `<plugin>:<task>`), with its stack; one that runs well again ends it. Safe mode: the tasks marked
+ * safeModeOff sit out.
+ */
+export async function runScheduledTasks(opts: { safe?: boolean } = {}): Promise<{ ran: number; failed: number }> {
+  const { recordProblem, partWentWell } = await import("@/lib/problems");
+  let ran = 0;
+  let failed = 0;
+  for (const { plugin, impl: tasks } of scheduledTasks.list()) {
+    for (const task of tasks) {
+      if (opts.safe && task.safeModeOff) continue;
+      const ref = `${plugin}:${task.id}`;
+      ran++;
+      try {
+        await task.run();
+        partWentWell("task", ref);
+      } catch (e) {
+        failed++;
+        console.error(`[${task.id}]`, e);
+        recordProblem({ kind: "task", ref, title: `The job “${task.id}” of ${plugin} failed`, error: e instanceof Error ? e.message : String(e), detail: { via: "the clock", ...(e instanceof Error && e.stack ? { stack: e.stack } : {}) }, owner: { layer: plugin === "workspace" || plugin === "core" ? "os" : "app", plugin, part: `task ${task.id}` } });
+      }
+    }
+  }
+  return { ran, failed };
+}

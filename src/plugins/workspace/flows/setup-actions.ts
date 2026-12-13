@@ -66,13 +66,14 @@ export const SETUP_ACTIONS: FlowAction[] = [
     name: "workspace.agents-board",
     group: "workspace",
     label: "The agents board",
-    summary: "The jobs board a team's daily work with the agents happens on — the one made for the team, else the first there is (board: { id, title, href } or null); team: the setup made or took it for the team; seen: its introduction was dismissed (workspace.agents-board-seen).",
+    summary: "The jobs board a team's daily work with the agents happens on — the one made for the team, else the first there is (board: { id, title, href } or null); team: the setup made or took it for the team; seen: its introduction was dismissed (workspace.agents-board-seen); gone: one was made for the team, but it is no longer there (archived, or no jobs board any more).",
     input: [],
-    output: "{ board, team, seen }",
+    output: "{ board, team, seen, gone }",
     run: async () => {
       const { agentsBoard, teamAgentsBoard, INTRO_SEEN } = await import("../agents-board");
       const { getPref } = await import("@/lib/prefs");
-      return { board: agentsBoard(), team: !!teamAgentsBoard(), seen: !!getPref<string | null>(INTRO_SEEN, null) };
+      const team = !!teamAgentsBoard();
+      return { board: agentsBoard(), team, seen: !!getPref<string | null>(INTRO_SEEN, null), gone: !team && !!getPref<number | null>("workspace.agentsBoard", null) };
     },
   },
   {

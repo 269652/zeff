@@ -13,9 +13,10 @@ import type { OwnIntervalKey } from "./sync/intervals";
 import type { SyncKey } from "./sync/shared";
 import { stepMinutes } from "./sync/intervals";
 import { noteSyncResult } from "./sync/health";
+import { partWentWell, recordProblem } from "./problems";
 import { ABORTED } from "./abort";
 import { isInstalled, onlyThroughPort } from "@/plugins/state";
-import { scheduledTasks } from "./plugin-kit/scheduled-tasks";
+import { runScheduledTasks } from "./plugin-kit/scheduled-tasks";
 
 /** The automation Chrome is running (its debug port answers) — the Chrono, Punch and Outlook drivers would start it otherwise. */
 async function chromeUp(): Promise<boolean> {
@@ -114,17 +115,9 @@ export function startSyncScheduler(): void {
         // The plugins' clock work (each its tasks from its server.ts — the installed plugins' only, the point
         // says so). Safe mode (lib/kernel/safe-mode.ts): what you built doesn't start by itself — the tasks
         // marked safeModeOff (pipelines, routines, flows by clock) sit out.
+        // (a task that fails is a problem of its plugin: runScheduledTasks records it)
         const safe = (await import("@/lib/kernel/safe-mode")).safeMode();
-        for (const { impl: tasks } of scheduledTasks.list()) {
-          for (const task of tasks) {
-            if (safe && task.safeModeOff) continue;
-            try {
-              await task.run();
-            } catch (e) {
-              console.error(`[${task.id}]`, e);
-            }
-          }
-        }
+        await runScheduledTasks({ safe });
         // Reminders that have fallen due: told to the open pages (a browser notification) — at any hour.
         try {
           (await import("@/lib/reminders")).announceDueReminders();
@@ -169,7 +162,11 @@ export function startSyncScheduler(): void {
   // time is kept for Heute's "syncs that keep failing" too.
   const DIRECT = new Set(["teams", "mail", "gitlab"]);
   const note = (name: string, ok: boolean, message: string) => {
-    if (DIRECT.has(name) && !message.includes(ABORTED)) noteSyncResult(name as "teams" | "mail" | "gitlab", ok, message);
+    if (!DIRECT.has(name) || message.includes(ABORTED)) return;
+    noteSyncResult(name as "teams" | "mail" | "gitlab", ok, message);
+    // (a sync that failed is a problem of its step, as the sync menu's steps are — lib/problems; one that went well ends it)
+    if (ok) partWentWell("sync", name);
+    else recordProblem({ kind: "sync", ref: name, title: `Sync “${name}” failed`, href: `/settings/connections#${name}`, error: message || "failed", detail: { via: "the clock" } });
   };
   const syncTurn = async () => {
     // A plugin's job only while the plugin is installed.

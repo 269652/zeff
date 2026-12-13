@@ -54,7 +54,7 @@ test("a template's \"*\", its plugins from the sources and its guide: parsed, ke
   assert.deepEqual(setupTemplateChosen()?.guide, ["jira-connect", "agents-board"]);
 });
 
-const TEAM_TEMPLATE = "{\n  \"zeffSetupTemplate\": 1,\n  \"id\": \"team\",\n  \"name\": \"Team\",\n  \"kind\": \"work\",\n  \"description\": \"For a Team team: every work feature on, Jira and Confluence connected by signing in, your boards and GitLab projects — and the agents board, ready for the first ticket.\",\n  \"welcome\": \"Welcome! Four short steps and your team works with the agents: connect Jira and Confluence (you sign in in the browser — Zeff makes its own tokens there), pick your team's Jira boards, clone your GitLab projects, then open the agents board.\",\n  \"plugins\": {\n    \"install\": [\"*\"],\n    \"remove\": [\"gmail\", \"imap-mail\", \"google-calendar\", \"google-drive\", \"whatsapp\", \"signal\", \"keep\", \"claude-cli\", \"cases\", \"finances\", \"revolut\"]\n  },\n  \"extPlugins\": [\"introspection-ext\", \"todos-ext\", \"team-setup\"],\n  \"guide\": [\"jira-connect\", \"jira-boards\", \"gitlab-projects\", \"agents-board\"],\n  \"skipSteps\": [\"start\", \"plugins\", \"sync\"]\n}\n";
+const TEAM_TEMPLATE = "{\n  \"zeffSetupTemplate\": 1,\n  \"id\": \"team\",\n  \"name\": \"Team\",\n  \"kind\": \"work\",\n  \"description\": \"For a Team team: every work feature on, Jira and Confluence connected by signing in, your boards and GitLab projects — and the agents board, ready for the first ticket.\",\n  \"welcome\": \"Welcome! Five short steps and your team works with the agents: connect Jira and Confluence (you sign in in the browser — Zeff makes its own tokens there), pick your team's Jira boards, clone your GitLab projects, give the agents Figma and check their Jira, then open the agents board.\",\n  \"plugins\": {\n    \"install\": [\"*\"],\n    \"remove\": [\"gmail\", \"imap-mail\", \"google-calendar\", \"google-drive\", \"whatsapp\", \"signal\", \"keep\", \"claude-cli\", \"cases\", \"finances\", \"revolut\"]\n  },\n  \"extPlugins\": [\"introspection-ext\", \"todos-ext\", \"team-setup\"],\n  \"guide\": [\"jira-connect\", \"jira-boards\", \"gitlab-projects\", \"mcp-connect\", \"agents-board\"],\n  \"skipSteps\": [\"start\", \"plugins\", \"sync\"]\n}\n";
 
 test("a team's template: valid, a work template, Self Improvement and Team setup from the sources, every step it names brought by Team setup", { skip: skipTeam }, async () => {
   const { parseTemplate, unknownPlugins } = await import("@/lib/setup/templates");
@@ -65,7 +65,7 @@ test("a team's template: valid, a work template, Self Improvement and Team setup
   assert.ok(tpl.plugins?.install?.includes("*"));
   // (Todos: the built-in turns on with "*", its page is its plugin's — todos-ext)
   assert.deepEqual(tpl.extPlugins, ["introspection-ext", "todos-ext", "team-setup"]);
-  assert.deepEqual(tpl.guide, ["jira-connect", "jira-boards", "gitlab-projects", "agents-board"]);
+  assert.deepEqual(tpl.guide, ["jira-connect", "jira-boards", "gitlab-projects", "mcp-connect", "agents-board"]);
   const parsed = parseManifest(fs.readFileSync(path.join(repoPlugin("team-setup"), "zeff-plugin.json"), "utf8"));
   assert.ok(parsed.ok, parsed.ok ? "" : parsed.error);
   const steps = parsed.manifest.contributes.setupSteps;
@@ -78,6 +78,10 @@ test("a team's template: valid, a work template, Self Improvement and Team setup
     if (s.start) assert.ok(USER_ACTIONS.has(s.start.do), `${s.id}: ${s.start.do}`);
   }
   for (const c of parsed.manifest.contributes.todayCards) if (c.show) assert.ok(AUTO_ACTIONS.has(c.show.do), c.show.do);
+  // (its probes — what the clock checks on what it set up: src/os/probes.ts — ask only what a view may read by itself)
+  const probes = parsed.manifest.contributes.probes;
+  assert.ok(probes.length >= 7, "Jira, its boards and their databases, GitLab, the projects, the agents board, Jira's sync");
+  for (const p of probes) assert.ok(AUTO_ACTIONS.has(p.check.do), `probe ${p.id}: ${p.check.do}`);
 });
 
 test("Team setup's blocks: in its package, drawn without an error, and what their buttons and reads do is allowed for a view", { skip: skipTeam }, async () => {

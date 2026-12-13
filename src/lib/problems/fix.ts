@@ -1,4 +1,4 @@
-import { getProblem, setProblemStatus, type Problem, type ProblemKind } from "./index";
+import { getProblem, setProblemStatus, type Problem, type ProblemFix, type ProblemKind } from "./index";
 
 /**
  * The one way a problem is repaired: 🩹 on it (anywhere it shows, and on the Problems page) hands it to the Workspace assistant with
@@ -41,6 +41,9 @@ export function lookFor(p: Pick<Problem, "id" | "kind" | "ref" | "detail">): str
     page: `A page of Zeff failed to show (${p.ref || "?"}). Read the error and the stack. If something built in Zeff caused it (a view's template, a widget, a block on that page), repair that. If the stack points into Zeff's own code, it is for the developer.`,
     action: `A server call of Zeff failed (${p.ref || "?"}) with a mistake in the code. Read the stack. If something built in Zeff fed it something wrong (a view, a flow, a function), repair that; else it is for the developer.`,
     job: `It is a job of an agents board (row ${head}). The board's settings (its team, stages, step instructions) and the prompts in System → Prompts steer its agents: read them with workspace_board_agents and workspace_read_page; propose a change to them with workspace_propose_change (the user accepts it).`,
+    task: `It is a job on the clock: “${tail || p.ref}” of the plugin “${head}”. If the plugin does it with a flow or a function (workspace_flows, workspace_lambdas — named after the plugin), read its runs and repair that. A job in Zeff's own code is for the developer.`,
+    probe: `A check the plugin “${head}” keeps on what it set up stopped holding: “${tail || p.ref}”. The error says what it read. Find out why: something set up may have moved (a board renamed, a folder gone, a token run out). If a part built in Zeff (a flow, a function, a block of the plugin's package) reads it wrong, repair that part. If the cause is outside Zeff (a sign-in ran out, a server is down), change nothing and say what the person has to do — the plugin's setup step is where they do it.`,
+    drift: `An outside answer came in a shape the part “${p.ref}” didn't expect — an API or a page changed. The sample below shows what came now (redacted). Repair the part that reads it (a flow, a function, a driver of a plugin: workspace_flows, workspace_lambdas, workspace_lambda_source) to read the new shape and keep reading the old one. A reader in Zeff's own code is for the developer.`,
     other: `Find the part it is about with workspace_search, workspace_flows and workspace_lambdas.`,
   };
   return looks[p.kind];
@@ -59,6 +62,8 @@ export function problemBlock(p: Problem): string {
     ...(p.detail.note ? [p.detail.note] : []),
     ...(p.detail.stack ? ["Stack (top):", cut(p.detail.stack.split("\n").slice(0, 8).join("\n"), 700)] : []),
     ...(p.detail.logs?.length ? ["Log (last lines):", cut(p.detail.logs.slice(-8).join("\n"), 600)] : []),
+    ...(p.detail.sample ? ["What came (sample, redacted):", cut(p.detail.sample, 600)] : []),
+    ...(p.owner ? [`Owner: ${p.owner.layer}${p.owner.plugin ? ` · ${p.owner.plugin}${p.owner.version ? ` ${p.owner.version}` : ""}` : ""}${p.owner.part ? ` · ${p.owner.part}` : ""}`] : []),
     ...(p.fix?.reply ? [`Repaired before: ${cut(p.fix.reply, 300)}`] : []),
     `(workspace_problems with id ${p.id} reads all of it.)`,
   ];
@@ -83,12 +88,16 @@ function pageOf(p: Problem): number | undefined {
 const g = globalThis as { __zeffProblemFixes?: Map<string, string> };
 const running = () => (g.__zeffProblemFixes ??= new Map<string, string>());
 
+/** How a repair is started: by Zeff itself (src/os/auto-fix.ts) — then on trial (its undo entry held until it is kept or rolled back). */
+export type FixOptions = { auto?: boolean; trial?: boolean };
+
 /**
  * The repair started in the background (it takes minutes): the number of its job — chatJob(id) says how far it is. One per problem at
  * a time: asked again while it runs, the same job. When it ends the problem says what came of it — fixed (with the undo entry), for
- * the developer (the assistant said so), or open again (it failed).
+ * the developer (the assistant said so), or open again (it failed). On trial (`trial`): what it changed is held — kept or rolled back
+ * later (src/os/auto-fix.ts); one that changed nothing stays open, for someone to look at.
  */
-export async function startProblemFix(id: number, account: string, /** A stand-in for the AI (tests). */ ask?: Parameters<typeof import("@/plugins/workspace/agent").workspaceChat>[2]): Promise<{ job: string }> {
+export async function startProblemFix(id: number, account: string, /** A stand-in for the AI (tests). */ ask?: Parameters<typeof import("@/plugins/workspace/agent").workspaceChat>[2], opts: FixOptions = {}): Promise<{ job: string }> {
   const p = getProblem(id);
   if (!p) throw new Error(`There is no problem ${id}.`);
   const key = `${account}:${id}`;
@@ -102,17 +111,27 @@ export async function startProblemFix(id: number, account: string, /** A stand-i
   setProblemStatus(id, "fixing");
   const job = startChatJob(async (onStep) => {
     try {
-      const out = await asUndoable(`Repair: ${p.title}`.slice(0, 120), () => workspaceChat([{ role: "user", text: request }], pageOf(p), ask, onStep, answerLanguage()), "ai");
+      const out = await asUndoable(`${opts.auto ? "Repair on trial" : "Repair"}: ${p.title}`.slice(0, 120), () => workspaceChat([{ role: "user", text: request }], pageOf(p), ask, onStep, answerLanguage()), "ai", opts.trial ? { hold: true } : {});
       const now = getProblem(id);
-      const fix = { ...(now?.fix ?? {}), at: new Date().toISOString(), reply: out.reply, undo: out.undoId };
-      delete (fix as { error?: string }).error;
+      const fix: ProblemFix = { ...(now?.fix ?? {}), at: new Date().toISOString(), reply: out.reply, undo: out.undoId };
+      delete fix.error;
+      delete fix.kept;
+      delete fix.rolledBack;
+      if (opts.auto) fix.auto = true;
+      else delete fix.auto;
+      if (opts.trial && out.undoId) fix.trial = true;
+      else delete fix.trial;
       // (a change only a person may apply — a prompt page, a board's agents — proposed: open until it is applied under Review)
       const { getProposal } = await import("@/lib/proposals");
       const waiting = (fix.proposals ?? []).some((n) => getProposal(n)?.status === "open");
-      setProblemStatus(id, now?.status === "developer" ? "developer" : waiting ? "open" : "fixed", fix);
+      // (on its own, and nothing changed: nothing to try — it waits for someone, with what the assistant said)
+      const unchanged = !!opts.auto && !out.undoId;
+      if (unchanged) fix.autoFailed = fix.at;
+      setProblemStatus(id, now?.status === "developer" ? "developer" : waiting || unchanged ? "open" : "fixed", fix);
       return out;
     } catch (e) {
-      setProblemStatus(id, "open", { ...(getProblem(id)?.fix ?? {}), at: new Date().toISOString(), error: e instanceof Error ? e.message : String(e) });
+      const at = new Date().toISOString();
+      setProblemStatus(id, "open", { ...(getProblem(id)?.fix ?? {}), at, error: e instanceof Error ? e.message : String(e), ...(opts.auto ? { auto: true, autoFailed: at } : {}) });
       throw e;
     } finally {
       running().delete(key);

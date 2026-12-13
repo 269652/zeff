@@ -169,6 +169,12 @@ export async function startServer(boot: Boot) {
   } catch (e) {
     console.error("[knowledge] listing the knowledge servers failed", e);
   }
+  // Communications mode (the header's circle): on as it was left — this computer kept awake again.
+  try {
+    (await import("./lib/keep-awake")).resumeCommsMode();
+  } catch (e) {
+    console.error("[communications mode] resuming failed", e);
+  }
   boot?.bootStep("starting the plugins' event watcher");
   try {
     startExtWatcher(); // external plugins' work.changed / todos.changed events

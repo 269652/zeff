@@ -2146,7 +2146,7 @@
                   "is": {
                     "type": "string",
                     "maxLength": 200,
-                    "pattern": "^!?[A-Za-z_]\\w*(\\.\\w+)*(\\s*&&\\s*!?[A-Za-z_]\\w*(\\.\\w+)*)*$",
+                    "pattern": "^!?[A-Za-z_]\\w*(\\.\\w+)*(\\s*(&&|\\|\\|)\\s*!?[A-Za-z_]\\w*(\\.\\w+)*)*$",
                     "description": "Where in its answer it holds: true, a text, a number other than 0, a list with something in it."
                   }
                 },
@@ -2241,7 +2241,7 @@
                       "is": {
                         "type": "string",
                         "maxLength": 200,
-                        "pattern": "^!?[A-Za-z_]\\w*(\\.\\w+)*(\\s*&&\\s*!?[A-Za-z_]\\w*(\\.\\w+)*)*$",
+                        "pattern": "^!?[A-Za-z_]\\w*(\\.\\w+)*(\\s*(&&|\\|\\|)\\s*!?[A-Za-z_]\\w*(\\.\\w+)*)*$",
                         "description": "Where in its answer it holds: true, a text, a number other than 0, a list with something in it."
                       }
                     },
@@ -2318,7 +2318,7 @@
                   "is": {
                     "type": "string",
                     "maxLength": 200,
-                    "pattern": "^!?[A-Za-z_]\\w*(\\.\\w+)*(\\s*&&\\s*!?[A-Za-z_]\\w*(\\.\\w+)*)*$",
+                    "pattern": "^!?[A-Za-z_]\\w*(\\.\\w+)*(\\s*(&&|\\|\\|)\\s*!?[A-Za-z_]\\w*(\\.\\w+)*)*$",
                     "description": "Where in its answer it holds: true, a text, a number other than 0, a list with something in it."
                   }
                 },
@@ -2331,6 +2331,96 @@
             "required": [
               "id",
               "block"
+            ]
+          }
+        },
+        "probes": {
+          "default": [],
+          "description": "Checks the clock keeps on what the plugin set up (a sign-in, a board, a folder): one that stops holding is a problem of the plugin's, over when it holds again (src/os/probes.ts).",
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,39}$",
+                "description": "Its id (unique in the plugin)."
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "description": "What it keeps an eye on, said as what holds (\"Jira is connected\")."
+              },
+              "check": {
+                "type": "object",
+                "properties": {
+                  "do": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$",
+                    "description": "A kernel action a view may do by itself (it only reads — <data do=…> names the same)."
+                  },
+                  "with": {
+                    "default": {},
+                    "description": "What it is asked with.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 60
+                    },
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 500
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        }
+                      ]
+                    }
+                  },
+                  "is": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "pattern": "^!?[A-Za-z_]\\w*(\\.\\w+)*(\\s*(&&|\\|\\|)\\s*!?[A-Za-z_]\\w*(\\.\\w+)*)*$",
+                    "description": "Where in its answer it holds: true, a text, a number other than 0, a list with something in it."
+                  }
+                },
+                "required": [
+                  "do",
+                  "is"
+                ],
+                "description": "What is asked (a kernel action a view may do by itself), and where in its answer it holds."
+              },
+              "every": {
+                "default": 60,
+                "description": "How often it is asked, in minutes (5–1440).",
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 1440
+              },
+              "fix": {
+                "default": "",
+                "description": "What sets it right when it doesn't hold, in words (the setup step to open, what to sign in to) — kept with the problem, read by the assistant.",
+                "type": "string",
+                "maxLength": 300
+              },
+              "href": {
+                "description": "Where in Zeff it is set right.",
+                "type": "string",
+                "pattern": "^\\/(?!\\/)[^\\s]{0,300}$"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "check"
             ]
           }
         },

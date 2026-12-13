@@ -42,7 +42,7 @@ export function guidedSteps(ids: readonly string[]): GuidedStep[] {
 export async function stepDone(step: GuidedStep): Promise<boolean> {
   if (!step.done) return false;
   const { checkHolds } = await import("@/plugins/workspace/flows/view-actions");
-  return checkHolds(step.done, `setup step ${step.id}`);
+  return checkHolds(step.done, `setup step ${step.id}`, step.plugin);
 }
 
 /** Where the last step leads on once this one is done: its address, or the one in its action's answer (inside Zeff only). */

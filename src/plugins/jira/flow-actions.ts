@@ -63,6 +63,16 @@ const SETUP_ACTIONS: FlowAction[] = [
     },
   },
   {
+    name: "jira.health",
+    group: "jira",
+    label: "How Jira holds up",
+    summary:
+      "For the probes that keep an eye on a team's setup: whether Zeff's token still answers (who it signs in as), each followed board still found in Jira under its name (renamed or gone: readable false), and each with its database in the Workspace. Names and numbers only; asked again after a minute at the earliest. configured false: Jira isn't set up here (nothing to check).",
+    input: [],
+    output: "{ configured, ok, user, error, boards: [{ id, name, readable, href }], boardsOk, databasesOk }",
+    run: async () => (await import("./setup")).jiraHealth(),
+  },
+  {
     name: "jira.signin",
     group: "jira",
     label: "Whether you're signed in to Jira and Confluence",

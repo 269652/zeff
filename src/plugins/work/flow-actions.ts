@@ -1,4 +1,5 @@
 import { extensionPoint } from "@/lib/plugin-kit/extension-point";
+import { MCP_FLOW_ACTIONS } from "./mcp-flow-actions";
 import { t } from "@/lib/i18n/server";
 import { isInstalled } from "@/plugins/state";
 import type { FlowAction } from "../workspace/flows/actions";
@@ -924,4 +925,5 @@ export const WORK_FLOW_ACTIONS: FlowAction[] = [
   },
 ];
 
-extensionPoint<FlowAction[]>("workspace.flowActions").contribute("work", WORK_FLOW_ACTIONS);
+// (with the agents' MCP servers as kit capabilities — mcp-flow-actions.ts: what a setup step's block shows and does)
+extensionPoint<FlowAction[]>("workspace.flowActions").contribute("work", [...WORK_FLOW_ACTIONS, ...MCP_FLOW_ACTIONS]);
