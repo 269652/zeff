@@ -355,6 +355,8 @@ export async function runFlowButton(a: Record<string, string>, v: { row: number 
   if (typeof goTo === "string" && goTo.startsWith("/workspace/")) window.location.assign(goTo);
   // (fill="selected=row": fields of its output into states; then="a=1; b=": states set after it worked)
   settleButton(a, res.output, v.setState);
+  // (what it changed may be what a <data> reads — rules gathered, rows of another database: read again, as after a do= button)
+  reloadFlowData();
   v.reload();
   return true;
 }
