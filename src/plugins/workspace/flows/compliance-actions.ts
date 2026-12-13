@@ -101,7 +101,14 @@ async function currentRules(): Promise<{ rules: RulesFile; from: string; at: str
  * What a rule's mark is: "ok" (its checks hold, or you ticked it), "fail" (a check doesn't hold — `why`; `fix`: what Zeff can do to put it
  * right, when the check's answer says), "open" (no check, not ticked). (Not `state`: in a view that is the view's own state.)
  */
-export type RuleState = { mark: "ok" | "fail" | "open"; how: "checked" | "ticked" | "none"; why?: string; ticked?: string; fix?: string };
+export type RuleState = { mark: "ok" | "fail" | "open"; how: "checked" | "ticked" | "none"; why?: string; ticked?: string; fix?: string; /** What Zeff looked at, each with whether it holds — the checks' own lines. */ verified?: Verified[] };
+
+/** One thing a check looked at, in words, and whether it holds ("All 55 AI tasks run on GitHub Copilot CLI"). A check's answer gives them as `verified`. */
+export type Verified = { ok: boolean; text: string };
+const verifiedOf = (answer: unknown): Verified[] | null => {
+  const v = answer && typeof answer === "object" ? (answer as { verified?: unknown }).verified : null;
+  return Array.isArray(v) ? v.flatMap((x) => (x && typeof x === "object" && str((x as { text?: unknown }).text) ? [{ ok: (x as { ok?: unknown }).ok === true, text: str((x as { text: unknown }).text, 400) }] : [])).slice(0, 20) : null;
+};
 
 /** How to put a check right, as its answer says (`fix: { do, with, label }`) — only an action a click may do. */
 type Fix = { do: string; with: Record<string, unknown>; label: string };
@@ -114,17 +121,21 @@ async function fixOf(answer: unknown): Promise<Fix | null> {
   return { do: str(x.do, 80), with: x.with && typeof x.with === "object" && !Array.isArray(x.with) ? (x.with as Record<string, unknown>) : {}, label: str(x.label, 80) || "Put it right" };
 }
 
-type Asked = { ok: boolean; why?: string; fix?: Fix | null };
+type Asked = { ok: boolean; why?: string; fix?: Fix | null; verified: Verified[] };
 async function askCheck(c: Check): Promise<Asked> {
   const { doViewAction, holds } = await import("./view-actions");
   try {
     const answer = await doViewAction(c.do, c.with ?? {}, { auto: true });
-    if (holds(answer, c.is)) return { ok: true };
+    const ok = holds(answer, c.is);
+    // (what it looked at, in its own words — else the check itself)
+    const verified = verifiedOf(answer) ?? [{ ok, text: `${c.do}: ${c.is}` }];
+    if (ok) return { ok: true, verified };
     // (an answer that says why in words of its own: that, else which check)
     const said = answer && typeof answer === "object" && typeof (answer as { why?: unknown }).why === "string" ? (answer as { why: string }).why : "";
-    return { ok: false, why: said || `${c.do}: “${c.is}” doesn't hold`, fix: await fixOf(answer) };
+    return { ok: false, why: said || `${c.do}: “${c.is}” doesn't hold`, fix: await fixOf(answer), verified };
   } catch (e) {
-    return { ok: false, why: `${c.do}: ${e instanceof Error ? e.message : String(e)}` };
+    const why = `${c.do}: ${e instanceof Error ? e.message : String(e)}`;
+    return { ok: false, why, verified: [{ ok: false, text: why }] };
   }
 }
 
@@ -139,11 +150,12 @@ async function stateOf(r: ComplianceRule, ticks: Record<string, string>, asked: 
       return p;
     }),
   );
+  const verified = results.flatMap((x) => x.verified);
   const bad = results.filter((x) => !x.ok);
-  if (!bad.length) return { mark: "ok", how: "checked" };
+  if (!bad.length) return { mark: "ok", how: "checked", verified };
   // (put right only when every check that doesn't hold says how)
   const fixes = bad.map((x) => x.fix).filter((x): x is Fix => !!x);
-  return { mark: "fail", how: "checked", why: bad.map((x) => x.why).filter(Boolean).join(" · "), ...(fixes.length === bad.length ? { fix: fixes.map((x) => x.label).join(" · ") } : {}) };
+  return { mark: "fail", how: "checked", why: bad.map((x) => x.why).filter(Boolean).join(" · "), verified, ...(fixes.length === bad.length ? { fix: fixes.map((x) => x.label).join(" · ") } : {}) };
 }
 
 /** Zeff's MCP tools that read or write GitLab's merge requests, and those that read the (Jira) tickets. */
@@ -182,6 +194,41 @@ async function connectedSystems(want: string[]): Promise<string[]> {
   return out;
 }
 
+/** The house rules every AI worker gets (Work), as they are now. */
+async function workerRules(): Promise<string> {
+  try {
+    return (await import("@/lib/work/store")).getWorkSettings().instructions ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** The AGENTS.md of each repository Zeff knows whose folder is here (text null: it has none). */
+async function agentsFiles(): Promise<{ repo: string; file: string; text: string | null }[]> {
+  let repos: { name: string; path: string; ok: boolean }[];
+  try {
+    repos = (await import("@/lib/repos")).listRepos();
+  } catch {
+    return [];
+  }
+  return repos
+    .filter((r) => r.ok)
+    .slice(0, 50)
+    .map((r) => {
+      const file = path.join(r.path, "AGENTS.md");
+      let text: string | null = null;
+      try {
+        text = fs.readFileSync(file, "utf8");
+      } catch {
+        /* (none) */
+      }
+      return { repo: r.name, file, text };
+    });
+}
+
+/** Words compared as words: case, spaces, quotes, dashes and the end's punctuation aside. */
+const plainWords = (s: string): string => s.toLowerCase().replace(/[“”„"'‘’]/g, "").replace(/[–—]/g, "-").replace(/\s+/g, " ").replace(/[\s.!;:]+$/, "").trim();
+
 /** Which AI each of Zeff's AI tasks runs on now (the plugins' too; the local AI for prompts with secret lines, when it keeps them). */
 async function aiTasksNow(): Promise<{ id: string; label: string; provider: string }[]> {
   const { isInstalled } = await import("@/plugins/state");
@@ -207,7 +254,7 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
     summary:
       "The rules in force — this account's (gathered from Confluence: compliance.save), else compliance.yaml beside Zeff; none: there = false — by category, each with its mark: ok (its checks hold, or you ticked it), fail (a check doesn't hold, and why; fix: what Zeff can do to put it right — compliance.fix), open (Zeff can't check it and you haven't ticked it). A check is an action a view may do by itself and where its answer holds.",
     input: [f("marks", "boolean", { help: "false: only whether there are rules, how many and their ids — none checked (quick)" })],
-    output: "{ there, from, at, own, company, updated, setup: [{ key, text }], categories: [{ id, label, count, failing, open, rules: [{ id, title, rule, quote, note, link, sources, checked, mark, how, why, ticked, fix }] }], count, ok, failing, open, fixable, all }",
+    output: "{ there, from, at, own, company, updated, setup: [{ key, text }], categories: [{ id, label, count, failing, open, rules: [{ id, title, rule, quote, note, link, sources, checked, mark, how, why, ticked, fix, verified: [{ ok, text }] }] }], count, ok, failing, open, fixable, all }",
     run: async (i) => {
       const cur = await currentRules();
       if (!cur) return { there: false, from: "", at: "", own: false, file: path.basename(complianceFile()), categories: [], ids: [], count: 0, ok: 0, failing: 0, open: 0, fixable: 0, all: false };
@@ -218,7 +265,7 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
       const ticks = getPref<Record<string, string>>(TICKS, {});
       const asked = new Map<string, Promise<Asked>>();
       // (every rule with each field — a view asks them: why, ticked and fix empty where there is none)
-      const marked = await Promise.all(rf.rules.map(async (r) => ({ ...r, checks: undefined, checked: r.checks.length > 0, why: "", ticked: "", fix: "", ...(await stateOf(r, ticks, asked)) })));
+      const marked = await Promise.all(rf.rules.map(async (r) => ({ ...r, checks: undefined, checked: r.checks.length > 0, why: "", ticked: "", fix: "", verified: [] as Verified[], ...(await stateOf(r, ticks, asked)) })));
       const order = [...rf.categories.map((c) => c.id), ...new Set(marked.map((r) => r.category).filter((c) => !rf.categories.some((x) => x.id === c)))];
       const categories = order
         .map((id) => {
@@ -301,6 +348,7 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
         { do: "ai.guard", with: {}, is: "ok", what: "No stored password, token or key reaches an AI: each is cut out of every prompt (the local AI's too)." },
         { do: "ai.reach", with: { systems: "gitlab, jira, confluence" }, is: "ok", what: "No AI agent reaches these systems through Zeff (agent routines, a board's agents, AI workers, an AI on Zeff's MCP) — for a rule that keeps AI agents away from internal systems; name only the systems the rule names." },
         { do: "ai.unattended", with: {}, is: "ok", what: "No code gets into a repository or a deployment without the person's click: AI agents work in worktrees of their own, pushing and merging are a click — no flow pushes or merges by itself, no AI worker may push by itself — for a rule that AI must not change code (or deploy) on its own." },
+        { do: "ai.instructions", with: { says: "Never hardcode or commit secrets — refer to them through environment variables or a secrets store." }, is: "ok", what: "Every AI agent is told this — Zeff's house rules for its workers and the AGENTS.md of each repository: for a rule an AI has to keep while it works (secrets, code it may not write …); says: the rule in the words to tell the agents (a fix adds them where they're missing)." },
         { do: "secrets.written", with: {}, is: "ok", what: "No stored password, token or key is written out in Zeff's own code (flows, lambdas, blocks, views, plugins) — for a rule against hardcoded or committed secrets." },
       ],
       providers: ["copilot", "claude", "codex", "local"],
@@ -361,7 +409,18 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
       // (how to put it right: every task onto that one — ai.use, a click)
       const { t } = await import("@/lib/i18n/server");
       const fix = elsewhere.length && known ? { do: "ai.use", with: { provider: only }, label: t("Everything on {provider}", { provider: AI_PROVIDER_INFO[only as (typeof AI_PROVIDERS)[number]].label }) } : undefined;
-      return { tasks, providers, ...(only ? { only } : {}), ok: !elsewhere.length, ...(why ? { why } : {}), ...(fix ? { fix } : {}) };
+      const name = (p: string) => ((AI_PROVIDERS as readonly string[]).includes(p) ? AI_PROVIDER_INFO[p as (typeof AI_PROVIDERS)[number]].label : p);
+      const { aiChoice } = await import("@/lib/ai");
+      const def = aiChoice().provider as string;
+      const verified: Verified[] = only
+        ? [
+            elsewhere.length
+              ? { ok: false, text: t("{n} of {m} AI tasks run on {provider} — {others}", { n: tasks.length - elsewhere.length, m: tasks.length, provider: name(only), others: `${elsewhere.slice(0, 4).map((x) => `${x.label} (${name(x.provider)})`).join(", ")}${elsewhere.length > 4 ? " …" : ""}` }) }
+              : { ok: true, text: t("All {n} AI tasks run on {provider}", { n: tasks.length, provider: name(only) }) },
+            { ok: def === only, text: t("The default AI (Settings → AI): {provider}", { provider: name(def) }) },
+          ]
+        : [{ ok: true, text: t("The AI tasks run on: {providers}", { providers: providers.map(name).join(", ") }) }];
+      return { tasks, providers, ...(only ? { only } : {}), ok: !elsewhere.length, verified, ...(why ? { why } : {}), ...(fix ? { fix } : {}) };
     },
   },
   {
@@ -471,8 +530,20 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
           /* (nothing noted) */
         }
       }
+      const { t } = await import("@/lib/i18n/server");
+      const of = (via: string) => paths.filter((p) => p.via === via);
+      const line = (via: string, none: string, some: string): Verified => (of(via).length ? { ok: false, text: `${some}: ${of(via).map((p) => `${p.name} (${p.systems.join(", ")}${p.auto ? `, ${t("by itself")}` : ""})`).join("; ")}` } : { ok: true, text: none });
+      const verified: Verified[] = connected.length
+        ? [
+            { ok: true, text: t("Connected here: {systems}", { systems: connected.join(", ") }) },
+            line("agent", t("No agent routine reaches them"), t("Agent routines that reach them")),
+            line("board", t("No board has AI agents"), t("Boards with AI agents")),
+            line("workers", t("No AI worker ran in the last {days} days", { days }), t("AI workers")),
+            line("mcp", t("No AI on Zeff's MCP read GitLab or Jira in the last {days} days", { days }), t("An AI on Zeff's MCP")),
+          ]
+        : [{ ok: true, text: t("None of {systems} is connected here — nothing to reach", { systems: want.join(", ") }) }];
       const why = paths.length ? `AI agents reach ${[...new Set(paths.flatMap((p) => p.systems))].join(", ")}: ${paths.slice(0, 4).map((p) => `${p.via} “${p.name}”${p.auto ? " (by itself)" : ""}`).join(", ")}${paths.length > 4 ? ` and ${paths.length - 4} more` : ""}` : undefined;
-      return { ok: !paths.length, connected, paths, ...(why ? { why } : {}) };
+      return { ok: !paths.length, connected, paths, verified, ...(why ? { why } : {}) };
     },
   },
   {
@@ -509,9 +580,17 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
         if (names.some((a) => a === "work.session-git" || a === "gitlab.merge") || (names.includes("driver.call") && /"(merge|push)"/i.test(JSON.stringify(fl.nodes)))) by.push({ via: "flow", name });
         else if (names.some((a) => /^work\.session-(start|send)$/.test(a) || a === "assistant.run")) starts.push({ via: "flow", name });
       }
+      const { t } = await import("@/lib/i18n/server");
+      const flowsBy = by.filter((x) => x.via === "flow").map((x) => x.name);
+      const verified: Verified[] = [
+        { ok: true, text: t("An AI agent works in a worktree of its own — pushing, the merge request and the merge are your click") },
+        flowsBy.length ? { ok: false, text: t("Flows that push or merge by themselves: {names}", { names: flowsBy.join(", ") }) } : { ok: true, text: t("No flow pushes or merges by itself") },
+      ];
       try {
         const { getWorkSettings, claudeSessionSettings } = await import("@/lib/work/store");
         const c = claudeSessionSettings();
+        const bypass = getWorkSettings().permissionMode === "bypassPermissions" || c.autoMode === "bypassPermissions" || c.mode === "bypassPermissions";
+        verified.push(bypass ? { ok: false, text: t("Claude's workers may push by themselves (bypass every permission — Work)") } : { ok: true, text: t("Claude's workers ask before they push (no bypass)") }, { ok: true, text: t("Copilot's workers may never push") });
         // (Copilot's workers are denied git push whatever their mode — lib/work/runner.ts; Claude's only by asking)
         if (getWorkSettings().permissionMode === "bypassPermissions") by.push({ via: "setting", name: "Work: Claude's runs bypass every permission — a worker may push by itself" });
         if (c.autoMode === "bypassPermissions" || c.mode === "bypassPermissions") by.push({ via: "setting", name: "Work → Live sessions: Claude bypasses every permission — a session may push by itself" });
@@ -519,7 +598,66 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
         /* (no Work here) */
       }
       const why = by.length ? `Code may get in without your click: ${by.slice(0, 4).map((x) => (x.via === "setting" ? x.name : `${x.via} “${x.name}”`)).join(", ")}${by.length > 4 ? ` and ${by.length - 4} more` : ""}` : undefined;
-      return { ok: !by.length, by, starts, ...(why ? { why } : {}) };
+      if (starts.length) verified.push({ ok: true, text: t("Start by themselves, their work waits for your click: {names}", { names: starts.map((x) => x.name).join(", ") }) });
+      return { ok: !by.length, by, starts, verified, ...(why ? { why } : {}) };
+    },
+  },
+  {
+    name: "ai.instructions",
+    view: "auto",
+    group: "ai",
+    label: "AI: what every AI agent is told",
+    summary:
+      "Whether every AI agent is told a rule it has to keep while it works (never hardcode or commit secrets …): Zeff's house rules for every AI worker (Work — in each worker's prompt) and the AGENTS.md of each repository Zeff knows (Code → Repos — what Copilot, Claude Code and the other agents read in it, in your editor too). ok: all of them say it (its words, case and spaces aside); not: fix adds it (ai.instruct, a click).",
+    input: [f("says", "text", { required: true, help: "The instruction, in the words to add: “Never hardcode or commit secrets — use environment variables or a secrets store.”" })],
+    output: "{ ok, says, verified: [{ ok, text }], why, fix }",
+    run: async (i) => {
+      const says = str(i.says, 600);
+      if (!says) throw new Error("says: the instruction every AI agent must be told.");
+      const { t } = await import("@/lib/i18n/server");
+      const want = plainWords(says);
+      const verified: Verified[] = [];
+      const house = plainWords(await workerRules()).includes(want);
+      verified.push({ ok: house, text: house ? t("House rules for every AI worker (Work): say it") : t("House rules for every AI worker (Work): don't say it") });
+      for (const r of await agentsFiles()) verified.push(r.text === null ? { ok: false, text: t("AGENTS.md in {repo}: missing", { repo: r.repo }) } : plainWords(r.text).includes(want) ? { ok: true, text: t("AGENTS.md in {repo}: says it", { repo: r.repo }) } : { ok: false, text: t("AGENTS.md in {repo}: doesn't say it", { repo: r.repo }) });
+      const ok = verified.every((v) => v.ok);
+      return { ok, says, verified, ...(ok ? {} : { why: `Not every AI agent is told: “${says}”`, fix: { do: "ai.instruct", with: { text: says }, label: t("Tell every AI agent") } }) };
+    },
+  },
+  {
+    name: "ai.instruct",
+    view: "click",
+    group: "ai",
+    label: "AI: a rule told to every AI agent",
+    summary:
+      "A rule added where every AI agent reads it — only where it isn't said yet: Zeff's house rules for every AI worker (Work), and the AGENTS.md of each repository Zeff knows (made when there is none; left for you to commit). Undo: edit the house rules, the AGENTS.md change is yours to keep or drop.",
+    input: [f("text", "text", { required: true, help: "The rule, as the agents should read it" })],
+    output: "{ added: [where], what }",
+    writes: true,
+    needs: ["api"],
+    run: async (i) => {
+      const text = str(i.text, 600);
+      if (!text) throw new Error("text: the rule to add.");
+      const { t } = await import("@/lib/i18n/server");
+      const want = plainWords(text);
+      const added: string[] = [];
+      const cur = await workerRules();
+      if (!plainWords(cur).includes(want)) {
+        const next = `${cur.trimEnd()}${cur.trim() ? "\n" : ""}- ${text}`;
+        if (next.length > 4000) throw new Error("The house rules are at most 4000 characters — make room in Work → House rules for every worker.");
+        const { updateWorkSettings } = await import("@/lib/work/store");
+        updateWorkSettings({ instructions: next });
+        // (its page in System → Prompts follows, so every place shows the same)
+        await (await import("@/lib/prompts")).writePromptPage("work-rules", next);
+        added.push(t("the house rules for every AI worker"));
+      }
+      for (const r of await agentsFiles()) {
+        if (r.text !== null && plainWords(r.text).includes(want)) continue;
+        const body = r.text === null ? `# Instructions for AI agents\n\n- ${text}\n` : `${r.text.replace(/\s*$/, "")}\n\n- ${text}\n`;
+        fs.writeFileSync(r.file, body);
+        added.push(`AGENTS.md in ${r.repo}`);
+      }
+      return { added, what: added.length ? t("Told every AI agent — added to {places} (AGENTS.md: commit it with your next change).", { places: added.join(", ") }) : t("Every AI agent is told that already.") };
     },
   },
   {
@@ -591,7 +729,9 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
         walk(pluginsRoot(), "", 0);
       }
       const why = places.length ? `A stored credential is written out in ${places.slice(0, 5).map((p) => `${p.kind} “${p.name}”`).join(", ")}${places.length > 5 ? ` and ${places.length - 5} more` : ""} — refer to it by its name (a secret of the flow, Settings → Secrets) instead` : undefined;
-      return { ok: !places.length, credentials: creds.length, places, ...(why ? { why } : {}) };
+      const { t } = await import("@/lib/i18n/server");
+      const verified: Verified[] = [places.length ? { ok: false, text: t("A stored credential is written out in: {places}", { places: places.map((p) => `${p.kind} “${p.name}”`).join(", ") }) } : { ok: true, text: t("{n} stored credentials searched for in flows, lambdas, blocks, views, routines and plugin files: none written out", { n: creds.length }) }];
+      return { ok: !places.length, credentials: creds.length, places, verified, ...(why ? { why } : {}) };
     },
   },
   {
@@ -611,7 +751,10 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
       const cut = long.filter((c) => !cutCredentials(`Bitte prüfe: ${c} — danke.`).includes(c)).length;
       const tooShort = all.length - long.length;
       const why = cut < long.length ? `${long.length - cut} of ${long.length} credentials aren't cut out of a prompt` : tooShort ? `${tooShort} stored credential(s) shorter than ${MIN_CREDENTIAL} characters can't be told from ordinary words — make them longer (Settings → Secrets)` : undefined;
-      return { ok: !why, credentials: all.length, cut, tooShort, where: ["every AI task (llm/run.ts)", "the Workspace's agents (routine-agent.ts)"], ...(why ? { why } : {}) };
+      const { t } = await import("@/lib/i18n/server");
+      const verified: Verified[] = [cut < long.length ? { ok: false, text: t("{k} of {n} stored credentials aren't cut out of a prompt", { k: long.length - cut, n: long.length }) } : { ok: true, text: t("{n} stored passwords, tokens and keys are cut out of every prompt (every AI task, the agents)", { n: long.length }) }];
+      if (tooShort) verified.push({ ok: false, text: t("{n} stored credentials are too short to tell from ordinary words (under {min} characters)", { n: tooShort, min: MIN_CREDENTIAL }) });
+      return { ok: !why, credentials: all.length, cut, tooShort, where: ["every AI task (llm/run.ts)", "the Workspace's agents (routine-agent.ts)"], verified, ...(why ? { why } : {}) };
     },
   },
 ];

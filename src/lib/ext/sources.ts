@@ -36,6 +36,12 @@ const MAX_FILES = 400;
 const MAX_BYTES = 15_000_000;
 const MAX_FILE = 5_000_000;
 const CACHE_MS = 10 * 60_000;
+/** A repository on this computer (a folder, file://): asking it costs no request — kept only briefly, so a commit there shows soon (the bell asks every few minutes). */
+const LOCAL_CACHE_MS = 30_000;
+const onThisComputer = (url: string): boolean => {
+  const u = url.trim();
+  return /^file:\/\//i.test(u) || /^\.\.?[\\/]/.test(u) || /^[A-Za-z]:[\\/]/.test(u) || u.startsWith("/");
+};
 
 export type Source = { id: string; url: string; branch?: string; token?: string; addedAt: string };
 /** What the user sees of a source (never its token). */
@@ -278,7 +284,7 @@ export const compareVersions = (a: string, b: string): number => {
 export async function checkSource(id: string, opts: { fresh?: boolean } = {}): Promise<SourceState> {
   const s = sourceById(id);
   const hit = cache().get(id);
-  if (!opts.fresh && hit && Date.now() - hit.at < CACHE_MS) return withInstalled(hit.state);
+  if (!opts.fresh && hit && Date.now() - hit.at < (onThisComputer(s.url) ? LOCAL_CACHE_MS : CACHE_MS)) return withInstalled(hit.state);
   let state: SourceState;
   try {
     const b = backendFor(s);

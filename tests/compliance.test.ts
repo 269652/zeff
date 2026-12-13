@@ -123,6 +123,10 @@ test("a rule that isn't kept, put right: ai.providers says how (ai.use), complia
   const off = await act("ai.providers", { only: "copilot" });
   assert.equal(off.ok, false);
   assert.deepEqual(off.fix, { do: "ai.use", with: { provider: "copilot" }, label: "Everything on GitHub Copilot CLI" }, "its answer says how to put it right");
+  const offLines = off.verified as { ok: boolean; text: string }[];
+  assert.deepEqual(offLines.map((v) => v.ok), [false, false]);
+  assert.match(offLines[0].text, /^\d+ of \d+ AI tasks run on GitHub Copilot CLI — /);
+  assert.equal(offLines[1].text, "The default AI (Settings → AI): Claude Code CLI");
   fs.writeFileSync(file, `categories: { ai: AI }
 rules:
   - { id: copilot-only, category: ai, title: Only Copilot, check: { do: ai.providers, with: { only: copilot }, is: ok } }
@@ -137,7 +141,9 @@ rules:
   const fixed = await act("compliance.fix", { id: "copilot-only" }, "click");
   assert.equal(fixed.mark, "ok", JSON.stringify(fixed));
   assert.match(String(fixed.what), /AI tasks moved to GitHub Copilot/);
-  assert.equal((await act("ai.providers", { only: "copilot" })).ok, true, "every task on Copilot now");
+  const on = await act("ai.providers", { only: "copilot" });
+  assert.equal(on.ok, true, "every task on Copilot now");
+  assert.deepEqual((on.verified as { ok: boolean; text: string }[]).map((v) => [v.ok, v.text.replace(/^All \d+/, "All N")]), [[true, "All N AI tasks run on GitHub Copilot CLI"], [true, "The default AI (Settings → AI): GitHub Copilot CLI"]]);
   const s = getLlmSettings();
   assert.deepEqual([s.instructions, s.tasks.briefing, s.tasks.recap], ["Be brief.", undefined, { provider: "copilot", model: "gpt-5.4" }], "a task of another AI follows the default, one of Copilot keeps its model, your instructions stay");
   assert.equal((await marks())[0].mark, "ok");
@@ -216,6 +222,50 @@ test("ai.reach and ai.unattended: the AI agents that reach the connected systems
   w.archivePage?.(page);
   w.archivePage?.(board);
   setSecret("JIRA_URL", "");
+});
+
+test("ai.instructions and ai.instruct: whether every AI agent is told a rule — Zeff's house rules for its workers and each repository's AGENTS.md, each said in what was verified; added where it's missing on a click", async () => {
+  const { updateWorkSettings, getWorkSettings } = await import("@/lib/work/store");
+  updateWorkSettings({ instructions: "Write tests first." });
+  // A repository Zeff knows, without an AGENTS.md.
+  const repoDir = path.join(dataDir, "repo-a");
+  fs.mkdirSync(repoDir, { recursive: true });
+  (await import("node:child_process")).execFileSync("git", ["init", "-q", repoDir]);
+  const { saveRepo } = await import("@/lib/repos");
+  saveRepo({ name: "repo-a", path: repoDir, gitlabProject: null, boards: [], tickets: [], instructions: "", delivery: "mr" });
+  const says = "Never hardcode or commit secrets — use environment variables or a secrets store.";
+  const no = await act("ai.instructions", { says });
+  assert.equal(no.ok, false);
+  assert.deepEqual(no.verified, [{ ok: false, text: "House rules for every AI worker (Work): don't say it" }, { ok: false, text: "AGENTS.md in repo-a: missing" }]);
+  assert.deepEqual(no.fix, { do: "ai.instruct", with: { text: says }, label: "Tell every AI agent" });
+  const { viewMay } = await import("@/os/rights");
+  assert.deepEqual([viewMay("ai.instruct", "click"), viewMay("ai.instruct", "view"), viewMay("ai.instructions", "view")], [true, false, true]);
+  const did = await act("ai.instruct", { text: says }, "click");
+  assert.deepEqual(did.added, ["the house rules for every AI worker", "AGENTS.md in repo-a"]);
+  assert.equal(getWorkSettings().instructions, `Write tests first.\n- ${says}`, "added under what was there");
+  assert.equal(fs.readFileSync(path.join(repoDir, "AGENTS.md"), "utf8"), `# Instructions for AI agents\n\n- ${says}\n`);
+  const yes = await act("ai.instructions", { says: says.toUpperCase().replace(/\.$/, "") });
+  assert.equal(yes.ok, true, "its words, case and the end's dot aside");
+  assert.deepEqual(yes.verified, [{ ok: true, text: "House rules for every AI worker (Work): say it" }, { ok: true, text: "AGENTS.md in repo-a: says it" }]);
+  assert.deepEqual((await act("ai.instruct", { text: says }, "click")).added, [], "not twice");
+  // An AGENTS.md of its own keeps what it says; the rule goes under it.
+  fs.writeFileSync(path.join(repoDir, "AGENTS.md"), "# Team rules\n\nUse pnpm.\n");
+  await act("ai.instruct", { text: says }, "click");
+  assert.equal(fs.readFileSync(path.join(repoDir, "AGENTS.md"), "utf8"), `# Team rules\n\nUse pnpm.\n\n- ${says}\n`);
+  // As a rule's check: ✗ with what was verified and the fix, put right by compliance.fix.
+  updateWorkSettings({ instructions: "" });
+  fs.writeFileSync(file, `categories: { code: Code }
+rules:
+  - { id: no-secrets-in-code, category: code, title: Never hardcode or commit secrets, check: [{ do: ai.instructions, with: { says: "${says}" }, is: ok }, { do: secrets.written, is: ok }] }
+`);
+  const rule = async () => ((await act("compliance.rules")).categories as { rules: (Rule & { fix: string; verified: { ok: boolean; text: string }[] })[] }[])[0].rules[0];
+  const before = await rule();
+  assert.deepEqual([before.mark, before.fix], ["fail", "Tell every AI agent"]);
+  assert.deepEqual(before.verified.map((v) => v.ok), [false, true, true], "each line of both checks, with whether it holds");
+  assert.match(before.verified[2].text, /stored credentials searched for in flows, lambdas, blocks, views, routines and plugin files: none written out$/);
+  await act("compliance.fix", { id: "no-secrets-in-code" }, "click");
+  assert.equal((await rule()).mark, "ok");
+  updateWorkSettings({ instructions: "" });
 });
 
 test("ai.guard and the prompts: a stored credential is cut out of what goes to the AI, counted — never said; one too short is counted, not cut", async () => {
@@ -357,7 +407,7 @@ test("the Compliance plugin: on with its shield (rules or not), a red dot while 
         if (!n || typeof n !== "object") return;
         const o = n as { t?: string; c?: unknown[] };
         if (Array.isArray(n)) return n.forEach((x) => walk(x, inInk));
-        (o.c ?? []).forEach((x) => walk(x, inInk || o.t === "ink"));
+        (o.c ?? []).forEach((x) => walk(x, inInk || (o.t === "ink" && !!(o as { a?: { tip?: string } }).a?.tip)));
       };
       walk(out.nodes);
       const want = (withRules.categories as { rules: { mark: string; how: string }[] }[]).flatMap((c) => c.rules).map((x) => (x.mark === "fail" ? "✗" : x.mark === "open" ? "○" : x.how === "ticked" ? "☑" : "✓"));
