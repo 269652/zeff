@@ -100,6 +100,50 @@ test("compliance.tick: a rule without a check ticked (it stays), taken back; a c
   assert.equal((await rule()).mark, "open");
 });
 
+test("compliance.attach: checks matched to the rules without checks of their own (no new gathering) — Zeff checks them from then on, until the rules or Zeff's checks change; only by a flow", async () => {
+  fs.writeFileSync(file, RULES);
+  const { viewMay } = await import("@/os/rights");
+  assert.equal(viewMay("compliance.attach", "view"), false);
+  assert.equal(viewMay("compliance.attach", "click"), false, "a flow's step, not a button's");
+  const before = await act("compliance.rules", { marks: false });
+  assert.equal(before.matched, false, "a rule without a check, never matched");
+  assert.deepEqual((before.toMatch as { id: string }[]).map((r) => r.id), ["privacy-course"], "only the rules without checks of their own");
+  const { flowAction } = await import("@/plugins/workspace/flows/actions");
+  const attach = (rules: unknown) => flowAction("compliance.attach")!.run({ rules }, {} as never) as Promise<Record<string, unknown>>;
+  const out = await attach(
+    JSON.stringify([
+      { id: "privacy-course", check: [{ do: "ai.providers", is: "ok" }, { do: "db.insert", with: { database: "x" }, is: "ok" }] },
+      { id: "ai-known", check: [{ do: "ai.guard", is: "ok" }] },
+      { id: "nope", check: [{ do: "ai.guard", is: "ok" }] },
+    ]),
+  );
+  assert.deepEqual([out.attached, out.checks, out.dropped], [1, 1, 1], "a check that isn't a view's read left out; a rule with checks of its own, or none such, untouched");
+  const r = await act("compliance.rules");
+  const rule = (id: string) => (r.categories as { rules: (Rule & { verified: { text: string }[] })[] }[]).flatMap((c) => c.rules).find((x) => x.id === id)!;
+  assert.deepEqual([rule("privacy-course").checked, rule("privacy-course").mark, rule("privacy-course").how], [true, "ok", "checked"], "Zeff checks it now");
+  assert.ok(rule("privacy-course").verified.length, "and says what it verified");
+  assert.equal(rule("ai-known").checked, true);
+  assert.equal(r.matched, true);
+  await assert.rejects(act("compliance.tick", { id: "privacy-course" }, "click"), /checks .* itself/);
+  // (a rule's words changed: matched again — its checks stay meanwhile)
+  fs.writeFileSync(file, RULES.replace("title: Privacy course done", "title: Privacy course done\n    rule: Do it every year."));
+  const changed = await act("compliance.rules", { marks: false });
+  assert.equal(changed.matched, false);
+  assert.equal((await act("compliance.rules")).ok, 2);
+  // (none fits: matched all the same — and the rule waits for your tick)
+  await attach({ rules: [] });
+  const none = await act("compliance.rules");
+  assert.deepEqual([none.matched, none.open], [true, 1]);
+  // (rules written down anew: what was matched to the old ones is gone; written down with the checks Zeff has: matched)
+  await attach([{ id: "privacy-course", check: [{ do: "ai.guard", is: "ok" }] }]);
+  await flowAction("compliance.save")!.run({ rules: { rules: [{ id: "privacy-course", category: "training", title: "Privacy course done" }] }, from: "Confluence", matched: true }, {} as never);
+  const saved = await act("compliance.rules");
+  assert.deepEqual([saved.matched, saved.open, saved.checked], [true, 1, 0]);
+  await flowAction("compliance.save")!.run({ rules: { rules: [] } }, {} as never);
+  assert.equal((await act("compliance.rules", { marks: false })).matched, false, "the file's rules: not matched after the account's were forgotten");
+  fs.writeFileSync(file, RULES);
+});
+
 test("ai.providers: each AI task's AI; only= holds when all run there, and says which don't", async () => {
   const r = await act("ai.providers");
   const tasks = r.tasks as { id: string; provider: string }[];
@@ -380,6 +424,30 @@ test("the Compliance plugin: on with its shield (rules or not), a red dot while 
   assert.deepEqual([rule("copilot-only").checked, rule("copilot-only").mark], [true, "fail"], "checked by Zeff (its AI is Claude here)");
   assert.deepEqual([rule("sneaky").checked, rule("sneaky").mark], [false, "open"], "a check that isn't a view's read is left out");
   assert.deepEqual([rule("privacy-course").mark, rule("privacy-course").how], ["ok", "ticked"], "the tick stays with the id");
+  assert.equal(r.matched, true, "written down with the checks Zeff has: nothing to match");
+
+  // “Find what Zeff can check” (and every hour by itself): Zeff learned checks since the rules were written down — the AI matches the
+  // rules it can't check yet with them, no new gathering; nothing new: the AI isn't asked.
+  const { setPref } = await import("@/lib/prefs");
+  setPref("compliance.matched", null);
+  assert.equal((await act("compliance.rules", { marks: false })).matched, false);
+  process.env.FAKE_CLAUDE_OUTPUT = JSON.stringify({ rules: [{ id: "sneaky", check: [{ do: "ai.guard", is: "ok" }] }, { id: "copilot-only", check: [{ do: "ai.guard", is: "ok" }] }] });
+  const { runFlow } = await import("@/plugins/workspace/flows/engine");
+  const matching = await runFlow("compliance.match", {});
+  assert.equal(matching.status, "done", JSON.stringify(matching).slice(0, 400));
+  assert.deepEqual([(matching.output as { ran: boolean }).ran, (matching.output as { attached: number }).attached], [true, 1], "a rule with checks of its own stays as it is");
+  const matchPrompt = fs.readFileSync(promptFile, "utf8");
+  assert.match(matchPrompt, /"id":"sneaky"/, "the rules Zeff can't check yet went to the AI");
+  assert.ok(!/"id":"copilot-only","category"/.test(matchPrompt), "not one it checks already");
+  assert.match(matchPrompt, /"do":"ai\.instructions"/, "with the checks Zeff has");
+  const matched = await act("compliance.rules");
+  const now = (id: string) => (matched.categories as { rules: Rule[] }[]).flatMap((c) => c.rules).find((x) => x.id === id)!;
+  assert.deepEqual([now("sneaky").checked, now("sneaky").how, matched.matched], [true, "checked", true]);
+  fs.rmSync(promptFile);
+  const again = await runFlow("compliance.match", {});
+  assert.deepEqual(again.output, { ran: false, attached: 0 });
+  assert.ok(!fs.existsSync(promptFile), "nothing new: the AI isn't asked");
+
   // (forgotten: the file's again)
   const { flowAction } = await import("@/plugins/workspace/flows/actions");
   await flowAction("compliance.save")!.run({ rules: { rules: [] } }, {} as never);

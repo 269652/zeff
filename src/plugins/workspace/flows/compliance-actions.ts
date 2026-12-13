@@ -85,16 +85,56 @@ async function rulesFile(): Promise<RulesFile | null> {
   return rf;
 }
 
-/** The rules in force: this account's when it gathered some, else the file's. */
-async function currentRules(): Promise<{ rules: RulesFile; from: string; at: string; own: boolean } | null> {
+/**
+ * Checks matched to rules after they were written down (compliance.attach — when Zeff learned checks since): rule id → its checks, for a
+ * rule without checks of its own; `key`: the checks Zeff had and the rules then (matchKey) — another key: matched again.
+ */
+const MATCHED = "compliance.matched";
+type Matched = { key: string; at: string; checks: Record<string, Check[]> };
+
+/** The rules in force: this account's when it gathered some, else the file's — a rule without checks of its own with those matched to it. */
+async function currentRules(): Promise<{ rules: RulesFile; from: string; at: string; own: boolean; mine: Set<string> } | null> {
   const { getPref } = await import("@/lib/prefs");
   const kept = getPref<Kept | null>(KEPT, null);
+  let cur: { rules: RulesFile; from: string; at: string; own: boolean } | null = null;
   if (kept?.rules) {
     const rules = normalizeRules(kept.rules);
-    if (rules.rules.length) return { rules, from: kept.from, at: kept.at, own: true };
+    if (rules.rules.length) cur = { rules, from: kept.from, at: kept.at, own: true };
   }
-  const file = await rulesFile();
-  return file ? { rules: file, from: path.basename(complianceFile()), at: file.updated, own: false } : null;
+  if (!cur) {
+    const file = await rulesFile();
+    cur = file ? { rules: file, from: path.basename(complianceFile()), at: file.updated, own: false } : null;
+  }
+  if (!cur) return null;
+  // (mine: the rules with checks of their own — as written down)
+  const mine = new Set(cur.rules.rules.filter((r) => r.checks.length).map((r) => r.id));
+  const m = getPref<Matched | null>(MATCHED, null)?.checks ?? {};
+  const rules = cur.rules.rules.map((r) => (r.checks.length || !m[r.id]?.length ? r : { ...r, checks: asChecks(m[r.id]) }));
+  return { ...cur, rules: { ...cur.rules, rules }, mine };
+}
+
+/** The checks Zeff can make — compliance.checks' list. */
+const CHECKS = [
+  { do: "ai.providers", with: { only: "copilot" }, is: "ok", what: "Every AI task of Zeff runs on that one AI — the approved tool. only: copilot, claude, codex or local (the one the rules approve)." },
+  { do: "ai.guard", with: {}, is: "ok", what: "No stored password, token or key reaches an AI: each is cut out of every prompt (the local AI's too)." },
+  { do: "ai.reach", with: { systems: "gitlab, jira, confluence" }, is: "ok", what: "No AI agent reaches these systems through Zeff (agent routines, a board's agents, AI workers, an AI on Zeff's MCP) — for a rule that keeps AI agents away from internal systems; name only the systems the rule names." },
+  { do: "ai.unattended", with: {}, is: "ok", what: "No code gets into a repository or a deployment without the person's click: AI agents work in worktrees of their own, pushing and merging are a click — no flow pushes or merges by itself, no AI worker may push by itself — for a rule that AI must not change code (or deploy) on its own." },
+  { do: "ai.instructions", with: { says: "Never hardcode or commit secrets — refer to them through environment variables or a secrets store." }, is: "ok", what: "Every AI agent is told this — Zeff's house rules for its workers and the AGENTS.md of each repository: for a rule an AI has to keep while it works (secrets, code it may not write …); says: the rule in the words to tell the agents (a fix adds them where they're missing)." },
+  { do: "secrets.written", with: {}, is: "ok", what: "No stored password, token or key is written out in Zeff's own code (flows, lambdas, blocks, views, plugins) — for a rule against hardcoded or committed secrets." },
+];
+
+/** The rules without checks of their own, and the checks Zeff has, as one key: when it changes, they are matched again. */
+async function matchKey(rules: ComplianceRule[], mine: Set<string>): Promise<string> {
+  const { createHash } = await import("node:crypto");
+  const open = rules.filter((r) => !mine.has(r.id)).map((r) => [r.id, r.title, r.rule]);
+  return createHash("sha256").update(JSON.stringify([CHECKS.map((c) => [c.do, c.with, c.is]), open])).digest("hex").slice(0, 16);
+}
+
+/** Whether the rules without checks of their own were matched against the checks Zeff has now (none such: they were). */
+async function matchedNow(cur: { rules: RulesFile; mine: Set<string> }): Promise<boolean> {
+  if (cur.rules.rules.every((r) => cur.mine.has(r.id))) return true;
+  const { getPref } = await import("@/lib/prefs");
+  return getPref<Matched | null>(MATCHED, null)?.key === (await matchKey(cur.rules.rules, cur.mine));
 }
 
 /**
@@ -253,14 +293,18 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
     label: "Compliance: the rules and their marks",
     summary:
       "The rules in force — this account's (gathered from Confluence: compliance.save), else compliance.yaml beside Zeff; none: there = false — by category, each with its mark: ok (its checks hold, or you ticked it), fail (a check doesn't hold, and why; fix: what Zeff can do to put it right — compliance.fix), open (Zeff can't check it and you haven't ticked it). A check is an action a view may do by itself and where its answer holds.",
-    input: [f("marks", "boolean", { help: "false: only whether there are rules, how many and their ids — none checked (quick)" })],
-    output: "{ there, from, at, own, company, updated, setup: [{ key, text }], categories: [{ id, label, count, failing, open, rules: [{ id, title, rule, quote, note, link, sources, checked, mark, how, why, ticked, fix, verified: [{ ok, text }] }] }], count, ok, failing, open, fixable, all }",
+    input: [f("marks", "boolean", { help: "false: only whether there are rules, how many and their ids, and the rules to match — none checked (quick)" })],
+    output:
+      "{ there, from, at, own, company, updated, setup: [{ key, text }], categories: [{ id, label, count, failing, open, rules: [{ id, title, rule, quote, note, link, sources, checked, mark, how, why, ticked, fix, verified: [{ ok, text }] }] }], count, ok, failing, open, fixable, all, matched } — marks: false: { there, count, ids: [{ id, title }], toMatch: [{ id, category, title, rule }], matched }",
     run: async (i) => {
       const cur = await currentRules();
-      if (!cur) return { there: false, from: "", at: "", own: false, file: path.basename(complianceFile()), categories: [], ids: [], count: 0, ok: 0, failing: 0, open: 0, fixable: 0, all: false };
+      if (!cur) return { there: false, from: "", at: "", own: false, file: path.basename(complianceFile()), categories: [], ids: [], toMatch: [], count: 0, ok: 0, failing: 0, open: 0, fixable: 0, all: false, matched: true };
       const rf = cur.rules;
-      const head = { there: rf.rules.length > 0, from: cur.from, at: cur.at, own: cur.own, company: rf.company, updated: rf.updated, version: rf.version };
-      if (i.marks === false || i.marks === "false") return { ...head, count: rf.rules.length, ids: rf.rules.map((r) => ({ id: r.id, title: r.title })) };
+      // (matched: the rules without checks of their own were matched against the checks Zeff has now — compliance.attach; else a flow
+      // may match them: toMatch)
+      const head = { there: rf.rules.length > 0, from: cur.from, at: cur.at, own: cur.own, company: rf.company, updated: rf.updated, version: rf.version, matched: await matchedNow(cur) };
+      if (i.marks === false || i.marks === "false")
+        return { ...head, count: rf.rules.length, ids: rf.rules.map((r) => ({ id: r.id, title: r.title })), toMatch: rf.rules.filter((r) => !cur.mine.has(r.id)).map((r) => ({ id: r.id, category: r.category, title: r.title, rule: r.rule })) };
       const { getPref } = await import("@/lib/prefs");
       const ticks = getPref<Record<string, string>>(TICKS, {});
       const asked = new Map<string, Promise<Asked>>();
@@ -342,17 +386,43 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
       "What Zeff can check of a rule itself — each a check to copy into a rule (do, with, is) and what it shows: which AI does Zeff's work, that no credential reaches an AI, that no AI agent reaches the company's systems or changes code by itself, that no secret is written into code. A rule may have several (each must hold). For the AI that writes the rules down (the Compliance plugin's gathering flow).",
     input: [],
     output: "{ list: [{ do, with, is, what }], providers }",
-    run: async () => ({
-      list: [
-        { do: "ai.providers", with: { only: "copilot" }, is: "ok", what: "Every AI task of Zeff runs on that one AI — the approved tool. only: copilot, claude, codex or local (the one the rules approve)." },
-        { do: "ai.guard", with: {}, is: "ok", what: "No stored password, token or key reaches an AI: each is cut out of every prompt (the local AI's too)." },
-        { do: "ai.reach", with: { systems: "gitlab, jira, confluence" }, is: "ok", what: "No AI agent reaches these systems through Zeff (agent routines, a board's agents, AI workers, an AI on Zeff's MCP) — for a rule that keeps AI agents away from internal systems; name only the systems the rule names." },
-        { do: "ai.unattended", with: {}, is: "ok", what: "No code gets into a repository or a deployment without the person's click: AI agents work in worktrees of their own, pushing and merging are a click — no flow pushes or merges by itself, no AI worker may push by itself — for a rule that AI must not change code (or deploy) on its own." },
-        { do: "ai.instructions", with: { says: "Never hardcode or commit secrets — refer to them through environment variables or a secrets store." }, is: "ok", what: "Every AI agent is told this — Zeff's house rules for its workers and the AGENTS.md of each repository: for a rule an AI has to keep while it works (secrets, code it may not write …); says: the rule in the words to tell the agents (a fix adds them where they're missing)." },
-        { do: "secrets.written", with: {}, is: "ok", what: "No stored password, token or key is written out in Zeff's own code (flows, lambdas, blocks, views, plugins) — for a rule against hardcoded or committed secrets." },
-      ],
-      providers: ["copilot", "claude", "codex", "local"],
-    }),
+    run: async () => ({ list: CHECKS, providers: ["copilot", "claude", "codex", "local"] }),
+  },
+  {
+    name: "compliance.attach",
+    group: "compliance",
+    label: "Compliance: checks matched to the rules",
+    summary:
+      "The checks Zeff can make (compliance.checks) matched to the rules that have none of their own — when Zeff learned checks since the rules were written down: they need not be gathered again. rules: [{ id, check: [{ do, with, is }] }] — a rule given no check, or left out, stays for you to tick; a check Zeff can't ask by itself is left out. Every such rule counts as matched against the checks Zeff has now (compliance.rules: matched) until they or the rules change.",
+    input: [f("rules", "json", { required: true, help: "[{ id, check: [{ do, with, is }] }] — or { rules: [...] }" })],
+    output: "{ attached, checks, dropped, what }",
+    writes: true,
+    needs: ["api"],
+    run: async (i) => {
+      const raw = (typeof i.rules === "string" ? JSON.parse(i.rules) : i.rules) as unknown;
+      const list = Array.isArray(raw) ? raw : raw && typeof raw === "object" && Array.isArray((raw as { rules?: unknown }).rules) ? (raw as { rules: unknown[] }).rules : null;
+      if (!list) throw new Error("rules: [{ id, check: [{ do, with, is }] }].");
+      const cur = await currentRules();
+      if (!cur) throw new Error("There are no rules to match.");
+      const open = new Set(cur.rules.rules.filter((r) => !cur.mine.has(r.id)).map((r) => r.id));
+      const { viewMay } = await import("@/os/rights");
+      let dropped = 0;
+      const checks: Record<string, Check[]> = {};
+      for (const r of list.slice(0, 200)) {
+        const o = r && typeof r === "object" ? (r as Record<string, unknown>) : null;
+        const id = o ? str(o.id, 80) : "";
+        if (!o || !open.has(id)) continue;
+        const given = asChecks(o.check ?? o.checks);
+        const fine = given.filter((c) => viewMay(c.do, "view"));
+        dropped += given.length - fine.length;
+        if (fine.length) checks[id] = fine;
+      }
+      const { setPref } = await import("@/lib/prefs");
+      setPref(MATCHED, { key: await matchKey(cur.rules.rules, cur.mine), at: new Date().toISOString(), checks } satisfies Matched);
+      const attached = Object.keys(checks).length;
+      const { t } = await import("@/lib/i18n/server");
+      return { attached, checks: Object.values(checks).reduce((n, x) => n + x.length, 0), dropped, what: attached ? t("Zeff checks {n} more rules itself.", { n: attached }) : t("Zeff can't check any more of the rules itself.") };
+    },
   },
   {
     name: "compliance.save",
@@ -360,7 +430,11 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
     label: "Compliance: the rules kept",
     summary:
       "Rules written down (by the AI from Confluence pages, or by hand) kept as this account's — they are in force from now on, over compliance.yaml; the ticks stay with the ids. Shape: { company, categories: [{ id, label }], rules: [{ id, category, title, rule, quote, note, link, check: [{ do, with, is }], sources: [{ title, url, updated }] }] }. A check Zeff can't ask by itself (not an action a view may do alone) is left out. rules: [] forgets them.",
-    input: [f("rules", "json", { required: true, help: "{ company, categories, rules: [...] }" }), f("from", "text", { help: "Where they came from (Confluence)" })],
+    input: [
+      f("rules", "json", { required: true, help: "{ company, categories, rules: [...] }" }),
+      f("from", "text", { help: "Where they came from (Confluence)" }),
+      f("matched", "boolean", { help: "true: the checks were matched as the rules were written down (the AI had compliance.checks) — no matching after (compliance.attach)" }),
+    ],
     output: "{ count, checked, dropped, categories }",
     writes: true,
     needs: ["api"],
@@ -381,11 +455,17 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
       const cleaned = { ...given, rules, updated: str(given.updated, 20) || new Date().toISOString().slice(0, 10) };
       const rf = normalizeRules(cleaned);
       const { setPref } = await import("@/lib/prefs");
+      // (checks matched to the rules before are the old rules': gone — matched now when the rules were written down with them)
+      setPref(MATCHED, null);
       if (!rf.rules.length) {
         setPref(KEPT, null);
         return { count: 0, checked: 0, dropped, categories: 0 };
       }
       setPref(KEPT, { rules: cleaned, from: str(i.from, 100) || "by hand", at: new Date().toISOString() } satisfies Kept);
+      if (i.matched === true || i.matched === "true") {
+        const now = await currentRules();
+        if (now) setPref(MATCHED, { key: await matchKey(now.rules.rules, now.mine), at: new Date().toISOString(), checks: {} } satisfies Matched);
+      }
       return { count: rf.rules.length, checked: rf.rules.filter((r) => r.checks.length).length, dropped, categories: rf.categories.length };
     },
   },
