@@ -112,8 +112,8 @@ export function opNote(op: TodoOp, t?: T): { heading: string; detail: string | n
 }
 
 /** Operations as an AI hands them over, cleaned: the ones that are complete, in Zeff's shapes (each action's own rules). */
-export function cleanOps(raw: unknown, ticket: string): TodoOp[] {
-  return cleanActions(raw, { ticket });
+export function cleanOps(raw: unknown, ticket: string, links?: Record<string, string>): TodoOp[] {
+  return cleanActions(raw, { ticket, ...(links ? { links } : {}) });
 }
 
 /**

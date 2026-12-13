@@ -40,6 +40,7 @@ async function fakeMicrosoft(opts: { refuseAll?: boolean } = {}) {
         });
       }
       if (p === "/me/mailFolders/F-NOTIF/messages") return json(200, { value: [] });
+      if (p === "/me/messages/M1" && u.searchParams.get("$select") === "body") return json(200, { body: { contentType: "html", content: '<p>Your course is waiting: <a href="https://learning.example.com/app/learner#/course/42/overview?lp_id=&amp;cert_id=">Start <b>the course</b></a> · <a href="mailto:x@example.com">mail</a></p>' } });
       if (p === "/me/messages/M1/attachments") return json(200, { value: [{ "@odata.type": "#microsoft.graph.fileAttachment", id: "A1", name: "invoice.pdf", contentType: "application/pdf", size: 5, isInline: false }, { "@odata.type": "#microsoft.graph.itemAttachment", id: "A2", name: "fwd", size: 9 }] });
       if (p === "/me/messages/M1/attachments/A1") return json(200, { id: "A1", name: "invoice.pdf", contentBytes: Buffer.from("hello").toString("base64") });
       if (p === "/me/calendarView") {
@@ -120,6 +121,19 @@ test("Outlook Mail via Graph saves the mails like the Chrome driver does — wit
     assert.match(decodeURIComponent(list.url), /receivedDateTime ge /);
     assert.ok(ms.seen.every((s) => s.method === "GET" || s.url.endsWith("/token")), "only reads");
     assert.ok(ms.seen.filter((s) => !s.url.endsWith("/token")).every((s) => s.auth === "Bearer good"));
+  } finally {
+    ms.close();
+  }
+});
+
+test("a mail's links come through Graph (nothing opened)", async () => {
+  const ms = await fakeMicrosoft();
+  try {
+    await signIn();
+    const { outlookApiCall } = await import("@/lib/microsoft/mail-api");
+    const got = (await outlookApiCall("outlook_links", { ref: "M1" })) as { opened: boolean; links: { href: string; text: string }[] };
+    assert.equal(got.opened, false);
+    assert.deepEqual(got.links, [{ href: "https://learning.example.com/app/learner#/course/42/overview?lp_id=&cert_id=", text: "Start the course" }], "its anchors, entities read, a mailto left out");
   } finally {
     ms.close();
   }

@@ -59,6 +59,12 @@ export async function handler(event, context) {
   if (!list.length) return { changes: [], offered, setOffered, reviewed: 0, withActions: 0, batches: 0, ok: true, message: "0 todos reviewed, 0 with actions" };
 
   const sources = (await zeff.call("todos.sources", { ids: list.map((t) => t.id) })).sources;
+  // The links in what each todo comes from, numbered (L1 …): the AI is shown them short and picks one by its number for a link-open; the
+  // whole address stays here (todos.clean-ops takes it by the number). A mail whose links Zeff doesn't keep is opened in Outlook, a few
+  // at a time — those of the todos that sound like something done in a browser first.
+  const browserish = /kurs|course|schulung|training|lern|learn|formular|\bform\b|anmeld|regist|buchen|booking|umfrage|survey|pending|ausstehend|reminder|erinnerung/i;
+  const byNeed = [...list].sort((a, b) => Number(browserish.test(b.text)) - Number(browserish.test(a.text)));
+  const links = (await zeff.call("todos.links", { ids: byNeed.map((t) => t.id), opens: 4 })).links;
   const keys = [...new Set(list.map((t) => t.ticket).filter(Boolean))];
   const tickets = keys.length ? (await zeff.call("todos.tickets", { keys })).tickets : {};
   const wantsDescription = (text) => rules.needs.some((n) => new RegExp(n.match, "i").test(text) && n.context.includes("ticket.description"));
@@ -79,6 +85,7 @@ export async function handler(event, context) {
       ...(t.note ? [`Notiz: ${plain(t.note, 200)}`] : []),
       ...(t.repo ? [`Projekt ${t.repo.name} (aus dem Wissen — nenne in Nachrichten und Kommentaren die passende Adresse):\n${t.repo.summary}`] : []),
       ...from.map((s) => `- [${s.ref}] ${s.label} ${(s.at ?? "").slice(0, 16).replace("T", " ")} ${s.author ?? ""}: ${plain(s.headline, 120)} — ${plain(s.text, 450)}`),
+      ...((links[t.id] ?? []).length ? ["Links (für link-open — nur die Nummer angeben):", ...links[t.id].map((l) => `  ${l.n} ${l.shown}${l.text ? ` — „${plain(l.text, 80)}“` : ""}`)] : []),
     ];
     // The conversations its messages are from: their last messages, both sides.
     for (const c of [...new Set(from.map((s) => s.convId).filter(Boolean))].slice(0, 2)) {
@@ -136,7 +143,7 @@ export async function handler(event, context) {
     const said = new Map((answer?.todos ?? []).filter((x) => Number.isInteger(x?.id)).map((x) => [x.id, x]));
     for (const { t } of batch) {
       const a = said.get(t.id);
-      const cleaned = (await zeff.call("todos.clean-ops", { ops: a?.ops ?? [], ticket: t.ticket || "", noAppointments: t.recurring || !appointmentsAllowed({ source: t.source }), me })).ops;
+      const cleaned = (await zeff.call("todos.clean-ops", { ops: a?.ops ?? [], ticket: t.ticket || "", noAppointments: t.recurring || !appointmentsAllowed({ source: t.source }), me, links: Object.fromEntries((links[t.id] ?? []).map((l) => [l.n, l.url])) })).ops;
       // An appointment into a free time (mine, and the ones placed before it).
       const ops = cleaned.map((o) =>
         o.type === "calendar-event" ? { ...o, start: placeAppointment(o.start, o.minutes, busy, taken) } : o.type === "calendar-entry" || o.type === "gcal-event" ? { ...o, start: placeAppointment(o.start, o.minutes, busy, taken, PRIVATE_WINDOW) } : o,

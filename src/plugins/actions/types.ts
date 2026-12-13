@@ -18,8 +18,11 @@ export type OpOf<T extends ActionType> = Extract<TodoOp, { type: T }>;
 /** What an operation note shows: its heading, the line under it, its text (a comment, a message) — or the files. */
 export type ActionNote = { heading: string; detail: string | null; body: string | null; files?: string[] };
 
-/** Read what an AI handed over (strings mostly); the todo's ticket is the default one. */
-export type CleanContext = { ticket: string };
+/**
+ * Read what an AI handed over (strings mostly); the todo's ticket is the default one. `links`: the links the AI was shown for the todo
+ * by their number ("L1" → the whole address) — an action that opens one takes it from here, never an address the AI wrote.
+ */
+export type CleanContext = { ticket: string; links?: Record<string, string> };
 
 export type ActionSpec<T extends ActionType = ActionType> = {
   type: T;

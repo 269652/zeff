@@ -169,9 +169,25 @@ export async function downloadAttachments({ ref, ids = [], dir, maxBytes = 0 }: 
 }
 
 /** The driver's attachment tools, answered through Graph (the same calls the attachments step makes on the Chrome driver). */
+const ENTITIES: Record<string, string> = { amp: "&", quot: '"', apos: "'", "#39": "'", lt: "<", gt: ">", nbsp: " " };
+const unescape = (s: string) => s.replace(/&(amp|quot|apos|#39|lt|gt|nbsp);/g, (_, e: string) => ENTITIES[e]);
+
+/** The links in one mail's text (its body's anchors, or the addresses in a plain one) — read, not opened: nothing is marked read. */
+export async function listLinks(ref: string): Promise<{ opened: false; restoredUnread: false; links: { href: string; text: string }[] }> {
+  if (!ref) throw new Error(t("{what} is required.", { what: "ref" }));
+  const m = await apiGet<{ body?: { contentType?: string; content?: string } }>("microsoft", `/me/messages/${enc(ref)}?$select=body`);
+  const content = m.body?.content ?? "";
+  const links =
+    m.body?.contentType?.toLowerCase() === "html"
+      ? [...content.matchAll(/<a\b[^>]*?\bhref\s*=\s*(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a>/gi)].map((x) => ({ href: unescape(x[2].trim()), text: unescape(x[3].replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 120) }))
+      : [...content.matchAll(/\bhttps?:\/\/[^\s<>"']+/gi)].map((x) => ({ href: x[0], text: "" }));
+  return { opened: false, restoredUnread: false, links: links.filter((l) => /^https?:/i.test(l.href)).slice(0, 60) };
+}
+
 export async function outlookApiCall(tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
   const ref = String(args.ref ?? "");
   if (tool === "outlook_attachments") return listAttachments(ref);
+  if (tool === "outlook_links") return listLinks(ref);
   if (tool === "outlook_download") {
     return downloadAttachments({ ref, ids: Array.isArray(args.ids) ? args.ids.map(String) : [], dir: String(args.dir ?? ""), maxBytes: Number(args.maxBytes) || 0 });
   }

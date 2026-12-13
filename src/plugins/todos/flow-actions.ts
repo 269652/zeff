@@ -872,8 +872,9 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     name: "todos.clean-ops",
     group: "todos",
     label: "Hold proposed actions to Zeff's rules",
-    summary: "Actions as an AI hands them over, cleaned: the complete ones in Zeff's own shapes, of installed plugins, none to yourself (me: your Jira name), no appointment when noAppointments.",
-    input: [f("ops", "json", { required: true }), f("ticket", "text"), f("noAppointments", "boolean"), f("me", "text")],
+    summary:
+      "Actions as an AI hands them over, cleaned: the complete ones in Zeff's own shapes, of installed plugins, none to yourself (me: your Jira name), no appointment when noAppointments; links: the todo's links by their number (todos.links) — a link-open opens one of them, by its number.",
+    input: [f("ops", "json", { required: true }), f("ticket", "text"), f("noAppointments", "boolean"), f("me", "text"), f("links", "json", { help: '{ "L1": "https://…" } — the links the AI was shown for the todo' })],
     output: "{ ops }",
     run: async (i) => {
       await import("@/plugins/actions/server");
@@ -881,7 +882,46 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
       const { cleanOps } = await import("@/lib/todos/shared");
       const { withoutAppointments } = await import("@/lib/todos/recurring");
       const me = text(i.me).toLowerCase();
-      return { ops: withoutAppointments(cleanOps(i.ops ?? [], text(i.ticket)), i.noAppointments === true).filter((o) => opAvailable(o.type) && !(o.type === "teams-message" && me && String((o as { to?: string }).to ?? "").toLowerCase() === me)) };
+      const links = i.links && typeof i.links === "object" && !Array.isArray(i.links) ? Object.fromEntries(Object.entries(i.links as Record<string, unknown>).filter((e): e is [string, string] => /^L\d{1,2}$/.test(e[0]) && typeof e[1] === "string")) : undefined;
+      return { ops: withoutAppointments(cleanOps(i.ops ?? [], text(i.ticket), links), i.noAppointments === true).filter((o) => opAvailable(o.type) && !(o.type === "teams-message" && me && String((o as { to?: string }).to ?? "").toLowerCase() === me)) };
+    },
+  },
+  {
+    name: "todos.links",
+    group: "todos",
+    label: "The links in what todos come from",
+    summary:
+      "For each todo (ids): the links in the mails, messages and comments it comes from, numbered L1, L2 … — each with its whole address (url, for the button), how it is shown to an AI (shown: host and path, never the query or a token) and its words. An Outlook mail whose kept text has none is opened by its id in the automation Chrome and its links read (at most `opens` of them in a call, each once — kept 30 days; not marked read).",
+    input: [f("ids", "list", { required: true }), f("opens", "number", { help: "How many mails may be opened for their links (default 4, at most 10)" })],
+    output: "{ links: { [todoId]: [{ n, url, shown, text }] } }",
+    run: async (i) => {
+      const { listTodos } = await import("@/lib/todos/store");
+      const { todoSources } = await import("@/lib/todos/sources");
+      const { lastGoodRun } = await import("@/lib/runs/store");
+      const { sourcesOf } = await import("@/lib/todos/shared");
+      const { entityText } = await import("@/lib/entities-shared");
+      const { linksInText, shownLink } = await import("@/lib/mail/links");
+      const { mailLinks } = await import("@/lib/mail/links-server");
+      const ids = nums(i.ids);
+      const budget = { opens: Math.min(10, Math.max(0, Number.isFinite(Number(i.opens)) && i.opens !== undefined && i.opens !== "" ? Number(i.opens) : 4)) };
+      // (in the order of ids: the mails of the first ones are opened first)
+      const byId = new Map(listTodos({ status: "open" }).filter((t) => ids.includes(t.id)).map((t) => [t.id, t] as const));
+      const list = ids.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
+      const sources = todoSources(list, lastGoodRun()?.tickets ?? []);
+      const out: Record<string, { n: string; url: string; shown: string; text: string }[]> = {};
+      for (const t of list) {
+        const found: { url: string; text: string }[] = [];
+        for (const s of sourcesOf(t.refs, sources)) {
+          const mail = s.source === "mail" ? (s as unknown as { mail: { key: string } }).mail : null;
+          found.push(...(mail ? await mailLinks(mail.key, budget) : linksInText(entityText(s))));
+        }
+        const seen = new Set<string>();
+        out[t.id] = found
+          .filter((l) => !seen.has(l.url) && seen.add(l.url) && shownLink(l.url))
+          .slice(0, 8)
+          .map((l, k) => ({ n: `L${k + 1}`, url: l.url, shown: shownLink(l.url), text: l.text }));
+      }
+      return { links: out };
     },
   },
   {

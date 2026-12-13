@@ -228,6 +228,8 @@ export const catalogTexts = (t: T) => [
   t("Commit"),
   t("Create note"),
   t("Create todo"),
+  t("Open link"),
+  t("Open in browser"),
   t("Send WhatsApp message"),
   t("Send Signal message"),
   t("Write mail (Gmail)"),
