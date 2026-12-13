@@ -1,6 +1,6 @@
 import { getSqlite } from "@/db";
 import { memoGet, memoSet } from "@/lib/ai/memo";
-import { cleanLinks, linksInText, type FoundLink } from "./links";
+import { cleanLinks, linksInText, type FoundLink } from "@/lib/mail/links";
 
 /**
  * A mail's links (lib/mail/links.ts): from its text as Zeff keeps it; an Outlook mail whose kept text has none (its list shows only the

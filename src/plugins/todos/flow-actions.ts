@@ -901,7 +901,7 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
       const { sourcesOf } = await import("@/lib/todos/shared");
       const { entityText } = await import("@/lib/entities-shared");
       const { linksInText, shownLink } = await import("@/lib/mail/links");
-      const { mailLinks } = await import("@/lib/mail/links-server");
+      const { mailLinks } = await import("@/plugins/outlook/mail-links");
       const ids = nums(i.ids);
       const budget = { opens: Math.min(10, Math.max(0, Number.isFinite(Number(i.opens)) && i.opens !== undefined && i.opens !== "" ? Number(i.opens) : 4)) };
       // (in the order of ids: the mails of the first ones are opened first)
