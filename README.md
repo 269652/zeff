@@ -60,7 +60,14 @@ Zeff has a **construction kit**: pages, databases, views, flows, functions and w
 are put together from it and packaged as plugins. You switch on what you use, get more from the
 [marketplace](https://github.com/269652/zeff-plugins), or build what is missing, by hand or by asking the AI.
 
-Because Zeff's AI builds with the same blocks, **Zeff can repair and improve itself**, as the next section shows.
+Zeff's own features are moving there too. 32 built-ins have a plugin that replaces them, and an account is switched to
+those plugins when it starts, its settings carried over (Google Drive waits for your click). A built-in leaves Zeff's
+code once its plugin does everything it did; Lookups and Questions have left already. A plugin can bring its own setup steps, cards on
+Today, header buttons, settings, AI prompts you can edit as pages, and checks that notice when something it set up
+breaks.
+
+Because Zeff's AI builds with the same blocks, **Zeff can repair and improve itself**, as
+[Self improvement](#self-improvement) shows.
 
 **➡️ [See every plugin with its features and screenshots](EXTENSIONS.md)**
 
@@ -71,24 +78,72 @@ Because Zeff's AI builds with the same blocks, **Zeff can repair and improve its
   </tr>
 </table>
 
-## Zeff repairs and improves itself
+## Architecture and design
 
-Two pages in the menu, for everyone who uses Zeff, not only for developers:
+Zeff is layered like an operating system. A layer uses only the layers below it, and a test checks that.
 
-- 🩹 **Problems.** Whatever went wrong is kept there once, with what is needed to repair it: a flow or function that failed, a
-  sync that broke, a page that crashed, a view that doesn't render. **Fix with AI** hands it to Zeff's assistant, which repairs what is
-  made of the kit (views, flows, functions) as one change you can undo. A change to a prompt or to how the agents board works waits
-  as a proposal for a person to apply; what only Zeff's own code can fix is written up for the developer. The number beside
-  *Problems* in the menu says how many need someone.
-- 🌱 **Self Improvement.** Ideas for what could be better: the AI pitches them from how you use Zeff (what you never open, what
-  fails, what is slow, what you click again and again), and you add your own in your words. Refine a pitch together, then
-  **Try it**: Zeff's assistant builds it **on trial**, right in your Zeff. Use it, **Steer** it with what should be different, then
-  **Keep it**, or **Roll back**, which takes the build and every change steered into it back in one click. It comes with the Self
-  Improvement plugin.
+```
+Apps       plugins: packages, blocks, flows, lambdas, manifests
+  ↓ may use
+OS         src/os: rights, compilers and caches, the app runtime, AI, languages, repair
+  ↓ may use
+Kernel     src/kernel: storage, events, clock, sandboxes, connections, secrets, the problem sink
+```
 
-Nothing is changed without your click. A repair hands the AI the error and its log; Self Improvement tells it only names and counts
-of what you use, never what your pages say.
-[How far that goes today](docs/zeff-in-zeff.md).
+- **The kernel** is small and fast, and knows no feature. What it promises to everything above it is a versioned
+  [contract](docs/kernel-contract.md), checked against the code, so it never changes by accident.
+- **The OS** holds policy. One rights gate: every action says itself whether a view may do it by itself or only on a
+  click, a flow does only what it was granted, a lambda calls only what it names. View templates and formulas are parsed
+  once and cached. Plugins are installed, updated, rolled back and tried out in one place.
+- **Apps are plugins composed from the kit.** A plugin is a folder: a manifest (`zeff-plugin.json`) that says what it
+  adds and what it asks for, a package of databases and pages, views and blocks in Zeff's view language, flows, and
+  lambdas (small JavaScript functions, each in a sandbox of its own: its own folder, the domains and Zeff actions it
+  names, a memory and a time limit). Zeff reads them while it runs: no build, no restart.
+- **Built-ins become plugins.** Each built-in gets a port composed from the kit and leaves Zeff's code once the port is
+  1:1. When the kit lacks something, it grows by a generic piece any plugin can use, never by a screen for one feature.
+- **Problems and repair.** A failure is recorded once as a problem, with its owner: the layer, the plugin and its
+  version, the part. A part made of the kit can be repaired by the AI, on trial; Zeff's own code goes to a developer.
+  Safe mode switches off everything stored with one switch, and Zeff starts in it by itself after two failed starts.
+
+Phases 0 to 4 (guardrails, self-repair coverage, the kernel extracted, measured speed work, the OS) are done; phase 5,
+built-ins becoming plugins, is under way. [Kernel and OS](docs/kernel-and-os.md) ·
+[The line between kernel and kit](docs/zeff-kernel.md#the-line) · [The manifest](docs/plugins/manifest.md)
+
+## Self improvement
+
+Zeff repairs and improves itself while it runs, and you decide what stays. Two pages in the menu, **Problems** and
+**Self Improvement**, are for everyone who uses Zeff, not only for developers. Six pieces make it work:
+
+- 🧱 **An OS.** A small, fixed kernel under an OS, with apps on top. The AI changes the apps' kit parts; what gives you
+  the way back (undo, versions, safe mode) is not among them.
+- 🧩 **A building kit.** Views, blocks, flows and lambdas are checked when they are saved and keep their versions. The AI
+  is told what the kit offers on this computer, and to build only from that.
+- 📊 **Behaviour analysis.** Zeff notes names and counts of what you use, on your PC, never what your pages say. From
+  them, the Self Improvement plugin finds what you never open, what fails, what is slow and what you click again and again.
+- 🩹 **Error reporting.** Whatever goes wrong is kept once on **Problems**, with what is needed to repair it; plugins add
+  checks that notice when what they set up breaks. **Fix with AI** repairs what is made of the kit as one change you can
+  undo. A change to a prompt or to how the agents board works waits as a proposal for a person; what only Zeff's own code
+  can fix is written up for the developer. Broken kit parts are also repaired by themselves, on trial: at most three a
+  day, rolled back if the problem comes back, kept after a quiet week. A switch on the Problems page turns that off.
+- 🌱 **Pitching.** The AI pitches ideas from those findings, and you add your own in your words. Refine a pitch
+  together, then **Try it**: Zeff's assistant builds it **on trial**, right in your Zeff. **Steer** it with what should
+  be different, then **Keep it**, or **Roll back**, which takes the build and every change steered into it back in one
+  click.
+- 🔎 **AI-detected optimizations.** Once a week, and when you ask, the AI turns the findings into at most five
+  suggestions: a setting, a change to a page or flow, an automation for a repeated click, a new app, a clean-up. Every
+  morning Self Improvement also turns what stands in the way of what is built (a failing flow, a missing permission, a
+  function still off) into repairs. Not yet: Zeff doesn't tune its own kernel, and doesn't yet measure whether a kept
+  change helped.
+
+Nothing new is built without your click. A repair hands the AI the error and its log; Self Improvement tells it only
+names and counts of what you use, never what your pages say. Every prompt is listed under *What went to the AI*.
+
+**Where this stands.** Research on self-improving software mostly lets an agent rewrite its own code for a benchmark
+score, in a sandbox; industrial repair tools such as SapFix and CodeMender have a person review each fix before it lands.
+Zeff applies these ideas to a user-facing app: the AI changes kit parts on trial, you judge, and a small kernel stays
+fixed. It is alpha, made for one person, depends on an external AI, and publishes no benchmark.
+
+**➡️ [How self improvement works, in depth, and how it compares with research](docs/self-improvement.md)**
 
 ## Get it
 
@@ -127,8 +182,8 @@ npm run dev     # on a free port
 npm test        # each test file on its own temporary database
 ```
 
-[Develop and architecture](docs/develop.md) · [Write a plugin](docs/plugins/README.md) ·
-[Connect an agent over MCP](docs/develop.md#connect-an-agent-mcp)
+[Develop](docs/develop.md) · [Kernel and OS](docs/kernel-and-os.md) · [Self improvement](docs/self-improvement.md) ·
+[Write a plugin](docs/plugins/README.md) · [Connect an agent over MCP](docs/develop.md#connect-an-agent-mcp)
 
 ## Status
 
