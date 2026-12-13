@@ -56,6 +56,7 @@ import { FixButton } from "@/components/problems/FixButton";
 import { PackageUpdateNote } from "./package-update-note";
 import { parseWith } from "../flows/with";
 import type { BlockDef } from "../blocks";
+import { useLinkedState } from "./linked-state";
 
 /**
  * A view drawn from its template (view-template.ts): the nodes as this page's own components — tiles, tabs, lists, a table of cells,
@@ -171,12 +172,14 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
   const defaults = useMemo(() => viewDefaults(src), [src]);
   // (what a <state keep=true> was left at, kept in this browser for this view: the view opens with it)
   const keepKey = `zeff:view-state:${props.data.id}:${props.view.id}`;
+  // (the state the page's own address sets — /todos on its Todos tab: ui/linked-state.tsx — as a link's ?s.<name>= does)
+  const given = useLinkedState();
   const [own, setOwn] = useState<Record<string, string>>(() => {
     try {
       const saved = typeof window === "undefined" ? null : (JSON.parse(localStorage.getItem(keepKey) ?? "null") as unknown);
-      // (a value the link sets — ?s.<name>= — wins over the one kept: /todos?todos=done opens on Done)
+      // (a value the link sets — ?s.<name>=, or the page's address — wins over the one kept: /todos?todos=done opens on Done)
       const linked = typeof window === "undefined" ? new URLSearchParams() : new URLSearchParams(window.location.search);
-      return saved && typeof saved === "object" && !Array.isArray(saved) ? Object.fromEntries(Object.entries(saved).filter((e): e is [string, string] => typeof e[1] === "string" && !linked.has(`s.${e[0]}`))) : {};
+      return saved && typeof saved === "object" && !Array.isArray(saved) ? Object.fromEntries(Object.entries(saved).filter((e): e is [string, string] => typeof e[1] === "string" && !linked.has(`s.${e[0]}`) && !Object.hasOwn(given, e[0]))) : {};
     } catch {
       return {};
     }
@@ -185,13 +188,14 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
   const params = useSearchParams();
   const asked = params.get("nav");
   // ?s.<name>=<value>: the view's state set by the link (a search, a channel, a filter): /workspace/12?s.q=invoice&s.channel=Gmail.
+  // (over what the page's address sets)
   const fromLink = useMemo((): Record<string, string> => {
-    const out: Record<string, string> = {};
+    const out: Record<string, string> = { ...given };
     params.forEach((v, k) => {
       if (k.startsWith("s.") && /^[\p{L}_][\p{L}\p{N}_]*$/u.test(k.slice(2))) out[k.slice(2)] = v;
     });
     return out;
-  }, [params]);
+  }, [params, given]);
   const inTree = props.view.nav === "workspace";
   const fromTree = useMemo((): Record<string, string> => {
     const i = asked?.indexOf("=") ?? -1;

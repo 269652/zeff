@@ -1,18 +1,18 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { envAddresses, exampleAddresses } from "@/lib/env-file";
+import { exampleAddresses } from "@/lib/env-file";
 import { t } from "@/lib/i18n/server";
 import { getPref, setPref } from "@/lib/prefs";
 
 /**
- * GitLab's part of the setup assistant (setup-steps.tsx): your GitLab's address — this account's, else the one `.env` names, else
- * `.env.example`'s example —, the sign-in in the automation Chrome, then your projects to work on: each one cloned into a folder next to
- * Zeff (one already there is taken as it is) and added to Repos with the Jira board whose tickets go to it — where the agents work on a
- * ticket. Server only.
+ * What GitLab's setup is made of — the capabilities its setup step's buttons do (flow-actions.ts: gitlab.setup, gitlab.save-address,
+ * gitlab.projects, gitlab.clone, gitlab.cloning; the step itself is a block of the Team setup plugin): your GitLab's address — this
+ * account's, else the one `.env` names, else `.env.example`'s example —, then your projects to work on: each one cloned into a folder
+ * next to Zeff (one already there is taken as it is) and added to Repos with the Jira board whose tickets go to it — where the agents
+ * work on a ticket. Server only.
  */
 
-const DEFAULT_BASE = "https://gitlab.com";
 const isAddress = (v: string) => /^https?:\/\/[^/\s]+$/i.test(v);
 const tidy = (v: string) => String(v ?? "").trim().replace(/\/+$/, "");
 
@@ -29,21 +29,23 @@ export type GitlabSetupState = {
   boards: { id: number; name: string }[];
   /** The repos set up already. */
   repos: { id: number; name: string; path: string; project: string | null; boards: number[]; ok: boolean }[];
+  /** Signed in to this GitLab — Zeff read your projects there (as whom, when); null: not yet, or at another address. */
+  signedIn: { user: string; at: string } | null;
 };
 
+/** The last sign-in that worked: at which address, as whom, when. */
+const SIGNED_IN = "setup.gitlabSignedIn";
+type SignedIn = { base: string; user: string; at: string };
+
 export async function gitlabSetupState(): Promise<GitlabSetupState> {
-  const { getGitlabSettings } = await import("@/lib/gitlab/store");
+  const { gitlabAddress } = await import("@/lib/gitlab/store");
   const { driverOf } = await import("@/lib/connectors/store");
   const { listJiraBoards } = await import("@/lib/jira/store");
   const { listRepos } = await import("@/lib/repos");
-  const own = tidy(getGitlabSettings().baseUrl);
-  const file = tidy(envAddresses().GITLAB_URL ?? "");
-  const env = tidy(process.env.GITLAB_URL ?? "");
+  // (the address in use — this account's, else .env's GITLAB_URL; with neither, .env.example's example is offered to change and save)
+  const used = gitlabAddress();
   const example = tidy(exampleAddresses().GITLAB_URL ?? "");
-  // (GitLab.com is what a new account starts with: an address .env names is the one meant — unless you saved GitLab.com yourself)
-  const chosen = (own && own !== DEFAULT_BASE) || getPref<boolean>("setup.gitlabSaved", false);
-  const [base, from]: [string, GitlabSetupState["from"]] =
-    chosen ? [own, "account"] : file ? [file, "env-file"] : env ? [env, "env"] : example ? [example, "example"] : [own || DEFAULT_BASE, "default"];
+  const [base, from]: [string, GitlabSetupState["from"]] = used.from === "default" && example ? [example, "example"] : [used.base, used.from];
   return {
     base,
     from,
@@ -53,28 +55,75 @@ export async function gitlabSetupState(): Promise<GitlabSetupState> {
       .filter((b) => b.enabled)
       .map((b) => ({ id: b.id, name: b.name })),
     repos: listRepos().map((r) => ({ id: r.id, name: r.name, path: r.path, project: r.gitlabProject, boards: r.boards, ok: r.ok })),
+    signedIn: signedInAt(used.base),
   };
+}
+
+function signedInAt(base: string): { user: string; at: string } | null {
+  const s = getPref<SignedIn | null>(SIGNED_IN, null);
+  return s && s.base === base ? { user: s.user, at: s.at } : null;
 }
 
 /** The address kept for this account (what the GitLab sync and the agents' merge requests use). */
 export async function saveGitlabAddress(base: string): Promise<string> {
   const v = tidy(base);
   if (!isAddress(v)) throw new Error(t("Your GitLab's address, like https://git.example.com"));
+  // (from now on this account's own — GitLab.com too: .env's address counts no more)
   (await import("@/lib/gitlab/store")).updateGitlabSettings({ baseUrl: v });
-  setPref("setup.gitlabSaved", true);
   return v;
 }
 
-/** GitLab in front in the automation Chrome, to sign in there. */
-export async function openGitlabSignIn(): Promise<{ ok: boolean; message: string }> {
-  const base = tidy((await import("@/lib/gitlab/store")).getGitlabSettings().baseUrl);
-  const { openInAutomationChrome } = await import("@/lib/attention");
-  return openInAutomationChrome(`${base}/`, "GitLab");
+/** Your projects by name (the API through the browser you signed in with, or the token) — an answer marks the sign-in as working. */
+export async function searchProjects(q: string) {
+  const r = await (await import("@/lib/gitlab/reply")).gitlabProjectsAs(String(q ?? "").trim());
+  await noteSignedIn(r.user);
+  const account = (await import("@/db/accounts")).currentAccountId();
+  for (const p of r.projects) seenProjects().set(`${account}:${p.path}`, { ssh: p.ssh, http: p.http });
+  return r.projects;
 }
 
-/** Your projects by name (the API through the browser you signed in with, or the token). */
-export async function searchProjects(q: string) {
-  return (await import("@/lib/gitlab/reply")).gitlabProjects(String(q ?? "").trim());
+// The projects a search showed (by account and path, since Zeff started): one ticked by its path alone is cloned from where GitLab
+// said — a view ticks projects by their path.
+const gp = globalThis as unknown as { __zeffGitlabSeen?: Map<string, { ssh: string; http: string }> };
+const seenProjects = () => (gp.__zeffGitlabSeen ??= new Map());
+
+/**
+ * Whether Zeff reaches your GitLab: through the token, else your session in the automation Chrome (GitLab's own "who am I", asked in a
+ * tab of it — scripts/browser-who.mjs). `open`: a tab may be opened at GitLab when none is (the step's first look — the company's
+ * single sign-on from the step before often counts there at once); without it only a tab already there is asked (checked again and
+ * again while you sign in — nothing in the browser changes). Signed in: noted (the step shows its check mark), as whom. Not signed
+ * in: the mark goes. No tab to ask: it stays as it was.
+ */
+export async function signinCheck(open: boolean): Promise<{ signedIn: { user: string; at: string } | null; state: "ok" | "signin" | "closed" | "error" | "none"; error?: string; api: boolean }> {
+  const { gitlabAddress } = await import("@/lib/gitlab/store");
+  const { driverOf } = await import("@/lib/connectors/store");
+  const { base, from } = gitlabAddress();
+  const api = driverOf("gitlab") === "api";
+  // (GitLab.com only because nothing else is known — .env.example's example is on screen to be changed: nothing to ask yet)
+  if (from === "default" && exampleAddresses().GITLAB_URL) return { signedIn: null, state: "none", api };
+  if (api) {
+    try {
+      const me = await (await import("@/lib/gitlab/api")).whoAmI();
+      await noteSignedIn(me.name || me.username);
+      return { signedIn: signedInAt(base), state: "ok", api };
+    } catch (e) {
+      setPref(SIGNED_IN, null);
+      return { signedIn: null, state: "error", error: String((e as Error)?.message ?? e).slice(0, 300), api };
+    }
+  }
+  const { whoIsSignedIn } = await import("@/lib/browser-signin");
+  const r: import("@/lib/browser-signin").SiteSignIn = (await whoIsSignedIn([{ key: "gitlab", base, me: "/api/v4/user" }], { open })).gitlab ?? {};
+  if (r.user) {
+    await noteSignedIn(r.user);
+    return { signedIn: signedInAt(base), state: "ok", api };
+  }
+  if (r.signin) setPref(SIGNED_IN, null);
+  return { signedIn: signedInAt(base), state: r.signin ? "signin" : r.closed ? "closed" : "error", ...(r.error ? { error: r.error } : {}), api };
+}
+
+async function noteSignedIn(user: string): Promise<void> {
+  const { gitlabAddress } = await import("@/lib/gitlab/store");
+  setPref(SIGNED_IN, { base: gitlabAddress().base, user, at: new Date().toISOString() } satisfies SignedIn);
 }
 
 /** group/sub/project — no part only dots (it names a folder here). */
@@ -182,4 +231,74 @@ export async function addProject(v: { project: string; ssh?: string; http?: stri
   const input = { name: known?.name || path.basename(dir), path: dir, gitlabProject: project, tickets: known?.tickets ?? [], instructions: known?.instructions ?? "", delivery: known?.delivery ?? ("mr" as const), boards: withBoard(known?.boards ?? []) };
   const saved = known ? saveRepo(input, known.id) : saveRepo(input);
   return { name: saved.name, path: saved.path, reused: !via, via };
+}
+
+/** A project waiting to be cloned, being cloned, or done — what the setup shows beside it. */
+export type CloneItem = { project: string; state: "queued" | "cloning" | "ok" | "failed"; text: string };
+type CloneJob = { items: (CloneItem & { v: Parameters<typeof addProject>[0] })[]; running: boolean };
+const g = globalThis as unknown as { __zeffGitlabClones?: Map<string, CloneJob> };
+const jobs = (g.__zeffGitlabClones ??= new Map());
+const jobOf = async (): Promise<CloneJob> => {
+  const key = (await import("@/db/accounts")).currentAccountId();
+  let job = jobs.get(key);
+  if (!job) jobs.set(key, (job = { items: [], running: false }));
+  return job;
+};
+
+/**
+ * Projects to clone (addProject), one after another in the background — a clone takes a while, and the setup shows each one's
+ * progress (cloneProgress). A project queued or being cloned already is not queued again. How many were queued.
+ */
+export async function queueClones(projects: { project: string; ssh?: string; http?: string; board?: number | null }[], opts: { board?: number | null; folder: string }): Promise<number> {
+  const folder = String(opts.folder ?? "").trim().replace(/^["']|["']$/g, "");
+  if (!folder || !path.isAbsolute(folder)) throw new Error(t("The folder must be a full path (like {example}).", { example: path.dirname(process.cwd()) }));
+  const job = await jobOf();
+  const account = (await import("@/db/accounts")).currentAccountId();
+  let n = 0;
+  for (const p of projects) {
+    const project = String(p.project ?? "").trim();
+    if (!PROJECT.test(project)) throw new Error(t("“{project}” isn't a GitLab project (group/project).", { project }));
+    // (named by its path alone: where a search said it is cloned from)
+    const seen = seenProjects().get(`${account}:${project}`);
+    const ssh = p.ssh || seen?.ssh || "";
+    const http = p.http || seen?.http || "";
+    if (!ssh && !http) throw new Error(t("Where “{project}” is cloned from isn't known — list your projects again.", { project }));
+    if (job.items.some((x) => x.project === project && (x.state === "queued" || x.state === "cloning"))) continue;
+    job.items = job.items.filter((x) => x.project !== project);
+    job.items.push({ project, state: "queued", text: t("waiting …"), v: { project, ssh, http, board: p.board !== undefined ? p.board : (opts.board ?? null), folder } });
+    n++;
+  }
+  // (kept in this account: its repos and preferences, whichever account is switched to meanwhile)
+  if (!job.running) {
+    const { inThisAccount } = await import("@/db/accounts");
+    void inThisAccount(() => runClones(job));
+  }
+  return n;
+}
+
+async function runClones(job: CloneJob): Promise<void> {
+  job.running = true;
+  try {
+    for (let next = job.items.find((x) => x.state === "queued"); next; next = job.items.find((x) => x.state === "queued")) {
+      next.state = "cloning";
+      next.text = t("cloning …");
+      try {
+        const added = await addProject(next.v);
+        next.state = "ok";
+        next.text = added.via ? t("{name} cloned to {path}.", { name: added.name, path: added.path }) : t("{name} is at {path} already — added.", { name: added.name, path: added.path });
+      } catch (e) {
+        next.state = "failed";
+        next.text = e instanceof Error ? e.message : String(e);
+      }
+    }
+  } finally {
+    job.running = false;
+  }
+}
+
+/** The projects queued since Zeff started, each with how far it got. */
+/** How far the cloning got — each project's status (queued | cloning | ok | failed: "status", as a view reads it beside its own state). */
+export async function cloneProgress(): Promise<{ running: boolean; items: { project: string; status: CloneItem["state"]; text: string }[] }> {
+  const job = await jobOf();
+  return { running: job.running, items: job.items.map(({ project, state, text }) => ({ project, status: state, text })) };
 }

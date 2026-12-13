@@ -164,6 +164,36 @@ Each entry has a `panel` or a `page`, never both.
 "apps": [{ "page": "@introspection-ext.i1", "label": "Self Improvement", "short": "Improve", "hint": "Ideas from the AI and yours" }]
 ```
 
+### `setupSteps` and `todayCards`
+
+Steps of the setup assistant and cards in Today's side column, each a **block of the plugin's packages** (so it needs
+`workspacePackages`): what it shows and what its buttons do is the view language — buttons do the kernel's actions a view may
+do (`<button do="…">`, `<data do="…">`; `src/plugins/workspace/flows/user-actions.ts`). A setup template names the steps it
+wants in its `guide`. Whether a step is done, where the last one leads on and whether a card shows are **checks**: a kernel
+action a view may read by itself, and where in its answer it holds (`is`: a dotted path — true, a text, a number other than 0,
+a list with something —, `!path` its opposite, several joined by `&&`).
+
+```json
+"setupSteps": [
+  {
+    "id": "agents-board",
+    "label": "Agents board",
+    "intro": "Where your team's daily work with the agents happens.",
+    "block": "team-setup.agents-board",
+    "start": { "do": "workspace.make-agents-board" },
+    "done": { "do": "workspace.agents-board", "is": "board" },
+    "next": { "label": "Open the agents board", "from": { "do": "workspace.agents-board", "is": "board.href" } }
+  }
+],
+"todayCards": [
+  { "id": "agents-board", "block": "team-setup.agents-board-card", "show": { "do": "workspace.agents-board", "is": "team && !seen" } }
+]
+```
+
+`start` runs when a template naming the step is taken (before anyone sees it); `next` leads on from the last step, to an
+`href` inside Zeff or to the address in an answer (`from`). Label, intro and next's label are translated with the plugin's
+`locales`. The Team setup plugin (zeff-plugins `plugins/team-setup`) is the example: four steps and a card.
+
 ### `workerMcpServers`
 
 MCP servers every worker gets, by name. The worker sees them as `ext-<plugin id>-<name>`. Two shapes:

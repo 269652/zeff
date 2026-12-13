@@ -64,16 +64,19 @@ keeps a copy of those tickets in Zeff, so the rest of Zeff can work with them wi
 You can also try Zeff without a server. Under **Paste issues JSON (no server needed)**, paste the JSON a Jira search
 returns. The tickets are imported the same way (*Imported N tickets (x new, y updated)*).
 
-**In a team's setup** (a template whose `guide` names them — setup-templates/README.md) two steps do this instead:
+**In a team's setup** (a template whose `guide` names them — setup-templates/README.md) two steps do this instead — blocks of
+the Team setup plugin, their buttons Jira's flow actions (`jira.connection`, `jira.signin`, `jira.save-addresses`,
+`jira.make-tokens`, `jira.boards`, `jira.follow-boards`):
 
 - **Jira & Confluence** — the addresses are filled in from `JIRA_URL` / `CONFLUENCE_URL` in `.env` (with no `.env` it
   offers to make one from `.env.example`; no token ever goes into it). *Open Jira* brings Jira to the front in the
-  automation Chrome; you sign in there as always (single sign-on, MFA). *I'm signed in — make the tokens* then makes a
+  automation Chrome; you sign in there as always (single sign-on, MFA) — the step watches for it for three minutes
+  (`jira.signin`: Jira's own `/rest/api/2/myself` in that tab; nothing made) and shows ✓ once you are in. *I'm signed in — make the tokens* then makes a
   Personal Access Token in that tab (`POST /rest/pat/latest/tokens`, Jira and Confluence Data Center / Server) and keeps
   it in this account's Secrets (`JIRA_PERSONAL_TOKEN`, `CONFLUENCE_PERSONAL_TOKEN`): Zeff reads Jira with it, and the
   agents' Jira MCP (mcp-atlassian) gets it with the addresses. You never see or copy a token
   (`src/plugins/jira/browser-token.mjs`, `setup.ts`).
-- **Jira boards** — your team's boards found by name and followed; their tickets are read at once.
+- **Jira boards** — your team's boards found by name and followed: each is a database in the Workspace at once (named after it — where a ticket is sent to the agents from; `jira.boards` with `followed` gives its `href`, the step links it), then their tickets are read. A database that couldn't be made is a problem on the Problems page; the next Jira sync makes it.
 
 ### Using it
 

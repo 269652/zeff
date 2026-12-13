@@ -89,6 +89,17 @@ body {
   html[data-focus] .page:has([data-app-screen]) :is(.ws-pagebar, .ws-viewbar) {
     display: none !important; /* (over the bars' own flex: utilities win over this layer) */
   }
+  /* An app's page at an address of its own (/todos — ui/workspace-page.tsx AppPage): as full screen, always — the whole width, its screen without the Workspace's bars. */
+  .page.app-page {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .page.app-page > * {
+    grid-column: 1 / -1;
+  }
+  .app-page:has([data-app-screen]) :is(.ws-pagebar, .ws-viewbar),
+  .app-page .focus-exit {
+    display: none !important;
+  }
   /* (its ⤡ — FocusExit — only in full screen) */
   html:not([data-focus]) .focus-exit {
     display: none !important;
@@ -538,7 +549,8 @@ p a:not([class*="btn"]):not([role]),
   height: calc(100dvh - 13rem);
   min-height: 12rem;
 }
-html[data-focus] .page:has([data-app-screen]) .zeff-loading-view {
+html[data-focus] .page:has([data-app-screen]) .zeff-loading-view,
+.app-page:has([data-app-screen]) .zeff-loading-view {
   height: calc(100dvh - 7rem);
 }
 .zeff-loading-block {

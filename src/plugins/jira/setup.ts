@@ -2,15 +2,18 @@ import { execFile } from "node:child_process";
 import path from "node:path";
 import { currentAccount } from "@/db/accounts";
 import { envAddresses, envFileExists, exampleAddresses } from "@/lib/env-file";
+import type { SiteSignIn } from "@/lib/browser-signin";
 import { t } from "@/lib/i18n/server";
 import { getPref, setPref } from "@/lib/prefs";
 import { getSecret, secretFrom, setSecret } from "@/lib/secrets/store";
 
 /**
- * Jira's part of the setup assistant (setup-steps.tsx): Jira's and Confluence's addresses — this account's, else the ones `.env` names,
- * else `.env.example`'s examples to start from —, the sign-in in the automation Chrome (you sign in yourself, single sign-on and all),
- * then a Personal Access Token made there for each and kept in this account's Secrets: what Zeff reads Jira with, and what the agents'
- * Atlassian MCP gets (lib/jira/sync.ts). Then the boards to follow, found by name over Jira's REST API. Server only.
+ * What Jira's setup is made of — the capabilities its setup step's buttons do (flow-actions.ts: jira.connection, jira.save-addresses,
+ * jira.make-tokens, jira.boards, jira.follow-boards; the step itself is a block of the Team setup plugin): Jira's and Confluence's
+ * addresses — this account's, else the ones `.env` names, else `.env.example`'s examples to start from —, after you signed in in the
+ * automation Chrome (yourself, single sign-on and all) a Personal Access Token made there for each and kept in this account's Secrets:
+ * what Zeff reads Jira with, and what the agents' Atlassian MCP gets (lib/jira/sync.ts). Then the boards to follow, found by name over
+ * Jira's REST API. Server only.
  */
 
 export type Site = "jira" | "confluence";
@@ -43,6 +46,24 @@ export function atlassianState(): AtlassianState {
   return { jira: site("jira"), confluence: site("confluence"), envFile: envFileExists(), example: { jira: example.JIRA_URL, confluence: example.CONFLUENCE_URL }, connected: getPref<{ user: string; at: string } | null>("setup.atlassian", null) };
 }
 
+/**
+ * Whether you're signed in to Jira and Confluence in the automation Chrome — each site's own "who am I" asked with your session there
+ * (lib/browser-signin.ts; no token made, nothing typed). Only addresses in use (not .env.example's example). `open`: a tab may be
+ * opened at a site that has none; without it only tabs already there are asked — what the step asks again and again while you sign in.
+ */
+export async function signinState(open: boolean): Promise<{ jira: SiteSignIn | null; confluence: SiteSignIn | null; signedIn: boolean; user: string }> {
+  const s = atlassianState();
+  const inUse = (x: SiteState) => !!x.url && x.from !== null && x.from !== "example";
+  const sites = [
+    ...(inUse(s.jira) ? [{ key: "jira", base: s.jira.url, me: "/rest/api/2/myself" }] : []),
+    ...(inUse(s.confluence) ? [{ key: "confluence", base: s.confluence.url, me: "/rest/api/user/current" }] : []),
+  ];
+  if (!sites.length) return { jira: null, confluence: null, signedIn: false, user: "" };
+  const { whoIsSignedIn } = await import("@/lib/browser-signin");
+  const r = await whoIsSignedIn(sites, { open });
+  return { jira: r.jira ?? null, confluence: r.confluence ?? null, signedIn: !!r.jira?.user, user: r.jira?.user ?? "" };
+}
+
 /** The addresses kept for this account (Confluence may be empty: then none). */
 export function saveAddresses(v: { jira: string; confluence?: string }): void {
   const jira = tidy(v.jira);
@@ -51,14 +72,6 @@ export function saveAddresses(v: { jira: string; confluence?: string }): void {
   if (confluence && !isAddress(confluence)) throw new Error(t("Confluence's address must start with https:// (e.g. https://confluence.example.com)."));
   setSecret("JIRA_URL", jira);
   setSecret("CONFLUENCE_URL", confluence);
-}
-
-/** The site in front in the automation Chrome, to sign in there. */
-export async function openSignIn(site: Site): Promise<{ ok: boolean; message: string }> {
-  const url = getSecret(URL_KEY[site]);
-  if (!isAddress(url)) return { ok: false, message: t("Save the address first.") };
-  const { openInAutomationChrome } = await import("@/lib/attention");
-  return openInAutomationChrome(url, site === "jira" ? "Jira" : "Confluence");
 }
 
 type TokenResult = { ok: boolean; token?: string; user?: string; signin?: boolean; error?: string };
@@ -123,7 +136,20 @@ export async function searchBoards(q: string): Promise<BoardHit[]> {
   const found = boardList(payload);
   const { enabledBoardIds } = await import("@/lib/jira/store");
   const on = new Set(enabledBoardIds());
+  const account = (await import("@/db/accounts")).currentAccountId();
+  for (const b of found) seenBoards().set(`${account}:${b.id}`, { name: b.name, type: b.type });
   return found.map((b) => ({ ...b, on: on.has(b.id) }));
+}
+
+// The boards a search showed (by account and number, since Zeff started): a board ticked by its number alone is followed with its name
+// and kind — a view ticks boards by their number.
+const g = globalThis as unknown as { __zeffJiraSeenBoards?: Map<string, { name: string; type: string }> };
+const seenBoards = () => (g.__zeffJiraSeenBoards ??= new Map());
+
+/** A board a search showed: its name and kind. */
+export async function seenBoard(id: number): Promise<{ name: string; type: string } | null> {
+  const account = (await import("@/db/accounts")).currentAccountId();
+  return seenBoards().get(`${account}:${id}`) ?? null;
 }
 
 /** The boards in a jira_get_agile_boards answer (a list, or Jira's own page with `values`), the ones without a number left out. */
@@ -145,10 +171,47 @@ export async function chooseBoards(boards: { id: number; name: string; type?: st
   return list.length;
 }
 
-/** The boards followed now (for the step and the GitLab projects step's choice). */
-export async function followedBoards(): Promise<{ id: number; name: string }[]> {
+/** The boards followed now (for the step and the GitLab projects step's choice) — each with its database in the Workspace (`href`, once it is there). */
+export async function followedBoards(): Promise<{ id: number; name: string; type: string; href: string | null }[]> {
   const { listJiraBoards } = await import("@/lib/jira/store");
-  return listJiraBoards()
-    .filter((b) => b.enabled)
-    .map((b) => ({ id: b.id, name: b.name }));
+  const followed = listJiraBoards().filter((b) => b.enabled);
+  const hrefOf = followed.length ? await boardHrefs() : () => null;
+  return followed.map((b) => ({ id: b.id, name: b.name, type: b.type ?? "", href: hrefOf(b.id) }));
+}
+
+/** Where a board's database is in the Workspace (none yet, or no Workspace: null). */
+async function boardHrefs(): Promise<(id: number) => string | null> {
+  const { isInstalled } = await import("@/plugins/state");
+  if (!isInstalled("jira-lage") || !isInstalled("workspace")) return () => null;
+  const { jiraBoardDatabase } = await import("@/plugins/jira-lage/to-workspace");
+  const { pageHref } = await import("@/plugins/workspace/slugs");
+  return (id) => {
+    try {
+      const db = jiraBoardDatabase(`jira-${id}`);
+      return db ? pageHref(db) : null;
+    } catch {
+      return null; // (no Workspace tables yet)
+    }
+  };
+}
+
+/**
+ * The followed boards' databases in the Workspace, now: each made when it isn't there yet (Jira's columns, empty until the tickets
+ * come in — the Jira sync started after fills them), so a new team can send a ticket to the agents from its board at once. What failed
+ * is a problem kept for Zeff to repair (the Problems page) and said; nothing thrown.
+ */
+export async function boardDatabasesNow(): Promise<{ error?: string }> {
+  const { isInstalled } = await import("@/plugins/state");
+  if (!isInstalled("jira-lage") || !isInstalled("workspace")) return {};
+  const { partWentWell, recordProblem } = await import("@/lib/problems");
+  const ref = "jira.follow-boards";
+  try {
+    await (await import("@/plugins/jira-lage/to-workspace")).syncJiraBoardDatabases();
+    partWentWell("action", ref);
+    return {};
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e);
+    recordProblem({ kind: "action", ref, title: t("The followed Jira boards as databases in the Workspace"), error, detail: { stack: e instanceof Error ? e.stack : undefined, via: "jira.follow-boards (the Jira boards setup step)", note: "plugins/jira/setup.ts boardDatabasesNow → plugins/jira-lage/to-workspace.ts syncJiraBoardDatabases" } });
+    return { error };
+  }
 }

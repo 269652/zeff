@@ -8,6 +8,28 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
+## How Zeff is built: the kernel stays small, everything else is kit (all branches)
+
+Every new feature and every change to a feature is built **in Zeff's own language**, so that Zeff (you, or its assistant at
+runtime) can read, repair and change it without a new version of Zeff — no commit, no build, no deploy:
+
+- **A feature is a plugin composed from the kit**: a package (Workspace databases, pages, **blocks and views in the view
+  language**), **flows**, small sandboxed **lambdas/functions**, its manifest (`zeff-plugin.json`: what it contributes —
+  `setupSteps`, `todayCards`, `appViews`, `widgets`, …) and its texts (`i18n/<lang>.json`). It lives in the plugins repository
+  (`../zeff-plugins/plugins/<id>`), not in `src/`. Example: `plugins/team-setup` (the setup steps and the Today card are blocks).
+- **The kernel (`src/`) only holds generic capabilities**: running and checking code, rights, storage and packages, the repair
+  shell, drivers and connections (browser, Jira, GitLab), the kit's elements, and the actions a view may do
+  (`src/plugins/workspace/flows/user-actions.ts`). Nothing in it knows one plugin's screens, steps or wording
+  (docs/zeff-kernel.md, "The line").
+- **When the kit lacks something, extend the kit generically** — a view-language element or attribute, a flow action, a manifest
+  slot, a filter — usable by any plugin, and document it where the AI reads it (the view language's help in
+  `src/plugins/workspace/view-template.ts`, docs/plugins/manifest.md). Never a TypeScript screen or route for one feature.
+- **A rebuild is 1:1**: what the old screen did, the kit version does too; the old built-in goes only once the new one matches.
+- **Failures are visible to Zeff**: what can fail at runtime records a problem (`src/lib/problems`) with enough context for the
+  assistant to repair the block, flow or lambda it came from.
+- Tests: a plugin's blocks render without errors and only use actions a view may do (see `tests/setup-guide.test.ts`); run the
+  related tests and eslint, never `tsc`.
+
 ## Wer hier arbeitet: eine Laiin, keine Programmiererin
 
 Auf dem Branch `feature/mum` entwickelt Moritz' Mutter ihren eigenen Stand von Zeff. Sie ist **keine Programmiererin** und hat keine Vorkenntnisse in Git, Terminal, Node oder Next.js.

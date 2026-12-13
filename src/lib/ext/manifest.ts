@@ -361,6 +361,41 @@ const oauthDecl = z.object({
   authParams: z.record(z.string().max(60), z.string().max(200)).default({}).describe('More parameters of the sign-in address ({ "access_type": "offline" }).'),
   identity: z.enum(["none", "id_token"]).default("none").describe("id_token: the e-mail address in the id token the provider sends (to show who is connected)."),
 });
+/** A kernel action a view may do (<data do>, <button do>) — by its name: jira.connection, workspace.agents-board … (lib/setup/steps.ts runs it). */
+const viewActionName = z.string().regex(/^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+$/, "a kernel action's name: jira.connection").max(80);
+const actionInput = z.record(z.string().max(60), z.union([z.string().max(500), z.number(), z.boolean()])).default({});
+const checkDecl = z.object({
+  do: viewActionName.describe("A kernel action a view may do by itself (it only reads — <data do=…> names the same)."),
+  with: actionInput.describe("What it is asked with."),
+  is: z
+    .string()
+    .regex(/^!?[A-Za-z_]\w*(\.\w+)*(\s*&&\s*!?[A-Za-z_]\w*(\.\w+)*)*$/, 'a dotted path in its answer ("connected", "board.id"), several joined by && — each may start with ! (not)')
+    .max(200)
+    .describe("Where in its answer it holds: true, a text, a number other than 0, a list with something in it."),
+});
+const blockName = z.string().regex(/^[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)+$/, "a block's name: team-setup.jira-boards").max(80);
+const setupStepDecl = z.object({
+  id: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/).describe('How a setup template names it in its guide ("jira-connect").'),
+  label: z.string().min(1).max(40).describe("Its name in the setup's list of steps and above it."),
+  intro: z.string().max(300).default("").describe("What it is for, in a line under its name."),
+  block: blockName.describe("The block of its packages that is the step — drawn on the setup page as on a page (its buttons do kernel actions as you)."),
+  done: checkDecl.optional().describe("When it is done (✓ in the list of steps)."),
+  start: z.object({ do: viewActionName, with: actionInput }).optional().describe("What it sets up at once when a template that names it is taken (before anyone sees the step): a kernel action a view's button may do."),
+  next: z
+    .object({
+      label: z.string().min(1).max(60),
+      href: z.string().regex(/^\/(?!\/)[^\s]{0,300}$/).optional().describe("Where it leads (inside Zeff)."),
+      from: checkDecl.optional().describe("Or the address in a kernel action's answer: `is` names where it is (board.href)."),
+    })
+    .refine((n) => !n.href !== !n.from, { message: "next leads to an href or to the address in an answer (from) — one of them" })
+    .optional()
+    .describe("Where the setup's last step leads on, once this step is done."),
+});
+const todayCardDecl = z.object({
+  id: shortId.describe("Its id (unique in the plugin)."),
+  block: blockName.describe("The block of its packages that is the card — drawn in Today's side column."),
+  show: checkDecl.optional().describe("While it holds the card is there (none: always) — a card someone dismissed answers no."),
+});
 const reviewLinkDecl = z.object({
   id: shortId,
   label: z.string().min(1).max(60),
@@ -411,6 +446,8 @@ const contributes = z.object({
   settings: z.array(settingDecl).max(30).default([]).describe("What the user sets for it (Plugins → its Settings): texts, numbers, choices and secrets (kept encrypted). Its functions get them as `inputs.zeffSettings`."),
   oauth: z.array(oauthDecl).max(5).default([]).describe("Signing in to a service with an OAuth client of the user's own (authorization code with PKCE): the kernel serves the way there and back (/api/ext/oauth/<plugin>/<id>/connect and /callback), keeps the tokens encrypted and refreshes them. Its lambdas ask for a fresh access token (the read action oauth.token); its flows call the service as the user (oauth.fetch, oauth.upload, oauth.download). The client id and secret are its settings."),
   reviewLinks: z.array(reviewLinkDecl).max(10).default([]).describe("Things waiting on a page of their own: the review queue shows how many and links there."),
+  setupSteps: z.array(setupStepDecl).max(10).default([]).describe("Steps of the setup assistant, for what only this plugin knows how to set up (a sign-in, what to follow): each a block of its packages. A setup template names the ones it wants in its guide."),
+  todayCards: z.array(todayCardDecl).max(5).default([]).describe("Cards in Today's side column (a way in for someone new): each a block of its packages, shown while its check holds."),
   workspacePackages: z.array(relPath).max(20).default([]).describe("Workspace apps it brings: package files (JSON — a page exported with its databases, widgets, flows), offered under New → templates and made with one click."),
   locales: z
     .record(z.string().regex(/^[a-z]{2}$/, "a language code: de, es …"), relPath)
@@ -455,7 +492,7 @@ export const manifestSchema = z
       .describe("Where newer versions of it are: a GitHub repository (one repository may hold many plugins, each in a folder with its own zeff-plugin.json and version). Plugins → Sources checks it and updates on a click."),
     apiVersion: z.number().int().min(1).max(API_VERSION).describe(`The extension API version it was written for (this Zeff speaks up to ${API_VERSION}).`),
     permissions: z.array(permissionId).max(30).default([]).describe("What it may do (granted by you): exec, network, prompt, and the permissions plugins bring (work.read, todos.write, workspace.write …)."),
-    contributes: contributes.default({ workerRules: [], workCommands: [], workerMcpServers: {}, workPanels: [], apps: [], hooks: {}, workspacePackages: [], functions: [], flowActions: [], lookups: [], sources: [], fieldTypes: [], chats: [], schedules: [], locales: {}, formulaFunctions: [], metrics: [], personFormulas: [], docGenerators: [], knowledgeDocs: [], aiTasks: [], stores: [], appViews: [], rowBadges: [], seriesProviders: [], tabMenus: [], widgets: [], pageNav: [], reviewSources: [], reviewLinks: [], tools: [], settings: [], services: [], oauth: [] }),
+    contributes: contributes.default({ workerRules: [], workCommands: [], workerMcpServers: {}, workPanels: [], apps: [], hooks: {}, workspacePackages: [], functions: [], flowActions: [], lookups: [], sources: [], fieldTypes: [], chats: [], schedules: [], locales: {}, formulaFunctions: [], metrics: [], personFormulas: [], docGenerators: [], knowledgeDocs: [], aiTasks: [], stores: [], appViews: [], rowBadges: [], seriesProviders: [], tabMenus: [], widgets: [], pageNav: [], reviewSources: [], reviewLinks: [], setupSteps: [], todayCards: [], tools: [], settings: [], services: [], oauth: [] }),
   })
   .superRefine((m, ctx) => {
     const has = (p: Permission) => m.permissions.includes(p);
@@ -527,6 +564,10 @@ export const manifestSchema = z
         seenFn.add(f.name);
       });
     }
+    dup(m.contributes.setupSteps, "setupSteps");
+    dup(m.contributes.todayCards, "todayCards");
+    for (const key of ["setupSteps", "todayCards"] as const)
+      if (m.contributes[key].length && !m.contributes.workspacePackages.length) ctx.addIssue({ code: "custom", path: ["contributes", key], message: `${key} are blocks of its packages, but it has no workspacePackages` });
     m.contributes.apps.forEach((a, i) => {
       if (!a.panel === !a.page) ctx.addIssue({ code: "custom", path: ["contributes", "apps", i], message: "an app opens a panel or a page — one of the two" });
       else if (a.panel && !m.contributes.workPanels.some((p) => p.id === a.panel)) ctx.addIssue({ code: "custom", path: ["contributes", "apps", i, "panel"], message: `no panel "${a.panel}" in workPanels` });

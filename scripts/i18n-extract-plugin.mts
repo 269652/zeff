@@ -1,6 +1,8 @@
 /**
  * A plugin's texts moved out of Zeff's language bundles into the plugin's own locale files (zeff-plugin.json → contributes.locales):
- * the texts its packages draw (views, blocks, page titles) are written to <plugin>/i18n/<lang>.json with their translations; the ones
+ * the texts its packages draw (views, blocks, page titles) and its setup steps say (contributes.setupSteps) are written to
+ * <plugin>/i18n/<lang>.json with their translations — the language pack's, else the one the plugin has already (its own texts, in no
+ * pack, are kept: only a text nothing draws any more goes); the ones
  * Zeff itself no longer uses anywhere else are taken out of the language packs (the plugin's repository: plugins/lang-<lang>/bundle.json).
  *
  *   npx tsx scripts/i18n-extract-plugin.mts <plugin folder> [--keep]     (--keep: Zeff's bundles stay as they are)
@@ -27,7 +29,10 @@ const words = new Set<string>();
 for (const f of packages) for (const src of templates(JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")) as Pkg)) for (const k of templateWords(src)) words.add(k);
 
 const zeff = collectKeys();
-const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8")) as { contributes?: { locales?: Record<string, string> } };
+type Step = { label?: string; intro?: string; next?: { label?: string } };
+const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8")) as { contributes?: { locales?: Record<string, string>; setupSteps?: Step[] } };
+// (a setup step's label, its intro and its way on: the plugin's texts too — lib/setup/steps.ts says them in your language)
+for (const st of manifest.contributes?.setupSteps ?? []) for (const k of [st.label, st.intro, st.next?.label]) if (k) words.add(k);
 manifest.contributes ??= {};
 manifest.contributes.locales ??= {};
 for (const lang of ["de", "es"]) {
@@ -35,13 +40,15 @@ for (const lang of ["de", "es"]) {
   const bundleFile = path.resolve(dir, "..", `lang-${lang}`, "bundle.json");
   const raw = fs.readFileSync(bundleFile, "utf8");
   const bundle = JSON.parse(raw) as Record<string, string>;
-  const out: Record<string, string> = {};
-  for (const k of [...words].sort()) if (bundle[k]) out[k] = bundle[k];
   const rel = `i18n/${lang}.json`;
+  const ownFile = path.join(dir, rel);
+  const own = fs.existsSync(ownFile) ? (JSON.parse(fs.readFileSync(ownFile, "utf8")) as Record<string, string>) : {};
+  const out: Record<string, string> = {};
+  for (const k of [...words].sort()) if (bundle[k] || own[k]) out[k] = bundle[k] || own[k];
   fs.mkdirSync(path.join(dir, "i18n"), { recursive: true });
   fs.writeFileSync(path.join(dir, rel), `${JSON.stringify(out, null, 2)}\n`);
   manifest.contributes.locales[lang] = rel;
-  const gone = Object.keys(out).filter((k) => !zeff.has(k));
+  const gone = Object.keys(out).filter((k) => bundle[k] && !zeff.has(k));
   if (!keep) {
     for (const k of gone) delete bundle[k];
     const nl = raw.includes("\r\n") ? "\r\n" : "\n";

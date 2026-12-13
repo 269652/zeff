@@ -2079,6 +2079,261 @@
             ]
           }
         },
+        "setupSteps": {
+          "default": [],
+          "description": "Steps of the setup assistant, for what only this plugin knows how to set up (a sign-in, what to follow): each a block of its packages. A setup template names the ones it wants in its guide.",
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,39}$",
+                "description": "How a setup template names it in its guide (\"jira-connect\")."
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40,
+                "description": "Its name in the setup's list of steps and above it."
+              },
+              "intro": {
+                "default": "",
+                "description": "What it is for, in a line under its name.",
+                "type": "string",
+                "maxLength": 300
+              },
+              "block": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z0-9_-]+)+$",
+                "description": "The block of its packages that is the step — drawn on the setup page as on a page (its buttons do kernel actions as you)."
+              },
+              "done": {
+                "description": "When it is done (✓ in the list of steps).",
+                "type": "object",
+                "properties": {
+                  "do": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$",
+                    "description": "A kernel action a view may do by itself (it only reads — <data do=…> names the same)."
+                  },
+                  "with": {
+                    "default": {},
+                    "description": "What it is asked with.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 60
+                    },
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 500
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        }
+                      ]
+                    }
+                  },
+                  "is": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "pattern": "^!?[A-Za-z_]\\w*(\\.\\w+)*(\\s*&&\\s*!?[A-Za-z_]\\w*(\\.\\w+)*)*$",
+                    "description": "Where in its answer it holds: true, a text, a number other than 0, a list with something in it."
+                  }
+                },
+                "required": [
+                  "do",
+                  "is"
+                ]
+              },
+              "start": {
+                "description": "What it sets up at once when a template that names it is taken (before anyone sees the step): a kernel action a view's button may do.",
+                "type": "object",
+                "properties": {
+                  "do": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
+                  },
+                  "with": {
+                    "default": {},
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 60
+                    },
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 500
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "do"
+                ]
+              },
+              "next": {
+                "description": "Where the setup's last step leads on, once this step is done.",
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "href": {
+                    "description": "Where it leads (inside Zeff).",
+                    "type": "string",
+                    "pattern": "^\\/(?!\\/)[^\\s]{0,300}$"
+                  },
+                  "from": {
+                    "description": "Or the address in a kernel action's answer: `is` names where it is (board.href).",
+                    "type": "object",
+                    "properties": {
+                      "do": {
+                        "type": "string",
+                        "maxLength": 80,
+                        "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$",
+                        "description": "A kernel action a view may do by itself (it only reads — <data do=…> names the same)."
+                      },
+                      "with": {
+                        "default": {},
+                        "description": "What it is asked with.",
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "maxLength": 60
+                        },
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
+                        }
+                      },
+                      "is": {
+                        "type": "string",
+                        "maxLength": 200,
+                        "pattern": "^!?[A-Za-z_]\\w*(\\.\\w+)*(\\s*&&\\s*!?[A-Za-z_]\\w*(\\.\\w+)*)*$",
+                        "description": "Where in its answer it holds: true, a text, a number other than 0, a list with something in it."
+                      }
+                    },
+                    "required": [
+                      "do",
+                      "is"
+                    ]
+                  }
+                },
+                "required": [
+                  "label"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "block"
+            ]
+          }
+        },
+        "todayCards": {
+          "default": [],
+          "description": "Cards in Today's side column (a way in for someone new): each a block of its packages, shown while its check holds.",
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,39}$",
+                "description": "Its id (unique in the plugin)."
+              },
+              "block": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z0-9_-]+)+$",
+                "description": "The block of its packages that is the card — drawn in Today's side column."
+              },
+              "show": {
+                "description": "While it holds the card is there (none: always) — a card someone dismissed answers no.",
+                "type": "object",
+                "properties": {
+                  "do": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$",
+                    "description": "A kernel action a view may do by itself (it only reads — <data do=…> names the same)."
+                  },
+                  "with": {
+                    "default": {},
+                    "description": "What it is asked with.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 60
+                    },
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 500
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        }
+                      ]
+                    }
+                  },
+                  "is": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "pattern": "^!?[A-Za-z_]\\w*(\\.\\w+)*(\\s*&&\\s*!?[A-Za-z_]\\w*(\\.\\w+)*)*$",
+                    "description": "Where in its answer it holds: true, a text, a number other than 0, a list with something in it."
+                  }
+                },
+                "required": [
+                  "do",
+                  "is"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "block"
+            ]
+          }
+        },
         "workspacePackages": {
           "default": [],
           "description": "Workspace apps it brings: package files (JSON — a page exported with its databases, widgets, flows), offered under New → templates and made with one click.",

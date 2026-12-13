@@ -1,0 +1,111 @@
+import { extensionPoint } from "@/lib/plugin-kit/extension-point";
+import type { FlowAction } from "./actions";
+import type { FieldSpec } from "./types";
+
+/**
+ * The kernel's capabilities a setup is made of (the setup steps and Today's cards are blocks of a plugin's package — lib/setup/steps.ts,
+ * lib/today/cards.ts — whose buttons do these): a page brought to the front in the automation Chrome to sign in there, the addresses
+ * in Zeff's .env file (and a .env made from .env.example), the agents board. Server only.
+ */
+
+const f = (name: string, type: FieldSpec["type"], extra: Partial<FieldSpec> = {}): FieldSpec => ({ name, type, ...extra });
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+
+export const SETUP_ACTIONS: FlowAction[] = [
+  {
+    name: "chrome.open",
+    group: "connectors",
+    label: "Open a page in the automation Chrome",
+    summary: "A web address brought to the front in this account's automation Chrome (started when it isn't running) — to sign in there yourself (single sign-on, an authenticator), so Zeff can read it afterwards.",
+    input: [f("url", "text", { required: true, help: "https://…" }), f("label", "text", { help: "Its name, in what is said" })],
+    output: "{ what }",
+    writes: true,
+    needs: ["api"],
+    run: async (i) => {
+      const url = str(i.url);
+      let u: URL;
+      try {
+        u = new URL(url);
+      } catch {
+        throw new Error(`“${url}” is no web address.`);
+      }
+      if (!/^https?:$/.test(u.protocol)) throw new Error("Only http(s) addresses are opened.");
+      const r = await (await import("@/lib/attention")).openInAutomationChrome(u.toString(), str(i.label) || u.host);
+      if (!r.ok) throw new Error(r.message);
+      return { what: r.message };
+    },
+  },
+  {
+    name: "env.addresses",
+    group: "setup",
+    label: "The addresses in Zeff's .env",
+    summary: "Whether Zeff's .env file is there, the service addresses it names (JIRA_URL, CONFLUENCE_URL, GITLAB_URL — never another key) and .env.example's examples of them.",
+    input: [],
+    output: "{ exists, file: { JIRA_URL, CONFLUENCE_URL, GITLAB_URL }, example: { … } }",
+    run: async () => {
+      const env = await import("@/lib/env-file");
+      return { exists: env.envFileExists(), file: env.envAddresses(), example: env.exampleAddresses() };
+    },
+  },
+  {
+    name: "env.create",
+    group: "setup",
+    label: "Make Zeff's .env",
+    summary: "No .env yet: one made from .env.example with these addresses (JIRA_URL, CONFLUENCE_URL, GITLAB_URL — only addresses, never a token), so the next account and the next colleague on this computer start from them. Never over a .env that is there.",
+    input: [f("JIRA_URL", "text"), f("CONFLUENCE_URL", "text"), f("GITLAB_URL", "text")],
+    output: "{ what, file }",
+    writes: true,
+    needs: ["api"],
+    run: async (i) => {
+      const file = (await import("@/lib/env-file")).createEnvFile({ JIRA_URL: str(i.JIRA_URL), CONFLUENCE_URL: str(i.CONFLUENCE_URL), GITLAB_URL: str(i.GITLAB_URL) });
+      const { t } = await import("@/lib/i18n/server");
+      return { what: t("{file} made from .env.example — the next account starts from these addresses.", { file }), file };
+    },
+  },
+  {
+    name: "workspace.agents-board",
+    group: "workspace",
+    label: "The agents board",
+    summary: "The jobs board a team's daily work with the agents happens on — the one made for the team, else the first there is (board: { id, title, href } or null); team: the setup made or took it for the team; seen: its introduction was dismissed (workspace.agents-board-seen).",
+    input: [],
+    output: "{ board, team, seen }",
+    run: async () => {
+      const { agentsBoard, teamAgentsBoard, INTRO_SEEN } = await import("../agents-board");
+      const { getPref } = await import("@/lib/prefs");
+      return { board: agentsBoard(), team: !!teamAgentsBoard(), seen: !!getPref<string | null>(INTRO_SEEN, null) };
+    },
+  },
+  {
+    name: "workspace.make-agents-board",
+    group: "workspace",
+    label: "Make the agents board",
+    summary: "The agents board there — made when there is none (a jobs board at the top of the Workspace, a favorite, at /workspace/agents-board), else the one there taken for the team.",
+    input: [],
+    output: "{ what, board: { id, title, href }, made }",
+    writes: true,
+    needs: ["api"],
+    run: async () => {
+      const b = (await import("../agents-board")).ensureAgentsBoard();
+      const { t } = await import("@/lib/i18n/server");
+      return { what: b.made ? t("“{title}” is in the Workspace.", { title: b.title }) : t("“{title}” is there already.", { title: b.title }), board: { id: b.id, title: b.title, href: b.href }, made: b.made };
+    },
+  },
+  {
+    name: "workspace.agents-board-seen",
+    group: "workspace",
+    label: "The agents board's introduction dismissed",
+    summary: "“Got it”: the introduction to the agents board (a card in Today) is not shown any more.",
+    input: [],
+    output: "{ seen }",
+    writes: true,
+    needs: ["api"],
+    run: async () => {
+      const { setPref } = await import("@/lib/prefs");
+      setPref((await import("../agents-board")).INTRO_SEEN, new Date().toISOString());
+      return { seen: true };
+    },
+  },
+];
+
+// The kernel's own: always there (read with the other flow actions — flows/actions.ts flowActions()).
+extensionPoint<FlowAction[]>("workspace.flowActions").contribute("core:setup", SETUP_ACTIONS);

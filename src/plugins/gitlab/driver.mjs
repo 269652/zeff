@@ -446,8 +446,17 @@ async function projectsViaApi({ search }) {
     const r = await fetch(`/api/v4/projects?${q}`, { credentials: "same-origin", headers: { accept: "application/json" } });
     if (!r.ok) return { error: `GitLab answered ${r.status} for your projects.` };
     const list = (await r.json()) || [];
+    // (who is signed in — the setup shows it with its check mark; best effort)
+    let user = "";
+    try {
+      const u = await fetch("/api/v4/user", { credentials: "same-origin", headers: { accept: "application/json" } });
+      if (u.ok) user = String((await u.json())?.username || "");
+    } catch {
+      user = "";
+    }
     return {
       projects: list.map((p) => ({ id: p.id, path: p.path_with_namespace, name: p.name_with_namespace, ssh: p.ssh_url_to_repo || "", http: p.http_url_to_repo || "", web: p.web_url || "", branch: p.default_branch || "", at: p.last_activity_at || "" })),
+      user,
     };
   } catch (e) {
     return { error: String(e?.message || e) };

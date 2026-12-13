@@ -1,29 +1,19 @@
-import type { ReactNode } from "react";
+import { enabledPlugins } from "@/lib/ext/registry";
 
 /**
  * Cards in Today's side column: what a plugin wants a person to see when they start their day — a way in for someone new (the agents
- * board and how a ticket gets there), until they say they've got it. The kernel knows none of them: each plugin's are listed in
- * plugins/today-cards-modules.ts, which Today imports. Server only.
+ * board and how a ticket gets there), until they say they've got it. Each card is a block of the plugin's package, declared in its
+ * manifest (contributes.todayCards) with the kernel action whose answer says whether it shows; the block itself does what its buttons
+ * say (dismissing it is one of them). The kernel knows none of them. Server only.
  */
-export type TodayCard = {
-  id: string;
-  /** Shown now (a card someone dismissed answers false). */
-  show: () => boolean | Promise<boolean>;
-  /** The card (a server component). */
-  render: () => ReactNode | Promise<ReactNode>;
-};
 
-/** The cards to show now, drawn — one that fails is left out (Today is never broken by a card). */
-export async function drawTodayCards(cards: TodayCard[]): Promise<{ id: string; node: ReactNode }[]> {
-  const out = await Promise.all(
-    cards.map(async (c) => {
-      try {
-        return (await c.show()) ? { id: c.id, node: await c.render() } : null;
-      } catch (e) {
-        console.error(`[today cards] ${c.id}:`, e instanceof Error ? e.message : e);
-        return null;
-      }
-    }),
-  );
-  return out.filter((x): x is { id: string; node: ReactNode } => !!x);
+export type TodayCard = { plugin: string; id: string; block: string };
+
+/** The cards to show now — one whose check fails is left out (Today is never broken by a card). */
+export async function shownTodayCards(): Promise<TodayCard[]> {
+  const all = enabledPlugins().flatMap((p) => p.manifest.contributes.todayCards.map((c) => ({ plugin: p.id, ...c })));
+  if (!all.length) return [];
+  const { checkHolds } = await import("@/plugins/workspace/flows/view-actions");
+  const shown = await Promise.all(all.map(async (c) => (!c.show || (await checkHolds(c.show, `today card ${c.plugin}.${c.id}`)) ? { plugin: c.plugin, id: c.id, block: c.block } : null)));
+  return shown.filter((c): c is TodayCard => !!c);
 }

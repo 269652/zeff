@@ -635,6 +635,10 @@ test("the last pieces: tagging a person, a picture in a note, the steps of the r
   assert.equal(todosState({ part: "tickets" }), "s.part=tickets");
   assert.equal(todosState({ view: "recap", day: "2026-11-13" }), "s.part=recap&s.recapday=2026-11-13");
   assert.equal(todosState({ todos: "done" }, 37), "s.part=todos&s.scope=done&s.panel=37");
+  // (/todos shows the page right there — in each account its own —, the state given to its view as the address would: ui/linked-state.tsx)
+  const { todosLinkState } = await import("@/plugins/workspace/todos-app");
+  assert.deepEqual(todosLinkState({}), { part: "todos" }, "the Todos tab, the open ones as you left them");
+  assert.deepEqual(todosLinkState({ todos: "done" }, 37), { part: "todos", scope: "done", panel: "37" });
   const { todosApp } = await import("@/plugins/workspace/todos-app");
   const page = todosApp();
   assert.ok(page, "the plugin's page is there once its package is installed");

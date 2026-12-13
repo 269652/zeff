@@ -56,11 +56,17 @@ you answer, threads get resolved, branches get merged. The GitLab plugin brings 
 
 ![GitLab settings: the Connection card (Automation Chrome or GitLab's API; picking the API shows the token / OAuth fields) and below it Sync now with the Address field (https://gitlab.com)](img/gitlab-settings.png)
 
-**In a team's setup** (a template whose `guide` names `gitlab-projects` — setup-templates/README.md): GitLab's
-address from `GITLAB_URL` in `.env`, *Open GitLab to sign in* in the automation Chrome, then **your projects**
-(`gitlab_projects`: the ones you are a member of, most recently active first, searchable). Each ticked project is cloned
-into a folder next to Zeff (SSH when this PC has a key, else HTTPS; a clone there already is taken as it is) and added to
-**Repos** with the Jira board whose tickets go to it — where the agents work on a ticket (`src/plugins/gitlab/setup.ts`).
+**The address** is this account's once saved (here or in the setup); until then `GITLAB_URL` in Zeff's `.env` is used as it
+is (the file read anew — a `.env` made later counts at once), else GitLab.com (`gitlabAddress` in `src/lib/gitlab/store.ts`).
+
+**In a team's setup** (a template whose `guide` names `gitlab-projects`; the step is the Team setup plugin's block —
+setup-templates/README.md): GitLab's address, the sign-in — checked as soon as the step opens (a single sign-on from the step
+before often counts) and every few seconds for three minutes after *Open GitLab to sign in*, ✓ *Signed in to GitLab as …*
+once it works (`gitlab.signin`: GitLab's own `/api/v4/user` asked in a GitLab tab of the automation Chrome,
+`scripts/browser-who.mjs`) — then **your projects** (`gitlab.projects`: the ones you are a member of, most recently active
+first, searchable). Each ticked project, with its Jira board, is cloned into a folder next to Zeff (SSH when this PC has a
+key, else HTTPS; a clone there already is taken as it is) and added to **Repos** — where the agents work on a ticket
+(`gitlab.clone`, `gitlab.cloning`; `src/plugins/gitlab/setup.ts`).
 
 ### Using it
 

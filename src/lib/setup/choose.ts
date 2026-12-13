@@ -15,14 +15,8 @@ export async function startFromTemplate(tpl: SetupTemplate, kind: SetupKind): Pr
   const { mountIntegrations } = await import("./integrations");
   const mounted = mountIntegrations(tpl);
   // What its guided steps set up at once (the agents board) — their plugins are in now.
-  const started: string[] = [];
-  const { guidedSteps } = await import("@/plugins/setup-steps-modules");
-  for (const step of guidedSteps(tpl.guide ?? []))
-    try {
-      await step.start?.();
-    } catch (e) {
-      started.push(t("{name} could not be set up: {why}", { name: step.label(), why: e instanceof Error ? e.message : String(e) }));
-    }
+  const { guidedSteps, startSteps } = await import("./steps");
+  const started = await startSteps(guidedSteps(tpl.guide ?? []));
   const note = [
     ...ext.filter((x) => x.state === "failed").map((x) => t("{name} could not be switched on: {why}", { name: x.id, why: x.message ?? "" })),
     ...started,

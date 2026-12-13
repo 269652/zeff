@@ -24,8 +24,143 @@ async function change(op: Op, ctx: Parameters<FlowAction["run"]>[1]) {
 }
 
 const list = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+
+/**
+ * A board as a view hands it over: its number, { id, name, type }, or "id|type|name" (what a <check value=…> keeps for a board — a
+ * name may have | in it); null for anything else.
+ */
+export function boardOf(v: unknown): { id: number; name: string; type?: string } | null {
+  if (typeof v === "number") return Number.isInteger(v) && v > 0 ? { id: v, name: "" } : null;
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    const id = Number(o.id);
+    return Number.isInteger(id) && id > 0 ? { id, name: str(o.name).slice(0, 200), ...(str(o.type) ? { type: str(o.type) } : {}) } : null;
+  }
+  const m = /^\s*(\d+)\s*(?:\|([^|]*)\|([\s\S]*))?$/.exec(str(v));
+  if (!m || Number(m[1]) <= 0) return null;
+  return { id: Number(m[1]), name: (m[3] ?? "").trim().slice(0, 200), ...(m[2]?.trim() ? { type: m[2].trim() } : {}) };
+}
+
+/**
+ * The capabilities Jira's setup is made of (the setup steps are blocks of a plugin's package — the Team setup plugin — whose buttons do
+ * these): where Jira and Confluence are, the tokens made in the automation Chrome after you signed in there, the boards to follow.
+ * What they show, in which order and with which words is the blocks'; here is only what reaches Jira and keeps its secrets.
+ */
+const SETUP_ACTIONS: FlowAction[] = [
+  {
+    name: "jira.connection",
+    group: "jira",
+    label: "Jira's connection, for its setup",
+    summary:
+      "Where Jira and Confluence are — this account's address, else the .env file's, the environment's or .env.example's example (from: account | env-file | env | example) — and whose their tokens are (token: account | env | null; never the token), whether a .env file is there, whether Zeff reaches Jira's REST API (rest) and as whom it was connected.",
+    input: [],
+    output: "{ jira: { url, from, token }, confluence: { url, from, token }, envFile, example: { jira, confluence }, saved (the address is this account's), rest, connected: { user, at } | null }",
+    run: async () => {
+      const state = (await import("./setup")).atlassianState();
+      const { jiraRestOn } = await import("@/lib/jira/connection");
+      return { ...state, saved: state.jira.from === "account", rest: jiraRestOn() };
+    },
+  },
+  {
+    name: "jira.signin",
+    group: "jira",
+    label: "Whether you're signed in to Jira and Confluence",
+    summary:
+      "Whether you're signed in to Jira (and Confluence) in the automation Chrome — each site's own \"who am I\" asked with your session there; no token made, nothing typed. open=true: a tab may be opened at a site that has none; else only tabs already there are asked and nothing in the browser changes — what a view asks again and again while you sign in. Each site: { user } signed in, { signin } not yet, { closed } no tab to ask, { error }; null: no address in use.",
+    input: [{ name: "open", type: "boolean", help: "A tab may be opened at a site that has none" }],
+    output: "{ jira, confluence, signedIn, user }",
+    run: async (i) => (await import("./setup")).signinState(i.open === true || i.open === "true"),
+  },
+  {
+    name: "jira.save-addresses",
+    group: "jira",
+    label: "Keep Jira's and Confluence's addresses",
+    summary: "Jira's address (https://…) and Confluence's (empty: none) kept for this account — what its sync, its tokens and the agents' Jira MCP use.",
+    input: [
+      { name: "jira", type: "text", required: true, help: "https://jira.example.com" },
+      { name: "confluence", type: "text", help: "https://confluence.example.com — empty: none" },
+    ],
+    output: "{ what }",
+    writes: true,
+    needs: ["api"],
+    run: async (i) => {
+      (await import("./setup")).saveAddresses({ jira: str(i.jira), confluence: str(i.confluence) });
+      const { t } = await import("@/lib/i18n/server");
+      return { what: t("Saved.") };
+    },
+  },
+  {
+    name: "jira.make-tokens",
+    group: "jira",
+    label: "Make Jira's and Confluence's tokens",
+    summary:
+      "Signed in to Jira (and Confluence) in the automation Chrome: a personal access token made there for each (Jira Server / Data Center) and kept in this account's Secrets — what Zeff and the agents' Jira MCP use; then the connection checked. Answers who it signed in as, never a token. Not signed in yet: it says so.",
+    input: [],
+    output: "{ what, user, jira: { ok, user, signin, error }, confluence: { ok, signin, error } | null }",
+    writes: true,
+    needs: ["api"],
+    run: async () => {
+      const report = await (await import("./setup")).makeTokens();
+      const { t } = await import("@/lib/i18n/server");
+      if (!report.jira.ok) throw new Error(report.jira.signin ? t("Not signed in to Jira in the automation Chrome yet — sign in there, then try again.") : (report.jira.error ?? t("Didn't work.")));
+      return { what: t("Connected to Jira as {user}.", { user: report.user ?? "?" }), ...report };
+    },
+  },
+  {
+    name: "jira.boards",
+    group: "jira",
+    label: "Jira's boards",
+    summary:
+      "Jira's boards by a part of their name (all you may see; empty: the first fifty) — each { id, name, type, on } (on: followed in Zeff). followed=true: only the ones followed now, without asking Jira — each with href, its database in the Workspace (null until it is made). A board shown here may be followed by its number alone (jira.follow-boards).",
+    input: [
+      { name: "q", type: "text", help: "A part of the board's name" },
+      { name: "followed", type: "boolean", help: "Only the ones followed now" },
+    ],
+    output: "{ boards: [{ id, name, type, on, href? }] }",
+    run: async (i) => {
+      const setup = await import("./setup");
+      if (i.followed === true || i.followed === "true") return { boards: (await setup.followedBoards()).map((b) => ({ ...b, on: true })) };
+      return { boards: await setup.searchBoards(str(i.q)) };
+    },
+  },
+  {
+    name: "jira.follow-boards",
+    group: "jira",
+    label: "Follow Jira boards",
+    summary:
+      "The boards Zeff follows from now on — exactly these (the ones followed before and not named any more are followed no longer): each board a database in the Workspace, made at once (what failed there is said in what, and kept as a problem), their tickets come in with each Jira sync — the first starts at once. A board: its number (one jira.boards showed, or one followed — its name is known), { id, name, type } or \"id|type|name\".",
+    input: [{ name: "boards", type: "json", required: true, help: "The boards: [12, 7], [\"12\", \"7\"] or [{ \"id\": 12, \"name\": \"Shop Team\", \"type\": \"scrum\" }]" }],
+    output: "{ what, followed, boards: [{ id, name, type, href }] }",
+    writes: true,
+    needs: ["api"],
+    run: async (i) => {
+      const setup = await import("./setup");
+      const raw: unknown[] = Array.isArray(i.boards) ? i.boards : typeof i.boards === "string" && i.boards.trim() ? i.boards.split(",") : [];
+      const wanted = [...new Map(raw.map(boardOf).filter((b): b is NonNullable<typeof b> => !!b).map((b) => [b.id, b])).values()];
+      const before = await setup.followedBoards();
+      // (a board named only by its number: the name and kind a search showed, else the name Zeff knows it by)
+      const named = await Promise.all(
+        wanted.map(async (b) => {
+          if (b.name) return b;
+          const seen = await setup.seenBoard(b.id);
+          const known = before.find((x) => x.id === b.id);
+          return { ...b, name: seen?.name || known?.name || `#${b.id}`, ...(b.type || seen?.type || known?.type ? { type: b.type || seen?.type || known?.type } : {}) };
+        }),
+      );
+      const n = await setup.chooseBoards(named, before.filter((b) => !wanted.some((w) => w.id === b.id)).map((b) => b.id));
+      // (each board a database in the Workspace at once — a ticket can go to the agents from it —, then its tickets read: a new team needs not wait for the next sync)
+      const made = n ? await setup.boardDatabasesNow() : {};
+      if (n) await (await import("@/lib/sync/registry")).startSync("jira").catch(() => null);
+      const { t } = await import("@/lib/i18n/server");
+      const what = n === 0 ? t("No board followed now.") : n === 1 ? t("1 board followed — its tickets are being read now.") : t("{n} boards followed — their tickets are being read now.", { n });
+      return { what: made.error ? `${what} ${t("Its database in the Workspace couldn't be made yet: {error}", { error: made.error })}` : what, followed: n, boards: await setup.followedBoards() };
+    },
+  },
+];
 
 export const JIRA_FLOW_ACTIONS: FlowAction[] = [
+  ...SETUP_ACTIONS,
   {
     name: "jira.settings",
     group: "jira",

@@ -24,7 +24,9 @@ import { chosenPlugins, installedPlugins } from "@/plugins/state";
 import { SetupKind } from "@/components/SetupKind";
 import { ImportSetupTemplate, SaveSetupTemplate } from "@/components/SetupTemplateTools";
 import { setupKind, setupTemplateChosen, templatesFor, type SetupKind as Kind } from "@/lib/setup/templates";
-import { guidedSteps } from "@/plugins/setup-steps-modules";
+import { guidedSteps, stepDone, stepNext } from "@/lib/setup/steps";
+import { BlockSeedProvider } from "@/plugins/workspace/ui/block-seed";
+import { PageBlock } from "@/plugins/workspace/ui/page-block";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: t("Setup") };
@@ -32,7 +34,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 const ALL_STEPS = [{ id: "kind" }, { id: "start" }, { id: "plugins" }, { id: "configure" }, { id: "sync" }, { id: "logins" }, { id: "data" }, { id: "done" }] as const;
 type FixedStep = (typeof ALL_STEPS)[number]["id"];
-/** A fixed step, or a guided one a plugin brings ("g:jira-connect" — lib/setup/steps.ts). */
+/** A fixed step, or a guided one a plugin brings ("g:jira-connect" — a block of its package: lib/setup/steps.ts). */
 type StepId = FixedStep | `g:${string}`;
 const stepLabels = (): Record<FixedStep, string> => ({
   kind: t("Work or private"),
@@ -71,13 +73,13 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
   const on = installedPlugins();
   const set = chosenPlugins();
   const fixedLabels = stepLabels();
-  const labels = Object.fromEntries(STEPS.map((s) => [s.id, guide(s.id)?.label() ?? fixedLabels[s.id as FixedStep]])) as Record<StepId, string>;
+  const labels = Object.fromEntries(STEPS.map((s) => [s.id, guide(s.id)?.label ?? fixedLabels[s.id as FixedStep]])) as Record<StepId, string>;
   // (the guided steps already done: ✓ in the list; where they lead on: offered at the end)
-  const doneGuided = new Set(
-    (await Promise.all(guided.map(async (g) => ((await Promise.resolve().then(() => g.done?.()).catch(() => false)) ? g.id : null)))).filter((x): x is string => !!x),
-  );
-  const onwards = step === "done" ? (await Promise.all(guided.map((g) => Promise.resolve().then(() => g.next?.()).catch(() => null)))).filter((x): x is { href: string; label: string } => !!x) : [];
+  const doneGuided = new Set((await Promise.all(guided.map(async (g) => ((await stepDone(g)) ? g.id : null)))).filter((x): x is string => !!x));
+  const onwards = step === "done" ? (await Promise.all(guided.map(stepNext))).filter((x): x is { href: string; label: string } => !!x) : [];
   const current = guide(step);
+  // (its block drawn at once: the blocks handed over with the page, as a Workspace page does)
+  const blocks = current ? (await import("@/plugins/workspace/block-store")).listBlocks() : null;
   const prev = n > 0 ? STEPS[n - 1] : null;
   const offer = (k: Kind) => templatesFor(k).map(({ id, name, description }) => ({ id, name, description }));
   // Before the first AI run: is there an AI to run it (its CLI found, the local AI's address set)?
@@ -133,14 +135,18 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
           <div className="h-full rounded-full bg-indigo-600 transition-[width] dark:bg-indigo-400" style={{ width: `${Math.round(((n + 1) / STEPS.length) * 100)}%` }} />
         </div>
         {current ? (
-          <p className="text-sm text-zinc-600 dark:text-zinc-300">{current.intro()}</p>
+          current.intro && <p className="text-sm text-zinc-600 dark:text-zinc-300">{current.intro}</p>
         ) : (
           intro[step as FixedStep] && !(step === "logins" && from?.sharedChrome) && <p className="text-sm text-zinc-600 dark:text-zinc-300">{intro[step as FixedStep]}</p>
         )}
       </header>
 
-      {/* A guided step: drawn by the plugin that brings it. */}
-      {current && (await current.render())}
+      {/* A guided step: the block its plugin's package brings — changed where it is kept (Studio → Blocks), by you or the AI. */}
+      {current && (
+        <BlockSeedProvider blocks={blocks}>
+          <PageBlock block={current.block} params={{}} pageId={0} title={current.label} />
+        </BlockSeedProvider>
+      )}
 
       {from && step === "start" && (
         <section className="card border-indigo-200 bg-indigo-50 p-4 text-sm dark:border-indigo-900 dark:bg-indigo-950/40">

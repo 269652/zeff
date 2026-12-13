@@ -33,8 +33,12 @@ const ROUTED_HEADER = "x-zeff-routed";
 const ROUTED = ((globalThis as { __zeffRoutedToken?: string }).__zeffRoutedToken ??= crypto.randomUUID());
 
 function route(req: NextRequest): { account: string | null; prefix: string; rewrite?: URL; redirect?: URL; oauthAccount?: string } {
-  if (req.headers.get(ROUTED_HEADER) === ROUTED) return { account: req.headers.get(ACCOUNT_HEADER), prefix: req.headers.get(PREFIX_HEADER) ?? "" };
   const routes = accountRoutes();
+  // (A request Next makes itself carries the headers of the one it serves — the page a Server Action redirects to, "/test2/todos",
+  // fetched within the action's request: its path still has the prefix, so it is routed by it, not kept as it is. A rewrite's
+  // destination never starts with a slug: a slug is never one of Zeff's top-level routes — account-routes.ts slugProblem.)
+  if (req.headers.get(ROUTED_HEADER) === ROUTED && !(routes.installed && splitPrefix(req.nextUrl.pathname, routes.slugs)))
+    return { account: req.headers.get(ACCOUNT_HEADER), prefix: req.headers.get(PREFIX_HEADER) ?? "" };
   const byHost = accountForHost(req.headers.get("host"));
   if (!routes.installed) return { account: byHost, prefix: "" };
   const url = req.nextUrl;

@@ -14,6 +14,9 @@ export function setupTempData(): string {
   process.env.ZEFF_JIRA_OFF = "1";
   // (The calendar inbox is a file beside the data, not in the database: the tests' own — else they read this computer's appointments.)
   process.env.ZEFF_CALENDAR_INBOX = path.join(dir, "calendar-inbox.json");
+  // (Nor this checkout's .env: the addresses a setup and GitLab read from there — GITLAB_URL is used as it is — are the temp folder's, none.)
+  process.env.ZEFF_ENV_DIR = dir;
+  for (const k of ["GITLAB_URL", "JIRA_URL", "CONFLUENCE_URL"]) delete process.env[k];
   // No test ever starts a real AI CLI: one that sets none gets a stand-in that fails loudly. A test's own fake (in tests/ or
   // a temp folder) stays; anything else — the real CLI your shell or the launcher set — is replaced too.
   for (const k of AI_CLIS) if (!isTestCli(process.env[k])) process.env[k] = FAIL_CLI;

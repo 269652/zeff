@@ -51,19 +51,8 @@ export async function runLambdaAction(name: string, input: Record<string, unknow
  */
 export async function runUserAction(name: string, input: Record<string, unknown> = {}, opts: { /** Without a click (<data do>): only what a view may do by itself. */ auto?: boolean } = {}) {
   return run(async () => {
-    const { AUTO_ACTIONS, USER_ACTIONS, shapeInput } = await import("../flows/user-actions");
-    if (opts.auto === true && !AUTO_ACTIONS.has(String(name))) throw new Error(`A view can't do “${String(name)}” by itself — only ${[...AUTO_ACTIONS].join(", ")}; the rest takes a click (a button's do=).`);
-    const { flowAction, checkedUrl } = await import("../flows/actions");
-    if (!USER_ACTIONS.has(String(name))) throw new Error(`A button can't do “${String(name)}” — only ${[...USER_ACTIONS].join(", ")}.`);
-    const a = flowAction(String(name));
-    if (!a) throw new Error(`There is no action “${String(name)}”.`);
-    const perms = { web: ["*"], write: "all" as const, ai: true, send: true };
-    const { noted } = await import("@/lib/usage");
-    // (noted by its name: a click of yours, or what the view did by itself)
-    const output = await noted({ kind: "action", name: a.name, via: opts.auto === true ? "view" : "click", ref: await fromPage() }, () =>
-      a.run(shapeInput(inputOf(input), a.input), { flow: "button", runId: null, dryRun: false, perms, web: (u: string) => checkedUrl(u, perms), canWrite: () => undefined, may: () => undefined, log: () => undefined }),
-    );
-    return { output };
+    const { doViewAction } = await import("../flows/view-actions");
+    return { output: await doViewAction(String(name), inputOf(input), { auto: opts.auto === true, ref: await fromPage() }) };
   });
 }
 

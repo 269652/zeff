@@ -21,7 +21,140 @@ const guard = (ctx: Ctx, would: unknown) => {
   return ctx.dryRun ? { dryRun: true, would } : null;
 };
 
+const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+
+/**
+ * The capabilities GitLab's setup is made of (the setup steps are blocks of a plugin's package — the Team setup plugin — whose buttons
+ * do these): your GitLab's address, your projects there, each cloned next to Zeff and added to Repos with its Jira board.
+ */
+/** Projects to clone: [{ path, ssh, http, board }], their paths (["group/project"] — where a search said they are), or the paths by commas. */
+export function projectsOf(v: unknown): Record<string, unknown>[] {
+  const raw: unknown[] = Array.isArray(v) ? v : typeof v === "string" && v.trim() ? v.split(",") : v ? [v] : [];
+  return raw.flatMap((p) => {
+    if (p && typeof p === "object") return [p as Record<string, unknown>];
+    const path = str(p).trim();
+    return path ? [{ path }] : [];
+  });
+}
+
+/**
+ * A project's own Jira board from boards= — { "group/project": 12 } (a key may be "board:group/project": the view's state for it); "" or
+ * 0: none; not named: undefined (the board= for all).
+ */
+export function boardFor(boards: unknown, project: string): number | null | undefined {
+  if (!boards || typeof boards !== "object" || Array.isArray(boards)) return undefined;
+  const o = boards as Record<string, unknown>;
+  const v = project in o ? o[project] : `board:${project}` in o ? o[`board:${project}`] : undefined;
+  if (v === undefined) return undefined;
+  const n = Number(v);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+const SETUP_ACTIONS: FlowAction[] = [
+  {
+    name: "gitlab.setup",
+    group: "gitlab",
+    label: "GitLab's connection, for its setup",
+    summary:
+      "Your GitLab's address and where it is from (account | env-file — GITLAB_URL in .env | env | example — .env.example's, not in use | default — GitLab.com), whether it is in use (saved: all but the example), whether Zeff reaches GitLab with a token (api) or through the automation Chrome, the folder projects are cloned into, the Jira boards followed (one goes with each project), the repos set up already and whether one of them is a GitLab project that is there (cloned).",
+    input: [],
+    output:
+      "{ base, from, saved, api, folder, boards: [{ id, name }], boardOptions ([[id, name]] with [\"\", \"— no Jira board —\"] first — a <select>'s options), board (with exactly one followed: it — what a project gets unless another is picked; else \"\"), repos: [{ id, name, path, project, boards, boardNames, ok }], cloned, signedIn: { user, at } | null (Zeff read your projects at this address) }",
+    run: async () => {
+      const s = await (await import("./setup")).gitlabSetupState();
+      const { t } = await import("@/lib/i18n/server");
+      const name = (id: number) => s.boards.find((b) => b.id === id)?.name ?? `#${id}`;
+      return {
+        ...s,
+        saved: s.from !== "example",
+        boardOptions: [["", t("— no Jira board —")], ...s.boards.map((b) => [String(b.id), b.name])],
+        board: s.boards.length === 1 ? String(s.boards[0].id) : "",
+        repos: s.repos.map((r) => ({ ...r, boardNames: r.boards.map(name).join(", ") })),
+        cloned: s.repos.some((r) => r.ok && !!r.project),
+      };
+    },
+  },
+  {
+    name: "gitlab.save-address",
+    group: "gitlab",
+    label: "Keep your GitLab's address",
+    summary: "Your GitLab's address (https://git.example.com) kept for this account — what the GitLab sync and the agents' merge requests use.",
+    input: [{ name: "base", type: "text", required: true, help: "https://git.example.com" }],
+    output: "{ what, base }",
+    writes: true,
+    needs: ["api"],
+    run: async (i) => {
+      const base = await (await import("./setup")).saveGitlabAddress(str(i.base));
+      const { t } = await import("@/lib/i18n/server");
+      return { what: t("Reads {host}.", { host: new URL(base).host }), base };
+    },
+  },
+  {
+    name: "gitlab.signin",
+    group: "gitlab",
+    label: "Whether you're signed in to GitLab",
+    summary:
+      "Whether Zeff reaches your GitLab — through the token, else your session in the automation Chrome (GitLab's own \"who am I\", asked in a tab of it; nothing typed, no token made). open=true: a tab may be opened at GitLab when none is (a step's first look: the company's single sign-on often counts there at once); else only a tab already there is asked and nothing in the browser changes — what a view asks again and again while you sign in. Signed in: noted for its setup step (signedIn: { user, at }, also in gitlab.setup). state: ok | signin (not yet) | closed (no GitLab tab to ask) | error | none (no address yet).",
+    input: [{ name: "open", type: "boolean", help: "A tab may be opened at GitLab when none is" }],
+    output: "{ signedIn: { user, at } | null, state, error, api }",
+    run: async (i) => (await import("./setup")).signinCheck(i.open === true || i.open === "true"),
+  },
+  {
+    name: "gitlab.projects",
+    group: "gitlab",
+    label: "Your GitLab projects",
+    summary: "The projects you are a member of, the ones you worked on last first — by a part of their name (q). Through the token, else GitLab in the automation Chrome (sign in there first).",
+    input: [{ name: "q", type: "text", help: "A part of the project's name — empty: the ones you worked on last" }],
+    output: "{ projects: [{ id, path, name, ssh, http, web, branch, at, inRepos }] } — inRepos: in Repos already; one shown here may be cloned by its path alone (gitlab.clone)",
+    run: async (i) => {
+      const setup = await import("./setup");
+      const have = new Set((await setup.gitlabSetupState()).repos.filter((r) => r.ok && r.project).map((r) => r.project));
+      return { projects: (await setup.searchProjects(str(i.q))).map((p) => ({ ...p, inRepos: have.has(p.path) })) };
+    },
+  },
+  {
+    name: "gitlab.clone",
+    group: "gitlab",
+    label: "Clone GitLab projects to work on",
+    summary:
+      "Projects cloned one after another in the background, each into <folder>/<its name> (SSH first when this computer has a key, else HTTPS; only from your GitLab; a clone there already is taken as it is) and added to Repos with the Jira board whose tickets go to it — where the agents do a ticket's work. gitlab.cloning says how far each got.",
+    input: [
+      { name: "projects", type: "json", required: true, help: "[{ path, ssh, http }] as gitlab.projects gives them, or the paths of ones it showed [\"group/project\"]" },
+      { name: "board", type: "number", help: "The Jira board whose tickets go to them" },
+      { name: "boards", type: "json", help: "A project's own board: { \"group/project\": 12 } (\"\": none) — before board=" },
+      { name: "folder", type: "text", required: true, help: "A full path: the folder they are cloned into" },
+    ],
+    output: "{ what, queued }",
+    writes: true,
+    needs: ["api"],
+    run: async (i) => {
+      const list = projectsOf(i.projects).slice(0, 50);
+      const board = Number(i.board);
+      const n = await (await import("./setup")).queueClones(
+        list.map((p) => {
+          const project = str(p.path ?? p.project);
+          const own = p.board !== undefined ? boardFor({ [project]: p.board }, project) : boardFor(i.boards, project);
+          return { project, ssh: str(p.ssh), http: str(p.http), ...(own !== undefined ? { board: own } : {}) };
+        }),
+        { board: Number.isInteger(board) && board > 0 ? board : null, folder: str(i.folder) },
+      );
+      const { t } = await import("@/lib/i18n/server");
+      return { what: n === 1 ? t("Cloning 1 project …") : t("Cloning {n} projects …", { n }), queued: n };
+    },
+  },
+  {
+    name: "gitlab.cloning",
+    group: "gitlab",
+    label: "How far the cloning got",
+    summary: "The projects gitlab.clone was given since Zeff started, each with its status (queued | cloning | ok | failed) and what happened, and whether it still runs.",
+    input: [],
+    output: "{ running, items: [{ project, status, text }] }",
+    run: async () => (await import("./setup")).cloneProgress(),
+  },
+];
+
 export const GITLAB_FLOW_ACTIONS: FlowAction[] = [
+  ...SETUP_ACTIONS,
   {
     name: "gitlab.reply",
     group: "gitlab",

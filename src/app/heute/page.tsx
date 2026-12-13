@@ -27,7 +27,9 @@ import { TodayDayLists } from "./TodayDayLists";
 import { peopleHome, personHref } from "@/plugins/workspace/people-database";
 import { inDaysText, upcomingTitle } from "@/plugins/people/shared";
 import { isInstalled } from "@/plugins/state";
-import { shownTodayCards } from "@/plugins/today-cards-modules";
+import { shownTodayCards } from "@/lib/today/cards";
+import { BlockSeedProvider } from "@/plugins/workspace/ui/block-seed";
+import { PageBlock } from "@/plugins/workspace/ui/page-block";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: t("Today") };
@@ -359,10 +361,14 @@ export default async function HeutePage({ searchParams }: { searchParams: Promis
             <span className="block text-zinc-600 dark:text-zinc-300">{t("What Zeff found in your last 30 days — forgotten promises, what falls due, unbooked time.")}</span>
           </Link>
         )}
-        {/* What plugins put here for you (lib/today/cards.ts): the agents board and how a ticket gets there, for someone new. */}
-        {cards.map((c) => (
-          <div key={c.id}>{c.node}</div>
-        ))}
+        {/* What plugins put here for you (lib/today/cards.ts) — a block of their package each: the agents board and how a ticket gets there, for someone new. */}
+        {cards.length > 0 && (
+          <BlockSeedProvider blocks={(await import("@/plugins/workspace/block-store")).listBlocks()}>
+            {cards.map((c) => (
+              <PageBlock key={`${c.plugin}.${c.id}`} block={c.block} params={{}} pageId={0} />
+            ))}
+          </BlockSeedProvider>
+        )}
         {isInstalled("workspace") && <TodayNoteLink />}
         {hours && (
           <Link href="/feierabend" className="block text-xs text-indigo-600 hover:underline dark:text-indigo-400">

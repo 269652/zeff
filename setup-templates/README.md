@@ -26,20 +26,26 @@ Also read from `<data>/setup-templates/` and from the folder in `ZEFF_SETUP_TEMP
 ## A team's start: guided steps
 
 ```json
-"extPlugins": ["introspection-ext"],
+"extPlugins": ["introspection-ext", "todos-ext", "team-setup"],
 "guide": ["jira-connect", "jira-boards", "gitlab-projects", "agents-board"]
 ```
 
-- `extPlugins`: plugins from the plugin sources (Self Improvement is `introspection-ext`), installed and switched on with their apps.
-- `guide`: steps the plugins bring, shown right after the first question, in this order:
+- `extPlugins`: plugins from the plugin sources (Self Improvement is `introspection-ext`, the team's steps `team-setup`),
+  installed and switched on with their apps. A built-in whose screen is its plugin's now needs that plugin named here — Todos'
+  page is `todos-ext` (`"install": ["*"]` turns on the built-ins only; src/plugins/ports.ts lists the ports).
+- `guide`: steps the plugins bring (`contributes.setupSteps` in their manifest — each a block of their package, docs/plugins/manifest.md),
+  shown right after the first question, in this order. The Team setup plugin (zeff-plugins `plugins/team-setup`) brings:
   - `jira-connect` — Jira's and Confluence's addresses (filled in from `.env`; with no `.env` it offers to make one from
-    `.env.example`), the sign-in in Zeff's browser, then a Personal Access Token made there for each — kept in the account's
-    Secrets, for Zeff and for the agents' Jira MCP;
-  - `jira-boards` — the team's boards to follow (their tickets come in at once);
-  - `gitlab-projects` — GitLab's address and sign-in, then the team's projects: each cloned next to Zeff and added to Repos
-    with its Jira board;
+    `.env.example`), the sign-in in Zeff's browser (watched for three minutes after *Open Jira*: ✓ once you are in), then a
+    Personal Access Token made there for each — kept in the account's Secrets, for Zeff and for the agents' Jira MCP;
+  - `jira-boards` — the team's boards to follow (each a database in the Workspace at once, their tickets read right after);
+  - `gitlab-projects` — GitLab's address (`GITLAB_URL` in `.env` is used as it is) and the sign-in (checked as the step opens,
+    and for three minutes after *Open GitLab to sign in*), then the team's projects: each cloned next to Zeff and added to
+    Repos with its Jira board;
   - `agents-board` — the agents board, made as soon as the template is chosen, and how a ticket gets there. Today shows a
-    card with the same until it is dismissed.
+    card with the same until it is dismissed (`contributes.todayCards`).
+
+  A step is changed where it is kept — its block, in Zeff (Workspace → Blocks) or in the plugin — never in Zeff's code.
 
 A company's own template can use all of it.
 

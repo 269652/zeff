@@ -305,6 +305,8 @@ const CORE_STEPS: Partial<Record<SyncKey, Step>> & Record<(typeof CONNECTOR_STEP
       return { ok: r.status === "done" && out.ok !== false, message: out.message ?? r.error ?? "" };
     },
     busy: () => flag("__zeffNewsSyncing"),
+    // (only where the News plugin brought its flow — an account without News has nothing to fetch, and no "There is no flow")
+    inUse: () => flowByName("news.fetch-round") !== null,
     schedule: () => ({ everyMinutes: stepMinutes("news"), lastAt: recorded("news").lastAt, window: t("always") }),
   },
   gcalendar: {
@@ -722,8 +724,8 @@ async function runStep(key: SyncKey): Promise<void> {
   const l = live();
   // A plugin's step while it isn't installed: nothing (nor in the demo).
   if (!stepAvailable(key) || isDemoAccount()) return;
-  // Nothing for it (no local folders set up): not run, so never a failure either.
-  if (STEPS[key].inUse?.() === false) return;
+  // Nothing for it (no local folders set up, no News plugin): not run, so never a failure either — and one it was left with is over.
+  if (STEPS[key].inUse?.() === false) return void partWentWell("sync", key);
   if (l.running.has(key) || STEPS[key].busy?.()) return;
   l.running.add(key);
   let outcome: { ok: boolean; message: string } | null = null;

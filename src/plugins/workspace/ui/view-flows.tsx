@@ -144,6 +144,9 @@ function preloadOthers(flow: string, source: string, inputs: Record<string, unkn
   }
 }
 
+/** Whether an until= holds: anything but empty, false, 0, null. */
+const untilHolds = (v: string | undefined): boolean => !!v && !["", "false", "0", "null", "undefined"].includes(v.trim());
+
 /** Loads a flow's output into data.<name> (nothing drawn): again when its input changes, after a pause while it is typed. */
 export function FlowData({ a, setData, row, reload }: { a: Record<string, string>; setData: SetData; row?: number; /** reload="true": the view's rows read again once it answered (a <data do> that changed them — marked read). */ reload?: () => void }) {
   const source = a.flow ?? (a.do ? `do:${a.do}` : `lambda:${a.lambda}`);
@@ -154,13 +157,35 @@ export function FlowData({ a, setData, row, reload }: { a: Record<string, string
   // (What it was asked with the last time, and whether data.<name> holds an answer now — for hold=.)
   const askedWith = useRef<Record<string, unknown> | null>(null);
   const onScreen = useRef(false);
-  // (Bumped by reloadFlowData: asked anew.)
+  // (Bumped by reloadFlowData: asked anew — and a repeat with for= starts its time again: a sign-in page just opened is waited for.)
   const [round, setRound] = useState(0);
+  const [began, setBegan] = useState(0);
   useEffect(() => {
-    const again = () => setRound((n) => n + 1);
+    const again = () => (setRound((n) => n + 1), setBegan((n) => n + 1));
     window.addEventListener(RELOAD_EVENT, again);
     return () => window.removeEventListener(RELOAD_EVENT, again);
   }, []);
+  // every="5": asked again every so many seconds (2 – 3600) while the page is in view; for="180": only so long after it began or was
+  // read anew; until="{{ … }}": no more once that holds (a sign-in waited for: until="{{ data.si.ok ? 'yes' : '' }}").
+  const until = useRef(a.until);
+  useEffect(() => {
+    until.current = a.until;
+  });
+  const off = a.when !== undefined && !a.when.trim();
+  useEffect(() => {
+    const every = Number(a.every) || 0;
+    if (every <= 0 || off) return;
+    const start = Date.now();
+    const limit = (Number(a.for) || 0) * 1000;
+    const id = setInterval(
+      () => {
+        if ((limit > 0 && Date.now() - start > limit) || untilHolds(until.current)) return clearInterval(id);
+        if (!document.hidden) setRound((n) => n + 1);
+      },
+      Math.max(2, Math.min(3600, every)) * 1000,
+    );
+    return () => clearInterval(id);
+  }, [key, a.every, a.for, off, began]);
   // (A layout effect: what this browser kept is in data.<name> before the view is painted — the view shows it at once, not its
   // loading screen for a frame, and never a frame of the answer for the inputs before. The asking itself is on a timer anyway.)
   useLayoutEffect(() => {

@@ -332,7 +332,10 @@ every run with its steps. Everything an AI answer, an automation run or a bulk e
 (*Agents board*, a favorite, at `/workspace/agents-board`; one there already is taken) and explains in its step how a
 ticket gets there: open it on the team's Jira board in Zeff → *🤖 Send to the agents* (it lands in *Eingang*) → *▶ Hand it
 to the agents* → it comes back in *Zur Prüfung*. **Today** shows the same as a card with a link to the board until
-*Got it* (`src/plugins/workspace/agents-board.ts`, `agents-board-setup.tsx`).
+*Got it*. The step and the card are the *Team setup* plugin's (zeff-plugins `plugins/team-setup`: view-language blocks
+reached through `setupSteps` and `todayCards` in its manifest); the kernel keeps the board itself and its flow actions
+`workspace.agents-board`, `workspace.make-agents-board` and `workspace.agents-board-seen`
+(`src/plugins/workspace/agents-board.ts`, `flows/setup-actions.ts`).
 
 #### The ticket workbench: from Ready to done
 

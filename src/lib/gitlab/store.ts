@@ -1,6 +1,8 @@
 import { and, desc, eq, inArray, like, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { GitlabSettings } from "@/db/schema";
+import { envAddresses } from "@/lib/env-file";
+import { getPref, setPref } from "@/lib/prefs";
 import { gitlabLinkKey, type GitlabItemView, type GitlabKind } from "./shared";
 
 const { gitlabItems, gitlabSettings, contexts } = schema;
@@ -8,7 +10,7 @@ const { gitlabItems, gitlabSettings, contexts } = schema;
 /** An item as the GitLab driver (src/plugins/gitlab/driver.mjs) reads it. */
 export type GitlabItemInput = Omit<GitlabItemView, "inContext">;
 
-export function getGitlabSettings(): GitlabSettings {
+function storedGitlabSettings(): GitlabSettings {
   const db = getDb();
   const row = db.select().from(gitlabSettings).limit(1).get();
   if (row) return row;
@@ -17,9 +19,39 @@ export function getGitlabSettings(): GitlabSettings {
   return db.select().from(gitlabSettings).limit(1).get()!;
 }
 
+/** What a new account starts with. */
+export const GITLAB_DEFAULT_BASE = "https://gitlab.com";
+/** Set once the account saved an address of its own — GitLab.com too: from then on .env's address doesn't count. */
+const SAVED = "setup.gitlabSaved";
+const tidy = (v: string) => String(v ?? "").trim().replace(/\/+$/, "");
+
+/**
+ * GitLab's address and where it is from: the one this account saved, else the one Zeff's `.env` names (GITLAB_URL — the file read
+ * anew, a `.env` made after Zeff started counts at once; else Zeff's environment), else GitLab.com. A team's GitLab in `.env` is
+ * used as it is, as Jira's JIRA_URL is — no account has to save it first.
+ */
+export function gitlabAddress(row: GitlabSettings = storedGitlabSettings()): { base: string; from: "account" | "env-file" | "env" | "default" } {
+  const own = tidy(row.baseUrl);
+  if ((own && own !== GITLAB_DEFAULT_BASE) || getPref<boolean>(SAVED, false)) return { base: own || GITLAB_DEFAULT_BASE, from: "account" };
+  const file = tidy(envAddresses().GITLAB_URL ?? "");
+  if (file) return { base: file, from: "env-file" };
+  const env = tidy(process.env.GITLAB_URL ?? "");
+  if (/^https?:\/\/[^\s/$.?#][^\s]*$/i.test(env)) return { base: env, from: "env" };
+  return { base: GITLAB_DEFAULT_BASE, from: "default" };
+}
+
+/** GitLab's settings, its address the one to use (gitlabAddress: this account's, else .env's GITLAB_URL, else GitLab.com). */
+export function getGitlabSettings(): GitlabSettings {
+  const row = storedGitlabSettings();
+  return { ...row, baseUrl: gitlabAddress(row).base };
+}
+
+/** An address given is this account's own from now on (GitLab.com too). */
 export function updateGitlabSettings(patch: Partial<Omit<GitlabSettings, "id">>): GitlabSettings {
-  getGitlabSettings(); // ensure the row exists
-  return getDb().update(gitlabSettings).set(patch).returning().get();
+  storedGitlabSettings(); // ensure the row exists
+  if (patch.baseUrl !== undefined) setPref(SAVED, true);
+  const row = getDb().update(gitlabSettings).set(patch).returning().get();
+  return { ...row, baseUrl: gitlabAddress(row).base };
 }
 
 /** Keep what was read (each item replacing its last copy). Returns how many are new and how many there are in all. */

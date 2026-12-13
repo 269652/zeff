@@ -12,8 +12,16 @@ export function todosApp(): number | null {
   return r?.id ?? null;
 }
 
-/** What the old address meant, as the page's state: `?todos=done|worker|activity`, `?part=tickets`, `?view=recap&day=…`, a todo's number to open. */
+/** What the old address meant, as the page's state in an address: `s.part=…&s.scope=…` (todosLinkState). */
 export function todosState(sp: { todos?: string; part?: string; view?: string; day?: string; ticket?: string }, todo?: number): string {
+  return new URLSearchParams(Object.entries(todosLinkState(sp, todo)).map(([k, v]) => [`s.${k}`, v])).toString();
+}
+
+/**
+ * What the old address meant, as the page's state (/todos shows the page with it — ui/linked-state.tsx): `?todos=done|worker|activity`,
+ * `?part=tickets`, `?view=recap&day=…`, a todo's number to open. Nothing asked: the Todos tab, the open ones as you left them.
+ */
+export function todosLinkState(sp: { todos?: string; part?: string; view?: string; day?: string; ticket?: string }, todo?: number): Record<string, string> {
   const s: Record<string, string> = {};
   if (sp.view === "recap" || sp.view === "gestern") {
     s.part = "recap";
@@ -24,5 +32,5 @@ export function todosState(sp: { todos?: string; part?: string; view?: string; d
     if (sp.todos === "done" || sp.todos === "worker" || sp.todos === "activity") s.scope = sp.todos;
   }
   if (todo) s.panel = String(todo);
-  return new URLSearchParams(Object.entries(s).map(([k, v]) => [`s.${k}`, v])).toString();
+  return s;
 }

@@ -70,14 +70,26 @@ export type GitlabProject = { id: number; path: string; name: string; ssh: strin
 
 /** The GitLab projects you are a member of, most recently active first — by name with `search` (gitlab_projects; with a token: the API). */
 export async function gitlabProjects(search = ""): Promise<GitlabProject[]> {
-  if (driverOf("gitlab") === "api") return (await import("./api")).listProjects(search);
+  return (await gitlabProjectsAs(search)).projects;
+}
+
+/**
+ * The same, and who GitLab knows you as (its username; "" when it doesn't say) — read through the token or the automation Chrome
+ * you signed in in: an answer is a sign-in that works.
+ */
+export async function gitlabProjectsAs(search = ""): Promise<{ projects: GitlabProject[]; user: string }> {
+  if (driverOf("gitlab") === "api") {
+    const api = await import("./api");
+    const [projects, me] = await Promise.all([api.listProjects(search), api.whoAmI().catch(() => null)]);
+    return { projects, user: me?.username ?? "" };
+  }
   const base = getGitlabSettings().baseUrl.replace(/\/+$/, "");
   const { resultToPayload } = await import("@/lib/mcp/stdio");
   const out = await runDriver("gitlab", "GitLab", async (call) => resultToPayload(await call("gitlab_projects", { baseUrl: base, search })), 120000);
-  const r = answerOf(out) as { projects?: GitlabProject[] };
+  const r = answerOf(out) as { projects?: GitlabProject[]; user?: unknown };
   // (a GitLab driver of its own — a plugin's — that doesn't know the tool yet)
   if (!Array.isArray(r?.projects)) throw new Error(typeof out === "string" && out.trim() ? out.slice(0, 300) : t("GitLab gave no answer."));
-  return r.projects;
+  return { projects: r.projects, user: typeof r.user === "string" ? r.user : "" };
 }
 
 const assignCache = new Map<string, { at: number; r: MrAssign }>();
