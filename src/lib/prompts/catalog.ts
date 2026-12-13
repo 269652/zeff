@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import { enabledPlugins } from "@/lib/ext/registry";
 import type { ContextStepId } from "@/lib/runs/context-prefs-shared";
 
 /**
@@ -12,6 +15,8 @@ export type PromptEntry = {
   title: string;
   uses: string;
   plugin?: string;
+  /** An external plugin's (manifest `prompts`): there while it is on. */
+  ext?: string;
   builtIn: () => Promise<string>;
   /** The step whose own instructions go into the page (below the built-in text) — and aren't added on top any more. */
   step?: ContextStepId;
@@ -21,7 +26,24 @@ export type PromptEntry = {
   vars?: string[];
 };
 
-export const PROMPT_GROUPS = ["Todos & Lage", "Mail", "Knowledge", "Notes", "Documents", "People", "Workspace", "Agents board", "LLM & Workers"] as const;
+export { PROMPT_GROUPS } from "./groups";
+
+/**
+ * Zeff's prompts and the ones the plugins that are on bring (manifest `prompts`: their text a file of theirs — what the page starts
+ * with and goes back to), the plugins' after Zeff's; a key Zeff has stays Zeff's. Server only (it reads the plugins' files).
+ */
+export function allPrompts(): PromptEntry[] {
+  const seen = new Set(PROMPTS.map((e) => e.key));
+  const theirs: PromptEntry[] = [];
+  for (const p of enabledPlugins())
+    for (const x of p.manifest.contributes.prompts ?? []) {
+      if (seen.has(x.key)) continue;
+      seen.add(x.key);
+      const file = path.join(p.dir, x.file);
+      theirs.push({ key: x.key, group: x.group, title: x.title, uses: x.uses, vars: x.vars, ext: p.id, builtIn: async () => fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n").trim() });
+    }
+  return [...PROMPTS, ...theirs];
+}
 
 export const PROMPTS: PromptEntry[] = [
   { key: "ticket-lage", group: "Todos & Lage", title: "Ticket-Lage", uses: "The Ticket-Lage: each ticket's attention, lead, summary, todos", plugin: "todos", step: "lage", builtIn: async () => (await import("@/lib/runs/collect")).INSTRUCTIONS },

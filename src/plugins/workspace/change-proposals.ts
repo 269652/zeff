@@ -18,8 +18,8 @@ type BoardPayload = { dbId: number; agents: Record<string, unknown> };
 
 /** A prompt page's new text, proposed. */
 export async function proposePromptChange(key: string, text: string, why: string, evidence: string[] = []): Promise<{ id: number; created: boolean }> {
-  const { PROMPTS } = await import("@/lib/prompts");
-  if (!PROMPTS.some((e) => e.key === key)) throw new Error(`There is no prompt “${key}” — workspace_prompts lists them.`);
+  const { allPrompts } = await import("@/lib/prompts");
+  if (!allPrompts().some((e) => e.key === key)) throw new Error(`There is no prompt “${key}” — workspace_prompts lists them.`);
   if (!text.trim()) throw new Error("A prompt's text can't be empty.");
   const { inputHashOf, propose } = await import("@/lib/proposals");
   const r = propose<PromptPayload>({ source: CHANGE_SOURCE, kind: "prompt", subjectRef: `prompt:${key}`, payload: { key, text: text.trim() }, why: why.trim(), inputHash: inputHashOf("prompt", key, text.trim()), evidenceRefs: evidence });
@@ -65,14 +65,14 @@ export const CHANGE_PROPOSALS: ProposalSource = {
     return t("Changes the AI proposes");
   },
   async entries(list: Proposal[]) {
-    const { systemPrompts, PROMPTS } = await import("@/lib/prompts");
+    const { systemPrompts, allPrompts } = await import("@/lib/prompts");
     const { getDatabase } = await import("./store");
     const pages = await systemPrompts();
     return list.map((p) => {
       if (p.kind === "prompt") {
         const x = p.payload as PromptPayload;
         const page = pages.find((e) => e.key === x.key);
-        const title = page?.title ?? PROMPTS.find((e) => e.key === x.key)?.title ?? x.key;
+        const title = page?.title ?? allPrompts().find((e) => e.key === x.key)?.title ?? x.key;
         return { title: t("Change the prompt “{title}”", { title: t(title) }), detail: [p.why, "", x.text.slice(0, 1200)].join("\n").trim(), ...(page?.pageId ? { href: `/workspace/${page.pageId}` } : {}) };
       }
       const x = p.payload as BoardPayload;

@@ -3,7 +3,7 @@ import { getPref, setPref } from "@/lib/prefs";
 import { t } from "@/lib/i18n/server";
 import { isInstalled } from "@/plugins/state";
 import { docToMarkdown, markdownToDoc, type DocNode } from "@/plugins/workspace/doc";
-import { PROMPTS, PROMPT_GROUPS, type PromptEntry } from "./catalog";
+import { allPrompts, PROMPT_GROUPS, type PromptEntry } from "./catalog";
 import { addSystemPage, isSystemPage } from "./system-pages";
 
 /**
@@ -14,7 +14,7 @@ import { addSystemPage, isSystemPage } from "./system-pages";
  */
 
 export { isSystemPage } from "./system-pages";
-export { PROMPTS, PROMPT_GROUPS } from "./catalog";
+export { allPrompts, PROMPTS, PROMPT_GROUPS } from "./catalog";
 
 const PAGES = "system.prompts";
 /** What each page got when it was written: its text (as the page keeps it), and what besides the built-in text went in. */
@@ -73,7 +73,7 @@ export type SystemPrompt = { key: string; group: string; title: string; uses: st
 export async function systemPrompts(): Promise<SystemPrompt[]> {
   const ids = pages();
   const out: SystemPrompt[] = [];
-  for (const e of PROMPTS.filter(installed)) {
+  for (const e of allPrompts().filter(installed)) {
     const text = pageText(ids[e.key]);
     out.push({ key: e.key, group: e.group, title: e.title, uses: e.uses, vars: e.vars ?? [], pageId: text === null ? null : ids[e.key], modified: text !== null && text !== asKept(await e.builtIn()) });
   }
@@ -104,7 +104,7 @@ export async function ensureSystemPrompts(): Promise<void> {
   const root = await folder(t("System"), "🛠", null, () => getPref<number | null>(ROOT, null) ?? undefined, (id) => setPref(ROOT, id));
   const top = await folder("Prompts", "💬", root, () => getPref<number | null>(FOLDER, null) ?? undefined, (id) => setPref(FOLDER, id));
   for (const g of PROMPT_GROUPS) {
-    const entries = PROMPTS.filter((e) => e.group === g && installed(e));
+    const entries = allPrompts().filter((e) => e.group === g && installed(e));
     if (!entries.length) continue;
     const parent = await folder(t(g), "📁", top, () => getPref<Record<string, number>>(GROUPS, {})[g], (id) => setPref(GROUPS, { ...getPref<Record<string, number>>(GROUPS, {}), [g]: id }));
     for (const e of entries) {
@@ -151,7 +151,7 @@ export async function writePromptPage(key: string, text: string): Promise<void> 
 /** A prompt's page back to the built-in text (what went in besides too: gone). */
 export async function resetSystemPrompt(pageId: number): Promise<void> {
   const key = Object.entries(pages()).find(([, id]) => id === pageId)?.[0];
-  const e = PROMPTS.find((x) => x.key === key);
+  const e = allPrompts().find((x) => x.key === key);
   if (!key || !e) throw new Error("Not a system prompt.");
   const { updatePage } = await import("@/plugins/workspace/store");
   updatePage(pageId, { content: markdownToDoc(await e.builtIn()) });
@@ -174,7 +174,7 @@ export async function promptHref(key: string): Promise<string | null> {
 /** The prompts' pages there are now (made, not gone), each with its group — without reading the built-in texts. */
 export function systemPromptPages(): { key: string; pageId: number; group: string }[] {
   const ids = pages();
-  return PROMPTS.filter(installed).flatMap((e) => (ids[e.key] && pageText(ids[e.key]) !== null ? [{ key: e.key, pageId: ids[e.key], group: e.group }] : []));
+  return allPrompts().filter(installed).flatMap((e) => (ids[e.key] && pageText(ids[e.key]) !== null ? [{ key: e.key, pageId: ids[e.key], group: e.group }] : []));
 }
 
 /**

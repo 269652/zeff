@@ -1,5 +1,6 @@
 import path from "node:path";
 import { z } from "zod";
+import { PROMPT_GROUPS } from "@/lib/prompts/groups";
 import { PLUGIN_CATEGORIES } from "./categories";
 
 export { PLUGIN_CATEGORIES, type PluginCategoryId } from "./categories";
@@ -389,6 +390,14 @@ const settingDecl = z.object({
     .optional()
     .describe("A button beside the setting, once it is set: the action done on a click (as yours: os/rights.ts) and what came of it said — an error says itself."),
 });
+const promptDecl = z.object({
+  key: z.string().regex(/^[a-z][a-z0-9-]*$/, "lower-case words with dashes: questions-plan").max(60).describe("What its code reads it by (the read prompts.fill: key) — one Zeff's own prompts don't have."),
+  group: z.enum(PROMPT_GROUPS).describe("The folder of System → Prompts it is in."),
+  title: z.string().min(1).max(80),
+  uses: z.string().max(200).default("").describe("What uses it, in a few words."),
+  file: relPath.describe("Its text as it comes (Markdown) — a file of the plugin: the page starts with it, and goes back to it on reset."),
+  vars: z.array(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]*$/).max(40)).max(20).default([]).describe("The placeholders its text may hold ({{name}}), filled in by its code."),
+});
 const blockName = z.string().regex(/^[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)+$/, "a block's name: team-setup.jira-boards").max(80);
 const setupStepDecl = z.object({
   id: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/).describe('How a setup template names it in its guide ("jira-connect").'),
@@ -484,6 +493,7 @@ const contributes = z.object({
   reviewLinks: z.array(reviewLinkDecl).max(10).default([]).describe("Things waiting on a page of their own: the review queue shows how many and links there."),
   setupSteps: z.array(setupStepDecl).max(10).default([]).describe("Steps of the setup assistant, for what only this plugin knows how to set up (a sign-in, what to follow): each a block of its packages. A setup template names the ones it wants in its guide."),
   todayCards: z.array(todayCardDecl).max(5).default([]).describe("Cards in Today's side column (a way in for someone new): each a block of its packages, shown while its check holds."),
+  prompts: z.array(promptDecl).max(20).default([]).describe("Its AI prompts as pages of System → Prompts, where you change them: its lambdas and flows read one with prompts.fill (the key, their own text as the template) — your page's text when there is one."),
   headerItems: z.array(headerItemDecl).max(3).default([]).describe("Buttons at the header's right end (before the communications circle): each an emoji that opens a block of its packages under it, shown while its check holds, with a red dot while its alert holds."),
   probes: z.array(probeDecl).max(20).default([]).describe("Checks the clock keeps on what the plugin set up (a sign-in, a board, a folder): one that stops holding is a problem of the plugin's, over when it holds again (src/os/probes.ts)."),
   workspacePackages: z.array(relPath).max(20).default([]).describe("Workspace apps it brings: package files (JSON — a page exported with its databases, widgets, flows), offered under New → templates and made with one click."),
@@ -530,7 +540,7 @@ export const manifestSchema = z
       .describe("Where newer versions of it are: a GitHub repository (one repository may hold many plugins, each in a folder with its own zeff-plugin.json and version). Plugins → Sources checks it and updates on a click."),
     apiVersion: z.number().int().min(1).max(API_VERSION).describe(`The extension API version it was written for (this Zeff speaks up to ${API_VERSION}).`),
     permissions: z.array(permissionId).max(30).default([]).describe("What it may do (granted by you): exec, network, prompt, and the permissions plugins bring (work.read, todos.write, workspace.write …)."),
-    contributes: contributes.default({ workerRules: [], workCommands: [], workerMcpServers: {}, workPanels: [], apps: [], hooks: {}, workspacePackages: [], functions: [], flowActions: [], lookups: [], sources: [], fieldTypes: [], chats: [], schedules: [], locales: {}, formulaFunctions: [], metrics: [], personFormulas: [], docGenerators: [], knowledgeDocs: [], aiTasks: [], stores: [], appViews: [], rowBadges: [], seriesProviders: [], tabMenus: [], widgets: [], pageNav: [], reviewSources: [], reviewLinks: [], setupSteps: [], todayCards: [], headerItems: [], probes: [], tools: [], settings: [], services: [], oauth: [] }),
+    contributes: contributes.default({ workerRules: [], workCommands: [], workerMcpServers: {}, workPanels: [], apps: [], hooks: {}, workspacePackages: [], functions: [], flowActions: [], lookups: [], sources: [], fieldTypes: [], chats: [], schedules: [], locales: {}, formulaFunctions: [], metrics: [], personFormulas: [], docGenerators: [], knowledgeDocs: [], aiTasks: [], stores: [], appViews: [], rowBadges: [], seriesProviders: [], tabMenus: [], widgets: [], pageNav: [], reviewSources: [], reviewLinks: [], setupSteps: [], todayCards: [], headerItems: [], probes: [], tools: [], settings: [], services: [], oauth: [], prompts: [] }),
   })
   .superRefine((m, ctx) => {
     const has = (p: Permission) => m.permissions.includes(p);

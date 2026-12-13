@@ -751,6 +751,18 @@ Pages a plugin gives the knowledge server (Zeff's export, space of your choice):
 The AI tasks a plugin has Zeff run: `[{ id, label, what, idempotent? }]`. Each is a row in Settings → AI (its own backend and model; "Runs with now" shows what it uses) and is asked for
 as `<plugin id>.<id>` — the flow action `ai.json` with `task=…` (a lambda asks through a flow). A task nobody declared counts as the general one. Example: `{ "id": "summary", "label": "What you should know", "what": "…" }` of the plugin `know-ext` → task `know-ext.summary`.
 
+### `prompts` (your AI prompts as pages you can change)
+
+```json
+"prompts": [{ "key": "questions-plan", "group": "Knowledge", "title": "Structured questions: the query", "uses": "The query over your data", "file": "prompts/questions-plan.md", "vars": [] }]
+```
+
+Each is a page under System → Prompts → its group (one of Zeff's groups), made the first time the Workspace looks, with the text of
+the plugin's file (Markdown). The page is where you change the prompt; reset puts the file's text back. An untouched page follows the
+file when the plugin's update changes it. The plugin's code reads the prompt with the flow action `prompts.fill` (`key`, its own
+text as `template`, `vars` for the `{{name}}` placeholders): the page's text when you changed it, else the template. The key must
+be one Zeff's own prompts don't have (a key Zeff has stays Zeff's); the pages are there while the plugin is on.
+
 ### SQL over a plugin's stores (`sql.query`, `sql.exec` — capability J)
 
 What code needs when it works on many rows at once — a join, a count, an update of every row that matches — and a key-by-key store (`store.query` / `store.put`) can't do.

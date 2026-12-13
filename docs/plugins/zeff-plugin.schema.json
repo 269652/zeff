@@ -2405,6 +2405,72 @@
             ]
           }
         },
+        "prompts": {
+          "default": [],
+          "description": "Its AI prompts as pages of System → Prompts, where you change them: its lambdas and flows read one with prompts.fill (the key, their own text as the template) — your page's text when there is one.",
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 60,
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "description": "What its code reads it by (the read prompts.fill: key) — one Zeff's own prompts don't have."
+              },
+              "group": {
+                "type": "string",
+                "enum": [
+                  "Todos & Lage",
+                  "Mail",
+                  "Knowledge",
+                  "Notes",
+                  "Documents",
+                  "People",
+                  "Workspace",
+                  "Agents board",
+                  "LLM & Workers"
+                ],
+                "description": "The folder of System → Prompts it is in."
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "uses": {
+                "default": "",
+                "description": "What uses it, in a few words.",
+                "type": "string",
+                "maxLength": 200
+              },
+              "file": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Its text as it comes (Markdown) — a file of the plugin: the page starts with it, and goes back to it on reset."
+              },
+              "vars": {
+                "default": [],
+                "description": "The placeholders its text may hold ({{name}}), filled in by its code.",
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 40,
+                  "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"
+                }
+              }
+            },
+            "required": [
+              "key",
+              "group",
+              "title",
+              "file"
+            ]
+          }
+        },
         "headerItems": {
           "default": [],
           "description": "Buttons at the header's right end (before the communications circle): each an emoji that opens a block of its packages under it, shown while its check holds, with a red dot while its alert holds.",
