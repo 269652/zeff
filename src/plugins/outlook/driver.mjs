@@ -433,12 +433,18 @@ async function outlookMail({ days = 3, folders, openIfMissing = false, launch = 
       }
       const got = await readFolder(page, since, INBOX.test(name) ? "Posteingang" : name);
       debug(`${name}: ${got.length} mails`);
-      // The list's first page was fetched before we listened: one reload gives those their message ids.
-      if (got.some((r) => r.attach && !itemOf(watch.items, r))) {
+      // The list's first page was fetched before we listened: one reload gives those their message ids (every mail's — "Open in
+      // Outlook" opens a message by it, and so does reading its links; a mail with attachments needs it to fetch them).
+      if (got.some((r) => !messageOf(watch.items, r))) {
         await page.reload({ waitUntil: "domcontentloaded", timeout: 60000 }).catch((e) => debug(`reload: ${e}`));
-        for (let i = 0; i < 20 && got.some((r) => r.attach && !itemOf(watch.items, r)); i++) await new Promise((r) => setTimeout(r, 500));
+        for (let i = 0; i < 20 && got.some((r) => !messageOf(watch.items, r)); i++) await new Promise((r) => setTimeout(r, 500));
       }
-      messages.push(...got.map(({ attach, ...r }) => ({ ...r, hasAttachments: attach || !!itemOf(watch.items, r), ...(itemOf(watch.items, r) ? { attachRef: itemOf(watch.items, r) } : {}) })));
+      messages.push(
+        ...got.map(({ attach, ...r }) => {
+          const ref = itemOf(watch.items, r) ?? messageOf(watch.items, r);
+          return { ...r, hasAttachments: attach || !!itemOf(watch.items, r), ...(ref ? { attachRef: ref } : {}) };
+        }),
+      );
     }
     watch.stop();
     // Leave it on the inbox, as you'd expect to find it.
@@ -494,6 +500,19 @@ function itemOf(items, row) {
   const same = mine.filter((i) => String(i.Subject || "").trim() === String(row.subject).trim());
   const pick = (same.length ? same : mine).sort((a, b) => String(b.DateTimeReceived).localeCompare(String(a.DateTimeReceived)))[0];
   return pick?.ItemId?.Id;
+}
+
+/**
+ * A row's own message among the items seen (with or without attachments): of its conversation, the one with its subject received
+ * nearest the row's time — a conversation's mails share it; else its conversation's newest. Its id opens it (/mail/deeplink/read/<id>).
+ */
+function messageOf(items, row) {
+  const mine = [...items.values()].filter((i) => i.ConversationId?.Id === row.convId && i.ItemId?.Id);
+  if (!mine.length) return undefined;
+  const same = mine.filter((i) => String(i.Subject || "").trim() === String(row.subject).trim());
+  const at = row.receivedAt ? Date.parse(row.receivedAt) : NaN;
+  const off = (i) => (Number.isNaN(at) ? 0 : Math.abs(Date.parse(String(i.DateTimeReceived)) - at) || 0);
+  return (same.length ? same : mine).sort((a, b) => off(a) - off(b) || String(b.DateTimeReceived).localeCompare(String(a.DateTimeReceived)))[0].ItemId.Id;
 }
 
 const ATTACHMENTS_LIST = /anlage|attachment/i;

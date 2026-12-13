@@ -65,13 +65,15 @@ export const keyOf = (m: MailInput) =>
   `${m.convId}|${createHash("sha1").update(`${m.from}\n${m.subject}\n${m.preview}${isChatConv(m.convId) ? "" : `\n${m.receivedAt ?? ""}`}`).digest("hex").slice(0, 16)}`;
 
 /**
- * What a mail needs to fetch its attachments later: Outlook gives an item id, Gmail's message id is it. An IMAP mail keeps its
- * Message-ID here whether it has attachments or not (a reply names it in In-Reply-To / References).
+ * How the mail's own message is found again at its source: Outlook gives every mail's item id (its attachments are fetched by it, and
+ * "Open in Outlook" opens the message by it — shared.ts outlookLink), Gmail's message id is it (kept for a mail with attachments). An
+ * IMAP mail keeps its Message-ID here whether it has attachments or not (a reply names it in In-Reply-To / References).
  */
-const attachRefOf = (m: MailInput) => (m.convId.startsWith("imap:") ? m.attachRef : m.hasAttachments ? (m.attachRef ?? (m.convId.startsWith("gmail:") ? m.id : undefined)) : undefined) ?? null;
+const attachRefOf = (m: MailInput) =>
+  (m.convId.startsWith("imap:") ? m.attachRef : m.convId.startsWith("gmail:") ? (m.hasAttachments ? (m.attachRef ?? m.id) : undefined) : m.attachRef) ?? null;
 
-/** The attachment facts of a list read, for a mail already kept (only what the list said). */
-const attachmentFields = (m: MailInput) => (m.hasAttachments === undefined ? {} : { hasAttachments: m.hasAttachments, ...(attachRefOf(m) ? { attachRef: attachRefOf(m) } : {}) });
+/** What a list read says of a mail already kept: its attachments (only when it said), and its message's id at the source. */
+const attachmentFields = (m: MailInput) => ({ ...(m.hasAttachments === undefined ? {} : { hasAttachments: m.hasAttachments }), ...(attachRefOf(m) ? { attachRef: attachRefOf(m) } : {}) });
 
 /** Keep the mails read — new ones added, known ones updated (read since?). How many were new, how many there are. */
 export function saveMails(list: MailInput[]): { added: number; total: number } {
@@ -142,6 +144,7 @@ const toView = (r: typeof emails.$inferSelect): MailView => ({
   receivedAt: r.receivedAt,
   unread: r.unread,
   resolvedAt: r.resolvedAt,
+  ref: r.attachRef,
 });
 
 /** How many mails each folder has. */

@@ -13,6 +13,8 @@ export type MailView = {
   receivedAt: string;
   unread: boolean;
   resolvedAt: string | null;
+  /** Its message's id at its source (Outlook's item id: "Open in Outlook" opens it by that) — unknown for a mail read before Zeff kept it. */
+  ref?: string | null;
 };
 
 /** Where a document came from: the mail an attachment was taken from (Documents list and detail show it). */
@@ -61,11 +63,15 @@ export const mailLink = (key: string) => `zeff:mail:${key}`;
 /** The mail a link points at ("zeff:mail:<key>", or a todo's ref "mail:<key>"), or null. */
 export const mailKeyOfLink = (url: string) => /^(?:zeff:)?mail:(.+)$/.exec(url.trim())?.[1] ?? null;
 
-/** The mail's conversation in Outlook on the web — null for a chat's message, a Gmail thread or an IMAP mailbox's mail. */
-export const outlookLink = (m: Pick<MailView, "convId" | "folder">): string | null =>
-  !m.convId || isChatFolder(m.folder) || isChatConv(m.convId) || m.convId.startsWith("gmail:") || isImapConv(m.convId)
+/**
+ * The mail in Outlook on the web, opened by its message's id (whatever folder it is in) — null for a chat's message, a Gmail thread or
+ * an IMAP mailbox's mail, and for one whose id isn't known yet (the next sync gives it): a conversation's id is no message's, and
+ * Outlook answers one it can't find with the inbox.
+ */
+export const outlookLink = (m: Pick<MailView, "convId" | "folder" | "ref">): string | null =>
+  !m.convId || !m.ref || isChatFolder(m.folder) || isChatConv(m.convId) || m.convId.startsWith("gmail:") || isImapConv(m.convId)
     ? null
-    : `https://outlook.office.com/mail/inbox/id/${encodeURIComponent(m.convId)}`;
+    : `https://outlook.office.com/mail/deeplink/read/${encodeURIComponent(m.ref)}`;
 
 /** The stored sender name of your own messages (what the syncs write as `fromName`; shown as t("Me")). */
 export const ME_SENDER = "Ich";
@@ -91,7 +97,7 @@ export const gmailLink = (m: Pick<MailView, "convId" | "folder">): string | null
 };
 
 /** A mail's source link — Outlook or Gmail — with the label to show. */
-export const sourceLink = (m: Pick<MailView, "convId" | "folder">): { href: string; label: "Open in Outlook" | "Open in Gmail" } | null => {
+export const sourceLink = (m: Pick<MailView, "convId" | "folder" | "ref">): { href: string; label: "Open in Outlook" | "Open in Gmail" } | null => {
   const o = outlookLink(m);
   if (o) return { href: o, label: "Open in Outlook" };
   const g = gmailLink(m);
