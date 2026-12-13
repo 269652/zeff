@@ -45,7 +45,8 @@ export function personHrefs(): Record<number, string> {
   if (!db) return out;
   for (const r of rawRows(db)) {
     const m = /^person:(\d+)$/.exec(String(r.cells.srcref ?? ""));
-    if (m) out[Number(m[1])] = `/workspace/${r.id}`;
+    // (the first row of a person wins, as in personHref)
+    if (m && !(Number(m[1]) in out)) out[Number(m[1])] = `/workspace/${r.id}`;
   }
   return out;
 }

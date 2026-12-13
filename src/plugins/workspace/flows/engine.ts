@@ -4,7 +4,7 @@ import { isPackageRef, packagePage } from "../package-refs";
 import { fill, holds, evalExpr, text, type Scope } from "./expr";
 import { runScript } from "./sandbox";
 import { askUser, answerAsk, cancelAsk, expireAsks, type Ask } from "../asks";
-import { dueRuns, flowByName, getFlowRun, grantWrite, listFlows, saveFlowRun, secretValues, startFlowRun, type Flow, type FlowRun, type Journal, type LogEntry, type Waiting, cutOffRuns, keepRunProgress, pruneFlowRuns } from "./store";
+import { dueRuns, flowByName, flowsMayHear, getFlowRun, grantWrite, listFlows, saveFlowRun, secretValues, startFlowRun, type Flow, type FlowRun, type Journal, type LogEntry, type Waiting, cutOffRuns, keepRunProgress, pruneFlowRuns } from "./store";
 import { walkNodes, type FieldSpec, type FlowDef, type FlowNode, type FlowPermissions, type FlowTrigger } from "./types";
 import { resolveAction, type Capability } from "./capabilities";
 import { ensureDeclared } from "./declare";
@@ -718,6 +718,8 @@ async function runOnEvent(f: Flow, t: EventTrigger, e: FlowEvent): Promise<void>
 /** Something happened: the enabled flows that listen run (not while a flow's own event fires another, deeper than 3; never the flow that caused it). */
 export async function fireFlowEvent(e: FlowEvent): Promise<number> {
   if (firing > 3) return 0;
+  // (No flow listens to this event at all — most of a sync's rows: nothing to look through.)
+  if (!flowsMayHear(e.event, e.db)) return 0;
   const by = currentFlow();
   // (Which flows listen is worked out first — counting only while flows run: events at the same time aren't a loop.)
   const listening: { f: Flow; t: EventTrigger }[] = [];

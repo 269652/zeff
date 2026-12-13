@@ -23,6 +23,8 @@ function db() {
     create index if not exists ws_flow_runs_page on ws_flow_runs (page_id, id);
     create index if not exists ws_flow_runs_waiting on ws_flow_runs (status, wake_at);
     create table if not exists ws_flow_secrets (name text primary key, value text not null, updated_at text not null);
+    create table if not exists ws_flow_run_steps (id integer primary key autoincrement, run_id integer not null, kind text not null, key text, entry text not null);
+    create index if not exists ws_flow_run_steps_run on ws_flow_run_steps (run_id, id);
   `);
   // (A run's sign of life — each step done keeps it: a run "running" that hasn't moved for long was cut off, and is taken up again.)
   if (!(d.prepare("pragma table_info(ws_flow_runs)").all() as { name: string }[]).some((c) => c.name === "touched_at")) d.exec("alter table ws_flow_runs add column touched_at text");
@@ -153,6 +155,33 @@ export function listFlows(): (Flow & { title: string; parentId: number | null })
   return rows.flatMap((r) => (r.p_archived || templated(r.page_id) ? [] : [{ ...toFlowKept(r), title: r.p_title, parentId: r.p_parent }]));
 }
 
+/**
+ * Which events flows listen to: by event, the databases they are about ("*": any). Every flow counts — one switched off, archived or in a
+ * template too: an event no flow listens to goes no further (fireFlowEvent), the full check (listFlows) is for the others — with 180
+ * flows it took 9 ms, for each row a sync wrote. Worked out again when a flow is made, changed or removed here, for each database (an
+ * account) on its own, and at least every 30 seconds (a flow written by another of Zeff's processes).
+ */
+const heardBy = new WeakMap<object, { at: number; events: Map<string, Set<unknown>> }>();
+const flowsChanged = () => heardBy.delete(db());
+export function flowsMayHear(event: string, dbId?: number): boolean {
+  const d = db();
+  let h = heardBy.get(d);
+  if (!h || Date.now() - h.at > 30000) {
+    const events = new Map<string, Set<unknown>>();
+    for (const r of d.prepare("select * from ws_flows").all() as FRow[])
+      for (const t of toFlowKept(r).triggers) {
+        if (t.kind !== "event") continue;
+        const dbs = events.get(t.event) ?? new Set<unknown>();
+        dbs.add(t.db || "*");
+        events.set(t.event, dbs);
+      }
+    h = { at: Date.now(), events };
+    heardBy.set(d, h);
+  }
+  const dbs = h.events.get(event);
+  return !!dbs && (dbs.has("*") || (dbId !== undefined && dbs.has(dbId)));
+}
+
 const stored = (f: FlowDef) => JSON.stringify({ ...f, name: undefined, enabled: undefined });
 
 /** A new flow: its page (under `parentId`) and its definition. The name must be free. */
@@ -161,6 +190,7 @@ export function createFlow(raw: unknown, parentId: number | null = null): Flow {
   if (flowByName(def.name)) throw new Error(`There is a flow named “${def.name}” already.`);
   const page = createPage({ parentId, title: def.title || def.name, icon: def.lookup ? "🔎" : "⚡" });
   db().prepare("insert into ws_flows (page_id, name, def, enabled) values (?, ?, ?, ?)").run(page, def.name, stored(def), def.enabled === false ? 0 : 1);
+  flowsChanged();
   emitChange("workspace");
   return getFlow(page)!;
 }
@@ -171,6 +201,7 @@ export function adoptFlow(pageId: number, raw: unknown): Flow {
   if (flowByName(def.name)) throw new Error(`There is a flow named “${def.name}” already.`);
   if (getFlow(pageId)) throw new Error("This page is a flow already.");
   db().prepare("insert into ws_flows (page_id, name, def, enabled) values (?, ?, ?, ?)").run(pageId, def.name, stored(def), def.enabled === false ? 0 : 1);
+  flowsChanged();
   emitChange("workspace");
   return getFlow(pageId)!;
 }
@@ -186,6 +217,7 @@ export function saveFlow(pageId: number, raw: unknown): Flow {
   const was = db().prepare("select name, def, enabled from ws_flows where page_id = ?").get(pageId) as { name: string; def: string; enabled: number };
   if (was.def !== stored(def) || was.name !== def.name || !!was.enabled !== (def.enabled !== false)) keepPartVersion("flow", pageId, { ...parse<object>(was.def, {}), name: was.name, enabled: !!was.enabled });
   db().prepare("update ws_flows set name = ?, def = ?, enabled = ?, next_run_at = null where page_id = ?").run(def.name, stored(def), def.enabled === false ? 0 : 1, pageId);
+  flowsChanged();
   emitChange("workspace");
   return getFlow(pageId)!;
 }
@@ -212,6 +244,7 @@ export function grantWrite(name: string, dbId: number): void {
 
 export function deleteFlow(pageId: number): void {
   db().prepare("delete from ws_flows where page_id = ?").run(pageId);
+  flowsChanged();
 }
 
 export function setFlowNextRun(pageId: number, at: string | null): void {
@@ -229,7 +262,27 @@ export type Waiting = { key: string; kind: "approve" | "wait" | "ask"; title?: s
 export type FlowRun = { id: number; pageId: number; name: string; trigger: unknown; status: RunStatus; input: Record<string, unknown>; output: unknown; error: string | null; def: FlowDef; journal: Journal; log: LogEntry[]; waiting: Waiting | null; wakeAt: string | null; dry: boolean; startedAt: string; endedAt: string | null };
 type RRow = { id: number; page_id: number; name: string; trigger: string; status: string; input: string; output: string | null; error: string | null; def: string; journal: string; log: string; waiting: string | null; wake_at: string | null; dry: number; started_at: string; ended_at: string | null };
 
-const toRun = (r: RRow): FlowRun => ({
+/**
+ * A running run's steps kept since its journal and log were last written whole (keepRunProgress): its journal's entries ("j", by key —
+ * the last one wins) and its log's ("l", in order). Read into the run, as if they were written whole; a run that waits or ended has none.
+ */
+function withSteps(run: FlowRun): FlowRun {
+  if (run.status !== "running") return run;
+  const steps = db().prepare("select kind, key, entry from ws_flow_run_steps where run_id = ? order by id").all(run.id) as { kind: string; key: string | null; entry: string }[];
+  if (!steps.length) return run;
+  const log = [...run.log];
+  for (const st of steps) {
+    const e = parse<unknown>(st.entry, null);
+    if (e === null) continue;
+    if (st.kind === "j" && st.key) run.journal[st.key] = e as Journal[string];
+    else if (st.kind === "l") log.push(e as LogEntry);
+  }
+  // (as the engine keeps it: the last 2000)
+  run.log = log.length > 2000 ? log.slice(-2000) : log;
+  return run;
+}
+
+const toRun = (r: RRow): FlowRun => withSteps({
   id: r.id,
   pageId: r.page_id,
   name: r.name,
@@ -257,9 +310,23 @@ export function startFlowRun(flow: { pageId: number; name: string; def: FlowDef 
 
 export function saveFlowRun(id: number, v: { status: RunStatus; journal: Journal; log: LogEntry[]; output?: unknown; error?: string | null; waiting?: Waiting | null; wakeAt?: string | null }): void {
   const ended = v.status === "done" || v.status === "failed" || v.status === "cancelled";
-  db()
-    .prepare("update ws_flow_runs set status = ?, journal = ?, log = ?, output = ?, error = ?, waiting = ?, wake_at = ?, ended_at = ?, touched_at = ? where id = ?")
-    .run(v.status, JSON.stringify(v.journal), JSON.stringify(v.log), v.output === undefined ? null : JSON.stringify(v.output), v.error ?? null, v.waiting ? JSON.stringify(v.waiting) : null, v.wakeAt ?? null, ended ? new Date().toISOString() : null, new Date().toISOString(), id);
+  const d = db();
+  d.prepare("update ws_flow_runs set status = ?, journal = ?, log = ?, output = ?, error = ?, waiting = ?, wake_at = ?, ended_at = ?, touched_at = ? where id = ?").run(
+    v.status,
+    JSON.stringify(v.journal),
+    JSON.stringify(v.log),
+    v.output === undefined ? null : JSON.stringify(v.output),
+    v.error ?? null,
+    v.waiting ? JSON.stringify(v.waiting) : null,
+    v.wakeAt ?? null,
+    ended ? new Date().toISOString() : null,
+    new Date().toISOString(),
+    id,
+  );
+  // (written whole: the steps kept one by one are in it now)
+  d.prepare("delete from ws_flow_run_steps where run_id = ?").run(id);
+  if (v.status === "running") markKept(id, v.journal, v.log);
+  else keptOf.delete(id);
   if (v.status === "failed" || v.status === "done") noteProblem(id, v);
   emitChange("workspace");
 }
@@ -298,11 +365,48 @@ function noteProblem(id: number, v: { status: RunStatus; log: LogEntry[]; error?
 }
 
 /**
+ * What of a running run's journal and log this process has kept already (by the entries themselves): a step then writes only what is new,
+ * one row each (ws_flow_run_steps) — writing the whole journal at every step made a run with large outputs slower with every step (its
+ * journal written again and again). Read back with the run (withSteps); written whole, and the steps cleared, whenever the run is saved.
+ */
+type Kept = { journal: Journal; log: LogEntry[]; entries: Map<string, unknown>; logged: WeakSet<object> };
+const keptOf = new Map<number, Kept>();
+function markKept(id: number, journal: Journal, log: LogEntry[]): void {
+  // (Runs forgotten — a process that ran thousands — only write whole at their next step.)
+  if (keptOf.size > 500) keptOf.clear();
+  keptOf.set(id, { journal, log, entries: new Map(Object.entries(journal)), logged: new WeakSet(log) });
+}
+
+/**
  * A step done, kept at once (the run's journal and log, its sign of life) — so a run cut off (Zeff stopped, crashed, the computer slept)
  * is taken up again where it was: what was done is read from the journal, not done twice (engine.ts resumeCutOffRuns).
  */
 export function keepRunProgress(id: number, journal: Journal, log: LogEntry[]): void {
-  db().prepare("update ws_flow_runs set journal = ?, log = ?, touched_at = ? where id = ? and status = 'running'").run(JSON.stringify(journal), JSON.stringify(log), new Date().toISOString(), id);
+  const d = db();
+  const kept = keptOf.get(id);
+  if (!kept || kept.journal !== journal || kept.log !== log) {
+    // (The first step this process keeps of the run — or of the run read anew: written whole; from then on only what is new.)
+    const changed = d.prepare("update ws_flow_runs set journal = ?, log = ?, touched_at = ? where id = ? and status = 'running'").run(JSON.stringify(journal), JSON.stringify(log), new Date().toISOString(), id).changes;
+    if (!changed) return;
+    d.prepare("delete from ws_flow_run_steps where run_id = ?").run(id);
+    markKept(id, journal, log);
+    return;
+  }
+  // (What is new: a journal entry not kept as it is now — the entries are replaced, never changed in place — and the log's entries after
+  // the last one kept. A run ended or cancelled meanwhile takes nothing more.)
+  if (!d.prepare("update ws_flow_runs set touched_at = ? where id = ? and status = 'running'").run(new Date().toISOString(), id).changes) return;
+  const add = d.prepare("insert into ws_flow_run_steps (run_id, kind, key, entry) values (?, ?, ?, ?)");
+  for (const [key, e] of Object.entries(journal)) {
+    if (kept.entries.get(key) === e) continue;
+    add.run(id, "j", key, JSON.stringify(e));
+    kept.entries.set(key, e);
+  }
+  let from = log.length;
+  while (from > 0 && !kept.logged.has(log[from - 1])) from--;
+  for (let i = from; i < log.length; i++) {
+    add.run(id, "l", null, JSON.stringify(log[i]));
+    kept.logged.add(log[i]);
+  }
 }
 
 /** The runs cut off: "running", without a sign of life for `quietMs` (a step running in another of Zeff's processes keeps it fresh). */
@@ -334,6 +438,8 @@ export const KEEP_FAILED_RUN_DAYS = 14;
  */
 export function pruneFlowRuns(now = new Date()): number {
   const before = (days: number) => new Date(now.getTime() - days * 864e5).toISOString();
+  // (Steps of a run that isn't running are in its journal already — left over only when Zeff stopped while saving it.)
+  db().prepare("delete from ws_flow_run_steps where run_id not in (select id from ws_flow_runs where status = 'running')").run();
   return db()
     .prepare(
       `delete from ws_flow_runs where status not in ('running', 'waiting')

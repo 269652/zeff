@@ -1,7 +1,7 @@
 # Kernel and OS: how Zeff is layered, and how it repairs itself
 
-Status (2026-12-13): **phases 0, 1 and 2 are done** (see [phases 0 and 1](#done-phases-0-and-1) and
-[phase 2](#done-phase-2-the-kernel-extracted)); phases 3 to 5 follow.
+Status (2026-12-13): **phases 0 to 3 are done** (see [phases 0 and 1](#done-phases-0-and-1),
+[phase 2](#done-phase-2-the-kernel-extracted) and [phase 3](#done-phase-3-speed)); phases 4 and 5 follow.
 
 Two goals:
 
@@ -214,7 +214,54 @@ that decide rights stay until phase 4.
 `tests/kernel-clock.test.ts` checks the clock, the fast lane, the sync jobs and their order, the table registry, and that the
 old paths answer with the kernel's code.
 
+## Done: phase 3, speed
+
+**The harness:** `scripts/bench.mts` times the hot paths in a fresh temporary account (none of your data is read); `--live` also
+asks the running Zeff for `/todos` and `/heute`. The figures below come from the code before and after, run in turns on the same
+computer (one run each; the computer was busy, so compare within a row, not with other days).
+
+| What | Before | After |
+|---|---|---|
+| `getPref` (set / not set) | 71–98 / 44–90 µs | 6–7 / 5–9 µs |
+| `setPref` | 103–312 µs | 40–51 µs |
+| `evalFormula` | 14–24 µs | 5 µs |
+| `flowAction(name)` (306 actions) | 44–95 µs | 0.3 µs |
+| A flow run, 40 small steps | 16–21 ms | 17–20 ms |
+| A flow run, 40 steps of 2 KB | 110–153 ms | 35–50 ms |
+| A row event no flow listens to (150 flows) | 0.9–1.3 ms | 3–6 µs |
+| The same with your data (183 flows, a copy of the live database) | 8.6 ms | 0.03 ms |
+
+What changed:
+
+- **Prefs** (`kernel/storage/prefs.ts`): two statements prepared once per open database, not a query built on every call. No cache
+  of values: a value written by another process (the sync host) is read as it is.
+- **Formulas** (`workspace/formula.ts`): a formula's tree is parsed once and kept (the last 2000 formulas). Working a formula out never
+  changes its tree. A formula that doesn't parse isn't kept. Expressions in flows (`evalExpr`) take 3–5 µs; they stay as they are.
+- **Actions** (`flows/actions.ts`): `flowAction(name)` finds one action without making all of them: Zeff's own by name, then the
+  installed plugins', then only the external plugin whose id the name starts with. The order is that of `flowActions()`, so the
+  same action wins.
+- **The journal** (`flows/store.ts`): a step adds only what is new: its journal entry and its log lines, one row each in
+  `ws_flow_run_steps`. A run read back (resumed, shown, cut off) gets them merged in. When the run is saved (it waits, ends or
+  fails), it is written whole and its step rows are cleared. The first step a process keeps of a run, or of a run read anew, is
+  written whole too.
+- **Flows by event** (`flowsMayHear`): which events any flow listens to, and for which databases. An event that no flow listens
+  to goes no further, which covers most of the rows a sync writes. The list is made again when a flow is made, changed or removed,
+  and at least every 30 seconds (a flow written by another process). Flows that are off, archived or in a template count too, so
+  nothing that listens is missed; the full check is unchanged.
+- **The People review** (`people/review.ts`): the people's pages are read once per list (`personHrefs`), at its first item. Before,
+  each item read every row of the people database; that was 630–740 ms of each `/heute`.
+- **Mod proxy:** nothing to do; the kernel was already exempt (phase 2).
+
+What was left, and why:
+
+- **Lambdas' hash:** 0.16 ms for the largest driver (Outlook, 52 KB), whose runs take seconds. A cache by the files would run old
+  code if they were changed in place.
+- **Views drawn only in part:** React already redraws only what changed (keyed `{{#each}}` items keep their place), and working out
+  all 7 Team setup blocks takes 0.4–1.5 ms. Not worth the risk now; measured again when a view is slow.
+
 ## Speed
+
+The plan, as made before phase 3 (what came of it: [above](#done-phase-3-speed)).
 
 First a benchmark harness, so every change is measured. It times:
 - `/todos` rendered;
@@ -244,7 +291,7 @@ Each phase ships on its own: tests green, deployed, nothing lost (the 1:1 rule).
 | 0 ✓ | Guardrails: `src/kernel` and `src/os` with re-exports, the layer test with its allowlist, this page, the map confirmed | no |
 | 1 ✓ | Self-repair coverage: the gaps closed, owners on problems, the `probes` slot and its clock, Team setup's probes, drift samples in the Jira and GitLab drivers, Self Improvement reading problems, repairs on trial | yes — more is seen |
 | 2 ✓ | The kernel extracted: storage, events, clock, sandboxes, connections, secrets, problems moved to `src/kernel` (old paths re-export); plugins register their jobs, and the scheduler no longer calls into them | no |
-| 3 | Speed: the harness, then the items above | no |
+| 3 ✓ | Speed: the harness, then the items above | no |
 | 4 | OS: one rights table (actions declare their callers), the compilers and caches, the app runtime in one place | small |
 | 5 | Runtime conversion continued: built-ins become plugins | per plugin |
 

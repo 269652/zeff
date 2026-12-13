@@ -821,9 +821,9 @@ const CORE: FlowAction[] = [
  * The flow actions external plugins bring (a manifest's contributes.flowActions): each is done by one of the plugin's functions — its
  * input is the function's arguments — so a flow that uses one needs the permission to call that function ("call:<plugin>.<function>").
  */
-function externalFlowActions(): FlowAction[] {
+function externalFlowActions(only?: (pluginId: string) => boolean): FlowAction[] {
   return scanPlugins().plugins.flatMap((p) =>
-    getPlugin(p.id)?.enabled
+    (!only || only(p.id)) && getPlugin(p.id)?.enabled
       ? p.manifest.contributes.flowActions.map(
           (a): FlowAction => ({
             name: `${p.id}.${a.name}`,
@@ -851,7 +851,23 @@ export function flowActions(): FlowAction[] {
   return [...CORE, ...flowActionsPoint.list().flatMap((c) => c.impl), ...externalFlowActions()].filter((a) => (seen.has(a.name) ? false : (seen.add(a.name), true)));
 }
 
-export const flowAction = (name: string): FlowAction | undefined => flowActions().find((a) => a.name === name);
+/** Zeff's own actions by name (they never change while it runs). */
+let coreByName: Map<string, FlowAction> | null = null;
+
+/**
+ * One action by its name — the same one flowActions() would give first (Zeff's own, then the installed plugins', then the external
+ * plugins'), without making all of them: a flow asks this at every step. Of the external plugins only the one whose id the name starts with.
+ */
+export function flowAction(name: string): FlowAction | undefined {
+  coreByName ??= new Map(CORE.map((a) => [a.name, a] as const).reverse());
+  const own = coreByName.get(name);
+  if (own) return own;
+  for (const c of flowActionsPoint.list()) {
+    const hit = c.impl.find((a) => a.name === name);
+    if (hit) return hit;
+  }
+  return externalFlowActions((id) => name.startsWith(`${id}.`)).find((a) => a.name === name);
+}
 
 /** The catalog for the AI and the Studio (without the code). */
 export const actionCatalog = () => flowActions().map(({ run: _run, ...meta }) => meta);

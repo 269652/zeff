@@ -788,11 +788,26 @@ export const FORMULA_SIGNATURES: Record<string, string> = {
   formatDate: 'formatDate(date, "DD.MM.YYYY"?)',
 };
 
+/**
+ * A formula's tree, parsed once and kept (the last 2000 formulas): a database view works out the same formula for every row and every
+ * redraw. The tree is only read — working it out (run, the units) never changes it. A formula that doesn't parse is not kept.
+ */
+const parsedFormulas = new Map<string, Node>();
+function parsedFormula(src: string): Node {
+  let ast = parsedFormulas.get(src);
+  if (!ast) {
+    ast = new Parser(tokenize(src)).parse();
+    if (parsedFormulas.size >= 2000) parsedFormulas.delete(parsedFormulas.keys().next().value as string);
+    parsedFormulas.set(src, ast);
+  }
+  return ast;
+}
+
 /** Syntax check only: null when the formula parses, else what is wrong. */
 export function checkFormula(src: string): string | null {
   try {
     if (!src.trim()) return "The formula is empty";
-    new Parser(tokenize(src)).parse();
+    parsedFormula(src);
     return null;
   } catch (e) {
     return e instanceof Error ? e.message : String(e);
@@ -803,7 +818,7 @@ export function checkFormula(src: string): string | null {
 export function evalFormula(src: string, ctx: FormulaContext): FormulaResult {
   try {
     if (!src.trim()) return { value: null };
-    const ast = new Parser(tokenize(src)).parse();
+    const ast = parsedFormula(src);
     return { value: run(ast, ctx) };
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
@@ -825,7 +840,7 @@ export type UnitResult = { value: FormulaValue; unit: string; warnings: string[]
 export function evalWithUnits(src: string, ctx: FormulaContext): UnitResult {
   try {
     if (!src.trim()) return { value: null, unit: "", warnings: [] };
-    const ast = new Parser(tokenize(src)).parse();
+    const ast = parsedFormula(src);
     const u = inferUnits(ast, ctx);
     const value = run(u.node, ctx);
     const numeric = typeof value === "number" || (Array.isArray(value) && value.every((x) => typeof x === "number" || x === null));

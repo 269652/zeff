@@ -113,3 +113,52 @@ test("a run that hangs (no step done for an hour) is ended and its place freed: 
   assert.match(s.getFlowRun(stuck)!.error ?? "", /hung/);
   assert.ok(!live.has(stuck), "its place freed");
 });
+
+test("a step keeps only what is new — one row each, read back with the run, written whole when it ends; a run cut off after such steps goes on after them", async () => {
+  const { s, e, sqlite } = await world();
+  const f = s.createFlow({
+    name: name("steps"),
+    nodes: [
+      { id: "one", kind: "action", action: "time.now", input: {} },
+      { id: "two", kind: "action", action: "time.now", input: {} },
+      { id: "three", kind: "set", vars: { said: "{{ steps.two }}" } },
+    ],
+    output: "{{ vars.said }}",
+  });
+  const runId = s.startFlowRun({ pageId: f.pageId, name: f.name, def: f }, { kind: "manual" }, {}, false);
+  const journal: Record<string, { output: unknown; at: string }> = { one: { output: "ONE", at: ago(20 * 60_000) } };
+  const log = [{ key: "one", node: "one", kind: "action", status: "ok" as const, ms: 1, at: ago(20 * 60_000), depth: 0 }];
+  s.keepRunProgress(runId, journal, log);
+  journal.two = { output: "TWO", at: ago(20 * 60_000) };
+  log.push({ key: "two", node: "two", kind: "action", status: "ok" as const, ms: 1, at: ago(20 * 60_000), depth: 0 });
+  s.keepRunProgress(runId, journal, log);
+  const stored = sqlite.prepare("select journal, log from ws_flow_runs where id = ?").get(runId) as { journal: string; log: string };
+  assert.deepEqual(Object.keys(JSON.parse(stored.journal)), ["one"], "the first step written whole, the second not again");
+  const rows = sqlite.prepare("select kind, key from ws_flow_run_steps where run_id = ? order by id").all(runId);
+  assert.deepEqual(rows, [{ kind: "j", key: "two" }, { kind: "l", key: null }], "only the second step's journal entry and log line");
+  const read = s.getFlowRun(runId)!;
+  assert.deepEqual(Object.keys(read.journal), ["one", "two"]);
+  assert.deepEqual(read.log.map((l) => l.key), ["one", "two"]);
+  // Cut off here (no sign of life for 20 minutes): taken up again, both steps read from the journal.
+  sqlite.prepare("update ws_flow_runs set touched_at = ?, started_at = ? where id = ?").run(ago(20 * 60_000), ago(21 * 60_000), runId);
+  assert.equal(await e.resumeCutOffRuns(new Date(), { wait: true }), 1);
+  const done = s.getFlowRun(runId)!;
+  assert.equal(done.status, "done", done.error ?? "");
+  assert.equal(done.output, "TWO", "the second step's output from its own row: not run again");
+  assert.equal((sqlite.prepare("select count(*) n from ws_flow_run_steps where run_id = ?").get(runId) as { n: number }).n, 0, "ended: written whole, its steps cleared");
+  assert.ok(done.log.some((l) => l.key === "two") && done.log.some((l) => l.key === "three"));
+  assert.equal(done.log.filter((l) => l.key === "two").length, 1, "read anew and taken up: no line twice");
+});
+
+test("an event no flow listens to goes no further; a flow saved with a new trigger is heard at once", async () => {
+  const { s } = await world();
+  const f = s.createFlow({ name: name("hear"), triggers: [{ kind: "event", event: "row.added", db: 4242 }], nodes: [{ id: "x", kind: "set", vars: { a: 1 } }] });
+  assert.equal(s.flowsMayHear("row.added", 4242), true);
+  assert.equal(s.flowsMayHear("row.added", 4243), false, "another database");
+  assert.equal(s.flowsMayHear("row.removed", 4242), false, "nobody listens to that");
+  s.saveFlow(f.pageId, { ...f, triggers: [{ kind: "event", event: "row.removed" }] });
+  assert.equal(s.flowsMayHear("row.removed", 1), true, "any database now, at once");
+  assert.equal(s.flowsMayHear("row.added", 4242), false);
+  s.deleteFlow(f.pageId);
+  assert.equal(s.flowsMayHear("row.removed", 1), false);
+});
