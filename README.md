@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="https://github.com/269652/zeff/stargazers"><img src="https://img.shields.io/github/stars/269652/zeff?style=flat&color=gold" alt="GitHub stars"></a>
-  <a href="https://github.com/269652/zeff-alpha/releases"><img src="https://img.shields.io/github/v/release/269652/zeff-alpha?label=release" alt="Latest release"></a>
+  <a href="https://github.com/269652/zeff/releases"><img src="https://img.shields.io/github/v/release/269652/zeff?label=release" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/269652/zeff" alt="Licence"></a>
   <img src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-blue" alt="Platforms">
   <img src="https://img.shields.io/badge/local-first-100%25-success" alt="Local first">
@@ -21,7 +21,7 @@
 
 <p align="center">
   <a href="https://getzeff.com">Website</a> ·
-  <a href="https://github.com/269652/zeff-alpha/releases">Download (alpha)</a> ·
+  <a href="https://github.com/269652/zeff/releases">Download (alpha)</a> ·
   <a href="EXTENSIONS.md">Features & screenshots</a> ·
   <a href="https://github.com/269652/zeff-plugins">Plugins</a> ·
   <a href="docs/plugins/README.md">Write a plugin</a>
@@ -148,7 +148,7 @@ fixed. It is alpha, made for one person, depends on an external AI, and publishe
 ## Get it
 
 Download the archive for your system from the
-**[releases](https://github.com/269652/zeff-alpha/releases)** — it brings the launcher, its own Node and Zeff,
+**[releases](https://github.com/269652/zeff/releases)** — it brings the launcher, its own Node and Zeff,
 built. No Node, npm or checkout needed.
 
 | System | Archive | Start |

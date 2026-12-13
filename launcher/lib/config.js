@@ -76,7 +76,7 @@ const DEFAULTS = {
    * updateEveryHours; one found: a badge in the status window and the tray, and an Update button.
    */
   updates: true,
-  updateRepo: "269652/zeff-alpha",
+  updateRepo: "269652/zeff",
   updateEveryHours: 6,
   /** Start the servers with the launcher. */
   autostartServers: true,
