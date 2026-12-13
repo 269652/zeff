@@ -1,8 +1,8 @@
 # Kernel and OS: how Zeff is layered, and how it repairs itself
 
 Status (2026-12-13): **phases 0 to 4 are done** (see [phases 0 and 1](#done-phases-0-and-1),
-[phase 2](#done-phase-2-the-kernel-extracted), [phase 3](#done-phase-3-speed) and [phase 4](#done-phase-4-the-os)); phase 5
-follows.
+[phase 2](#done-phase-2-the-kernel-extracted), [phase 3](#done-phase-3-speed) and [phase 4](#done-phase-4-the-os)); **phase 5 is
+under way** ([where it stands](#phase-5-where-it-stands)).
 
 Two goals:
 
@@ -299,6 +299,28 @@ of the text in effect), so a change makes a new entry and nothing has to be clea
 
 Expressions in flows (`evalExpr`, 3–5 µs) and flows as plans are not compiled: measured, they cost too little to be worth it.
 
+## Phase 5: where it stands
+
+Built-ins become plugins composed from the kit ([runtime conversion](plugins/runtime-conversion.md)); a built-in leaves Zeff's code
+once its port is 1:1 and the accounts are on it.
+
+- **New things are built as plugins from the start.** The Compliance header (zeff-plugins/plugins/compliance): a shield in the
+  header (manifest `headerItems`), its rules gathered from Confluence by a flow and the AI, Zeff's own checks of them (which AI does
+  the work, that no credential reaches an AI or is written into code, that no AI agent reaches the company's systems or gets code in
+  without a click, that every agent is told a rule), each with what it verified and, where Zeff can, a fix on a click; checks it
+  learns later are matched to the rules by a flow (`compliance.match` → `compliance.attach`) without gathering again.
+- **Every account on the ports.** At its first start with this version each account's built-ins that are still on are switched to their
+  ports, as *Switch to the plugin* does (`plugins/ports.ts` `switchToPorts`, once); one that fails stays the built-in and is a
+  problem. **Google Drive** waits for your click (Plugins → its card): its sign-in has to learn the new address to come back to.
+- **Built-ins gone:** Lookups (its sources are the plugin's lambdas, its keys the plugin's settings with *Try TMDB* — a setting's
+  `try`, a kit piece; the source list is the Workspace's). An account that still had it got the plugin at its next start, the keys
+  carried over (`plugins/retired-ports.ts`) — the way for every built-in that goes.
+- **Next:** the other built-ins leave one at a time. Most can't simply be deleted: their port still uses parts of them (the
+  replies, settings pages, readers — `state.ts` PROVIDED_BY), which move into the kernel (generic) or the plugin first. Those no
+  account uses go first (Outlook mail, IMAP mail, Keep, Revolut, Questions, Know, Knowledge).
+- **People's core** (contacts, claims, links, circles, the graph) into people-ext — so the People built-in can go — is a work of
+  its own: other plugins read it (Cases, Todos, auto-actions); it gets a plan of its own.
+
 ## Speed
 
 The plan, as made before phase 3 (what came of it: [above](#done-phase-3-speed)).
@@ -333,7 +355,7 @@ Each phase ships on its own: tests green, deployed, nothing lost (the 1:1 rule).
 | 2 ✓ | The kernel extracted: storage, events, clock, sandboxes, connections, secrets, problems moved to `src/kernel` (old paths re-export); plugins register their jobs, and the scheduler no longer calls into them | no |
 | 3 ✓ | Speed: the harness, then the items above | no |
 | 4 ✓ | OS: one rights table (actions declare their callers), the compilers and caches, the app runtime in one place | small |
-| 5 | Runtime conversion continued: built-ins become plugins | per plugin |
+| 5 … | Runtime conversion continued: built-ins become plugins — [where it stands](#phase-5-where-it-stands) | per plugin |
 
 ## Decisions
 
