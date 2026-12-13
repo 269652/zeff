@@ -54,3 +54,23 @@ test("exported with the page; installed and updated with a package — yours sta
   await life.updateTracked("pbapp", versioned("1.3.0", "<text>v4</text>") as never);
   assert.equal(bs.getBlock("pb.hello")!.template, "<text>v4</text>");
 });
+
+test("an update takes a block left as it came, though the package's template ends in a line break (it is stored trimmed)", async () => {
+  const { doc, bs } = await world();
+  const life = await import("@/plugins/workspace/package-life");
+  const versioned = (version: string, template: string) => ({ format: 1 as const, id: "pbnl", name: "PBNL", version, items: [{ id: "i1", kind: "page", title: "PBNL", content: doc.markdownToDoc(":::use pb.nl") }], blocks: [{ def: { ...block(template), name: "pb.nl" } }] });
+  await life.installTracked(versioned("1.0.0", "<text>v1</text>\n") as never, null);
+  assert.equal(bs.getBlock("pb.nl")!.template, "<text>v1</text>");
+  const r = await life.updateTracked("pbnl", versioned("1.1.0", "<text>v2</text>\n") as never);
+  assert.equal(bs.getBlock("pb.nl")!.template, "<text>v2</text>", r.kept.join("|"));
+  // Without the snapshots of the versions before (too big to keep): the package put it there last, so it is still left as it came.
+  const { setPref } = await import("@/lib/prefs");
+  setPref("workspace.packages.snapshots", {});
+  await life.updateTracked("pbnl", versioned("1.2.0", "<text>v3</text>\n") as never);
+  assert.equal(bs.getBlock("pb.nl")!.template, "<text>v3</text>");
+  bs.saveBlock({ ...block("<text>mine</text>"), name: "pb.nl" });
+  setPref("workspace.packages.snapshots", {});
+  const r2 = await life.updateTracked("pbnl", versioned("1.3.0", "<text>v4</text>\n") as never);
+  assert.equal(bs.getBlock("pb.nl")!.template, "<text>mine</text>", "a block you changed stays yours");
+  assert.ok(r2.kept.some((k) => k.includes("pb.nl")));
+});

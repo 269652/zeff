@@ -4,7 +4,8 @@ import { normalizeForm } from "./form-spec";
 import { pageKind, type DbSchema } from "./model";
 import { exportPackage, installPackage, localizePackage, mapDoc, mapSchema, pageTitleOf, type PackageItem, type WorkspacePackage } from "./packages";
 import { addSavePoint, savePoint, savePoints, type SavePoint } from "./app-savepoints";
-import { blocksFolder, getBlock, saveBlock } from "./block-store";
+import { blocksFolder, getBlock, listBlockVersions, saveBlock } from "./block-store";
+import { normalizeBlock } from "./blocks";
 import { addRow, createPage, getPage, setPageProps, updatePage, updateSchema } from "./store";
 import { setPageState } from "./widget-bridge";
 import { adoptFlow, createFlow, flowByName, getFlow, saveFlow } from "./flows/store";
@@ -339,10 +340,22 @@ const applyContent: Applier = async (i, page, env) => {
  */
 function applyBlocks(id: string, pkg: WorkspacePackage, env: { force: boolean; changes: string[]; kept: string[] }): void {
   const before = Object.values(readSnaps()[id] ?? {}).flatMap((p) => p.blocks ?? []);
+  // (compared as they are stored: a package's template may end in a line break, the stored one is trimmed — the same block all the same)
   const plain = (d: unknown) => {
-    const { updatedAt: _u, ...rest } = (d ?? {}) as Record<string, unknown>;
+    let b: unknown = d;
+    try {
+      b = normalizeBlock(d);
+    } catch {
+      /* (compared as it is) */
+    }
+    const { updatedAt: _u, ...rest } = (b ?? {}) as Record<string, unknown>;
     void _u;
     return JSON.stringify(rest);
+  };
+  // (the package put it there last and nobody changed it since: its newest version is this package's)
+  const leftAsItCame = (name: string) => {
+    const last = listBlockVersions(name)[0];
+    return last?.source === "package" && last.note === (pkg.name ?? "").slice(0, 300);
   };
   for (const b of (pkg.blocks ?? []).slice(0, 50)) {
     try {
@@ -350,7 +363,7 @@ function applyBlocks(id: string, pkg: WorkspacePackage, env: { force: boolean; c
       if (!name) continue;
       const cur = getBlock(name);
       if (cur && plain(cur) === plain(b.def)) continue;
-      const untouched = !cur || env.force || before.some((o) => String(o.def?.name).toLowerCase() === name && plain(o.def) === plain(cur));
+      const untouched = !cur || env.force || leftAsItCame(name) || before.some((o) => String(o.def?.name).toLowerCase() === name && plain(o.def) === plain(cur));
       if (!untouched) {
         env.kept.push(`block “${name}”: your version stays`);
         continue;
