@@ -46,8 +46,8 @@ export async function runLambdaAction(name: string, input: Record<string, unknow
 }
 
 /**
- * One of Zeff's own actions done by you from a view's button (<button do="…">): only those the kernel lets a button do (USER_ACTIONS in
- * flows/user-actions.ts) — with your authority, as the built-in views' buttons act, so no flow permission is asked. Its answer.
+ * One of Zeff's own actions done by you from a view's button (<button do="…">): only those that say a button may (their `view`;
+ * os/rights.ts) — with your authority, as the built-in views' buttons act, so no flow permission is asked. Its answer.
  */
 export async function runUserAction(name: string, input: Record<string, unknown> = {}, opts: { /** Without a click (<data do>): only what a view may do by itself. */ auto?: boolean } = {}) {
   return run(async () => {

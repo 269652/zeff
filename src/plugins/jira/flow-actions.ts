@@ -49,7 +49,7 @@ export function boardOf(v: unknown): { id: number; name: string; type?: string }
  */
 const SETUP_ACTIONS: FlowAction[] = [
   {
-    name: "jira.connection",
+    name: "jira.connection", view: "auto",
     group: "jira",
     label: "Jira's connection, for its setup",
     summary:
@@ -63,7 +63,7 @@ const SETUP_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "jira.health",
+    name: "jira.health", view: "auto",
     group: "jira",
     label: "How Jira holds up",
     summary:
@@ -73,7 +73,7 @@ const SETUP_ACTIONS: FlowAction[] = [
     run: async () => (await import("./setup")).jiraHealth(),
   },
   {
-    name: "jira.signin",
+    name: "jira.signin", view: "auto",
     group: "jira",
     label: "Whether you're signed in to Jira and Confluence",
     summary:
@@ -83,7 +83,7 @@ const SETUP_ACTIONS: FlowAction[] = [
     run: async (i) => (await import("./setup")).signinState(i.open === true || i.open === "true"),
   },
   {
-    name: "jira.save-addresses",
+    name: "jira.save-addresses", view: "click",
     group: "jira",
     label: "Keep Jira's and Confluence's addresses",
     summary: "Jira's address (https://…) and Confluence's (empty: none) kept for this account — what its sync, its tokens and the agents' Jira MCP use.",
@@ -101,7 +101,7 @@ const SETUP_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "jira.make-tokens",
+    name: "jira.make-tokens", view: "click",
     group: "jira",
     label: "Make Jira's and Confluence's tokens",
     summary:
@@ -118,7 +118,7 @@ const SETUP_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "jira.boards",
+    name: "jira.boards", view: "auto",
     group: "jira",
     label: "Jira's boards",
     summary:
@@ -135,7 +135,7 @@ const SETUP_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "jira.follow-boards",
+    name: "jira.follow-boards", view: "click",
     group: "jira",
     label: "Follow Jira boards",
     summary:

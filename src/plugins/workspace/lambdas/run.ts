@@ -179,7 +179,10 @@ async function proxyFetch(m: LambdaManifest, req: { url: string; method?: string
 
 /** A Zeff function the lambda named: one that changes nothing, with the lambda's web. */
 async function proxyCall(m: LambdaManifest, name: string, input: unknown, plugin?: string) {
-  if (!(m.zeff ?? []).includes(name)) throw new Error(`This lambda may not call “${name}” — name it in lambda.json's "zeff".`);
+  // (the one gate: src/os/rights.ts — named in its lambda.json, and, once it is found below, only reading)
+  const gate = (await import("@/os/rights")).whyNot;
+  const named = gate({ kind: "lambda", zeff: m.zeff ?? [] }, name);
+  if (named) throw new Error(named);
   if (name === "web.browse") return browse(m, input, plugin);
   // (a kernel action by its row, a core.* primitive, or a capability declared in the database — the lambda's own grants bind it)
   ensureDeclared();
@@ -187,7 +190,8 @@ async function proxyCall(m: LambdaManifest, name: string, input: unknown, plugin
     throw new Error("A lambda can't run a capability that is a program of flow nodes — use one that wraps a primitive, or call a flow.");
   });
   if (!a) throw new Error(`There is no Zeff function “${name}”.`);
-  if (a.writes) throw new Error(`“${name}” changes something — a lambda only reads; a flow can write what it returns.`);
+  const why = gate({ kind: "lambda", zeff: m.zeff ?? [], asked: name }, a);
+  if (why) throw new Error(why);
   // (an external plugin's lambda reads its own plugin's stores — it never writes: store.put is refused above)
   const own = plugin?.startsWith("ext:") ? ((getPlugin(plugin.slice(4))?.manifest.contributes as { stores?: { name: string }[] } | undefined)?.stores ?? []).map((x) => `${plugin.slice(4)}.${x.name}`) : [];
   // (and its own plugin's sign-ins: a fresh access token — oauth.token — for the calls its fetch makes)

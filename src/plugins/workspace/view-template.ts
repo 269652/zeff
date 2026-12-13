@@ -1602,7 +1602,7 @@ function drawTag(n: Extract<TNode, { k: "tag" }>, ctx: Ctx): VNode[] {
     case "button": {
       // Only an event sent to the <on> handlers.
       if (a.emit && !a.action && !a.run && !a.do && !a.transition) return [{ t: "button", a: { ...a, action: "emit" }, c: [] }];
-      // One of Zeff's own actions done by you (do="mail.archive" — those the kernel lets a button do: flows/user-actions.ts), as the
+      // One of Zeff's own actions done by you (do="mail.archive" — those that say a view may: their `view`, os/rights.ts), as the
       // built-in views' buttons do them: with= its input, into= its answer, confirm= asked first.
       if (a.do) {
         if (a.action || a.run || a.transition) return (err("A button runs an action, a flow (run=), a transition or one of Zeff's own (do=) — one of them."), []);

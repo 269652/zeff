@@ -102,7 +102,7 @@ const rangeEnd = (res: Response): number => {
 
 export const OAUTH_ACTIONS: FlowAction[] = [
   {
-    name: "oauth.status",
+    name: "oauth.status", view: "auto",
     group: "oauth",
     label: "How a sign-in stands",
     summary: "Whether the plugin is signed in (never the tokens): who (the e-mail, when the service gives it), what it was granted, since when, whether its OAuth client is set, the address the service must send you back to, and the scopes each set asks for.",
@@ -116,7 +116,7 @@ export const OAUTH_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "oauth.connect-url",
+    name: "oauth.connect-url", view: "click",
     group: "oauth",
     label: "Where to sign in",
     summary: "The address that sends you to the service to sign in (with the OAuth client set in the plugin's settings) — it comes back to Zeff. `with` names one of the plugin's sets of scopes.",
@@ -132,7 +132,7 @@ export const OAUTH_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "oauth.disconnect",
+    name: "oauth.disconnect", view: "click",
     group: "oauth",
     label: "Sign out",
     summary: "The plugin's sign-in forgotten (what it put at the service stays there).",

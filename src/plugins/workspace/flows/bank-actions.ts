@@ -24,7 +24,7 @@ async function origin(): Promise<string> {
 
 export const BANK_ACTIONS: FlowAction[] = [
   {
-    name: "bank.status",
+    name: "bank.status", view: "auto",
     group: "bank",
     label: "How the bank connection stands",
     summary: "Whether statements can be read (the Revolut plugin), the bank connection set up and connected, its bank and country, how long access lasts, when bookings were last fetched, how many are kept, where the bank comes back to. The key is never given.",
@@ -39,7 +39,7 @@ export const BANK_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "bank.save",
+    name: "bank.save", view: "click",
     group: "bank",
     label: "Save the bank connection",
     summary: "The Enable Banking application's id and private key (PEM — empty: the one kept stays), the bank and its country. A new key or bank: sign in at the bank again.",
@@ -53,7 +53,7 @@ export const BANK_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "bank.auth",
+    name: "bank.auth", view: "click",
     group: "bank",
     label: "Sign in at your bank",
     summary: "Where to sign in at your bank and allow access (90 days) — it comes back to Zeff's /api/bank/callback.",
@@ -81,7 +81,7 @@ export const BANK_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "bank.sync",
+    name: "bank.sync", view: "click",
     group: "bank",
     label: "Fetch the bookings",
     summary: "Every connected account's bookings since the last fetch (a week back from it; 90 days the first time), each kept once.",
@@ -96,7 +96,7 @@ export const BANK_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "bank.import",
+    name: "bank.import", view: "click",
     group: "bank",
     label: "Read a statement",
     summary: "A statement (CSV — Revolut's export or your bank's) read by whoever reads statements (the Revolut plugin): its bookings kept, each once (a pending one not yet). Which account: from the file's name or its content.",

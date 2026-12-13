@@ -344,7 +344,7 @@ export const DATA_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "db.set-cells",
+    name: "db.set-cells", view: "click",
     group: "data",
     label: "Set a row's cells by field id",
     summary: "A row's fields set by their ids — cells { <field id>: value } as kept (a number, a date as text, a person field's ids, a select's option id; null clears), title. For code that knows the fields (the names change with the language).",
@@ -365,7 +365,7 @@ export const DATA_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "db.add-cells",
+    name: "db.add-cells", view: "click",
     group: "data",
     label: "Add a row with its cells by field id",
     summary: "A new row in a database (by its id): title, cells { <field id>: value } as kept. For code that knows the fields (the names change with the language).",
@@ -383,7 +383,7 @@ export const DATA_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "pref.set",
+    name: "pref.set", view: "click",
     group: "data",
     label: "Set a preference a port may keep",
     summary: "A preference of Zeff that a port's built-in kept as its own (lib/ext/stores.ts ADOPTABLE_PREFS), set for the plugin named: plugin, key, value (null: cleared). Any other key is refused.",

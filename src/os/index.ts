@@ -11,6 +11,10 @@ export { autoFixOn, autoFixRound, keepRepair, mayAutoFix, onTrial, repairsOnTria
 export { flowsAwaitingPermissions, grantAllAsked, type FlowAsking } from "./flow-permissions";
 export { osAttention } from "./notifications";
 export { startSyncScheduler } from "./scheduler";
+// The one rights gate: who may do an action (each action says whether a view may).
+export { may, viewActions, viewMay, whyNot, type Caller } from "./rights";
+// (The app runtime in one place — plugins, packages, versions and undo, lambdas, flows, blocks, widgets, the manifest's slots — is
+// ./apps: loaded when needed, it pulls in the whole runtime.)
 // Rights a flow holds and asks for, undo and trial — still the Workspace's.
 export { grantRequested, stillAsked } from "@/plugins/workspace/flows/needs";
 export { releaseUndo, undo, undoable } from "@/plugins/workspace/undo";

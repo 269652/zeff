@@ -19,7 +19,7 @@ runtime) can read, repair and change it without a new version of Zeff — no com
   (`../zeff-plugins/plugins/<id>`), not in `src/`. Example: `plugins/team-setup` (the setup steps and the Today card are blocks).
 - **The kernel (`src/`) only holds generic capabilities**: running and checking code, rights, storage and packages, the repair
   shell, drivers and connections (browser, Jira, GitLab), the kit's elements, and the actions a view may do
-  (`src/plugins/workspace/flows/user-actions.ts`). Nothing in it knows one plugin's screens, steps or wording
+  (each says so itself — its `view`; the one rights check is `src/os/rights.ts`). Nothing in it knows one plugin's screens, steps or wording
   (docs/zeff-kernel.md, "The line").
 - **When the kit lacks something, extend the kit generically** — a view-language element or attribute, a flow action, a manifest
   slot, a filter — usable by any plugin, and document it where the AI reads it (the view language's help in

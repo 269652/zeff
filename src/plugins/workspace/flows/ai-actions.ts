@@ -39,7 +39,7 @@ export const AI_ACTIONS: FlowAction[] = [
     run: async (i) => ({ text: (await import("@/lib/prompts")).promptText(text(i.key), text(i.fallback)) }),
   },
   {
-    name: "localai.config",
+    name: "localai.config", view: "auto",
     group: "ai",
     label: "The local AI's settings",
     summary: "Where the local AI's server answers, which model, whether what is marked secret goes to it (whole) instead of being left out.",
@@ -51,7 +51,7 @@ export const AI_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "localai.probe",
+    name: "localai.probe", view: "auto",
     group: "ai",
     label: "What answers at an address",
     summary: "Asks the address: Ollama (its own API) or an OpenAI-compatible server, and its models — or why nothing answers.",
@@ -72,7 +72,7 @@ export const AI_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "localai.test",
+    name: "localai.test", view: "click",
     group: "ai",
     label: "Test the local AI",
     summary: "A short question to the model at the address: whether it answers as asked, and how long it took.",
@@ -93,7 +93,7 @@ export const AI_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "localai.save",
+    name: "localai.save", view: "click",
     group: "ai",
     label: "Save the local AI's settings",
     summary: "The local AI's address (only http/https), its model, whether what is marked secret goes to it.",

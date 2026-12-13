@@ -1,19 +1,21 @@
-import { AUTO_ACTIONS, USER_ACTIONS, shapeInput } from "./user-actions";
+import { shapeInput } from "./user-actions";
 
 /**
  * One of Zeff's own actions done as you — what a view's button does (<button do="…">), what a view reads by itself (<data do="…">,
  * `auto`), and what a plugin's stored contribution names: a setup step's check and start, a Today card's check (lib/setup/steps.ts,
  * lib/today/cards.ts). Only the actions the kernel lets a view do (user-actions.ts), with your authority — no flow permission is asked,
- * as the built-in screens' own buttons act. Its answer. Server only.
+ * as the built-in screens' own buttons act. Which ones: those that say so (an action's `view`; the one check: src/os/rights.ts). Its
+ * answer. Server only.
  */
 export async function doViewAction(name: string, input: Record<string, unknown> = {}, opts: { auto?: boolean; /** The page it was asked from (lib/usage); none: not noted (the kernel's own checks). */ ref?: string } = {}): Promise<unknown> {
   const n = String(name);
-  if (opts.auto === true && !AUTO_ACTIONS.has(n)) throw new Error(`A view can't do “${n}” by itself — only ${[...AUTO_ACTIONS].join(", ")}; the rest takes a click (a button's do=).`);
-  if (!USER_ACTIONS.has(n)) throw new Error(`A button can't do “${n}” — only ${[...USER_ACTIONS].join(", ")}.`);
   const { flowAction, checkedUrl } = await import("./actions");
   const a = flowAction(n);
+  const { whyNot } = await import("@/os/rights");
+  const why = whyNot({ kind: opts.auto === true ? "view" : "click" }, a ?? n);
+  if (why) throw new Error(why);
   if (!a) throw new Error(`There is no action “${n}”.`);
-  const perms = { web: ["*"], write: "all" as const, ai: true, send: true };
+  const perms = { web: ["*"], write: "all" as const, ai: true, send: true, ...(a.asYou ?? {}) };
   const go = () => a.run(shapeInput(input, a.input), { flow: "button", runId: null, dryRun: false, perms, web: (u: string) => checkedUrl(u, perms), canWrite: () => undefined, may: () => undefined, log: () => undefined });
   if (opts.ref === undefined) return go();
   const { noted } = await import("@/lib/usage");

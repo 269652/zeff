@@ -1,7 +1,8 @@
 # Kernel and OS: how Zeff is layered, and how it repairs itself
 
-Status (2026-12-13): **phases 0 to 3 are done** (see [phases 0 and 1](#done-phases-0-and-1),
-[phase 2](#done-phase-2-the-kernel-extracted) and [phase 3](#done-phase-3-speed)); phases 4 and 5 follow.
+Status (2026-12-13): **phases 0 to 4 are done** (see [phases 0 and 1](#done-phases-0-and-1),
+[phase 2](#done-phase-2-the-kernel-extracted), [phase 3](#done-phase-3-speed) and [phase 4](#done-phase-4-the-os)); phase 5
+follows.
 
 Two goals:
 
@@ -259,6 +260,45 @@ What was left, and why:
 - **Views drawn only in part:** React already redraws only what changed (keyed `{{#each}}` items keep their place), and working out
   all 7 Team setup blocks takes 0.4–1.5 ms. Not worth the risk now; measured again when a view is slow.
 
+## Done: phase 4, the OS
+
+**One rights gate** (`src/os/rights.ts`). `whyNot(caller, action)` answers for a view by itself, a click, a flow and a lambda, with
+the sentence the caller sees; `may` and `viewMay` are its yes/no.
+
+- **Actions say who may call them from a view.** An action's `view` is `"auto"` (a view by itself: `<data do>`, a setup step's or
+  a Today card's check, a probe) or `"click"` (only on a click: `<button do>`, `<on do>`). Without it, only flows and lambdas
+  that were granted the action may call it.
+- **The kernel's two lists are gone.** `AUTO_ACTIONS` and `USER_ACTIONS` named 63 actions of the Workspace, Jira, GitLab, Todos
+  and Work in `flows/user-actions.ts`. Each of those actions now says it itself. `tests/os-rights.test.ts` keeps the old lists
+  and checks that exactly the same actions are allowed, by themselves and on a click.
+- **External plugins** may declare it too: a manifest's `flowActions` entry takes `view`. A view then does it as you, calling only
+  that plugin function (`asYou`: the `call:<plugin>.<function>` right, for that call). An action that writes takes a click; the
+  manifest check refuses `"auto"` for it.
+- **Callers.** `doViewAction` (views, setup steps, Today cards, probes) and a lambda's `zeff.call` ask the gate. A flow's step
+  still runs `demand` before the action (`runAction`, synchronous and on every step); the gate's `flow` answer is that same
+  check, so the rule lives in one place (`flows/needs.ts`).
+- **Left as they are:** a widget's grants (which databases and functions its code may reach) and Settings → Functions (what a
+  plugin function may do). They are rights on data and functions, not on actions.
+
+**The app runtime in one place** (`src/os/apps.ts`): one door to plugins and manifests, packages (install, update, roll back,
+save points), part versions and undo, lambdas, flows and their actions, view actions, blocks, widgets, and the manifest slots the
+OS runs (setup steps, Today cards; probes are `os/probes.ts`). The code stays where it grew and is re-exported, as the kernel's old
+paths are. The OS's own modules (probes, automatic repairs) load the runtime through it.
+
+**Compilers and caches.** What phase 3 made is the "JIT" this page planned: each cache is keyed by the text it compiled (a hash
+of the text in effect), so a change makes a new entry and nothing has to be cleared.
+
+| Cache | Where | Key | Cleared |
+|---|---|---|---|
+| View templates → node trees | `parseView` (`view-template.ts`) | the template's text | all at once past 30 |
+| Formulas → trees | `parsedFormula` (`formula.ts`) | the formula's text | the oldest when full (2000) |
+| A flow's row → its definition | `toFlowKept` (`flows/store.ts`) | the row as stored | all at once past 2000 |
+| Which events flows hear | `flowsMayHear` (`flows/store.ts`) | the database | a flow saved or removed; every 30 s |
+| Zeff's own actions by name | `flowAction` (`flows/actions.ts`) | the name | never (they don't change while Zeff runs) |
+| Prefs' statements | `prefs.ts` | the database | a new connection |
+
+Expressions in flows (`evalExpr`, 3–5 µs) and flows as plans are not compiled: measured, they cost too little to be worth it.
+
 ## Speed
 
 The plan, as made before phase 3 (what came of it: [above](#done-phase-3-speed)).
@@ -292,7 +332,7 @@ Each phase ships on its own: tests green, deployed, nothing lost (the 1:1 rule).
 | 1 ✓ | Self-repair coverage: the gaps closed, owners on problems, the `probes` slot and its clock, Team setup's probes, drift samples in the Jira and GitLab drivers, Self Improvement reading problems, repairs on trial | yes — more is seen |
 | 2 ✓ | The kernel extracted: storage, events, clock, sandboxes, connections, secrets, problems moved to `src/kernel` (old paths re-export); plugins register their jobs, and the scheduler no longer calls into them | no |
 | 3 ✓ | Speed: the harness, then the items above | no |
-| 4 | OS: one rights table (actions declare their callers), the compilers and caches, the app runtime in one place | small |
+| 4 ✓ | OS: one rights table (actions declare their callers), the compilers and caches, the app runtime in one place | small |
 | 5 | Runtime conversion continued: built-ins become plugins | per plugin |
 
 ## Decisions

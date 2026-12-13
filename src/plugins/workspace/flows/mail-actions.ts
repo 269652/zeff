@@ -15,7 +15,7 @@ const text = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" 
 
 export const MAIL_ACTIONS: FlowAction[] = [
   {
-    name: "mail.thread",
+    name: "mail.thread", view: "auto",
     group: "mail",
     label: "A conversation",
     summary: "The messages of a conversation (a mail thread, a chat) by its id (a row's conv), oldest first: the last 25, or all with older.",
@@ -41,7 +41,7 @@ export const MAIL_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "mail.unread",
+    name: "mail.unread", view: "auto",
     group: "mail",
     label: "What is unread",
     summary: "The newest unread mails (not chats, not archived or sent ones) and how many there are in all.",
@@ -59,7 +59,7 @@ export const MAIL_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "row.reply.draft",
+    name: "row.reply.draft", view: "click",
     group: "mail",
     label: "Draft a reply (AI)",
     summary: "A reply to a row (a mail, a message) drafted by the AI from its conversation: its text, to whom, the subject, the channel. Nothing is sent.",
@@ -74,7 +74,7 @@ export const MAIL_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "row.op",
+    name: "row.op", view: "click",
     group: "mail",
     label: "A row's action",
     summary: 'What a row can have done, as its views do it: a reply sent or kept as a draft (op { type: "mail-reply" | "chat-reply" …, body … }, mode "send" | "draft"). Sending goes out of Zeff.',
@@ -91,7 +91,7 @@ export const MAIL_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "mail.archive",
+    name: "mail.archive", view: "click",
     group: "mail",
     label: "Archive conversations",
     summary: "The conversations of these rows out of the inbox — an IMAP / POP3 account's on its server too.",
@@ -106,7 +106,7 @@ export const MAIL_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "mail.archive-read",
+    name: "mail.archive-read", view: "click",
     group: "mail",
     label: "Archive what is read",
     summary: "Every read conversation of the IMAP / POP3 accounts' inboxes archived, on their servers too.",
@@ -122,7 +122,7 @@ export const MAIL_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "mail.mark-read",
+    name: "mail.mark-read", view: "auto",
     group: "mail",
     label: "Mark read",
     summary: "These rows' mails marked read — in Zeff, and an IMAP / POP3 account's on its server (its setting: mark read when opened).",
@@ -139,7 +139,7 @@ export const MAIL_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "rows.set",
+    name: "rows.set", view: "click",
     group: "data",
     label: "Set a field on rows",
     summary: "One field (by its id or name) set to a value on these rows (several at once: a thread's mails) — null empties it.",
@@ -164,7 +164,7 @@ export const MAIL_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "mail.gmail-change",
+    name: "mail.gmail-change", view: "click",
     group: "mail",
     label: "Gmail: archive or mark unread",
     summary: "A Gmail row's conversation archived (out of the inbox, still in All Mail) or marked unread — through Gmail, with its write access.",
@@ -179,7 +179,7 @@ export const MAIL_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "zeff.grants",
+    name: "zeff.grants", view: "auto",
     group: "data",
     label: "What Zeff may write to Google",
     summary: 'The write access Zeff holds now: "gmail-send" (Gmail sends, archives, keeps drafts from here), "gcal-write" (events entered in Google Calendar).',
@@ -191,7 +191,7 @@ export const MAIL_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "mail.inbox-templates",
+    name: "mail.inbox-templates", view: "auto",
     group: "mail",
     label: "Inbox templates",
     summary: "The inboxes the mail client can make (Unread, From people, Important …) for mails or messages, in your language.",
@@ -205,7 +205,7 @@ export const MAIL_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "mail.new-inbox",
+    name: "mail.new-inbox", view: "click",
     group: "mail",
     label: "A new inbox",
     summary: 'An inbox under a database: one of the templates (mail.inbox-templates) — or, template "own", your own (its rules and AI filter set next). Its rows are read at once. Where it is: href.',

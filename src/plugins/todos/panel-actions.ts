@@ -426,7 +426,7 @@ export const PANEL_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "sync.step",
+    name: "sync.step", view: "auto",
     group: "sync",
     label: "Whether a sync step keeps up",
     summary:

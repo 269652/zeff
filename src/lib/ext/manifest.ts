@@ -125,6 +125,10 @@ const flowActionDecl = z.object({
     .default([]),
   output: z.string().max(200).default("what the function returns"),
   writes: z.boolean().default(false).describe("It changes something: a dry run of a flow does not call it."),
+  view: z
+    .enum(["auto", "click"])
+    .optional()
+    .describe('A view may do it as you (src/os/rights.ts): "auto" — by itself (<data do>, a check) and on a click; "click" — only on a click (<button do>). Without: only flows granted it. An action that writes takes a click.'),
 });
 
 const chatDecl = z.object({
@@ -529,6 +533,7 @@ export const manifestSchema = z
     dup(m.contributes.workPanels, "workPanels");
     m.contributes.flowActions.forEach((a, i) => {
       if (!m.contributes.functions.some((f) => f.name === a.function)) ctx.addIssue({ code: "custom", path: ["contributes", "flowActions", i, "function"], message: `no function "${a.function}" in contributes.functions` });
+      if (a.view === "auto" && a.writes) ctx.addIssue({ code: "custom", path: ["contributes", "flowActions", i, "view"], message: 'an action that writes takes a click (view: "click")' });
     });
     const hasFn = (n: string) => m.contributes.functions.some((f) => f.name === n);
     m.contributes.lookups.forEach((l, i) => {

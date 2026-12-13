@@ -13,7 +13,7 @@ const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
 export const SETUP_ACTIONS: FlowAction[] = [
   {
-    name: "chrome.open",
+    name: "chrome.open", view: "click",
     group: "connectors",
     label: "Open a page in the automation Chrome",
     summary: "A web address brought to the front in this account's automation Chrome (started when it isn't running) — to sign in there yourself (single sign-on, an authenticator), so Zeff can read it afterwards.",
@@ -36,7 +36,7 @@ export const SETUP_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "env.addresses",
+    name: "env.addresses", view: "auto",
     group: "setup",
     label: "The addresses in Zeff's .env",
     summary: "Whether Zeff's .env file is there, the service addresses it names (JIRA_URL, CONFLUENCE_URL, GITLAB_URL — never another key) and .env.example's examples of them.",
@@ -48,7 +48,7 @@ export const SETUP_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "env.create",
+    name: "env.create", view: "click",
     group: "setup",
     label: "Make Zeff's .env",
     summary: "No .env yet: one made from .env.example with these addresses (JIRA_URL, CONFLUENCE_URL, GITLAB_URL — only addresses, never a token), so the next account and the next colleague on this computer start from them. Never over a .env that is there.",
@@ -63,7 +63,7 @@ export const SETUP_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "workspace.agents-board",
+    name: "workspace.agents-board", view: "auto",
     group: "workspace",
     label: "The agents board",
     summary: "The jobs board a team's daily work with the agents happens on — the one made for the team, else the first there is (board: { id, title, href } or null); team: the setup made or took it for the team; seen: its introduction was dismissed (workspace.agents-board-seen); gone: one was made for the team, but it is no longer there (archived, or no jobs board any more).",
@@ -77,7 +77,7 @@ export const SETUP_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "workspace.make-agents-board",
+    name: "workspace.make-agents-board", view: "click",
     group: "workspace",
     label: "Make the agents board",
     summary: "The agents board there — made when there is none (a jobs board at the top of the Workspace, a favorite, at /workspace/agents-board), else the one there taken for the team.",
@@ -92,7 +92,7 @@ export const SETUP_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "workspace.agents-board-seen",
+    name: "workspace.agents-board-seen", view: "click",
     group: "workspace",
     label: "The agents board's introduction dismissed",
     summary: "“Got it”: the introduction to the agents board (a card in Today) is not shown any more.",

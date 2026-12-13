@@ -63,8 +63,8 @@ test("the kernel's local AI actions: settings read and saved (the address checke
   const probe = (await flowAction("localai.probe")!.run({ url: "http://127.0.0.1:9" }, ctx)) as { ok: boolean; error: string; choices: unknown[] };
   assert.equal(probe.ok, false);
   assert.match(probe.error, /Nothing answers/);
-  const { AUTO_ACTIONS, USER_ACTIONS } = await import("@/plugins/workspace/flows/user-actions");
-  assert.ok(AUTO_ACTIONS.has("localai.probe") && !AUTO_ACTIONS.has("localai.save") && USER_ACTIONS.has("localai.save"), "saving takes a click");
+  const { viewMay } = await import("@/os/rights");
+  assert.ok(viewMay("localai.probe", "view") && !viewMay("localai.save", "view") && viewMay("localai.save", "click"), "saving takes a click");
 });
 
 test("the port's package makes the page with its block; the built-in is there through the port", { skip: !have && "zeff-plugins isn't beside Zeff" }, async () => {

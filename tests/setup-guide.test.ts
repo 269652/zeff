@@ -19,6 +19,14 @@ const envDir = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-env-"));
 after(() => fs.rmSync(envDir, { recursive: true, force: true }));
 const skipTeam = skipWithoutRepo("team-setup");
 
+/** Whether a view may do an action (src/os/rights.ts: each action says so) — the plugins whose actions Team setup uses, on. */
+async function viewRights(): Promise<(name: string, how: "view" | "click") => boolean> {
+  const { setInstalled } = await import("@/plugins/state");
+  for (const id of ["workspace", "jira", "gitlab", "todos", "work"] as const) setInstalled(id, true);
+  await import("@/plugins/contributions");
+  return (await import("@/os/rights")).viewMay;
+}
+
 /** The Team setup plugin from the plugins' repository, switched on with its package installed (once). */
 async function teamSetup(): Promise<void> {
   const dir = path.join(dataDir, "ext-plugins");
@@ -71,17 +79,17 @@ test("a team's template: valid, a work template, Self Improvement and Team setup
   const steps = parsed.manifest.contributes.setupSteps;
   for (const id of tpl.guide ?? []) assert.ok(steps.some((s) => s.id === id), `Team setup brings no step ${id}`);
   // (what its checks and starts name: actions a view may do by itself — a check — or with a click — a start)
-  const { AUTO_ACTIONS, USER_ACTIONS } = await import("@/plugins/workspace/flows/user-actions");
+  const viewMay = await viewRights();
   for (const s of steps) {
-    if (s.done) assert.ok(AUTO_ACTIONS.has(s.done.do), `${s.id}: ${s.done.do}`);
-    if (s.next?.from) assert.ok(AUTO_ACTIONS.has(s.next.from.do), `${s.id}: ${s.next.from.do}`);
-    if (s.start) assert.ok(USER_ACTIONS.has(s.start.do), `${s.id}: ${s.start.do}`);
+    if (s.done) assert.ok(viewMay(s.done.do, "view"), `${s.id}: ${s.done.do}`);
+    if (s.next?.from) assert.ok(viewMay(s.next.from.do, "view"), `${s.id}: ${s.next.from.do}`);
+    if (s.start) assert.ok(viewMay(s.start.do, "click"), `${s.id}: ${s.start.do}`);
   }
-  for (const c of parsed.manifest.contributes.todayCards) if (c.show) assert.ok(AUTO_ACTIONS.has(c.show.do), c.show.do);
+  for (const c of parsed.manifest.contributes.todayCards) if (c.show) assert.ok(viewMay(c.show.do, "view"), c.show.do);
   // (its probes — what the clock checks on what it set up: src/os/probes.ts — ask only what a view may read by itself)
   const probes = parsed.manifest.contributes.probes;
   assert.ok(probes.length >= 7, "Jira, its boards and their databases, GitLab, the projects, the agents board, Jira's sync");
-  for (const p of probes) assert.ok(AUTO_ACTIONS.has(p.check.do), `probe ${p.id}: ${p.check.do}`);
+  for (const p of probes) assert.ok(viewMay(p.check.do, "view"), `probe ${p.id}: ${p.check.do}`);
 });
 
 test("Team setup's blocks: in its package, drawn without an error, and what their buttons and reads do is allowed for a view", { skip: skipTeam }, async () => {
@@ -92,13 +100,13 @@ test("Team setup's blocks: in its package, drawn without an error, and what thei
   // (the package carries what blocks/*.html say — build.mjs was run)
   for (const b of pkg.blocks) assert.equal(b.def.template, fs.readFileSync(path.join(repoPlugin("team-setup"), "blocks", `${b.def.name.split(".")[1]}.html`), "utf8").replace(/\r\n/g, "\n").trimEnd() + "\n", `${b.def.name}: run build.mjs`);
   const { renderView } = await import("@/plugins/workspace/view-template");
-  const { AUTO_ACTIONS, USER_ACTIONS } = await import("@/plugins/workspace/flows/user-actions");
+  const viewMay = await viewRights();
   const blocks = pkg.blocks.map((b) => ({ params: [], description: "", ...b.def }));
   for (const b of pkg.blocks) {
     const r = renderView(b.def.template, { rows: [], props: [], titleName: "Name", state: {}, app: {}, data: {}, db: { id: 0, title: "" }, labels: { person: String, page: String, todo: String }, locale: "en", texts: {}, outputs: {}, settings: {}, now: new Date() } as never, { blocks: blocks as never });
     assert.deepEqual(r.errors.filter((e) => !/props\./.test(e.message)), [], b.def.name);
-    for (const m of b.def.template.matchAll(/<data\b[^>]*\bdo="([^"]+)"/g)) assert.ok(AUTO_ACTIONS.has(m[1]), `${b.def.name}: a view can't read ${m[1]} by itself`);
-    for (const m of b.def.template.matchAll(/<(?:button|on)\b[^>]*\bdo="([^"]+)"/g)) assert.ok(USER_ACTIONS.has(m[1]), `${b.def.name}: a button can't do ${m[1]}`);
+    for (const m of b.def.template.matchAll(/<data\b[^>]*\bdo="([^"]+)"/g)) assert.ok(viewMay(m[1], "view"), `${b.def.name}: a view can't read ${m[1]} by itself`);
+    for (const m of b.def.template.matchAll(/<(?:button|on)\b[^>]*\bdo="([^"]+)"/g)) assert.ok(viewMay(m[1], "click"), `${b.def.name}: a button can't do ${m[1]}`);
   }
 });
 

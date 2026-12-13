@@ -55,7 +55,7 @@ export async function keepRepair(id: number): Promise<Problem> {
   const p = getProblem(id);
   if (!p) throw new Error(`There is no problem ${id}.`);
   if (!onTrial(p)) throw new Error("This repair isn't on trial.");
-  const { releaseUndo } = await import("@/plugins/workspace/undo");
+  const { releaseUndo } = await import("./apps");
   releaseUndo(p.fix!.undo!);
   setProblemStatus(id, p.status, { ...p.fix!, trial: false, kept: new Date().toISOString() });
   return getProblem(id)!;
@@ -69,7 +69,7 @@ export async function rollBackRepair(id: number, why = "taken back"): Promise<Pr
   const p = getProblem(id);
   if (!p) throw new Error(`There is no problem ${id}.`);
   if (!onTrial(p)) throw new Error("This repair isn't on trial.");
-  const { undo, undoEntries } = await import("@/plugins/workspace/undo");
+  const { undo, undoEntries } = await import("./apps");
   const entry = undoEntries(500).find((e) => e.id === p.fix!.undo);
   // (undone already elsewhere — the history's Undo: nothing more to take back)
   if (entry && !entry.undone) await undo(p.fix!.undo!);

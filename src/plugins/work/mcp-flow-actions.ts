@@ -79,7 +79,7 @@ const OUTPUT =
 
 export const MCP_FLOW_ACTIONS: FlowAction[] = [
   {
-    name: "mcp.servers",
+    name: "mcp.servers", view: "auto",
     group: "work",
     label: "The agents' MCP servers",
     summary:
@@ -89,7 +89,7 @@ export const MCP_FLOW_ACTIONS: FlowAction[] = [
     run: async (i) => servers(names(i.names), false),
   },
   {
-    name: "mcp.check",
+    name: "mcp.check", view: "click",
     group: "work",
     label: "Check the agents' MCP servers again",
     summary: "Each worker program asked now how its MCP servers stand — it connects to each (takes up to a minute or two). The same answer as mcp.servers, fresh.",
@@ -100,7 +100,7 @@ export const MCP_FLOW_ACTIONS: FlowAction[] = [
     run: async (i) => servers(names(i.names), true),
   },
   {
-    name: "mcp.add",
+    name: "mcp.add", view: "click",
     group: "work",
     label: "Give the agents an MCP server",
     summary:
@@ -140,7 +140,7 @@ export const MCP_FLOW_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "mcp.signin",
+    name: "mcp.signin", view: "click",
     group: "work",
     label: "Sign the agents in to an MCP server",
     summary:

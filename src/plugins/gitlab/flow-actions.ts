@@ -52,7 +52,7 @@ export function boardFor(boards: unknown, project: string): number | null | unde
 
 const SETUP_ACTIONS: FlowAction[] = [
   {
-    name: "gitlab.setup",
+    name: "gitlab.setup", view: "auto",
     group: "gitlab",
     label: "GitLab's connection, for its setup",
     summary:
@@ -75,7 +75,7 @@ const SETUP_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "gitlab.health",
+    name: "gitlab.health", view: "auto",
     group: "gitlab",
     label: "How GitLab holds up",
     summary:
@@ -104,7 +104,7 @@ const SETUP_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "gitlab.save-address",
+    name: "gitlab.save-address", view: "click",
     group: "gitlab",
     label: "Keep your GitLab's address",
     summary: "Your GitLab's address (https://git.example.com) kept for this account — what the GitLab sync and the agents' merge requests use.",
@@ -119,7 +119,7 @@ const SETUP_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "gitlab.signin",
+    name: "gitlab.signin", view: "auto",
     group: "gitlab",
     label: "Whether you're signed in to GitLab",
     summary:
@@ -129,7 +129,7 @@ const SETUP_ACTIONS: FlowAction[] = [
     run: async (i) => (await import("./setup")).signinCheck(i.open === true || i.open === "true"),
   },
   {
-    name: "gitlab.projects",
+    name: "gitlab.projects", view: "auto",
     group: "gitlab",
     label: "Your GitLab projects",
     summary: "The projects you are a member of, the ones you worked on last first — by a part of their name (q). Through the token, else GitLab in the automation Chrome (sign in there first).",
@@ -142,7 +142,7 @@ const SETUP_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "gitlab.clone",
+    name: "gitlab.clone", view: "click",
     group: "gitlab",
     label: "Clone GitLab projects to work on",
     summary:
@@ -172,7 +172,7 @@ const SETUP_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "gitlab.cloning",
+    name: "gitlab.cloning", view: "auto",
     group: "gitlab",
     label: "How far the cloning got",
     summary: "The projects gitlab.clone was given since Zeff started, each with its status (queued | cloning | ok | failed) and what happened, and whether it still runs.",

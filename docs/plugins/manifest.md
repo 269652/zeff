@@ -167,8 +167,8 @@ Each entry has a `panel` or a `page`, never both.
 ### `setupSteps` and `todayCards`
 
 Steps of the setup assistant and cards in Today's side column, each a **block of the plugin's packages** (so it needs
-`workspacePackages`): what it shows and what its buttons do is the view language — buttons do the kernel's actions a view may
-do (`<button do="…">`, `<data do="…">`; `src/plugins/workspace/flows/user-actions.ts`). A setup template names the steps it
+`workspacePackages`): what it shows and what its buttons do is the view language — buttons do the actions a view may do
+(`<button do="…">`, `<data do="…">`; each action says so itself, its `view`: the one check is `src/os/rights.ts`). A setup template names the steps it
 wants in its `guide`. Whether a step is done, where the last one leads on and whether a card shows are **checks**: a kernel
 action a view may read by itself, and where in its answer it holds (`is`: a dotted path — true, a text, a number other than 0,
 a list with something —, `!path` its opposite, several joined by `&&` (all of them) or `||` (one of them; `&&` binds closer:
@@ -216,7 +216,7 @@ a folder moved — before anyone trips over it. A probe is a **check** as above 
 
 A probe that doesn't hold — or whose action throws — records a problem of kind `probe` (Problems page, owned by the plugin), with
 the paths it checked, what came (redacted), the fix and `href` as the place to look; the next time it holds, the problem closes
-by itself. Its action must be one a view may read by itself (`AUTO_ACTIONS` in `src/plugins/workspace/flows/user-actions.ts`;
+by itself. Its action must be one a view may read by itself (one whose `view` is `"auto"`: `src/os/rights.ts`, `viewMay(name, "view")`;
 for health checks: `jira.health`, `gitlab.health`, `sync.step`, `mcp.servers`, `workspace.agents-board`). Label and fix are
 translated with the plugin's `locales`. At most 20 per plugin.
 
@@ -369,6 +369,9 @@ A plugin can bring **actions for flows** — blocks of the Studio's catalog (and
 ```
 
 The action is called `<plugin id>.<name>` (`my-plugin.summarize`). Its input is the function's arguments, its output the function's result.
+`"view": "auto"` lets the plugin's views do it by themselves (`<data do="my-plugin.summarize">`, a setup step's check, a probe),
+`"view": "click"` only on a click (`<button do=…>`); either way as you, calling only that function. An action that writes takes a
+click. Without `view`, only flows granted it may.
 A flow that uses it needs the permission to call that function (*Zeff's structure → Functions it may call: `my-plugin.summarize`*); the
 function itself only does what it was granted in Settings → Notebook → Functions. `writes: true`: a dry run does not call it.
 
@@ -677,8 +680,8 @@ so the widgets on your pages keep working after the switch.
   `format: "iife", globalName: "ZeffCompute"`).
 - **Doing things.** A view's button does one of the kernel's actions as you: `<button do="row.op" with='…' confirm="…"/>`, with
   `fill="state=field"` (fields of the answer into the view's state), `into=`, `done=`, `then="a=1; b="`. A `<data do="…">` does one by
-  itself, but only those that read or mark read (`AUTO_ACTIONS`, same file); `reload=true` reads
-  the rows again after it. Which actions a button may do is fixed by the kernel (`USER_ACTIONS` in `src/plugins/workspace/flows/user-actions.ts`): a conversation read, a reply drafted
+  itself, but only those that read or mark read (an action whose `view` is `"auto"`); `reload=true` reads
+  the rows again after it. Which actions a button may do each action says itself (its `view`: `"click"` or `"auto"`; the one check: `src/os/rights.ts`): a conversation read, a reply drafted
   by the AI, a row's action (a reply sent, kept as a draft or opened in Outlook), mails archived or marked read, a field set on rows,
   Gmail's archive and unread, a new inbox.
 - **Text inputs** keep what you type per row when their state's name holds the row (`bind="reply{{ data.app.current.id }}"`).

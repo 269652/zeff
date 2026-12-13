@@ -5,7 +5,7 @@ import type { FieldSpec } from "./types";
 /**
  * Rows changed many at once — what a view does with the rows ticked in it (<check>, state.picked): their fields set by name, the way a
  * person types them (a choice by its name, made when new; a date as written), or the rows moved to the trash. Any database: each row's
- * own is checked (`write`). A view's button does them as you (flows/user-actions.ts), a flow with its write permission. Server only.
+ * own is checked (`write`). A view's button does them as you (their `view`: os/rights.ts), a flow with its write permission. Server only.
  */
 
 const f = (name: string, type: FieldSpec["type"], extra: Partial<FieldSpec> = {}): FieldSpec => ({ name, type, ...extra });
@@ -27,7 +27,7 @@ const text = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" 
 
 export const ROWS_ACTIONS: FlowAction[] = [
   {
-    name: "rows.update",
+    name: "rows.update", view: "click",
     group: "data",
     label: "Change rows",
     summary: 'Fields set on these rows, by name, as a person types them (several at once — the rows ticked in a view): rows (ids), values {"Status": "Done"} — a choice by its name (made when new), a date as written, "yes"/"no" for a checkbox; the title by its name or "title".',
@@ -52,7 +52,7 @@ export const ROWS_ACTIONS: FlowAction[] = [
     },
   },
   {
-    name: "rows.archive",
+    name: "rows.archive", view: "click",
     group: "data",
     label: "Move rows to the trash",
     summary: "These rows moved to the trash (they can be brought back) — several at once.",

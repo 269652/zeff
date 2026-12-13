@@ -93,6 +93,14 @@ export type FlowAction = {
   mayNeed?: Need[];
   /** Changes something: a dry run doesn't run it, it says what it would do. */
   writes?: boolean;
+  /**
+   * Who may do it as you from a view (src/os/rights.ts — your click is the yes, so no flow permission is asked): "auto" — a view by
+   * itself (<data do="…">, a setup step's or a Today card's check, a probe) and on a click; "click" — only on a click (<button do="…">,
+   * <on do="…">). Without: only flows and lambdas that were granted it. Reading may be "auto"; what changes something takes a click.
+   */
+  view?: "auto" | "click";
+  /** What it needs beyond your authority when you do it from a view (an external plugin's action: the call of its own function). */
+  asYou?: Partial<FlowPermissions>;
   run: (input: Record<string, unknown>, ctx: ActionCtx) => Promise<unknown> | unknown;
 };
 
@@ -499,7 +507,7 @@ const CORE: FlowAction[] = [
     },
   },
   {
-    name: "db.query",
+    name: "db.query", view: "auto",
     group: "data",
     label: "Read rows",
     summary: 'Rows of a database (by its name or id): where {"Status": "Open"} (the fields that must be so), search (a text), sort ("Field" or "-Field"), limit.',
@@ -526,7 +534,7 @@ const CORE: FlowAction[] = [
     },
   },
   {
-    name: "db.schema",
+    name: "db.schema", view: "auto",
     group: "data",
     label: "A database's fields",
     summary: "What a database is made of: its title's name, its fields (name, type, a choice's options, the database a relation points to) and its kind (dataType: agenda, calendar …).",
@@ -546,7 +554,7 @@ const CORE: FlowAction[] = [
     },
   },
   {
-    name: "db.get",
+    name: "db.get", view: "auto",
     group: "data",
     label: "Read a row",
     summary: "One row by its id (or a database and its title).",
@@ -569,7 +577,7 @@ const CORE: FlowAction[] = [
     },
   },
   {
-    name: "db.insert",
+    name: "db.insert", view: "click",
     group: "data",
     label: "Add a row",
     summary: 'A new row: database, title, values {"Field": value} (a select\'s option by its name, made when new), markdown (its page).',
@@ -603,7 +611,7 @@ const CORE: FlowAction[] = [
     },
   },
   {
-    name: "db.add",
+    name: "db.add", view: "click",
     group: "data",
     label: "Add a row (typed values)",
     summary: 'A new row with its values as they are, the way the assistant writes rows: {"Field": value} — a date "YYYY-MM-DD" or { start, end }, the row ids (or titles) of a relation, an option by its name (a new one made), true/false, numbers — and markdown (its page).',
@@ -630,7 +638,7 @@ const CORE: FlowAction[] = [
     },
   },
   {
-    name: "db.update",
+    name: "db.update", view: "click",
     group: "data",
     label: "Change a row",
     summary: 'A row\'s fields set: row (its id), values {"Field": value}, title.',
@@ -651,7 +659,7 @@ const CORE: FlowAction[] = [
     },
   },
   {
-    name: "db.archive",
+    name: "db.archive", view: "click",
     group: "data",
     label: "Archive a row",
     summary: "A row moved to the trash (it can be brought back).",
@@ -802,7 +810,7 @@ const CORE: FlowAction[] = [
     },
   },
   {
-    name: "refs.card",
+    name: "refs.card", view: "auto",
     group: "data",
     label: "A reference's card",
     summary: 'What the hover card of a reference shows (a <ref kind id> in a view): kind "ticket" (a Jira key), "person" (an id or a name), "todo" (37 or T-37), "page" (a page or row id), "mr" (!168, project!168 or its URL) — or any kind a plugin adds. Null: nothing known.',
@@ -833,6 +841,8 @@ function externalFlowActions(only?: (pluginId: string) => boolean): FlowAction[]
             input: a.input.map((i) => ({ name: i.name, type: i.type, ...(i.label ? { label: i.label } : {}), ...(i.required ? { required: true } : {}), ...(i.help ? { help: i.help } : {}) })),
             output: a.output,
             ...(a.writes ? { writes: true } : {}),
+            // (a view of yours may do it, if its plugin says so — calling the plugin's own function, nothing else)
+            ...(a.view ? { view: a.view, asYou: { meta: [`call:${p.id}.${a.function}`] } } : {}),
             needs: ["meta"],
             run: async (i, ctx) => {
               if (!(ctx.perms.meta ?? []).includes(`call:${p.id}.${a.function}`)) throw new Error(`This flow may not call the function “${p.id}.${a.function}” (the action “${p.id}.${a.name}”) — grant it under the flow's permissions (Zeff's structure: functions it may call).`);
