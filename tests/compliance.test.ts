@@ -63,7 +63,7 @@ async function act(name: string, input: Record<string, unknown> = {}, how: "auto
   return (await doViewAction(name, input, how === "auto" ? { auto: true } : {})) as Record<string, unknown>;
 }
 
-type Rule = { id: string; state: string; how: string; why?: string; checked: boolean; sources: unknown[] };
+type Rule = { id: string; mark: string; how: string; why?: string; checked: boolean; sources: unknown[] };
 
 test("compliance.rules: none without the file; the file's rules (anchors, a list of checks, a second id left out) with their marks", async () => {
   fs.rmSync(file, { force: true });
@@ -76,10 +76,10 @@ test("compliance.rules: none without the file; the file's rules (anchors, a list
   const cats = r.categories as { id: string; label: string; count: number; failing: number; open: number; rules: Rule[] }[];
   assert.deepEqual(cats.map((c) => [c.id, c.label, c.count, c.failing, c.open]), [["ai", "AI use", 2, 1, 0], ["training", "Courses", 1, 0, 1]]);
   const rule = (id: string) => cats.flatMap((c) => c.rules).find((x) => x.id === id)!;
-  assert.deepEqual([rule("ai-known").state, rule("ai-known").how], ["ok", "checked"]);
-  assert.equal(rule("one-ai").state, "fail");
+  assert.deepEqual([rule("ai-known").mark, rule("ai-known").how], ["ok", "checked"]);
+  assert.equal(rule("one-ai").mark, "fail");
   assert.match(rule("one-ai").why ?? "", /Not on no-such-ai/, "the check's own words say why");
-  assert.deepEqual([rule("privacy-course").state, rule("privacy-course").checked, rule("privacy-course").sources.length], ["open", false, 1]);
+  assert.deepEqual([rule("privacy-course").mark, rule("privacy-course").checked, rule("privacy-course").sources.length], ["open", false, 1]);
   assert.deepEqual([r.count, r.ok, r.failing, r.open, r.all], [3, 1, 1, 1, false]);
 });
 
@@ -93,11 +93,11 @@ test("compliance.tick: a rule without a check ticked (it stays), taken back; a c
   const ticked = await act("compliance.tick", { id: "privacy-course" }, "click");
   assert.match(String(ticked.ticked), /^\d{4}-/);
   const rule = async () => ((await act("compliance.rules")).categories as { rules: Rule[] }[]).flatMap((c) => c.rules).find((x) => x.id === "privacy-course")!;
-  assert.deepEqual([(await rule()).state, (await rule()).how], ["ok", "ticked"]);
+  assert.deepEqual([(await rule()).mark, (await rule()).how], ["ok", "ticked"]);
   await assert.rejects(act("compliance.tick", { id: "ai-known" }, "click"), /checks .* itself/);
   await assert.rejects(act("compliance.tick", { id: "nope" }, "click"), /no rule/);
   await act("compliance.tick", { id: "privacy-course", on: "false" }, "click");
-  assert.equal((await rule()).state, "open");
+  assert.equal((await rule()).mark, "open");
 });
 
 test("ai.providers: each AI task's AI; only= holds when all run there, and says which don't", async () => {
@@ -111,6 +111,104 @@ test("ai.providers: each AI task's AI; only= holds when all run there, and says 
   const none = await act("ai.providers", { only: "no-such-ai" });
   assert.equal(none.ok, false);
   assert.match(String(none.why), /^Not on no-such-ai: /);
+});
+
+test("a rule that isn't kept, put right: ai.providers says how (ai.use), compliance.rules offers it, compliance.fix moves every AI task onto the approved AI — on a click, never by a view itself", async () => {
+  const { setInstalled } = await import("@/plugins/state");
+  for (const id of ["claude-cli", "copilot-cli"] as const) setInstalled(id, true);
+  const { updateAppSettings } = await import("@/lib/ai");
+  updateAppSettings({ aiProvider: "claude" });
+  const { getLlmSettings, saveLlmSettings } = await import("@/plugins/llm/settings");
+  saveLlmSettings({ instructions: "Be brief.", context: "", tasks: { briefing: { provider: "claude", model: "opus" }, recap: { provider: "copilot", model: "gpt-5.4" } } as never });
+  const off = await act("ai.providers", { only: "copilot" });
+  assert.equal(off.ok, false);
+  assert.deepEqual(off.fix, { do: "ai.use", with: { provider: "copilot" }, label: "Everything on GitHub Copilot CLI" }, "its answer says how to put it right");
+  fs.writeFileSync(file, `categories: { ai: AI }
+rules:
+  - { id: copilot-only, category: ai, title: Only Copilot, check: { do: ai.providers, with: { only: copilot }, is: ok } }
+  - { id: course, category: ai, title: A course }
+`);
+  const { viewMay } = await import("@/os/rights");
+  for (const name of ["ai.use", "compliance.fix"]) assert.deepEqual([viewMay(name, "click"), viewMay(name, "view")], [true, false], name);
+  const marks = async () => ((await act("compliance.rules")).categories as { rules: (Rule & { fix: string })[] }[]).flatMap((c) => c.rules);
+  const before = await marks();
+  assert.deepEqual(before.map((x) => [x.id, x.mark, x.fix]), [["copilot-only", "fail", "Everything on GitHub Copilot CLI"], ["course", "open", ""]]);
+  await assert.rejects(act("compliance.fix", { id: "course" }, "click"), /can't check/);
+  const fixed = await act("compliance.fix", { id: "copilot-only" }, "click");
+  assert.equal(fixed.mark, "ok", JSON.stringify(fixed));
+  assert.match(String(fixed.what), /AI tasks moved to GitHub Copilot/);
+  assert.equal((await act("ai.providers", { only: "copilot" })).ok, true, "every task on Copilot now");
+  const s = getLlmSettings();
+  assert.deepEqual([s.instructions, s.tasks.briefing, s.tasks.recap], ["Be brief.", undefined, { provider: "copilot", model: "gpt-5.4" }], "a task of another AI follows the default, one of Copilot keeps its model, your instructions stay");
+  assert.equal((await marks())[0].mark, "ok");
+  assert.match(String((await act("compliance.fix", { id: "copilot-only" }, "click")).what), /kept already/);
+  await assert.rejects(act("ai.use", { provider: "no-such-ai" }, "click"), /provider: one of/);
+  setInstalled("copilot-cli", false);
+  updateAppSettings({ aiProvider: "claude" });
+  await assert.rejects(act("ai.use", { provider: "copilot" }, "click"), /isn't set up here/);
+});
+
+test("secrets.written: a stored credential written out in a block, a flow or a plugin's file is found — where, never which", async () => {
+  const { setSecret } = await import("@/kernel/secrets");
+  const { forgetCredentials } = await import("@/plugins/credentials");
+  const token = "zeff-written-credential-9876543210";
+  setSecret("COMPLIANCE_WRITTEN_TOKEN", token);
+  forgetCredentials();
+  assert.equal((await act("secrets.written")).ok, true);
+  const bs = await import("@/plugins/workspace/block-store");
+  bs.saveBlock({ name: "leaky.card", template: `<text>key ${token}</text>` });
+  const dir = path.join(dataDir, "written-plugins");
+  fs.mkdirSync(path.join(dir, "leaky", "lambdas"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "leaky", "lambdas", "x.mjs"), `export const key = "${token}";`);
+  const was = process.env.ZEFF_PLUGINS_DIR;
+  process.env.ZEFF_PLUGINS_DIR = dir;
+  try {
+    const r = await act("secrets.written");
+    assert.equal(r.ok, false);
+    assert.deepEqual(r.places, [{ kind: "block", name: "leaky.card" }, { kind: "plugin", name: "leaky/lambdas/x.mjs" }]);
+    assert.match(String(r.why), /block “leaky\.card”/);
+    assert.ok(!JSON.stringify(r).includes(token), "the answer never holds a credential");
+  } finally {
+    if (was === undefined) delete process.env.ZEFF_PLUGINS_DIR;
+    else process.env.ZEFF_PLUGINS_DIR = was;
+    await bs.deleteBlock("leaky.card");
+  }
+  assert.equal((await act("secrets.written")).ok, true);
+});
+
+test("ai.reach and ai.unattended: the AI agents that reach the connected systems (only those) and those that change code by themselves — each named, with whether it starts alone", async () => {
+  const { getSqlite } = await import("@/db");
+  getSqlite().prepare("delete from usage_days").run();
+  const { setSecret } = await import("@/kernel/secrets");
+  setSecret("JIRA_URL", "");
+  setSecret("CONFLUENCE_URL", "");
+  assert.deepEqual([(await act("ai.reach")).ok, (await act("ai.reach")).connected], [true, []], "nothing connected: nothing to reach");
+  setSecret("JIRA_URL", "https://jira.example.invalid");
+  assert.equal((await act("ai.reach", { systems: "jira" })).ok, true, "connected, no agent");
+  assert.equal((await act("ai.unattended")).ok, true);
+  const w = await import("@/plugins/workspace/store");
+  const { createRoutine } = await import("@/plugins/workspace/routines");
+  const page = w.createPage({ title: "Nightly reviewer" });
+  createRoutine(page, "agent", { enabled: true, triggers: [{ kind: "schedule", at: "02:00" }] });
+  const board = w.createPage({ title: "Dev board", kind: "database", schema: { properties: [], views: [], agents: { auto: true, autopilot: true, parallel: 1, perDay: 3 } } as never });
+  assert.ok(board);
+  const r = await act("ai.reach", { systems: "jira, gitlab" });
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.connected, ["jira"], "GitLab isn't connected here: not counted");
+  assert.deepEqual((r.paths as { via: string; name: string; systems: string[]; auto: boolean }[]).map((p) => [p.via, p.name, p.systems.join(","), p.auto]), [["agent", "Nightly reviewer", "jira", true], ["board", "Dev board", "jira", true]]);
+  assert.match(String(r.why), /^AI agents reach jira: agent “Nightly reviewer” \(by itself\)/);
+  const u = await act("ai.unattended");
+  assert.equal(u.ok, false);
+  assert.deepEqual(u.starts, [{ via: "board", name: "Dev board" }, { via: "agent", name: "Nightly reviewer" }]);
+  assert.deepEqual(u.unasked, ["the board “Dev board”: autopilot"]);
+  assert.match(String(u.why), /by themselves: board “Dev board”, agent “Nightly reviewer”; without asking: the board/);
+  // (an AI from outside on Zeff's MCP that read the tickets)
+  getSqlite().prepare("insert into usage_days (day, kind, name, ref, via, n, fails, ms) values (?, 'tool', 'ticket_brief', '', 'session', 4, 0, 0)").run(new Date().toISOString().slice(0, 10));
+  assert.ok(((await act("ai.reach", { systems: "jira" })).paths as { via: string }[]).some((p) => p.via === "mcp"));
+  for (const name of ["ai.reach", "ai.unattended", "secrets.written"]) assert.equal((await import("@/os/rights")).viewMay(name, "view"), true, name);
+  w.archivePage?.(page);
+  w.archivePage?.(board);
+  setSecret("JIRA_URL", "");
 });
 
 test("ai.guard and the prompts: a stored credential is cut out of what goes to the AI, counted — never said; one too short is counted, not cut", async () => {
@@ -222,9 +320,9 @@ test("the Compliance plugin: on with its shield (rules or not), a red dot while 
   assert.deepEqual([r.own, r.from, r.company, r.count], [true, "Confluence", "Example Corp", 3], "the account's rules, over the file");
   const rules = (r.categories as { rules: Rule[] }[]).flatMap((c) => c.rules);
   const rule = (id: string) => rules.find((x) => x.id === id)!;
-  assert.deepEqual([rule("copilot-only").checked, rule("copilot-only").state], [true, "fail"], "checked by Zeff (its AI is Claude here)");
-  assert.deepEqual([rule("sneaky").checked, rule("sneaky").state], [false, "open"], "a check that isn't a view's read is left out");
-  assert.deepEqual([rule("privacy-course").state, rule("privacy-course").how], ["ok", "ticked"], "the tick stays with the id");
+  assert.deepEqual([rule("copilot-only").checked, rule("copilot-only").mark], [true, "fail"], "checked by Zeff (its AI is Claude here)");
+  assert.deepEqual([rule("sneaky").checked, rule("sneaky").mark], [false, "open"], "a check that isn't a view's read is left out");
+  assert.deepEqual([rule("privacy-course").mark, rule("privacy-course").how], ["ok", "ticked"], "the tick stays with the id");
   // (forgotten: the file's again)
   const { flowAction } = await import("@/plugins/workspace/flows/actions");
   await flowAction("compliance.save")!.run({ rules: { rules: [] } }, {} as never);
@@ -243,6 +341,21 @@ test("the Compliance plugin: on with its shield (rules or not), a red dot while 
   for (const data of [{}, { c: none }, { c: withRules }]) {
     const out = renderView(panel.def.template, { rows: [], props: [], titleName: "Name", state: {}, app: {}, data, db: { id: 0, title: "" }, labels: { person: String, page: String, todo: String }, locale: "en", texts: {}, outputs: {}, settings: {}, now: new Date() } as never, { blocks: [{ params: [], description: "", ...panel.def }] as never });
     assert.deepEqual(out.errors, [], JSON.stringify(data).slice(0, 40));
+    assert.deepEqual(out.warnings, [], JSON.stringify(data).slice(0, 40));
+    if (data.c === withRules) {
+      // (the marks themselves drawn: an <ink> each — ✗ for the one Zeff found not kept, ☑ the ticked one, ○ the one that waits)
+      const inks: string[] = [];
+      const walk = (n: unknown, inInk = false): void => {
+        if (typeof n === "string") return void (inInk && inks.push(n));
+        if (!n || typeof n !== "object") return;
+        const o = n as { t?: string; c?: unknown[] };
+        if (Array.isArray(n)) return n.forEach((x) => walk(x, inInk));
+        (o.c ?? []).forEach((x) => walk(x, inInk || o.t === "ink"));
+      };
+      walk(out.nodes);
+      const want = (withRules.categories as { rules: { mark: string; how: string }[] }[]).flatMap((c) => c.rules).map((x) => (x.mark === "fail" ? "✗" : x.mark === "open" ? "○" : x.how === "ticked" ? "☑" : "✓"));
+      assert.deepEqual(inks.map((x) => x.trim()).filter((x) => /^[✓✗○☑]$/.test(x)), want, "each rule's mark is drawn");
+    }
   }
   for (const m of panel.def.template.matchAll(/<data\b[^>]*\bdo="([^"]+)"/g)) assert.ok(viewMay(m[1], "view"), `a view can't read ${m[1]} by itself`);
   for (const m of panel.def.template.matchAll(/<(?:button|on)\b[^>]*\bdo="([^"]+)"/g)) assert.ok(viewMay(m[1], "click"), `a button can't do ${m[1]}`);

@@ -78,3 +78,17 @@ test("a package carries the blocks its views use, with their flows", async () =>
   pk.installPackage(JSON.parse(JSON.stringify(pkg)), null);
   assert.equal(s.getBlock("pk.inner")!.template, "<b>mine</b>");
 });
+
+test("an item's field named like the view's own (state, data …): the bare name is the view's — said once, this.state reads the field", async () => {
+  const { renderView } = await import("@/plugins/workspace/view-template");
+  const src = `<state name="q" value=""/>{{#each data.list.items}}{{#if state == 'done'}}<text>bare {{ title }}</text>{{/if}}{{#if this.state == 'done'}}<text>this {{ title }}</text>{{/if}}{{/each}}`;
+  const r = renderView(src, { rows: [], props: [], titleName: "Name", state: {}, app: {}, data: { list: { items: [{ title: "A", state: "done" }, { title: "B", state: "open" }] } }, db: { id: 0, title: "" } } as never);
+  // (a text's words and values are pieces of its children: joined)
+  const words = (n: unknown): string => (typeof n === "string" ? n : Array.isArray(n) ? n.map(words).join("") : n && typeof n === "object" ? `${words((n as { c?: unknown }).c ?? [])}|` : "");
+  const text = words(r.nodes);
+  assert.ok(!text.includes("bare A"), "state is the view's state here");
+  assert.ok(text.includes("this A") && !text.includes("this B"), "this.state is the item's");
+  assert.deepEqual(r.warnings.map((w) => w.message), ["“state” here is the view's own state, not the item's field “state” — write this.state for the field (or give the field another name)."]);
+  const plain = renderView(`{{#each data.list.items}}{{#if this.state == 'done'}}<text>{{ title }}</text>{{/if}}{{/each}}`, { rows: [], props: [], titleName: "Name", state: {}, app: {}, data: { list: { items: [{ title: "A", state: "done" }] } }, db: { id: 0, title: "" } } as never);
+  assert.deepEqual(plain.warnings, []);
+});

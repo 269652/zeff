@@ -97,36 +97,105 @@ async function currentRules(): Promise<{ rules: RulesFile; from: string; at: str
   return file ? { rules: file, from: path.basename(complianceFile()), at: file.updated, own: false } : null;
 }
 
-/** What a rule's mark is: "ok" (its checks hold, or you ticked it), "fail" (a check doesn't hold — `why`), "open" (no check, not ticked). */
-export type RuleState = { state: "ok" | "fail" | "open"; how: "checked" | "ticked" | "none"; why?: string; ticked?: string };
+/**
+ * What a rule's mark is: "ok" (its checks hold, or you ticked it), "fail" (a check doesn't hold — `why`; `fix`: what Zeff can do to put it
+ * right, when the check's answer says), "open" (no check, not ticked). (Not `state`: in a view that is the view's own state.)
+ */
+export type RuleState = { mark: "ok" | "fail" | "open"; how: "checked" | "ticked" | "none"; why?: string; ticked?: string; fix?: string };
 
-async function stateOf(r: ComplianceRule, ticks: Record<string, string>, asked: Map<string, Promise<{ ok: boolean; why?: string }>>): Promise<RuleState> {
-  if (!r.checks.length) return ticks[r.id] ? { state: "ok", how: "ticked", ticked: ticks[r.id] } : { state: "open", how: "none" };
+/** How to put a check right, as its answer says (`fix: { do, with, label }`) — only an action a click may do. */
+type Fix = { do: string; with: Record<string, unknown>; label: string };
+async function fixOf(answer: unknown): Promise<Fix | null> {
+  const o = answer && typeof answer === "object" ? (answer as { fix?: unknown }).fix : null;
+  const x = o && typeof o === "object" ? (o as Record<string, unknown>) : null;
+  if (!x || !str(x.do)) return null;
+  const { viewMay } = await import("@/os/rights");
+  if (!viewMay(str(x.do, 80), "click")) return null;
+  return { do: str(x.do, 80), with: x.with && typeof x.with === "object" && !Array.isArray(x.with) ? (x.with as Record<string, unknown>) : {}, label: str(x.label, 80) || "Put it right" };
+}
+
+type Asked = { ok: boolean; why?: string; fix?: Fix | null };
+async function askCheck(c: Check): Promise<Asked> {
   const { doViewAction, holds } = await import("./view-actions");
+  try {
+    const answer = await doViewAction(c.do, c.with ?? {}, { auto: true });
+    if (holds(answer, c.is)) return { ok: true };
+    // (an answer that says why in words of its own: that, else which check)
+    const said = answer && typeof answer === "object" && typeof (answer as { why?: unknown }).why === "string" ? (answer as { why: string }).why : "";
+    return { ok: false, why: said || `${c.do}: “${c.is}” doesn't hold`, fix: await fixOf(answer) };
+  } catch (e) {
+    return { ok: false, why: `${c.do}: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
+async function stateOf(r: ComplianceRule, ticks: Record<string, string>, asked: Map<string, Promise<Asked>>): Promise<RuleState> {
+  if (!r.checks.length) return ticks[r.id] ? { mark: "ok", how: "ticked", ticked: ticks[r.id] } : { mark: "open", how: "none" };
   const results = await Promise.all(
     r.checks.map((c) => {
       // (the same check of several rules asked once)
       const key = JSON.stringify([c.do, c.with ?? {}, c.is]);
       let p = asked.get(key);
-      if (!p) {
-        p = (async () => {
-          try {
-            const answer = await doViewAction(c.do, c.with ?? {}, { auto: true });
-            if (holds(answer, c.is)) return { ok: true };
-            // (an answer that says why in words of its own: that, else which check)
-            const said = answer && typeof answer === "object" && typeof (answer as { why?: unknown }).why === "string" ? (answer as { why: string }).why : "";
-            return { ok: false, why: said || `${c.do}: “${c.is}” doesn't hold` };
-          } catch (e) {
-            return { ok: false, why: `${c.do}: ${e instanceof Error ? e.message : String(e)}` };
-          }
-        })();
-        asked.set(key, p);
-      }
+      if (!p) asked.set(key, (p = askCheck(c)));
       return p;
     }),
   );
-  const bad = results.find((x) => !x.ok);
-  return bad ? { state: "fail", how: "checked", why: bad.why } : { state: "ok", how: "checked" };
+  const bad = results.filter((x) => !x.ok);
+  if (!bad.length) return { mark: "ok", how: "checked" };
+  // (put right only when every check that doesn't hold says how)
+  const fixes = bad.map((x) => x.fix).filter((x): x is Fix => !!x);
+  return { mark: "fail", how: "checked", why: bad.map((x) => x.why).filter(Boolean).join(" · "), ...(fixes.length === bad.length ? { fix: fixes.map((x) => x.label).join(" · ") } : {}) };
+}
+
+/** Zeff's MCP tools that read or write GitLab's merge requests, and those that read the (Jira) tickets. */
+const GITLAB_TOOLS = ["mr_comments", "mr_reply_draft", "mr_comment", "mr_reply", "mr_resolve"];
+const JIRA_TOOLS = ["list_todos", "todo_context", "ticket_brief", "workspace_tickets_for_me", "workspace_board_filter"];
+
+/** The systems a flow action reaches by its name (gitlab.*, jira.*, confluence.*). */
+const SYSTEMS_OF = (action: string): string[] => {
+  const m = /^(gitlab|jira|confluence)\./.exec(action);
+  return m ? [m[1]] : [];
+};
+
+/** Which of these are connected here: Jira (its address), GitLab (an address of the account's or the .env's), Confluence (its address). */
+async function connectedSystems(want: string[]): Promise<string[]> {
+  const out: string[] = [];
+  const { getSecret } = await import("@/kernel/secrets");
+  const has = (k: string) => {
+    try {
+      return /^https?:\/\//i.test(getSecret(k));
+    } catch {
+      return false;
+    }
+  };
+  for (const s of want) {
+    if (s === "confluence" && has("CONFLUENCE_URL")) out.push(s);
+    else if (s === "jira" && has("JIRA_URL")) out.push(s);
+    else if (s === "gitlab") {
+      try {
+        const { gitlabAddress } = await import("@/lib/gitlab/store");
+        if (gitlabAddress().from !== "default" || has("GITLAB_URL")) out.push(s);
+      } catch {
+        /* (no GitLab here) */
+      }
+    }
+  }
+  return out;
+}
+
+/** Which AI each of Zeff's AI tasks runs on now (the plugins' too; the local AI for prompts with secret lines, when it keeps them). */
+async function aiTasksNow(): Promise<{ id: string; label: string; provider: string }[]> {
+  const { isInstalled } = await import("@/plugins/state");
+  if (!isInstalled("llm")) {
+    const { aiChoice } = await import("@/lib/ai");
+    return [{ id: "default", label: "Default", provider: aiChoice().provider as string }];
+  }
+  const { LLM_TASKS } = await import("@/plugins/llm/tasks");
+  const { pluginAiTasks } = await import("@/plugins/llm/plugin-tasks");
+  const { llmChoice, keepsSecretsLocal } = await import("@/plugins/llm/run");
+  const ids = [...LLM_TASKS.map((x) => ({ id: x.id as string, label: x.label })), ...pluginAiTasks().map((x) => ({ id: x.id, label: x.label }))];
+  const out = ids.map((x) => ({ ...x, provider: llmChoice(x.id as never).provider as string }));
+  if (keepsSecretsLocal()) out.push({ id: "secret-prompts", label: "Prompts with secret lines", provider: "local" });
+  return out;
 }
 
 export const COMPLIANCE_ACTIONS: FlowAction[] = [
@@ -136,29 +205,62 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
     group: "compliance",
     label: "Compliance: the rules and their marks",
     summary:
-      "The rules in force — this account's (gathered from Confluence: compliance.save), else compliance.yaml beside Zeff; none: there = false — by category, each with its mark: ok (its checks hold, or you ticked it), fail (a check doesn't hold, and why), open (Zeff can't check it and you haven't ticked it). A check is an action a view may do by itself and where its answer holds.",
+      "The rules in force — this account's (gathered from Confluence: compliance.save), else compliance.yaml beside Zeff; none: there = false — by category, each with its mark: ok (its checks hold, or you ticked it), fail (a check doesn't hold, and why; fix: what Zeff can do to put it right — compliance.fix), open (Zeff can't check it and you haven't ticked it). A check is an action a view may do by itself and where its answer holds.",
     input: [f("marks", "boolean", { help: "false: only whether there are rules, how many and their ids — none checked (quick)" })],
-    output: "{ there, from, at, own, company, updated, setup: [{ key, text }], categories: [{ id, label, count, failing, open, rules: [{ id, title, rule, quote, note, link, sources, checked, state, how, why, ticked }] }], count, ok, failing, open, all }",
+    output: "{ there, from, at, own, company, updated, setup: [{ key, text }], categories: [{ id, label, count, failing, open, rules: [{ id, title, rule, quote, note, link, sources, checked, mark, how, why, ticked, fix }] }], count, ok, failing, open, fixable, all }",
     run: async (i) => {
       const cur = await currentRules();
-      if (!cur) return { there: false, from: "", at: "", own: false, file: path.basename(complianceFile()), categories: [], ids: [], count: 0, ok: 0, failing: 0, open: 0, all: false };
+      if (!cur) return { there: false, from: "", at: "", own: false, file: path.basename(complianceFile()), categories: [], ids: [], count: 0, ok: 0, failing: 0, open: 0, fixable: 0, all: false };
       const rf = cur.rules;
       const head = { there: rf.rules.length > 0, from: cur.from, at: cur.at, own: cur.own, company: rf.company, updated: rf.updated, version: rf.version };
       if (i.marks === false || i.marks === "false") return { ...head, count: rf.rules.length, ids: rf.rules.map((r) => ({ id: r.id, title: r.title })) };
       const { getPref } = await import("@/lib/prefs");
       const ticks = getPref<Record<string, string>>(TICKS, {});
-      const asked = new Map<string, Promise<{ ok: boolean; why?: string }>>();
-      // (every rule with each field — a view asks them: why and ticked empty where there is none)
-      const marked = await Promise.all(rf.rules.map(async (r) => ({ ...r, checks: undefined, checked: r.checks.length > 0, why: "", ticked: "", ...(await stateOf(r, ticks, asked)) })));
+      const asked = new Map<string, Promise<Asked>>();
+      // (every rule with each field — a view asks them: why, ticked and fix empty where there is none)
+      const marked = await Promise.all(rf.rules.map(async (r) => ({ ...r, checks: undefined, checked: r.checks.length > 0, why: "", ticked: "", fix: "", ...(await stateOf(r, ticks, asked)) })));
       const order = [...rf.categories.map((c) => c.id), ...new Set(marked.map((r) => r.category).filter((c) => !rf.categories.some((x) => x.id === c)))];
       const categories = order
         .map((id) => {
           const rules = marked.filter((r) => r.category === id);
-          return { id, label: rf.categories.find((c) => c.id === id)?.label ?? id, rules, count: rules.length, failing: rules.filter((r) => r.state === "fail").length, open: rules.filter((r) => r.state === "open").length };
+          return { id, label: rf.categories.find((c) => c.id === id)?.label ?? id, rules, count: rules.length, failing: rules.filter((r) => r.mark === "fail").length, open: rules.filter((r) => r.mark === "open").length };
         })
         .filter((c) => c.rules.length);
-      const count = (s: RuleState["state"]) => marked.filter((r) => r.state === s).length;
-      return { ...head, setup: rf.setup, categories, count: marked.length, checked: marked.filter((r) => r.checked).length, ok: count("ok"), failing: count("fail"), open: count("open"), all: count("ok") === marked.length };
+      const count = (s: RuleState["mark"]) => marked.filter((r) => r.mark === s).length;
+      return { ...head, setup: rf.setup, categories, count: marked.length, checked: marked.filter((r) => r.checked).length, ok: count("ok"), failing: count("fail"), open: count("open"), fixable: marked.filter((r) => r.fix).length, all: count("ok") === marked.length };
+    },
+  },
+  {
+    name: "compliance.fix",
+    view: "click",
+    group: "compliance",
+    label: "Compliance: a rule put right",
+    summary:
+      "A rule Zeff checks and that isn't kept, put right the way its checks' answers say (their fix — an action a click may do, such as every AI task onto the approved AI), then checked again. A rule Zeff can't put right says why.",
+    input: [f("id", "text", { required: true, help: "The rule's id" })],
+    output: "{ id, did: [what each fix did], mark, why, what }",
+    writes: true,
+    needs: ["api"],
+    run: async (i) => {
+      const id = str(i.id, 80);
+      const r = (await currentRules())?.rules.rules.find((x) => x.id === id);
+      if (!r) throw new Error(`There is no rule “${id}”.`);
+      if (!r.checks.length) throw new Error(`Zeff can't check “${r.title}” — tick it once you follow it.`);
+      const { doViewAction } = await import("./view-actions");
+      const did: string[] = [];
+      for (const c of r.checks) {
+        const a = await askCheck(c);
+        if (a.ok) continue;
+        if (!a.fix) throw new Error(`Zeff can't put “${r.title}” right by itself: ${a.why ?? c.do}`);
+        // (as a click of yours: os/rights.ts checks it once more)
+        const out = await doViewAction(a.fix.do, a.fix.with);
+        const what = out && typeof out === "object" && typeof (out as { what?: unknown }).what === "string" ? (out as { what: string }).what : a.fix.label;
+        did.push(what);
+      }
+      const { getPref } = await import("@/lib/prefs");
+      const now = await stateOf(r, getPref<Record<string, string>>(TICKS, {}), new Map());
+      const { t } = await import("@/lib/i18n/server");
+      return { id, did, mark: now.mark, why: now.why ?? "", what: did.length ? did.join(" · ") : t("“{title}” is kept already.", { title: r.title }) };
     },
   },
   {
@@ -190,13 +292,16 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
     group: "compliance",
     label: "Compliance: the checks a rule may have",
     summary:
-      "What Zeff can check of a rule itself — each a check to copy into a rule (do, with, is) and what it shows: which AI does Zeff's work, that no credential reaches an AI. For the AI that writes the rules down (the Compliance plugin's gathering flow).",
+      "What Zeff can check of a rule itself — each a check to copy into a rule (do, with, is) and what it shows: which AI does Zeff's work, that no credential reaches an AI, that no AI agent reaches the company's systems or changes code by itself, that no secret is written into code. A rule may have several (each must hold). For the AI that writes the rules down (the Compliance plugin's gathering flow).",
     input: [],
     output: "{ list: [{ do, with, is, what }], providers }",
     run: async () => ({
       list: [
         { do: "ai.providers", with: { only: "copilot" }, is: "ok", what: "Every AI task of Zeff runs on that one AI — the approved tool. only: copilot, claude, codex or local (the one the rules approve)." },
         { do: "ai.guard", with: {}, is: "ok", what: "No stored password, token or key reaches an AI: each is cut out of every prompt (the local AI's too)." },
+        { do: "ai.reach", with: { systems: "gitlab, jira, confluence" }, is: "ok", what: "No AI agent reaches these systems through Zeff (agent routines, a board's agents, AI workers, an AI on Zeff's MCP) — for a rule that keeps AI agents away from internal systems; name only the systems the rule names." },
+        { do: "ai.unattended", with: {}, is: "ok", what: "No AI agent changes code by itself (boards taking cards alone, scheduled agents, flows starting AI work sessions) or without asking (bypass, autopilot) — for a rule that AI must not change code on its own." },
+        { do: "secrets.written", with: {}, is: "ok", what: "No stored password, token or key is written out in Zeff's own code (flows, lambdas, blocks, views, plugins) — for a rule against hardcoded or committed secrets." },
       ],
       providers: ["copilot", "claude", "codex", "local"],
     }),
@@ -244,29 +349,247 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
     summary:
       "Which AI each of Zeff's AI tasks runs on (Settings → AI: each task's own, or the default), the plugins' AI tasks and the agents too; with the local AI kept for prompts with secret lines, that as well. only: the one AI they all must be — ok says whether they are.",
     input: [f("only", "text", { help: "copilot, claude, codex or local: ok only when every task runs on it" })],
-    output: "{ tasks: [{ id, label, provider }], providers, ok, why }",
+    output: "{ tasks: [{ id, label, provider }], providers, ok, why, fix: { do: ai.use, with: { provider }, label } when they don't }",
     run: async (i) => {
-      const { isInstalled } = await import("@/plugins/state");
-      const { aiChoice } = await import("@/lib/ai");
-      const ids: { id: string; label: string }[] = [];
-      if (isInstalled("llm")) {
-        const { LLM_TASKS } = await import("@/plugins/llm/tasks");
-        const { pluginAiTasks } = await import("@/plugins/llm/plugin-tasks");
-        ids.push(...LLM_TASKS.map((x) => ({ id: x.id as string, label: x.label })), ...pluginAiTasks().map((x) => ({ id: x.id, label: x.label })));
-      }
-      const tasks = isInstalled("llm")
-        ? await (async () => {
-            const { llmChoice, keepsSecretsLocal } = await import("@/plugins/llm/run");
-            const out = ids.map((x) => ({ ...x, provider: llmChoice(x.id as never).provider as string }));
-            if (keepsSecretsLocal()) out.push({ id: "secret-prompts", label: "Prompts with secret lines", provider: "local" });
-            return out;
-          })()
-        : [{ id: "default", label: "Default", provider: aiChoice().provider as string }];
+      const tasks = await aiTasksNow();
       const providers = [...new Set(tasks.map((x) => x.provider))].sort();
       const only = str(i.only, 20).toLowerCase();
       const elsewhere = only ? tasks.filter((x) => x.provider !== only) : [];
       const why = elsewhere.length ? `Not on ${only}: ${elsewhere.slice(0, 5).map((x) => `${x.label} (${x.provider})`).join(", ")}${elsewhere.length > 5 ? ` and ${elsewhere.length - 5} more` : ""} — Settings → AI` : undefined;
-      return { tasks, providers, ...(only ? { only } : {}), ok: !elsewhere.length, ...(why ? { why } : {}) };
+      const { AI_PROVIDERS, AI_PROVIDER_INFO } = await import("@/lib/ai/shared");
+      const known = (AI_PROVIDERS as readonly string[]).includes(only);
+      // (how to put it right: every task onto that one — ai.use, a click)
+      const { t } = await import("@/lib/i18n/server");
+      const fix = elsewhere.length && known ? { do: "ai.use", with: { provider: only }, label: t("Everything on {provider}", { provider: AI_PROVIDER_INFO[only as (typeof AI_PROVIDERS)[number]].label }) } : undefined;
+      return { tasks, providers, ...(only ? { only } : {}), ok: !elsewhere.length, ...(why ? { why } : {}), ...(fix ? { fix } : {}) };
+    },
+  },
+  {
+    name: "ai.use",
+    view: "click",
+    group: "ai",
+    label: "AI: everything onto one AI",
+    summary:
+      "Every one of Zeff's AI tasks onto one AI (the approved one): it becomes the default (Settings → AI), each task that had another of its own follows it, and what is marked secret no longer goes to the local AI unless that is the one — then ai.providers says they all run there. The AI must be set up here.",
+    input: [f("provider", "text", { required: true, help: "copilot, claude, codex or local" })],
+    output: "{ provider, changed: [task labels], what }",
+    writes: true,
+    needs: ["api"],
+    run: async (i) => {
+      const provider = str(i.provider, 20).toLowerCase();
+      const { AI_PROVIDERS, AI_PROVIDER_INFO } = await import("@/lib/ai/shared");
+      if (!(AI_PROVIDERS as readonly string[]).includes(provider)) throw new Error(`provider: one of ${AI_PROVIDERS.join(", ")} — not “${provider}”.`);
+      const p = provider as (typeof AI_PROVIDERS)[number];
+      const label = AI_PROVIDER_INFO[p].label;
+      const { isInstalled, providerAvailable } = await import("@/plugins/state");
+      if (!providerAvailable(p)) throw new Error(`${label} isn't set up here — install its plugin (Plugins) and sign in (Settings → AI) first.`);
+      const before = await aiTasksNow();
+      const { updateAppSettings } = await import("@/lib/ai");
+      updateAppSettings({ aiProvider: p });
+      if (isInstalled("llm")) {
+        const { getLlmSettings, saveLlmSettings } = await import("@/plugins/llm/settings");
+        const s = getLlmSettings();
+        // (a task of another AI follows the default from now on — its model was that AI's)
+        const tasks = Object.fromEntries(Object.entries(s.tasks).map(([id, x]) => [id, x?.provider && x.provider !== p ? { provider: "", model: "" } : x]));
+        saveLlmSettings({ instructions: s.instructions, context: s.context, tasks: tasks as never });
+      }
+      if (p !== "local") {
+        const { localAiConfig, saveLocalAiConfig } = await import("@/lib/ai/local/config");
+        const c = localAiConfig();
+        if (c.secretLocal) saveLocalAiConfig({ ...c, secretLocal: false });
+      }
+      const after = new Map((await aiTasksNow()).map((x) => [x.id, x.provider]));
+      const changed = before.filter((x) => after.get(x.id) !== x.provider).map((x) => x.label);
+      const still = [...after].filter(([, v]) => v !== p).length;
+      const { t } = await import("@/lib/i18n/server");
+      const what = changed.length ? t("{n} AI tasks moved to {provider}.", { n: changed.length, provider: label }) : t("Every AI task ran on {provider} already.", { provider: label });
+      return { provider: p, changed, what: still ? `${what} ${t("{n} still run elsewhere (Settings → AI).", { n: still })}` : what };
+    },
+  },
+  {
+    name: "ai.reach",
+    view: "auto",
+    group: "ai",
+    label: "AI: which agents reach your company's systems",
+    summary:
+      "Through which ways an AI agent reaches GitLab, Jira or Confluence through Zeff (only those connected here): an agent routine (its tools — GitLab's merge requests, the Jira tickets — or a flow it may run that reads them), the agents of a board, the AI workers that ran (Zeff's MCP gives them every connected system), an AI connected to Zeff's MCP from outside that read them. ok: none; each way with whether it starts by itself. A flow that hands a page to the AI in one step is not an agent.",
+    input: [f("systems", "text", { help: "Which: gitlab, jira, confluence (all three by default)" }), f("days", "number", { help: "What ran in the last … days counts (30)" })],
+    output: "{ ok, connected: [system], paths: [{ via, name, systems, auto }], why }",
+    run: async (i) => {
+      const want = (str(i.systems, 200) || "gitlab, jira, confluence").toLowerCase().split(/[\s,;]+/).filter((x) => ["gitlab", "jira", "confluence"].includes(x));
+      const connected = await connectedSystems(want);
+      const days = Math.min(365, Math.max(1, Number(i.days) || 30));
+      const since = new Date(Date.now() - days * 86400000).toISOString();
+      const paths: { via: string; name: string; systems: string[]; auto: boolean }[] = [];
+      const add = (via: string, name: string, systems: string[], auto: boolean) => {
+        const s = systems.filter((x) => connected.includes(x));
+        if (s.length) paths.push({ via, name, systems: s, auto });
+      };
+      if (connected.length) {
+        const { listFlows } = await import("./store");
+        const { namedActions } = await import("./needs");
+        // (the systems the switched-on flows read or write — an agent may run any of them: workspace_run_flow)
+        const viaFlows = new Set<string>();
+        for (const fl of listFlows()) if (fl.enabled !== false) for (const a of namedActions(fl.nodes)) for (const s of SYSTEMS_OF(a)) viaFlows.add(s);
+        const { listRoutines } = await import("../routines");
+        const { toolsAllowed } = await import("../agent-tools");
+        for (const r of listRoutines()) {
+          if (r.kind !== "agent" || !r.enabled) continue;
+          const gitlab = toolsAllowed(r.permissions, "mr_comments") || toolsAllowed(r.permissions, "mr_reply");
+          // (the tickets: ticket_brief is in no tool group — every agent has it)
+          add("agent", r.title, [...(gitlab ? ["gitlab"] : []), "jira", ...viaFlows], r.triggers.some((x) => x.kind === "schedule" || x.kind === "event"));
+        }
+        const { getSqlite } = await import("@/db");
+        const db = getSqlite();
+        for (const b of db.prepare("select title, schema from ws_pages where archived_at is null and schema is not null and instr(schema, '\"agents\"') > 0").all() as { title: string; schema: string }[]) {
+          let agents: { auto?: boolean } | undefined;
+          try {
+            agents = (JSON.parse(b.schema) as { agents?: { auto?: boolean } }).agents;
+          } catch {
+            continue;
+          }
+          if (agents) add("board", b.title, connected, !!agents.auto);
+        }
+        try {
+          const w = db.prepare("select count(*) as n from work_runs where queued_at >= ?").get(since) as { n: number };
+          if (w.n) add("workers", `${w.n} AI worker run(s) in the last ${days} days`, connected, false);
+        } catch {
+          /* (no work runs here) */
+        }
+        try {
+          const rows = db.prepare("select name, sum(n) as n from usage_days where kind = 'tool' and via = 'session' and day >= ? group by name").all(since.slice(0, 10)) as { name: string; n: number }[];
+          const reached = new Set<string>();
+          let calls = 0;
+          for (const r of rows) {
+            const s = GITLAB_TOOLS.includes(r.name) ? "gitlab" : JIRA_TOOLS.includes(r.name) ? "jira" : "";
+            if (!s) continue;
+            reached.add(s);
+            calls += r.n;
+          }
+          if (reached.size) add("mcp", `An AI connected to Zeff's MCP: ${calls} call(s) in the last ${days} days`, [...reached], false);
+        } catch {
+          /* (nothing noted) */
+        }
+      }
+      const why = paths.length ? `AI agents reach ${[...new Set(paths.flatMap((p) => p.systems))].join(", ")}: ${paths.slice(0, 4).map((p) => `${p.via} “${p.name}”${p.auto ? " (by itself)" : ""}`).join(", ")}${paths.length > 4 ? ` and ${paths.length - 4} more` : ""}` : undefined;
+      return { ok: !paths.length, connected, paths, ...(why ? { why } : {}) };
+    },
+  },
+  {
+    name: "ai.unattended",
+    view: "auto",
+    group: "ai",
+    label: "AI: agents that change code by themselves",
+    summary:
+      "Whether an AI agent changes code without you: a board whose agents take Ready cards by themselves, an agent routine that runs on a schedule or an event, a flow that starts or steers AI work sessions by itself — and the settings that let agents work without asking (Claude's bypass mode, Copilot's autopilot, a board's autopilot). ok: none.",
+    input: [],
+    output: "{ ok, starts: [{ via, name }], unasked: [what], why }",
+    run: async () => {
+      const starts: { via: string; name: string }[] = [];
+      const unasked: string[] = [];
+      const { getSqlite } = await import("@/db");
+      for (const b of getSqlite().prepare("select title, schema from ws_pages where archived_at is null and schema is not null and instr(schema, '\"agents\"') > 0").all() as { title: string; schema: string }[]) {
+        let agents: { auto?: boolean; autopilot?: boolean } | undefined;
+        try {
+          agents = (JSON.parse(b.schema) as { agents?: { auto?: boolean; autopilot?: boolean } }).agents;
+        } catch {
+          continue;
+        }
+        if (agents?.auto) starts.push({ via: "board", name: b.title });
+        if (agents?.autopilot) unasked.push(`the board “${b.title}”: autopilot`);
+      }
+      const { listRoutines } = await import("../routines");
+      for (const r of listRoutines()) if (r.kind === "agent" && r.enabled && r.triggers.some((x) => x.kind === "schedule" || x.kind === "event")) starts.push({ via: "agent", name: r.title });
+      const { listFlows } = await import("./store");
+      const { namedActions } = await import("./needs");
+      for (const fl of listFlows()) {
+        if (fl.enabled === false || !fl.triggers.some((x) => x.kind !== "manual")) continue;
+        if (namedActions(fl.nodes).some((a) => /^work\.session-(start|send|git)$/.test(a) || a === "assistant.run")) starts.push({ via: "flow", name: fl.title || fl.name });
+      }
+      try {
+        const { getWorkSettings, claudeSessionSettings } = await import("@/lib/work/store");
+        const w = getWorkSettings();
+        const c = claudeSessionSettings();
+        if (w.permissionMode === "bypassPermissions") unasked.push("Work: Claude's runs bypass every permission");
+        if (c.autoMode === "bypassPermissions" || c.mode === "bypassPermissions") unasked.push("Work → Live sessions: Claude bypasses every permission");
+        if (w.copilotMode !== "interactive") unasked.push(`Work: Copilot runs ${w.copilotMode}`);
+      } catch {
+        /* (no Work here) */
+      }
+      const parts = [starts.length ? `by themselves: ${starts.slice(0, 4).map((s) => `${s.via} “${s.name}”`).join(", ")}${starts.length > 4 ? ` and ${starts.length - 4} more` : ""}` : "", unasked.length ? `without asking: ${unasked.slice(0, 3).join(", ")}${unasked.length > 3 ? ` and ${unasked.length - 3} more` : ""}` : ""].filter(Boolean);
+      return { ok: !parts.length, starts, unasked, ...(parts.length ? { why: `AI agents change code ${parts.join("; ")}` } : {}) };
+    },
+  },
+  {
+    name: "secrets.written",
+    view: "auto",
+    group: "secrets",
+    label: "Secrets: none written into code",
+    summary:
+      "Whether a password, token or key Zeff keeps (Settings → Secrets, .env, the flows' secrets, the plugins' secret settings) is written out in Zeff's own code — a flow, a lambda, a block, a database's views, a routine, an installed plugin's files — instead of being referred to by its name. Says where — never the credential. ok: nowhere.",
+    input: [],
+    output: "{ ok, credentials, places: [{ kind, name }], why }",
+    run: async () => {
+      const { credentialTexts, MIN_CREDENTIAL } = await import("@/plugins/credentials");
+      const creds = credentialTexts().filter((c) => c.length >= MIN_CREDENTIAL);
+      const places: { kind: string; name: string }[] = [];
+      const seen = new Set<string>();
+      const add = (kind: string, name: string) => {
+        const k = `${kind}:${name}`;
+        if (seen.has(k)) return;
+        seen.add(k);
+        places.push({ kind, name });
+      };
+      if (creds.length) {
+        const { getSqlite } = await import("@/db");
+        const db = getSqlite();
+        // (searched by SQLite itself: the credential a bound parameter, never part of the statement)
+        const where: [kind: string, sql: string][] = [
+          ["flow", "select name as n from ws_flows where instr(def, ?) > 0"],
+          ["block", "select name as n from ws_blocks where instr(def, ?) > 0"],
+          ["lambda", "select name as n from ws_lambdas where instr(files, ?) > 0 or instr(manifest, ?) > 0"],
+          ["routine", "select coalesce((select title from ws_pages where id = page_id), page_id) as n from ws_routines where instr(config, ?) > 0"],
+          ["database views", "select title as n from ws_pages where schema is not null and instr(schema, ?) > 0"],
+        ];
+        for (const [kind, sql] of where) {
+          let st: { all: (...a: unknown[]) => unknown[] };
+          try {
+            st = db.prepare(sql);
+          } catch {
+            continue; // (a table this database hasn't)
+          }
+          const n = (sql.match(/\?/g) ?? []).length;
+          for (const c of creds) for (const r of st.all(...Array(n).fill(c)) as { n: unknown }[]) add(kind, String(r.n));
+        }
+        // An installed plugin's own files (its code, its packages, its settings' defaults).
+        const { pluginsRoot } = await import("@/lib/ext/registry");
+        const walk = (dir: string, plugin: string, depth: number) => {
+          let names: fs.Dirent[];
+          try {
+            names = fs.readdirSync(dir, { withFileTypes: true });
+          } catch {
+            return;
+          }
+          for (const e of names) {
+            if (e.name.startsWith(".") || e.name === "node_modules") continue;
+            const p = path.join(dir, e.name);
+            if (e.isDirectory()) {
+              if (depth < 6) walk(p, plugin || e.name, depth + 1);
+            } else if (plugin && /\.(m?js|cjs|ts|json|html|md|ya?ml|txt|sh|py)$/i.test(e.name)) {
+              try {
+                if (fs.statSync(p).size > 4_000_000) continue;
+                const text = fs.readFileSync(p, "utf8");
+                if (creds.some((c) => text.includes(c))) add("plugin", `${plugin}/${path.relative(path.join(pluginsRoot(), plugin), p).replace(/\\/g, "/")}`);
+              } catch {
+                /* (unreadable: not searched) */
+              }
+            }
+          }
+        };
+        walk(pluginsRoot(), "", 0);
+      }
+      const why = places.length ? `A stored credential is written out in ${places.slice(0, 5).map((p) => `${p.kind} “${p.name}”`).join(", ")}${places.length > 5 ? ` and ${places.length - 5} more` : ""} — refer to it by its name (a secret of the flow, Settings → Secrets) instead` : undefined;
+      return { ok: !places.length, credentials: creds.length, places, ...(why ? { why } : {}) };
     },
   },
   {

@@ -466,6 +466,14 @@
                 "default": false,
                 "description": "It changes something: a dry run of a flow does not call it.",
                 "type": "boolean"
+              },
+              "view": {
+                "description": "A view may do it as you (src/os/rights.ts): \"auto\" — by itself (<data do>, a check) and on a click; \"click\" — only on a click (<button do>). Without: only flows granted it. An action that writes takes a click.",
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "click"
+                ]
               }
             },
             "required": [
@@ -2330,6 +2338,136 @@
             },
             "required": [
               "id",
+              "block"
+            ]
+          }
+        },
+        "headerItems": {
+          "default": [],
+          "description": "Buttons in the header, beside the bell: each an emoji that opens a block of its packages under it, shown while its check holds, with a red dot while its alert holds.",
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,39}$",
+                "description": "Its id (unique in the plugin)."
+              },
+              "icon": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8,
+                "description": "An emoji — the button in the header."
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "description": "What it is (the button's name and tooltip; translated by its locales)."
+              },
+              "block": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z0-9_-]+)+$",
+                "description": "The block of its packages that opens under the button (a popover)."
+              },
+              "show": {
+                "description": "While it holds the button is there (none: always).",
+                "type": "object",
+                "properties": {
+                  "do": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$",
+                    "description": "A kernel action a view may do by itself (it only reads — <data do=…> names the same)."
+                  },
+                  "with": {
+                    "default": {},
+                    "description": "What it is asked with.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 60
+                    },
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 500
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        }
+                      ]
+                    }
+                  },
+                  "is": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "pattern": "^!?[A-Za-z_]\\w*(\\.\\w+)*(\\s*(&&|\\|\\|)\\s*!?[A-Za-z_]\\w*(\\.\\w+)*)*$",
+                    "description": "Where in its answer it holds: true, a text, a number other than 0, a list with something in it."
+                  }
+                },
+                "required": [
+                  "do",
+                  "is"
+                ]
+              },
+              "alert": {
+                "description": "While it holds a red dot is on the button (something there needs you).",
+                "type": "object",
+                "properties": {
+                  "do": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$",
+                    "description": "A kernel action a view may do by itself (it only reads — <data do=…> names the same)."
+                  },
+                  "with": {
+                    "default": {},
+                    "description": "What it is asked with.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 60
+                    },
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 500
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        }
+                      ]
+                    }
+                  },
+                  "is": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "pattern": "^!?[A-Za-z_]\\w*(\\.\\w+)*(\\s*(&&|\\|\\|)\\s*!?[A-Za-z_]\\w*(\\.\\w+)*)*$",
+                    "description": "Where in its answer it holds: true, a text, a number other than 0, a list with something in it."
+                  }
+                },
+                "required": [
+                  "do",
+                  "is"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "icon",
+              "label",
               "block"
             ]
           }

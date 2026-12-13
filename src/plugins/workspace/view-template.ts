@@ -568,12 +568,28 @@ function toFormula(expr: string): string {
   return out;
 }
 
+/** The names that are the view's own whatever the item in hand holds (resolve: they come before an item's fields). */
+const ROOT_NAMES = new Set(["state", "data", "app", "db", "now", "outputs", "settings", "this"]);
+
+/**
+ * A root name (state, data …) written where the item in hand has a field of that name: the root wins, so the field is never read — said
+ * once per line, with how to reach the field (a rule's `state` in {{#each rules}} was the view's state: its marks never showed).
+ */
+function shadowed(ctx: Ctx, name: string, line: number): void {
+  const h = name.split(".")[0];
+  const root = ROOT_NAMES.has(norm(h)) || (norm(h) === "rows" && h === name) || (norm(h) === "props" && !!ctx.block);
+  if (!root || !ctx.item || !Object.prototype.hasOwnProperty.call(ctx.item, h) || ctx.locals.has(norm(name)) || ctx.vars.has(norm(h))) return;
+  const message = `“${h}” here is the view's own ${h}, not the item's field “${h}” — write this.${h} for the field (or give the field another name).`;
+  if (!ctx.warnings.some((w) => w.line === line && w.message === message)) ctx.warnings.push({ line, message });
+}
+
 function evaluate(expr: string, ctx: Ctx, line: number): unknown {
   try {
     const r = evalFormula(toFormula(expr), {
       now: ctx.data.now,
       ...(ctx.fns.size ? { fn: userFnReader(ctx) } : {}),
       prop: (name) => {
+        shadowed(ctx, name, line);
         const x = resolve(ctx, name);
         if (!x.found) throw new Error(`There is no “${name}”`);
         const v = plain(x.value);
@@ -594,6 +610,7 @@ function head(expr: string, ctx: Ctx, line: number): unknown {
   const e = expr.trim();
   const bare = /^\[([^\]]+)\]$/.exec(e)?.[1] ?? (/^[\p{L}_][\p{L}\p{N}_.]*$/u.test(e) && !KEYWORDS.has(e.toLowerCase()) ? e : null);
   if (bare) {
+    shadowed(ctx, bare, line);
     const x = resolve(ctx, bare);
     if (x.found) return x.value;
     ctx.errors.push({ line, message: `There is no “${bare}” — names are the row's properties, rows, state.…, app.…, db.….` });
@@ -2135,7 +2152,7 @@ export function viewReference(parts: PartMeta[] = [], actions: ActionMeta[] = []
       : "BLOCKS of your own: none yet — something used again and again (a card of a deal, a filter bar, a finder that calls a web service) can become one: workspace_block_docs tells how.",
     parts.length ? `PARTS of this app (its own blocks; <part name=…>template content</part> where a part shows content): ${parts.map((p) => `<part name="${p.name}"${Object.entries(p.attrs ?? {}).map(([k, v]) => ` ${k}="${v}"`).join("")}/> — ${p.description}`).join("; ")}.` : "PARTS: none (a view of any table: build it from the tags above).",
     "",
-    "Expressions: app.owe ? 'A' : 'B', a == 3, a > b and not c — texts in '…' inside an attribute.",
+    "Expressions: app.owe ? 'A' : 'B', a == 3, a > b and not c — texts in '…' inside an attribute. An item's field named like one of the view's own names (state, data, app, db, now, settings, outputs) is read as this.state, this.data … — the bare name is the view's.",
     "",
     "EXAMPLE:",
     '<state name="q" value=""/>',
