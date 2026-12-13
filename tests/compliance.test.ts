@@ -2,10 +2,16 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { setupTempData } from "./helpers";
+import { ROOT, setupTempData } from "./helpers";
 import { repoPlugin, skipWithoutRepo } from "./plugins-repo";
 
 const dataDir = setupTempData();
+// (the AI: a stand-in answering with FAKE_CLAUDE_OUTPUT — no Claude, no cost)
+process.env.CLAUDE_CLI = path.join(ROOT, "tests", "fake-claude-json.mjs");
+const promptFile = path.join(dataDir, "prompt.txt");
+process.env.FAKE_CLAUDE_PROMPT_FILE = promptFile;
+const CONF_TOKEN = "conf-test-credential-0123456789";
+const CONF_PAGE = { id: "11", title: "KI-Richtlinie", _links: { webui: "/display/HR/KI" }, space: { name: "HR" }, version: { when: "2026-11-01T09:00:00.000Z" }, body: { storage: { value: "<p>Nur <b>GitHub Copilot</b> ist erlaubt.</p><ac:structured-macro ac:name=\"info\"/>" } } };
 
 /**
  * Compliance: the rules of compliance.yaml beside Zeff, each with its mark — checked by Zeff where a rule has a check (an action a view
@@ -130,7 +136,39 @@ test("ai.guard and the prompts: a stored credential is cut out of what goes to t
   assert.equal(cutCredentials("Call 4711 for pizza"), "Call 4711 for pizza", "a short one isn't cut (it would cut ordinary words)");
 });
 
-test("the header's slot: the Compliance plugin's shield — there while there are rules, a red dot while one fails or waits; its block draws without an error and asks only what a view may", { skip: skipWithoutRepo("compliance") }, async () => {
+test("confluence.search and confluence.page: your Confluence read with this account's token (never in the answer) — words made CQL, the pages' text, a digest for a prompt", async () => {
+  const { setSecret } = await import("@/kernel/secrets");
+  await assert.rejects(act("confluence.search", { words: "Compliance" }), /Confluence isn't connected/);
+  setSecret("CONFLUENCE_URL", "https://confluence.example.invalid/");
+  setSecret("CONFLUENCE_PERSONAL_TOKEN", CONF_TOKEN);
+  const asked: { url: string; auth: string }[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    asked.push({ url: String(url), auth: String((init?.headers as Record<string, string>)?.authorization ?? "") });
+    const u = new URL(String(url));
+    if (u.pathname === "/rest/api/content/search") return Response.json({ results: [CONF_PAGE, { ...CONF_PAGE, id: "12", title: "Datenschutz", body: { storage: { value: "<p>Keine echten Daten in Tests.</p>" } } }] });
+    if (u.pathname === "/rest/api/content/11") return Response.json(CONF_PAGE);
+    return new Response("no", { status: 404 });
+  }) as typeof fetch;
+  try {
+    const r = await act("confluence.search", { words: "Copilot, Datenschutz", text: true });
+    const cql = new URL(asked[0].url).searchParams.get("cql") ?? "";
+    assert.match(cql, /^type = page AND \(title ~ "Copilot" OR text ~ "Copilot" OR title ~ "Datenschutz" OR text ~ "Datenschutz"\)$/);
+    assert.equal(asked[0].auth, `Bearer ${CONF_TOKEN}`);
+    const results = r.results as { id: string; title: string; url: string; text: string; updated: string }[];
+    assert.deepEqual(results.map((x) => [x.id, x.title, x.url, x.updated]), [["11", "KI-Richtlinie", "https://confluence.example.invalid/display/HR/KI", "2026-11-01"], ["12", "Datenschutz", "https://confluence.example.invalid/display/HR/KI", "2026-11-01"]]);
+    assert.equal(results[0].text, "Nur GitHub Copilot ist erlaubt.");
+    assert.match(String(r.digest), /^## KI-Richtlinie\nhttps:\/\/confluence\.example\.invalid\/display\/HR\/KI · 2026-11-01 · HR\n\nNur GitHub Copilot ist erlaubt\./);
+    assert.ok(!JSON.stringify(r).includes(CONF_TOKEN), "the token is never in an answer");
+    const page = await act("confluence.page", { id: "https://confluence.example.invalid/pages/viewpage.action?pageId=11" });
+    assert.deepEqual([page.id, page.title, page.text], ["11", "KI-Richtlinie", "Nur GitHub Copilot ist erlaubt."]);
+    await assert.rejects(act("confluence.search", {}), /words: what to look for/);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("the Compliance plugin: on with its shield (rules or not), a red dot while one fails or waits; “Gather from Confluence” — the pages read, the rules written down by the AI with the checks Zeff can make, kept as the account's over the file, the ticks kept", { skip: skipWithoutRepo("compliance") }, async () => {
   fs.writeFileSync(file, RULES);
   const { parseManifest } = await import("@/lib/ext/manifest");
   const parsed = parseManifest(fs.readFileSync(path.join(repoPlugin("compliance"), "zeff-plugin.json"), "utf8"));
@@ -138,33 +176,77 @@ test("the header's slot: the Compliance plugin's shield — there while there ar
   const dir = path.join(dataDir, "ext-plugins");
   process.env.ZEFF_PLUGINS_DIR = dir;
   fs.cpSync(repoPlugin("compliance"), path.join(dir, "compliance"), { recursive: true });
+  const { setInstalled } = await import("@/plugins/state");
+  setInstalled("claude-cli", true);
+  (await import("@/lib/ai")).updateAppSettings({ aiProvider: "claude" });
   await act("compliance.rules");
   const reg = await import("@/lib/ext/registry");
   reg.scanPlugins(true);
   reg.setEnabled("compliance", true);
+  const made = await (await import("@/lib/ext/plugin-app")).setUpPluginApp("compliance");
+  assert.equal(made?.name, "Compliance", "its app: the page, the block, the gathering flow");
   const { shownHeaderItems } = await import("@/os/header-items");
-  assert.deepEqual(
-    (await shownHeaderItems()).map((i) => [i.plugin, i.id, i.block, i.alert]),
-    [["compliance", "rules", "compliance.panel", true]],
-  );
-  // (no rules: no shield)
+  assert.deepEqual((await shownHeaderItems()).map((i) => [i.plugin, i.id, i.block, i.alert]), [["compliance", "rules", "compliance.panel", true]]);
+  // (no rules: the shield stays — its button gathers them —, no dot)
   fs.rmSync(file);
-  assert.deepEqual(await shownHeaderItems(), []);
-  // (its block: in its package, as blocks/panel.html says — build.mjs was run)
+  assert.deepEqual((await shownHeaderItems()).map((i) => [i.id, i.alert]), [["rules", false]]);
+
+  // Gather from Confluence: the flow of its package, as the button runs it.
+  fs.writeFileSync(file, RULES);
+  await act("compliance.tick", { id: "privacy-course" }, "click");
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => (new URL(String(url)).pathname === "/rest/api/content/search" ? Response.json({ results: [CONF_PAGE] }) : new Response("no", { status: 404 }))) as typeof fetch;
+  process.env.FAKE_CLAUDE_OUTPUT = JSON.stringify({
+    company: "Example Corp",
+    categories: [{ id: "ai", label: "AI tools" }, { id: "training", label: "Courses" }],
+    rules: [
+      { id: "copilot-only", category: "ai", title: "Only Copilot", rule: "Work goes only to GitHub Copilot.", quote: "Nur GitHub Copilot ist erlaubt.", check: [{ do: "ai.providers", with: { only: "copilot" }, is: "ok" }], sources: [{ title: "KI-Richtlinie", url: "https://confluence.example.invalid/display/HR/KI", updated: "2026-11-01" }] },
+      { id: "sneaky", category: "ai", title: "A check that writes", rule: "…", check: [{ do: "db.insert", with: { database: "x" }, is: "ok" }] },
+      { id: "privacy-course", category: "training", title: "Privacy course done", rule: "Do the course.", link: "https://learning.example.com/privacy" },
+    ],
+  });
+  try {
+    const { runFlow } = await import("@/plugins/workspace/flows/engine");
+    const run = await runFlow("compliance.gather", { words: "" });
+    assert.equal(run.status, "done", JSON.stringify(run).slice(0, 400));
+    assert.deepEqual(run.output, { count: 3, checked: 1, pages: 1 });
+  } finally {
+    globalThis.fetch = real;
+  }
+  const prompt = fs.readFileSync(promptFile, "utf8");
+  assert.match(prompt, /Nur GitHub Copilot ist erlaubt\./, "the pages' text went to the AI");
+  assert.match(prompt, /"id":"privacy-course"/, "with the current ids, to keep them");
+  assert.match(prompt, /"do":"ai\.guard"/, "and the checks Zeff can make");
+  assert.ok(!prompt.includes(CONF_TOKEN));
+  const r = await act("compliance.rules");
+  assert.deepEqual([r.own, r.from, r.company, r.count], [true, "Confluence", "Example Corp", 3], "the account's rules, over the file");
+  const rules = (r.categories as { rules: Rule[] }[]).flatMap((c) => c.rules);
+  const rule = (id: string) => rules.find((x) => x.id === id)!;
+  assert.deepEqual([rule("copilot-only").checked, rule("copilot-only").state], [true, "fail"], "checked by Zeff (its AI is Claude here)");
+  assert.deepEqual([rule("sneaky").checked, rule("sneaky").state], [false, "open"], "a check that isn't a view's read is left out");
+  assert.deepEqual([rule("privacy-course").state, rule("privacy-course").how], ["ok", "ticked"], "the tick stays with the id");
+  // (forgotten: the file's again)
+  const { flowAction } = await import("@/plugins/workspace/flows/actions");
+  await flowAction("compliance.save")!.run({ rules: { rules: [] } }, {} as never);
+  assert.deepEqual([(await act("compliance.rules", { marks: false })).own, (await act("compliance.rules", { marks: false })).count], [false, 3]);
+
+  // Its block: in its package as blocks/panel.html says (build.mjs was run), drawn without an error, asking only what a view may.
   const pkg = JSON.parse(fs.readFileSync(path.join(repoPlugin("compliance"), "compliance.package.json"), "utf8")) as { blocks: { def: { name: string; template: string } }[] };
   const panel = pkg.blocks.find((b) => b.def.name === "compliance.panel");
   assert.ok(panel, "the package brings compliance.panel");
   assert.equal(panel.def.template, fs.readFileSync(path.join(repoPlugin("compliance"), "blocks", "panel.html"), "utf8").replace(/\r\n/g, "\n").trimEnd() + "\n", "run build.mjs");
-  fs.writeFileSync(file, RULES);
-  const answer = await act("compliance.rules");
+  const withRules = await act("compliance.rules");
+  fs.rmSync(file);
+  const none = await act("compliance.rules");
   const { renderView } = await import("@/plugins/workspace/view-template");
   const { viewMay } = await import("@/os/rights");
-  for (const data of [{}, { c: { there: false } }, { c: answer }]) {
-    const r = renderView(panel.def.template, { rows: [], props: [], titleName: "Name", state: {}, app: {}, data, db: { id: 0, title: "" }, labels: { person: String, page: String, todo: String }, locale: "en", texts: {}, outputs: {}, settings: {}, now: new Date() } as never, { blocks: [{ params: [], description: "", ...panel.def }] as never });
-    assert.deepEqual(r.errors, [], JSON.stringify(data).slice(0, 40));
+  for (const data of [{}, { c: none }, { c: withRules }]) {
+    const out = renderView(panel.def.template, { rows: [], props: [], titleName: "Name", state: {}, app: {}, data, db: { id: 0, title: "" }, labels: { person: String, page: String, todo: String }, locale: "en", texts: {}, outputs: {}, settings: {}, now: new Date() } as never, { blocks: [{ params: [], description: "", ...panel.def }] as never });
+    assert.deepEqual(out.errors, [], JSON.stringify(data).slice(0, 40));
   }
   for (const m of panel.def.template.matchAll(/<data\b[^>]*\bdo="([^"]+)"/g)) assert.ok(viewMay(m[1], "view"), `a view can't read ${m[1]} by itself`);
   for (const m of panel.def.template.matchAll(/<(?:button|on)\b[^>]*\bdo="([^"]+)"/g)) assert.ok(viewMay(m[1], "click"), `a button can't do ${m[1]}`);
+  for (const m of panel.def.template.matchAll(/<button\b[^>]*\brun="([^"]+)"/g)) assert.ok((await import("@/plugins/workspace/flows/store")).flowByName(m[1]), `no flow ${m[1]}`);
   // (every text it draws has its German and Spanish)
   const { templateWords } = await import("@/plugins/workspace/view-template");
   for (const lang of ["de", "es"]) {

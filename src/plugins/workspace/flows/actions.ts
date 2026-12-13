@@ -26,6 +26,7 @@ import "./proposal-actions";
 import "./kit-actions";
 import "./setup-actions";
 import "./compliance-actions";
+import "./confluence-actions";
 
 /**
  * The actions a flow's node can call — Zeff's own here (web, extraction, AI, lookups, databases, todos, plugin methods), more

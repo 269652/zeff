@@ -7,7 +7,7 @@ import * as git from "./git";
 import { parseManifest } from "./manifest";
 import { allPending, applyPlan, dropPending, openConflicts, pending, planFile, savePending, type FilePlan, type PendingMerge } from "./merge3";
 import { readPackagesFile } from "./packages-file";
-import { isEnabled, pluginsRoot, scanPlugins } from "./registry";
+import { isEnabled, pluginsRoot, scanPlugins, setEnabled } from "./registry";
 import { checkRelease } from "@/lib/kernel/release";
 import { entryFromManifest, parseCatalog, type CatalogEntry } from "./catalog";
 import { contentHash } from "./catalog-hash";
@@ -501,6 +501,8 @@ export type InstallReport = {
   merged: string[];
   /** Conflicts waiting for the person — then nothing was written yet. */
   conflicts: string[];
+  /** Installed for the first time: switched on with it (what it asks for granted — installing it was the yes). */
+  enabled?: boolean;
   /** Its app brought up to date — or set up now (`made`: its name; it was on without it here: plugin-app.ts). */
   app?: { from: string; to: string; changes: number; kept: number; made?: string } | null;
   /** What was checked of the download: its content hash, whether the repository's catalog says the same (null: it names none), the signature's key. */
@@ -600,12 +602,14 @@ export async function installFromSource(sourceId: string, pluginId: string): Pro
     return report;
   }
   dropPending(pluginsRoot(), pluginId);
-  report.app = await finish(pluginId, dest, plans, to, sourceId);
+  // (new here: on at once — its app set up with it; an update leaves it as you had it)
+  report.app = await finish(pluginId, dest, plans, to, sourceId, { enable: !had });
+  if (!had) report.enabled = true;
   return report;
 }
 
 /** The plan written, the origin kept, its app and the screens made from it updated. */
-async function finish(pluginId: string, dest: string, plans: FilePlan[], to: PendingMerge["to"], sourceId?: string): Promise<InstallReport["app"]> {
+async function finish(pluginId: string, dest: string, plans: FilePlan[], to: PendingMerge["to"], sourceId?: string, opts: { enable?: boolean } = {}): Promise<InstallReport["app"]> {
   fs.mkdirSync(dest, { recursive: true });
   const screens = screensIn(dest);
   applyPlan(dest, plans);
@@ -613,6 +617,7 @@ async function finish(pluginId: string, dest: string, plans: FilePlan[], to: Pen
   scanPlugins(true);
   if (sourceId) cache().delete(sourceId);
   else cache().clear();
+  if (opts.enable) setEnabled(pluginId, true);
   // Database views that are still its screen as it was: they become the new one (screens-follow.ts).
   await followScreens(screens, screensIn(dest)).catch((e) => console.error(`[plugins] the screens of ${pluginId} didn't follow`, e));
   // Its app, brought up to date the usual way (only when it is installed and the plugin is on — its package is offered then).
@@ -714,7 +719,6 @@ export async function pluginDetail(sourceId: string, pluginId: string): Promise<
 export async function removePlugin(pluginId: string): Promise<{ movedTo: string }> {
   const found = scanPlugins(true).plugins.find((p) => p.id === pluginId);
   if (!found) throw new Error(`No plugin “${pluginId}” in the plugins folder.`);
-  const { setEnabled } = await import("./registry");
   setEnabled(pluginId, false);
   const to = path.join(pluginsRoot(), ".removed", `${pluginId}-${new Date().toISOString().replace(/[:.]/g, "-")}`);
   fs.mkdirSync(path.dirname(to), { recursive: true });

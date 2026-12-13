@@ -47,7 +47,7 @@ export async function checkSourcesAction(fresh = false): Promise<Res<{ states: i
 function told(r: import("./sources").InstallReport): string {
   if (r.conflicts.length === 1) return t("{id} {to}: a conflict with what you changed — settle it to finish the update", { id: r.id, to: r.to });
   if (r.conflicts.length) return t("{id} {to}: {n} conflicts with what you changed — settle them to finish the update", { id: r.id, to: r.to, n: r.conflicts.length });
-  const what = r.from ? t("{id}: {from} → {to}", { id: r.id, from: r.from, to: r.to }) : t("{id} {to} installed — switch it on to use it", { id: r.id, to: r.to });
+  const what = r.from ? t("{id}: {from} → {to}", { id: r.id, from: r.from, to: r.to }) : r.enabled ? t("{id} {to} installed and switched on", { id: r.id, to: r.to }) : t("{id} {to} installed — switch it on to use it", { id: r.id, to: r.to });
   const app = r.app?.made ? ` · ${t("its app “{name}” is in the Workspace", { name: r.app.made })}` : r.app ? ` · ${t("its app {from} → {to}", { from: r.app.from, to: r.app.to })}` : "";
   const merged = r.merged.length ? ` · ${t("merged with your changes: {files}", { files: r.merged.join(", ") })}` : "";
   const kept = r.kept.length ? ` · ${t("kept as you changed them: {files}", { files: r.kept.join(", ") })}` : "";

@@ -108,7 +108,7 @@ test("from a repository: signed installs; a forged update is refused; once signe
   assert.equal(fs.readFileSync(path.join(dir, "fn", "list.js"), "utf8"), 'return "1.1.0";');
 });
 
-test("a plugin that was never signed installs and updates as before (switched off)", async () => {
+test("a plugin that was never signed installs and updates as before (switched on when it is new here)", async () => {
   const { folder } = await kit();
   const src = await import("@/lib/ext/sources");
   const reg = await import("@/lib/ext/registry");
@@ -119,5 +119,5 @@ test("a plugin that was never signed installs and updates as before (switched of
   publish("u1", folder("3.0.0", {}, null));
   await src.installFromSource(s.id, "films");
   assert.equal(src.origin("films")!.signed, undefined);
-  assert.equal(reg.isEnabled("films"), false);
+  assert.equal(reg.isEnabled("films"), true);
 });

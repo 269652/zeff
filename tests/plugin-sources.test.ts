@@ -66,7 +66,7 @@ test("a repository with several plugins: listed, one installed (off), updated me
   assert.deepEqual([r1.from, r1.to, r1.conflicts], [null, "1.0.0", []]);
   const dir = path.join(reg.pluginsRoot(), "notes");
   assert.equal(fs.readFileSync(path.join(dir, "fn", "hello.js"), "utf8"), "return 1;");
-  assert.equal(reg.isEnabled("notes"), false, "installed from a source, it starts switched off");
+  assert.equal(reg.isEnabled("notes"), true, "installed from a source, it is switched on at once");
   assert.equal(src.origin("notes")!.path, "apps/notes");
 
   // Here: the function changed, and the first line of the notes.

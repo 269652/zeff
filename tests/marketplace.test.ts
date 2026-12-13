@@ -88,14 +88,15 @@ test("a catalog lists the plugins in one request; installing from GitHub downloa
   assert.equal(asked.length, before, "the cached listing asks nobody");
   assert.ok(market.notInstalledForSearch().some((p) => p.id === "notes" && p.text.includes("diary") && p.text.includes("notes.sync")), "found by its keywords and what it adds");
 
-  // Install: exactly the folder, checked against the catalog's hash (CRLF counted as LF), off, recorded in packages.json.
+  // Install: exactly the folder, checked against the catalog's hash (CRLF counted as LF), switched on at once, recorded in packages.json.
   const r = await src.installFromSource(s.id, "notes");
   assert.deepEqual([r.from, r.to, r.conflicts], [null, "1.0.0", []]);
   assert.equal(r.verified?.catalog, true);
   assert.equal(r.verified?.signed, null);
   const dir = path.join(reg.pluginsRoot(), "notes");
   assert.deepEqual(fs.readdirSync(dir).sort(), ["README.md", "fn", "zeff-plugin.json"]);
-  assert.equal(reg.isEnabled("notes"), false, "it comes in switched off");
+  assert.equal(reg.isEnabled("notes"), true, "installing it switches it on");
+  assert.equal(r.enabled, true);
   assert.ok(!asked.some((u) => u.includes("/plugins/calc/x.txt")), "nothing of another plugin is downloaded");
   sync.rememberInPackages("notes");
   const pf = JSON.parse(fs.readFileSync(process.env.ZEFF_PACKAGES_FILE!, "utf8"));

@@ -5,8 +5,9 @@ import type { FlowAction } from "./actions";
 import type { FieldSpec } from "./types";
 
 /**
- * The rules an organization asks of the people who work there and of the tools they use — and Zeff's own checks of them. The rules are a
- * file beside Zeff, `compliance.yaml` at its root (or where ZEFF_COMPLIANCE_FILE says; none: there are no rules). A rule with a `check`
+ * The rules an organization asks of the people who work there and of the tools they use — and Zeff's own checks of them. The rules are
+ * this account's — gathered (the Compliance plugin's flow reads them from Confluence, the AI writes them down, compliance.save keeps them) —,
+ * else a file beside Zeff, `compliance.yaml` at its root (or where ZEFF_COMPLIANCE_FILE says; none: there are no rules). A rule with a `check`
  * is asked by Zeff — an action a view may do by itself and where its answer holds, as a plugin's probe (`{ do, with, is }`, a list: each
  * must hold) —, one without is ticked by you, and the tick stays. Reading the rules never does more than a view may do by itself
  * (os/rights.ts), so a rules file can't make Zeff do anything. And two reads such checks ask: which AI does Zeff's work (`ai.providers`),
@@ -32,20 +33,13 @@ const asChecks = (v: unknown): Check[] =>
     return o && str(o.do) && str(o.is) ? [{ do: str(o.do, 80), is: str(o.is, 200), ...(o.with && typeof o.with === "object" && !Array.isArray(o.with) ? { with: o.with as Record<string, unknown> } : {}) }] : [];
   });
 
-/** The rules file read (its YAML: anchors and all), kept until it changes. A file that can't be read throws why. */
-let read: { file: string; mtime: number; rules: RulesFile } | null = null;
-async function rulesFile(): Promise<RulesFile | null> {
-  const file = complianceFile();
-  let mtime: number;
-  try {
-    mtime = fs.statSync(file).mtimeMs;
-  } catch {
-    return null;
-  }
-  if (read && read.file === file && read.mtime === mtime) return read.rules;
-  const { parse } = await import("yaml");
-  const y = (parse(fs.readFileSync(file, "utf8")) ?? {}) as Record<string, unknown>;
-  const cats = y.categories && typeof y.categories === "object" && !Array.isArray(y.categories) ? (y.categories as Record<string, unknown>) : {};
+/** Rules as written (the file's YAML, what the AI gathered) → the rules: each with an id and a title, an id once; categories as { id: label } or [{ id, label }]. */
+export function normalizeRules(y: Record<string, unknown>): RulesFile {
+  const cats: [string, unknown][] = Array.isArray(y.categories)
+    ? (y.categories as unknown[]).flatMap((c) => (c && typeof c === "object" && str((c as { id?: unknown }).id) ? [[str((c as { id: unknown }).id, 60), (c as { label?: unknown }).label] as [string, unknown]] : []))
+    : y.categories && typeof y.categories === "object"
+      ? Object.entries(y.categories as Record<string, unknown>)
+      : [];
   const setup = y.setup && typeof y.setup === "object" && !Array.isArray(y.setup) ? (y.setup as Record<string, unknown>) : {};
   const seen = new Set<string>();
   const rules = (Array.isArray(y.rules) ? y.rules : []).flatMap((r): ComplianceRule[] => {
@@ -64,11 +58,43 @@ async function rulesFile(): Promise<RulesFile | null> {
     company: str(y.company, 200),
     updated: str(y.updated, 20),
     setup: Object.entries(setup).map(([key, v]) => ({ key, text: str(v, 600) })),
-    categories: Object.entries(cats).map(([id, v]) => ({ id, label: str(v, 100) || id })),
+    categories: cats.map(([id, v]) => ({ id, label: str(v, 100) || id })),
     rules,
   };
+  return rf;
+}
+
+/** What gathered rules are kept as (this account's preference): the rules and where and when they came from. */
+const KEPT = "compliance.rules";
+type Kept = { rules: Record<string, unknown>; from: string; at: string };
+
+/** The rules file read (its YAML: anchors and all), kept until it changes. A file that can't be read throws why. */
+let read: { file: string; mtime: number; rules: RulesFile } | null = null;
+async function rulesFile(): Promise<RulesFile | null> {
+  const file = complianceFile();
+  let mtime: number;
+  try {
+    mtime = fs.statSync(file).mtimeMs;
+  } catch {
+    return null;
+  }
+  if (read && read.file === file && read.mtime === mtime) return read.rules;
+  const { parse } = await import("yaml");
+  const rf = normalizeRules((parse(fs.readFileSync(file, "utf8")) ?? {}) as Record<string, unknown>);
   read = { file, mtime, rules: rf };
   return rf;
+}
+
+/** The rules in force: this account's when it gathered some, else the file's. */
+async function currentRules(): Promise<{ rules: RulesFile; from: string; at: string; own: boolean } | null> {
+  const { getPref } = await import("@/lib/prefs");
+  const kept = getPref<Kept | null>(KEPT, null);
+  if (kept?.rules) {
+    const rules = normalizeRules(kept.rules);
+    if (rules.rules.length) return { rules, from: kept.from, at: kept.at, own: true };
+  }
+  const file = await rulesFile();
+  return file ? { rules: file, from: path.basename(complianceFile()), at: file.updated, own: false } : null;
 }
 
 /** What a rule's mark is: "ok" (its checks hold, or you ticked it), "fail" (a check doesn't hold — `why`), "open" (no check, not ticked). */
@@ -110,13 +136,15 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
     group: "compliance",
     label: "Compliance: the rules and their marks",
     summary:
-      "The rules of compliance.yaml beside Zeff (none: there = false), by category, each with its mark: ok (its checks hold, or you ticked it), fail (a check doesn't hold, and why), open (Zeff can't check it and you haven't ticked it). A check is an action a view may do by itself and where its answer holds.",
-    input: [f("marks", "boolean", { help: "false: only whether there are rules and how many — none checked (quick)" })],
-    output: "{ there, company, updated, setup: [{ key, text }], categories: [{ id, label, count, failing, open, rules: [{ id, title, rule, quote, note, link, sources, checked, state, how, why, ticked }] }], count, ok, failing, open, all }",
+      "The rules in force — this account's (gathered from Confluence: compliance.save), else compliance.yaml beside Zeff; none: there = false — by category, each with its mark: ok (its checks hold, or you ticked it), fail (a check doesn't hold, and why), open (Zeff can't check it and you haven't ticked it). A check is an action a view may do by itself and where its answer holds.",
+    input: [f("marks", "boolean", { help: "false: only whether there are rules, how many and their ids — none checked (quick)" })],
+    output: "{ there, from, at, own, company, updated, setup: [{ key, text }], categories: [{ id, label, count, failing, open, rules: [{ id, title, rule, quote, note, link, sources, checked, state, how, why, ticked }] }], count, ok, failing, open, all }",
     run: async (i) => {
-      const rf = await rulesFile();
-      if (!rf) return { there: false, file: path.basename(complianceFile()), categories: [], count: 0, ok: 0, failing: 0, open: 0, all: false };
-      if (i.marks === false || i.marks === "false") return { there: rf.rules.length > 0, file: path.basename(complianceFile()), company: rf.company, updated: rf.updated, version: rf.version, count: rf.rules.length };
+      const cur = await currentRules();
+      if (!cur) return { there: false, from: "", at: "", own: false, file: path.basename(complianceFile()), categories: [], ids: [], count: 0, ok: 0, failing: 0, open: 0, all: false };
+      const rf = cur.rules;
+      const head = { there: rf.rules.length > 0, from: cur.from, at: cur.at, own: cur.own, company: rf.company, updated: rf.updated, version: rf.version };
+      if (i.marks === false || i.marks === "false") return { ...head, count: rf.rules.length, ids: rf.rules.map((r) => ({ id: r.id, title: r.title })) };
       const { getPref } = await import("@/lib/prefs");
       const ticks = getPref<Record<string, string>>(TICKS, {});
       const asked = new Map<string, Promise<{ ok: boolean; why?: string }>>();
@@ -130,7 +158,7 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
         })
         .filter((c) => c.rules.length);
       const count = (s: RuleState["state"]) => marked.filter((r) => r.state === s).length;
-      return { there: true, file: path.basename(complianceFile()), company: rf.company, updated: rf.updated, version: rf.version, setup: rf.setup, categories, count: marked.length, ok: count("ok"), failing: count("fail"), open: count("open"), all: count("ok") === marked.length };
+      return { ...head, setup: rf.setup, categories, count: marked.length, checked: marked.filter((r) => r.checked).length, ok: count("ok"), failing: count("fail"), open: count("open"), all: count("ok") === marked.length };
     },
   },
   {
@@ -145,7 +173,7 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
     needs: ["api"],
     run: async (i) => {
       const id = str(i.id, 80);
-      const r = (await rulesFile())?.rules.find((x) => x.id === id);
+      const r = (await currentRules())?.rules.rules.find((x) => x.id === id);
       if (!r) throw new Error(`There is no rule “${id}”.`);
       if (r.checks.length) throw new Error(`Zeff checks “${r.title}” itself — it can't be ticked.`);
       const { getPref, setPref } = await import("@/lib/prefs");
@@ -154,6 +182,58 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
       else ticks[id] = new Date().toISOString();
       setPref(TICKS, ticks);
       return { id, ticked: ticks[id] ?? null };
+    },
+  },
+  {
+    name: "compliance.checks",
+    view: "auto",
+    group: "compliance",
+    label: "Compliance: the checks a rule may have",
+    summary:
+      "What Zeff can check of a rule itself — each a check to copy into a rule (do, with, is) and what it shows: which AI does Zeff's work, that no credential reaches an AI. For the AI that writes the rules down (the Compliance plugin's gathering flow).",
+    input: [],
+    output: "{ list: [{ do, with, is, what }], providers }",
+    run: async () => ({
+      list: [
+        { do: "ai.providers", with: { only: "copilot" }, is: "ok", what: "Every AI task of Zeff runs on that one AI — the approved tool. only: copilot, claude, codex or local (the one the rules approve)." },
+        { do: "ai.guard", with: {}, is: "ok", what: "No stored password, token or key reaches an AI: each is cut out of every prompt (the local AI's too)." },
+      ],
+      providers: ["copilot", "claude", "codex", "local"],
+    }),
+  },
+  {
+    name: "compliance.save",
+    group: "compliance",
+    label: "Compliance: the rules kept",
+    summary:
+      "Rules written down (by the AI from Confluence pages, or by hand) kept as this account's — they are in force from now on, over compliance.yaml; the ticks stay with the ids. Shape: { company, categories: [{ id, label }], rules: [{ id, category, title, rule, quote, note, link, check: [{ do, with, is }], sources: [{ title, url, updated }] }] }. A check Zeff can't ask by itself (not an action a view may do alone) is left out. rules: [] forgets them.",
+    input: [f("rules", "json", { required: true, help: "{ company, categories, rules: [...] }" }), f("from", "text", { help: "Where they came from (Confluence)" })],
+    output: "{ count, checked, dropped, categories }",
+    writes: true,
+    needs: ["api"],
+    run: async (i) => {
+      const raw = (typeof i.rules === "string" ? JSON.parse(i.rules) : i.rules) as Record<string, unknown> | unknown[] | null;
+      const given = Array.isArray(raw) ? { rules: raw } : raw && typeof raw === "object" ? raw : null;
+      if (!given) throw new Error("rules: { company, categories, rules: [...] }.");
+      const { viewMay } = await import("@/os/rights");
+      let dropped = 0;
+      const rules = (Array.isArray(given.rules) ? given.rules : []).slice(0, 200).map((r) => {
+        if (!r || typeof r !== "object") return r;
+        const o = r as Record<string, unknown>;
+        const checks = asChecks(o.check ?? o.checks);
+        const fine = checks.filter((c) => viewMay(c.do, "view"));
+        dropped += checks.length - fine.length;
+        return { ...o, check: fine };
+      });
+      const cleaned = { ...given, rules, updated: str(given.updated, 20) || new Date().toISOString().slice(0, 10) };
+      const rf = normalizeRules(cleaned);
+      const { setPref } = await import("@/lib/prefs");
+      if (!rf.rules.length) {
+        setPref(KEPT, null);
+        return { count: 0, checked: 0, dropped, categories: 0 };
+      }
+      setPref(KEPT, { rules: cleaned, from: str(i.from, 100) || "by hand", at: new Date().toISOString() } satisfies Kept);
+      return { count: rf.rules.length, checked: rf.rules.filter((r) => r.checks.length).length, dropped, categories: rf.categories.length };
     },
   },
   {
