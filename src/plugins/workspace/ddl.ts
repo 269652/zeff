@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { registerTables } from "@/kernel/storage/db";
 
 /**
  * The Workspace's own tables (pages, versions, links, the search index): made when a database is opened (src/db/index.ts), so
@@ -36,3 +37,6 @@ export function ensureWorkspaceTables(d: Database.Database): void {
   d.exec(DDL);
   ensured.add(d);
 }
+
+// The kernel's database makes them sure in every account that opens (the old path @/db imports this module, so all its callers have them).
+registerTables("workspace", ensureWorkspaceTables);

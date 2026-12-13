@@ -178,7 +178,7 @@ flowchart LR
 ### Sync, jobs & AI tasks
 
 - **Step `teams`** (registry entry in [sync/registry.ts](../../src/lib/sync/registry.ts), `ownRecord`): runs
-  `syncTeams()`. The scheduler ([sync-scheduler.ts](../../src/lib/sync-scheduler.ts)) calls `syncTeams({ background:
+  `syncTeams()`. The scheduler ([os/scheduler.ts](../../src/os/scheduler.ts), Teams' job in [sync-job.ts](../../src/plugins/teams/sync-job.ts)) calls `syncTeams({ background:
   true })` every `sync_minutes`; with the Chrome driver it skips quietly ("later") when Chrome isn't running. After a
   successful step the registry runs the workspace pipelines, closes reply todos your answers settled
   (`closeTodosByEvidence`) and indexes the timeline.

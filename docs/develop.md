@@ -52,7 +52,7 @@ Playwright over CDP, Electron.
 
 SQLite, one file per account — or PostgreSQL, one schema per account (`ZEFF_DB=postgres`, [docker/team](../docker/team/README.md)).
 All code is written for SQLite, synchronous (`getDb()`, `getSqlite()`); what plugins and flows keep is SQLite's SQL too. On PostgreSQL
-`src/lib/kernel/db` stands in for better-sqlite3: `wire.ts` (a synchronous connection: made in a thread,
+`src/kernel/storage/engine` stands in for better-sqlite3: `wire.ts` (a synchronous connection: made in a thread,
 the socket then used by the main thread itself — `ZEFF_PG_DIRECT=off`: by the thread, as on Windows and with TLS), `dialect.ts`
 (each statement translated), `ddl.ts` (tables: run in an empty SQLite first, what changed there is done in PostgreSQL),
 `compat-sql.ts` (SQLite's functions), `transfer.ts` (the move, both ways). Each query is a round trip there (a fraction of a

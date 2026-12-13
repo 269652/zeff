@@ -86,7 +86,7 @@ export default (mod) => {
   (`data/mods/.removed/`).
 - **Safe mode.** 🛟 on the Mods page (or `ZEFF_SAFE_MODE=1`, or by itself after two starts in a row that didn't come up): Zeff runs
   without any mod until you leave it. It is Zeff's one safe mode ([the kernel](zeff-kernel.md#safe-mode-for-everything)): external
-  plugins and what starts by itself are off too, and a bar on every page shows it. No mod can hook `lib/kernel/`.
+  plugins and what starts by itself are off too, and a bar on every page shows it. No mod can hook the kernel (`src/kernel/` — storage, the clock, safe mode, the start guard, the contract; docs/kernel-and-os.md).
 
 ## Patches from a repository
 

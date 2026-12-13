@@ -106,7 +106,7 @@ and then renamed. If enabled, a config ZIP is written alongside. Then the rotati
 and removes the rest together with their config ZIPs. Only one backup runs per account at a time. A second call gets
 the running one's promise.
 
-The **scheduler** ([src/lib/sync-scheduler.ts](../../src/lib/sync-scheduler.ts)) checks on every tick, for every
+The **scheduler** ([src/os/scheduler.ts](../../src/os/scheduler.ts)) checks on every tick, for every
 account except the demo and inside `withAccount`, whether the plugin is installed and `backupDue()`. That is true when
 backups are on and the last one is at least the interval ago. If so, it runs `runBackup()`. After a successful backup
 the Google Drive plugin's `afterBackup()` hook is called.
@@ -155,7 +155,7 @@ flowchart LR
 | [BackupSettings.tsx](../../src/plugins/backup/BackupSettings.tsx) | The settings section and backup list on `/preferences`. |
 | [sync-settings.ts](../../src/plugins/backup/sync-settings.ts) | The *Backup* interval row on the Sync settings page. |
 | [src/db/index.ts](../../src/db/index.ts) | `applyPendingRestore` at database open. |
-| [src/lib/sync-scheduler.ts](../../src/lib/sync-scheduler.ts) | Runs due backups per account. |
+| [src/os/scheduler.ts](../../src/os/scheduler.ts) | Runs due backups per account. |
 
 ### Data
 

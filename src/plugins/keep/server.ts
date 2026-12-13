@@ -1,3 +1,4 @@
+import "./sync-job"; // (its sync job: lib/plugin-kit/sync-jobs.ts)
 import { collectionProviders } from "@/lib/items/point";
 import { isInstalled } from "@/plugins/state";
 import { keepCollections } from "./collections";

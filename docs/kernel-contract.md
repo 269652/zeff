@@ -4,7 +4,7 @@ This is what Zeff's kernel promises to everything built on it: plugins, packages
 only uses what is listed here keeps working when the kernel is updated, as long as the contract version stays the same. The plan
 behind it is [the kernel and the rest](zeff-kernel.md), stage 0.
 
-**Where it lives:** `src/lib/kernel/contract.ts` (`KERNEL_CONTRACT`). **The check:** `tests/kernel-contract.test.ts` compares every
+**Where it lives:** `src/kernel/contract.ts` (`KERNEL_CONTRACT`; the old path `src/lib/kernel/contract.ts` re-exports it). **The check:** `tests/kernel-contract.test.ts` compares every
 list with the code, in both directions. It fails when the code offers something the contract doesn't name, or when the contract names
 something the code lost. That way the contract never changes by accident.
 
@@ -47,7 +47,7 @@ Every extension point says in `contract.ts` how an external plugin reaches it:
 | Form | How a plugin reaches the point | Points |
 | --- | --- | --- |
 | **stored** (16) | From its manifest, with no TypeScript ([the manifest](plugins/manifest.md)). | `fieldTypes`, `flowActions`, `lookups`, `sources`, `workspacePackages`; since stage 0 also `formulaFunctions` (a formula), and `metrics`, `rowBadges`, `tabMenus`, `widgets`, `pageNav`, `reviewSources`, `reviewLinks` (each answered by a plugin function); later `lambdas`, `appViews` and `docGenerators` |
-| **covered** (9) | It already gets what it needs another way; the point is how built-in TypeScript does the same. | `items.collections` and `workspace.templates` (a package's databases and pages), `workspace.pageApps` (a package's pages with their views and blocks), `proposals.sources` (`reviewSources`, or a flow's `proposal.put`), `workspace.appNav` (the view's own `<nav>`), `core.scheduledTasks` (`schedules`), `refs.cards` (`<hover>`), `workspace.dbToggles` and `workspace.dbForms` (a view's own `<toggle>` and `<dialog>`) |
+| **covered** (10) | It already gets what it needs another way; the point is how built-in TypeScript does the same. | `items.collections` and `workspace.templates` (a package's databases and pages), `workspace.pageApps` (a package's pages with their views and blocks), `proposals.sources` (`reviewSources`, or a flow's `proposal.put`), `workspace.appNav` (the view's own `<nav>`), `core.scheduledTasks` (`schedules`), `core.syncJobs` (a package's flow marked as a sync: a step of the Sync menu), `refs.cards` (`<hover>`), `workspace.dbToggles` and `workspace.dbForms` (a view's own `<toggle>` and `<dialog>`) |
 | **kernel** (4) | TypeScript on purpose, because it is part of the kernel. A plugin uses its lambdas or functions instead. | `api.methods`, `notebook.kernelLanguages`, `correlations.series` (the daily series, `src/lib/series`: built-ins add theirs, a plugin reads them through `series.read`), `core.notificationItems` (the launcher's notifications: a plugin reaches you through its hooks) |
 | **owner** (5) | The point of one built-in plugin's own domain. It gets its stored form when that plugin is rebuilt as a package. | `documents.texts`, `documents.reviewers`, `questions.views`, `zeiterfassung.slots`, `todos.actions` |
 | **todo** (0) | Still TypeScript only. | none |

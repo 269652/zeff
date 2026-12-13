@@ -1,5 +1,5 @@
 import path from "node:path";
-import { accountChrome } from "@/db/accounts";
+import { automationEnv } from "@/kernel/connections/chrome";
 import { integrationDriverPath } from "@/lib/integrations/server";
 
 /**
@@ -12,33 +12,8 @@ type CoreDriverId = "teams" | "gitlab" | "outlook" | "gmail" | "whatsapp" | "sig
 /** Where a plugin's driver is — in its integration's mount, else in src/plugins/<id>/. */
 export const driverPath = (id: DriverId) => integrationDriverPath(id) ?? path.join(/*turbopackIgnore: true*/ process.cwd(), "src", "plugins", id, "driver.mjs");
 
-const ENDPOINTS = ["CHRONO_CDP_ENDPOINT", "TEAMS_CDP_ENDPOINT", "GITLAB_CDP_ENDPOINT", "OUTLOOK_CDP_ENDPOINT", "GMAIL_CDP_ENDPOINT", "WHATSAPP_CDP_ENDPOINT", "KEEP_CDP_ENDPOINT", "GCAL_CDP_ENDPOINT"] as const;
-
-/**
- * The environment a driver runs in: the automation Chrome of the account it runs for (each
- * account its own — its own sign-ins), unless the server was started with an endpoint set.
- */
-export function automationEnv(): Record<string, string> {
-  const c = accountChrome();
-  const env: Record<string, string> = {};
-  for (const k of ENDPOINTS) if (!process.env[k]) env[k] = c.endpoint;
-  if (c.profile) env.ZEFF_CHROME_PROFILE = c.profile;
-  return env;
-}
-
-/** The automation Chrome's debug endpoint for one service (its own env setting first), of the account this runs for. */
-export const automationCdp = (service?: "teams" | "gitlab" | "outlook" | "gmail" | "whatsapp" | "keep") =>
-  (service && process.env[`${service.toUpperCase()}_CDP_ENDPOINT`]) || process.env.CHRONO_CDP_ENDPOINT || accountChrome().endpoint;
-
-/** Whether a Chrome debug endpoint answers (its /json/version) — nothing is started for it. */
-export const cdpUp = (endpoint: string, timeoutMs = 3000): Promise<boolean> =>
-  fetch(`${endpoint.replace(/\/+$/, "")}/json/version`, { signal: AbortSignal.timeout(timeoutMs) })
-    .then((r) => r.ok)
-    .catch(() => false);
-
-/** Whether the automation Chrome of this account runs (the endpoint of one service, as `automationCdp`). */
-export const automationUp = (service?: Parameters<typeof automationCdp>[0], timeoutMs?: number): Promise<boolean> =>
-  cdpUp(automationCdp(service), timeoutMs);
+// (the automation Chrome's endpoint and whether it answers: a connection of the kernel's — src/kernel/connections/chrome.ts)
+export { automationCdp, automationEnv, automationUp, cdpUp } from "@/kernel/connections/chrome";
 
 type DriverCall = (name: string, args: Record<string, unknown>) => Promise<unknown>;
 

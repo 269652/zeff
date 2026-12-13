@@ -1,3 +1,4 @@
+import "./sync-job"; // (its sync job: lib/plugin-kit/sync-jobs.ts)
 import { workspaceWidgets } from "@/plugins/workspace/widget-point";
 import { MAIL_WIDGETS } from "./widgets";
 

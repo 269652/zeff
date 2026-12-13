@@ -35,7 +35,7 @@ integration's plugins are not in it.
 |---|---|---|
 | Plugins page, menus, routes | `meta.manifest` | `src/plugins/catalog.ts` (`PLUGINS`) |
 | Sync settings page | `server.syncSettings` | `src/plugins/sync-settings-modules.ts` |
-| Sync menu + scheduler | `server.syncStep` | `src/lib/sync/registry.ts`, `src/lib/sync-scheduler.ts` |
+| Sync menu + scheduler | `server.syncStep` | `src/lib/sync/registry.ts`, `src/os/scheduler.ts` |
 | Browser driver | `server.driver` | `driverPath()` in `src/plugins/drivers.ts` |
 | Sign-in (page, status, driver environment) | `server.service` | `attention.ts`, `logins.ts`, `app/actions.ts` |
 | `/export/<id>`, `/settings/<id>` | `server.pages` | `src/app/export/[integration]`, `src/app/settings/[integration]` |

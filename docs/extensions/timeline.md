@@ -182,7 +182,7 @@ payments get a `recurring:` ref and a matched case row), and documents.
 ### Sync, jobs & AI tasks
 
 - **After each sync run** (`src/lib/sync/registry.ts`): `indexTimeline()` reads what the run brought.
-- **Every minute** (`src/lib/sync-scheduler.ts`): the same, to pick up what Zeff made itself (todos, rows, entries) and to continue the backfill.
+- **Every minute** (`src/os/scheduler.ts`): the same, to pick up what Zeff made itself (todos, rows, entries) and to continue the backfill.
 - A run that is already going is skipped ("already running"). A failing source is reported and left for the next run; the others go on.
 - **No AI tasks.**
 

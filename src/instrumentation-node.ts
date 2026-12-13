@@ -17,7 +17,7 @@ import { loadMods } from "./lib/mods/server";
 import { failInterruptedRuns } from "./lib/runs/store";
 import { accountById, accountsInstalled, listAccounts, withAccount } from "./db/accounts";
 import { recordUse } from "./lib/usage";
-import { startSyncScheduler } from "./lib/sync-scheduler";
+import { startSyncScheduler } from "./os/scheduler";
 import { unifySources } from "./lib/contexts";
 import "./lib/i18n/plugin-strings";
 import { startPackagesWatch } from "./lib/ext/packages-sync";

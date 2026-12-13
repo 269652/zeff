@@ -61,7 +61,7 @@ count when their project is one Zeff knows (Jira tickets, comments, todos). Work
   summary, time and data, and the new refs are added.
 - The indexer (`indexer.ts`) — `indexTimeline({ batch?, maxBatches?, only? })` reads each source after its mark,
   bounded (500 rows × 4 batches a source a run), and runs after every sync step (`lib/sync/registry.ts` `runStep`) and on
-  the scheduler's minute tick (`lib/sync-scheduler.ts`). No AI. `backfillTimeline({ rounds?, fromScratch? })` reads
+  the scheduler's minute tick (`os/scheduler.ts`). No AI. `backfillTimeline({ rounds?, fromScratch? })` reads
   everything in bounded runs (`fromScratch`: marks reset; recorded events stay).
 - A new source: add a `Source` to `SOURCES` in `indexer.ts` (mark by time+key with `byTime`, or by id with `byId`).
   Wave-2 features that create their own events (an open loop closed, a question answered) can call `recordEvent`

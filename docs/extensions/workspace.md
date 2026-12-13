@@ -790,7 +790,7 @@ runs), `notetodos` and `noterelations` (after each briefing). With the Jira sync
 Lage* are kept (`jira-lage/to-workspace.ts`), then `runPipelinesAfterSync()`. The `boardlage` step (Board briefing)
 also refreshes AI blocks and runs the pipelines' AI steps.
 
-**Every scheduler tick** ([sync-scheduler.ts](../../src/lib/sync-scheduler.ts)), per account: due pipelines
+**Every scheduler tick** ([os/scheduler.ts](../../src/os/scheduler.ts)), per account: due pipelines
 (`runDuePipelines`, AI only outside quiet hours), due routines and agents' runs, due flows and runs whose wait is over,
 the todo engine for databases and page lists, repeating rows, auto-started agent jobs, and the daily Kennzahlen
 snapshot (with threshold todos).

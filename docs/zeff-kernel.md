@@ -111,7 +111,7 @@ A kernel update may add to the contract. It may only remove something after a de
 
 ## Safe mode, for everything
 
-**Built (stage 0).** Safe mode is **one switch for everything stored** (`lib/kernel/safe-mode.ts`). While it is on:
+**Built (stage 0).** Safe mode is **one switch for everything stored** (`src/kernel/safe-mode.ts`). While it is on:
 
 - no mod runs;
 - every external plugin reads as off, and its functions, hooks, schedules and contributions go with it;
@@ -124,11 +124,11 @@ Safe mode is switched on in one of three ways:
 
 - by you, from that bar or the Mods page;
 - by `ZEFF_SAFE_MODE=1`;
-- by **the start guard** (`lib/kernel/boot-guard.ts`). Every start is written down with the step it is in. After two starts in a row
+- by **the start guard** (`src/kernel/boot-guard.ts`). Every start is written down with the step it is in. After two starts in a row
   that never got through their steps, Zeff comes up in safe mode by itself and names the step it stopped in. A start that got through
   and was then stopped or restarted (a dev server killed while it compiles) is never counted.
 
-Mods can't hook `lib/kernel/`.
+Mods can't hook the kernel (`src/kernel/`).
 
 **Changed from the plan:** the plan said the one stored part that broke a start would be switched off by itself. What was built
 switches **everything** stored off and names the step instead. Which part broke a start can only be guessed, and a wrong guess would
@@ -157,7 +157,7 @@ Each stage ends with tests and docs, like the stages of Zeff in Zeff.
 *Largely done (2026-11-14).*
 
 - **Signed releases.** *Done, with a change from the plan: a release isn't a signed git tag but a file `zeff-release.json` in the plugin's
-  folder.* It holds every file's SHA-256 and an Ed25519 signature (`lib/kernel/release.ts`). The reason: plugins also come through
+  folder.* It holds every file's SHA-256 and an Ed25519 signature (`src/kernel/release.ts`). The reason: plugins also come through
   GitHub's web API, where a tag's signature can't be checked without GPG or SSH tools. The file works for every source and catches
   any file that was changed, added or is missing. The kernel's public keys are in `RELEASE_KEYS`. A release that doesn't hold is
   refused, and a plugin installed signed is only updated signed. Unsigned plugins install as before (switched off, granted by you).

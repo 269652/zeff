@@ -12,8 +12,9 @@ const crypto = require("node:crypto");
 const ts = require("typescript");
 
 const SKIP_NAMES = new Set(["generateMetadata", "generateStaticParams", "generateViewport", "generateImageMetadata", "generateSitemaps", "register", "onRequestError", "middleware", "proxy", "config"]);
-// lib/kernel/ is what stays in charge while mods run (safe mode, the start guard, the contract): no mod may replace it.
-const SKIP_FILES = /(^|\/)(lib\/mods\/|lib\/kernel\/|instrumentation[^/]*\.ts$|middleware\.ts$|proxy\.ts$)|\.test\.tsx?$|\.d\.ts$/;
+// The kernel (src/kernel/, and what is left of lib/kernel/) is what stays in charge while mods run — storage, the clock, safe mode, the
+// start guard, the contract — and what every call goes through: no mod may replace it, and it carries no hook (docs/kernel-and-os.md).
+const SKIP_FILES = /^kernel\/|(^|\/)(lib\/mods\/|lib\/kernel\/|instrumentation[^/]*\.ts$|middleware\.ts$|proxy\.ts$)|\.test\.tsx?$|\.d\.ts$/;
 
 const hash = (text) => crypto.createHash("sha1").update(text).digest("hex").slice(0, 12);
 

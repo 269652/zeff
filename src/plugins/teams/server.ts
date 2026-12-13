@@ -1,3 +1,4 @@
+import "./sync-job"; // (its sync job: lib/plugin-kit/sync-jobs.ts)
 import { flowActionsPoint } from "@/plugins/workspace/flows/actions";
 import { TEAMS_FLOW_ACTIONS } from "./flow-actions";
 

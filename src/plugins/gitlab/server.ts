@@ -1,3 +1,4 @@
+import "./sync-job"; // (its sync job: lib/plugin-kit/sync-jobs.ts)
 import { workspaceSources } from "@/plugins/workspace/source-point";
 import { flowActionsPoint } from "@/plugins/workspace/flows/actions";
 import { GITLAB_FLOW_ACTIONS } from "./flow-actions";

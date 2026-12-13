@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { CONTRACT_VERSION, extensionPointForms, KERNEL_CONTRACT, pointsWithoutStoredForm } from "@/lib/kernel/contract";
+import { CONTRACT_VERSION, extensionPointForms, KERNEL_CONTRACT, pointsWithoutStoredForm } from "@/kernel/contract";
 import { API_VERSION } from "@/lib/ext/manifest";
 
 /**
- * The kernel contract (src/lib/kernel/contract.ts) is what the code offers — not more, not less. When this test fails, the code and
+ * The kernel contract (src/kernel/contract.ts) is what the code offers — not more, not less. When this test fails, the code and
  * the contract went apart: add what is new to contract.ts; for what is gone, see docs/kernel-contract.md (deprecation, then a new
  * API_VERSION).
  */
@@ -32,7 +32,7 @@ function same(label: string, inCode: Iterable<string>, inContract: Iterable<stri
   assert.deepEqual(
     { added, lost },
     { added: [], lost: [] },
-    `${label}: new in the code → add to src/lib/kernel/contract.ts: [${added.join(", ")}]; gone from the code (a breaking change — docs/kernel-contract.md): [${lost.join(", ")}]`,
+    `${label}: new in the code → add to src/kernel/contract.ts: [${added.join(", ")}]; gone from the code (a breaking change — docs/kernel-contract.md): [${lost.join(", ")}]`,
   );
 }
 

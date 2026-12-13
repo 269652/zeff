@@ -1,3 +1,4 @@
+import "./sync-job"; // (its sync job: lib/plugin-kit/sync-jobs.ts)
 import "./flow-actions"; // (the generic flow actions the Documents plugin (documents-ext) builds on: files.*, todos.*, knowledge.* …)
 import { scheduledTasks } from "@/lib/plugin-kit/scheduled-tasks";
 

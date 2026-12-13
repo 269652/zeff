@@ -89,7 +89,6 @@
     "src/lib/setup/choose.ts",
     "src/lib/setup/steps.ts",
     "src/lib/setup/templates.ts",
-    "src/lib/sync-scheduler.ts",
     "src/lib/sync/pulls.ts",
     "src/lib/sync/registry.ts",
     "src/lib/teams/sync.ts",

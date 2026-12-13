@@ -1,7 +1,7 @@
 # Kernel and OS: how Zeff is layered, and how it repairs itself
 
-Status (2026-12-13): **phases 0 and 1 are done** (see [Done](#done-phases-0-and-1)); phases 2 to 5 are still a proposal, each
-decided on its own. No code has moved yet.
+Status (2026-12-13): **phases 0, 1 and 2 are done** (see [phases 0 and 1](#done-phases-0-and-1) and
+[phase 2](#done-phase-2-the-kernel-extracted)); phases 3 to 5 follow.
 
 Two goals:
 
@@ -172,6 +172,42 @@ The flows' kinds map onto the layers: `primitive` → kernel, `read` and `comman
 functions; sync steps that record themselves; widget and view errors on the server; the other drivers' reads. The five places
 that decide rights stay until phase 4.
 
+## Done: phase 2, the kernel extracted
+
+**The code moved to `src/kernel`.** Each old path re-exports the new one, so nothing that imports it had to change:
+
+| Part | Now | Was |
+|---|---|---|
+| Storage | `storage/db.ts`, `storage/accounts.ts`, `storage/prefs.ts`, `storage/engine/*` (SQLite / PostgreSQL) | `src/db/index.ts`, `src/db/accounts.ts`, `src/lib/prefs.ts`, `src/lib/kernel/db/*` |
+| Events | `events.ts` | `src/lib/events.ts` |
+| Secrets | `secrets.ts`, `seal.ts` (the key beside the data) | `src/lib/secrets/store.ts`, `seal`/`unseal` in `src/lib/ext/plugin-settings.ts` |
+| Clock | `clock.ts` (new) | the loops in `src/lib/sync-scheduler.ts` |
+| Sandboxes | `sandbox/quickjs.ts` | `src/plugins/workspace/flows/sandbox.ts` |
+| Connections | `connections/mcp-stdio.ts`, `chrome.ts` (the automation Chrome), `git.ts`, `exec.ts` | `src/lib/mcp/stdio.ts`, part of `src/plugins/drivers.ts`, `src/lib/git.ts`, `src/lib/exec.ts` |
+| Problem sink | `problems.ts` | `src/lib/problems/index.ts` |
+| Safe mode, start guard, contract, release, keep-awake | `safe-mode.ts`, `boot-guard.ts`, `contract.ts`, `release.ts`, `keep-awake.ts` | `src/lib/kernel/*`, `src/lib/keep-awake.ts` |
+
+**The kernel no longer reaches up.**
+
+- **Tables:** the database knows no plugin. A layer registers its own tables (`registerTables`), and every database that opens gets
+  them, also one already open. The Workspace registers its tables in `plugins/workspace/ddl.ts`. The old path `@/db` loads that
+  registration, so everything that opens the database through it has them, as before.
+- **The clock** (`kernel/clock.ts`) knows no feature. `every(id, { ms, firstAfterMs }, run)` runs turns one after the other. A turn
+  that throws is a problem (`clock:<id>`), and the next turn comes all the same. Before, one exception could stop the minute's
+  loop for good.
+- **The scheduler is the OS's** (`os/scheduler.ts`): once a minute the plugins' tasks, then the syncs due, then the sources' health
+  every 5 minutes; every 5 seconds the fast tasks.
+- **The plugins register their jobs.** Each brings its periodic sync in a `sync-job.ts` (the point `core.syncJobs`), in the order
+  the scheduler had them, gated by the same `stepAvailable`. Outlook, WhatsApp, Signal, Google Calendar and Google Drive got a
+  `server.ts` for it. The Workspace's flow watches are its fast scheduled task. Zeff's own jobs (the news, the mounted
+  integrations' steps, reminders, calendar todos) are contributed under `core:`.
+- **Mods don't hook the kernel** (`scripts/mods/analyze.cjs`), as `lib/kernel/` before; this is also the speed item "the kernel is
+  exempt". No installed mod hooked a moved function.
+
+`src/lib/sync-scheduler.ts` is gone (only the start imported it), so the list in `tests/layers.allow.json` is down to 125.
+`tests/kernel-clock.test.ts` checks the clock, the fast lane, the sync jobs and their order, the table registry, and that the
+old paths answer with the kernel's code.
+
 ## Speed
 
 First a benchmark harness, so every change is measured. It times:
@@ -201,7 +237,7 @@ Each phase ships on its own: tests green, deployed, nothing lost (the 1:1 rule).
 |---|---|---|
 | 0 ✓ | Guardrails: `src/kernel` and `src/os` with re-exports, the layer test with its allowlist, this page, the map confirmed | no |
 | 1 ✓ | Self-repair coverage: the gaps closed, owners on problems, the `probes` slot and its clock, Team setup's probes, drift samples in the Jira and GitLab drivers, Self Improvement reading problems, repairs on trial | yes — more is seen |
-| 2 | The kernel extracted: storage, events, clock, sandboxes, connections, secrets, problems moved to `src/kernel` (old paths re-export); plugins register their jobs, and the scheduler no longer calls into them | no |
+| 2 ✓ | The kernel extracted: storage, events, clock, sandboxes, connections, secrets, problems moved to `src/kernel` (old paths re-export); plugins register their jobs, and the scheduler no longer calls into them | no |
 | 3 | Speed: the harness, then the items above | no |
 | 4 | OS: one rights table (actions declare their callers), the compilers and caches, the app runtime in one place | small |
 | 5 | Runtime conversion continued: built-ins become plugins | per plugin |

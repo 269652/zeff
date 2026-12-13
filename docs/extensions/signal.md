@@ -169,7 +169,7 @@ flowchart LR
 
 | Step | What it does |
 | --- | --- |
-| `signal` | `signal_messages` for the chats active in the last 3 days (60 the first time, while no Signal message is stored), up to 3 (8) loads of earlier messages per chat. May start Signal Desktop. One run at a time (`__zeffSignalSyncing`). The scheduler (`whileSignalRuns` in [sync-scheduler.ts](../../src/lib/sync-scheduler.ts)) starts it only while Signal Desktop runs. |
+| `signal` | `signal_messages` for the chats active in the last 3 days (60 the first time, while no Signal message is stored), up to 3 (8) loads of earlier messages per chat. May start Signal Desktop. One run at a time (`__zeffSignalSyncing`). The scheduler (`whileSignalRuns` in [sync-job.ts](../../src/plugins/signal/sync-job.ts), run by [the scheduler](../../src/os/scheduler.ts)) starts it only while Signal Desktop runs. |
 | `mailtodos` | The mail review: todos from new messages (AI). Signal messages are chats: never filtered out of the review, never "must-do" mails; the review's prompt mentions Signal only when there are Signal messages. |
 | `relations` | Mail matching (AI). |
 

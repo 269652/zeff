@@ -296,8 +296,8 @@ they are.
 ### Sync, jobs & AI tasks
 
 - No sync step of its own. The sync scheduler calls `runDueFlows()` (scheduled flows and runs whose wait is over)
-  on every tick while Workspace is installed (`src/lib/sync-scheduler.ts`), and `runDueWatches()` every five seconds (the
-  watch triggers that are due; not in safe mode).
+  on every tick while Workspace is installed (`src/os/scheduler.ts`), and `runDueWatches()` every five seconds (the
+  watch triggers that are due — Workspace's fast scheduled task `watches`; not in safe mode).
 - No `llm-tasks.ts`. AI is used by flows' `ai.*` nodes (only with the `ai` permission), by the copilot and by
   "Describe it" (both go through the Workspace assistant, `askWorkspace`).
 

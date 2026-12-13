@@ -108,6 +108,16 @@ refCardProviders.contribute("workspace", [PAGE_REF_CARD]);
 // Its clock work, once a minute in every account (the sync scheduler runs the point): the automations due,
 // the engines fed, the folders' numbers taken — each its own task, so one failing never stops the others.
 scheduledTasks.contribute("workspace", [
+  // The flows' watch triggers (a sync kept close to live): every few seconds the watches that are due — a cheap question to a lambda,
+  // a run only when it says something changed. Not in safe mode.
+  {
+    id: "watches",
+    fast: true,
+    safeModeOff: true,
+    run: async () => {
+      await (await import("./flows/engine")).runDueWatches();
+    },
+  },
   // The plugins' probes that are due (src/os/probes.ts): what they set up checked — one that stops holding is a problem.
   {
     id: "probes",

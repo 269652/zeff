@@ -182,7 +182,7 @@ It then resets the new account's `setupDoneAt`, so the setup assistant runs, and
 
 ### Sync, jobs & AI tasks
 
-None of its own. The scheduler ([src/lib/sync-scheduler.ts](../../src/lib/sync-scheduler.ts)) loops over all
+None of its own. The scheduler ([src/os/scheduler.ts](../../src/os/scheduler.ts)) loops over all
 accounts except the demo, inside `withAccount`, for backups, pipelines and syncs.
 
 ### MCP tools & actions

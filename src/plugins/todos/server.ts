@@ -1,3 +1,4 @@
+import "./sync-job"; // (its sync job: lib/plugin-kit/sync-jobs.ts)
 import { apiPoint } from "@/lib/plugins/api-point";
 import { reviewSources } from "@/lib/review/point";
 import { workspaceSources } from "@/plugins/workspace/source-point";

@@ -35,7 +35,7 @@ const hookRule = {
       { path: /\/src\// },
       {
         not: {
-          path: /\/src\/(lib\/mods\/|proxy\.ts$|middleware\.ts$|instrumentation)/,
+          path: /\/src\/(kernel\/|lib\/mods\/|proxy\.ts$|middleware\.ts$|instrumentation)/,
         },
       },
       // (Only files the loader would hook — an exported function or const, not "use server" / "use cache", which analyze.cjs leaves

@@ -178,7 +178,7 @@ flowchart LR
 
 ### Sync, jobs & AI tasks
 
-- Sync step `gitlab` (`src/lib/sync/registry.ts`, scheduled by `src/lib/sync-scheduler.ts`): a full sync reads 90 days;
+- Sync step `gitlab` (`src/lib/sync/registry.ts`, scheduled by `src/os/scheduler.ts` — GitLab's job in `src/plugins/gitlab/sync-job.ts`): a full sync reads 90 days;
   later ones only what changed since the last good sync minus a day.
 - No AI tasks of its own; the briefing's AI reads the comments and drafts replies (see [Jira briefing](jira-lage.md)).
 
