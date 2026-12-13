@@ -118,8 +118,8 @@ export async function startAgent(pageId: number, trigger: Trigger, ctx: { row?: 
   if (!page || !getRoutine(pageId)) throw new Error("This page is no agent.");
   const runId = startRun(pageId, trigger);
   try {
-    // (Its pages' excerpts and the row in hand: what is marked secret is left out — lib/boundaries.)
-    const prompt = guardPrompt(buildAgentPrompt(pageId, trigger, ctx));
+    // (Its pages' excerpts and the row in hand: what is marked secret is left out — lib/boundaries —, a credential always: plugins/credentials.ts.)
+    const prompt = guardPrompt((await import("@/plugins/credentials")).cutCredentials(buildAgentPrompt(pageId, trigger, ctx)));
     const { addManualTodo } = await import("@/lib/todos/store");
     const todo = addManualTodo({ ticket: "", text: `Agent: ${page.title || "Untitled"}` });
     const run = await { ...realDeps, ...deps }.dispatch(todo.id, { instruction: prompt, provider: getRoutine(pageId)?.provider, ...(getRoutine(pageId)?.permissions.gmail ? { approvedTools: GMAIL_CHANGE_TOOLS } : {}) });

@@ -100,6 +100,7 @@ import { googleGrants } from "@/lib/google/grants";
 import { getTodoDisplayOff } from "@/lib/todo-display-store";
 import { PeopleProvider } from "@/plugins/people/PersonMention";
 import { I18nProvider } from "@/components/I18nProvider";
+import { shownHeaderItems } from "@/os/header-items";
 import { applyLanguage, t } from "@/lib/i18n/server";
 import "./globals.css";
 import { todosApp } from "@/plugins/workspace/todos-app";
@@ -189,6 +190,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             problems={setupPending ? 0 : openProblemCount()}
             notifications={attention}
             commsMode={setupPending ? undefined : { on: commsMode().on }}
+            headerItems={setupPending ? [] : await shownHeaderItems()}
           />
           {isDemoAccount() && <DemoBar />}
           <SafeModeBar />

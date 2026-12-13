@@ -95,6 +95,25 @@ export function deleteSecret(name: string): void {
   store().prepare("delete from secrets where name = ?").run(name);
 }
 
+/**
+ * Every secret this account keeps, in clear — only to cut them out of what leaves Zeff (plugins/credentials.ts: what goes to an AI). Never
+ * for showing, logging or answering: a caller says at most how many. An unreadable one (another key) is left out.
+ */
+export function storedSecrets(): { name: string; value: string }[] {
+  try {
+    return (store().prepare("select name, value from secrets").all() as { name: string; value: string }[]).flatMap((r) => {
+      try {
+        const value = unseal(r.value).trim();
+        return value ? [{ name: r.name, value }] : [];
+      } catch {
+        return [];
+      }
+    });
+  } catch {
+    return [];
+  }
+}
+
 export type SecretRow = SecretDef & { stored: boolean; inEnv: boolean; updatedAt: string | null; /** The value, when it isn't a secret (an address, a login). */ value: string | null };
 
 /** What the Secrets page shows: every known entry, and the ones stored under other names. Never a secret's value. */

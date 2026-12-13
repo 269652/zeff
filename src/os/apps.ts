@@ -24,7 +24,7 @@ export { invokeLambda, runLambda } from "@/plugins/workspace/lambdas/run";
 // Flows: their actions (each says who may call it — src/os/rights.ts) and runs.
 export { flowAction, flowActions, runAction } from "@/plugins/workspace/flows/actions";
 export { fireFlowEvent, runFlow } from "@/plugins/workspace/flows/engine";
-export { doViewAction, holds, valueAt } from "@/plugins/workspace/flows/view-actions";
+export { checkHolds, doViewAction, holds, valueAt } from "@/plugins/workspace/flows/view-actions";
 
 // Blocks and widgets: views in the view language.
 export { getBlock, listBlocks, saveBlock } from "@/plugins/workspace/block-store";

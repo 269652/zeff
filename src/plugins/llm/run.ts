@@ -21,12 +21,13 @@ import { recordUsage } from "@/lib/ai/usage";
 import { recordUse } from "@/lib/usage";
 import { countRedactions, recordReceipt } from "@/lib/ai/receipts";
 import { guardPrompt } from "@/lib/boundaries";
+import { cutCredentials } from "@/plugins/credentials";
 import { getLlmSettings } from "./settings";
 import { localAiConfig } from "@/plugins/local-ai/config";
 import { runLocal } from "@/plugins/local-ai/client";
 
 /** Whether a prompt with secret lines goes whole to the local AI (its plugin installed, and set so on its page). */
-const keepsSecretsLocal = (): boolean => providerAvailable("local") && isInstalled("local-ai") && localAiConfig().secretLocal;
+export const keepsSecretsLocal = (): boolean => providerAvailable("local") && isInstalled("local-ai") && localAiConfig().secretLocal;
 import { IDEMPOTENT_TASKS, LLM_PREAMBLE_MAX, type LlmTaskId } from "./tasks";
 import { pluginAiTasks } from "./plugin-tasks";
 
@@ -104,17 +105,20 @@ export function llm<T>(task: LlmTaskId, prompt: string, schema: object, opts: { 
   let model = (opts.provider && opts.provider !== choice.provider ? defaultModelOf(provider) : choice.model) || undefined;
   const preamble = llmPreamble();
   // Last: what comes last weighs most — the user's word over the task's own rules.
-  // What is marked secret never goes out (lib/boundaries): its lines are left out of the prompt.
-  const raw = preamble ? `${prompt}\n\n---\n\n${preamble}` : prompt;
+  // What is marked secret never goes out (lib/boundaries): its lines are left out of the prompt. A credential (a password, a token, a
+  // key) reaches no AI, the local one neither: cut first (plugins/credentials.ts), and counted with the rest.
+  const asked = preamble ? `${prompt}\n\n---\n\n${preamble}` : prompt;
+  const raw = cutCredentials(asked);
   let full = guardPrompt(raw);
-  let redacted = countRedactions(raw, full);
+  let redacted = countRedactions(asked, full);
   // Secret lines in it, and a local AI that may read them (its page: "secret only to the local AI"): the whole prompt goes
   // there — to this computer — instead of to a cloud AI without them.
   if (full !== raw && provider !== "local" && keepsSecretsLocal()) {
     provider = "local";
     model = defaultModelOf("local") || undefined;
     full = raw;
-    redacted = 0;
+    // (only the credentials were cut)
+    redacted = countRedactions(asked, raw);
   }
   // Only Claude takes a budget.
   if (opts.maxBudgetUsd !== undefined && provider !== "claude") console.warn(`[llm] ${task}: maxBudgetUsd is ignored by ${provider}.`);

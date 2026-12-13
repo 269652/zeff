@@ -195,6 +195,28 @@ a list with something —, `!path` its opposite, several joined by `&&` (all of 
 `href` inside Zeff or to the address in an answer (`from`). Label, intro and next's label are translated with the plugin's
 `locales`. The Team setup plugin (zeff-plugins `plugins/team-setup`) is the example: five steps, a card and seven probes.
 
+### `headerItems`
+
+Buttons in the header, beside the bell (at most 3): an emoji (`icon`) that opens a **block of the plugin's packages** under it —
+a popover, drawn by the view language like any block, read when it opens. `show` is a check as above (none: always there);
+while `alert` holds, a red dot sits on the button (something there needs you). Both are asked each time the header is drawn,
+so keep them quick. The label is the button's name and tooltip, translated with the plugin's `locales`. The Compliance plugin
+(zeff-plugins `plugins/compliance`) is the example: a shield while there are rules (compliance.yaml beside Zeff), with a dot
+while one isn't kept or waits for your tick.
+
+```json
+"headerItems": [
+  {
+    "id": "rules",
+    "icon": "🛡️",
+    "label": "Compliance",
+    "block": "compliance.panel",
+    "show": { "do": "compliance.rules", "with": { "marks": false }, "is": "there" },
+    "alert": { "do": "compliance.rules", "is": "failing || open" }
+  }
+]
+```
+
 ### `probes`
 
 Checks Zeff's clock runs again and again, so what a plugin set up once is seen to break later — a token expired, a board renamed,

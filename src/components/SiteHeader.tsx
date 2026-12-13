@@ -14,6 +14,8 @@ import { LookDot } from "./BadgeLookProvider";
 import { SyncMenu } from "./SyncMenu";
 import { McpMenu } from "./McpMenu";
 import { NotificationsMenu } from "./NotificationsMenu";
+import { HeaderItems } from "./HeaderItems";
+import type { HeaderItem } from "@/os/header-items";
 import { CommsModeButton } from "./CommsModeButton";
 import type { Attention } from "@/lib/attention";
 import { BackupMenu } from "./BackupMenu";
@@ -89,6 +91,7 @@ export function SiteHeader({
   problems = 0,
   notifications = [],
   commsMode,
+  headerItems = [],
 }: {
   /** Your open todos (and how many are late) — the Todos tab's count. */
   openTodos?: { open: number; late: number; today?: number };
@@ -113,6 +116,8 @@ export function SiteHeader({
   notifications?: Attention[];
   /** Communications mode (lib/keep-awake.ts): the small circle — this computer kept awake while it is on. Not given: no circle. */
   commsMode?: { on: boolean };
+  /** The plugins' buttons beside the bell (manifest headerItems): an emoji each, its block opening under it. */
+  headerItems?: HeaderItem[];
   /** Each installed plugin's pages and settings — expandable. */
   pluginGroups?: MenuGroup[];
   /** Settings, folded open: Zeff's own and every installed plugin's settings page. */
@@ -462,6 +467,7 @@ export function SiteHeader({
                 <span className="hidden lg:inline">{t("Search")}</span>
               </button>
               {backupMenu && <BackupMenu />}
+              <HeaderItems items={headerItems} />
               <NotificationsMenu items={notifications} />
               <SyncMenu />
               <McpMenu />

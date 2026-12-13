@@ -14,6 +14,10 @@ const SETUP_READS = ["jira.connection", "jira.signin", "jira.boards", "gitlab.se
 const WAS_AUTO = ["db.query", "db.get", "db.schema", "mail.thread", "mail.unread", "mail.mark-read", "zeff.grants", "mail.inbox-templates", "localai.config", "localai.probe", "bank.status", "oauth.status", "refs.card", ...SETUP_READS];
 const WAS_USER = ["db.query", "db.get", "db.schema", "db.add", "db.insert", "db.update", "db.archive", "db.set-cells", "db.add-cells", "pref.set", "rows.update", "rows.archive", "mail.thread", "mail.unread", "row.reply.draft", "row.op", "mail.archive", "mail.archive-read", "mail.mark-read", "rows.set", "mail.gmail-change", "zeff.grants", "mail.inbox-templates", "mail.new-inbox", "localai.config", "localai.probe", "localai.test", "localai.save", "bank.status", "bank.save", "bank.auth", "bank.sync", "bank.import", "oauth.status", "oauth.connect-url", "oauth.disconnect", "refs.card", ...SETUP_READS, "jira.save-addresses", "jira.make-tokens", "jira.follow-boards", "gitlab.save-address", "gitlab.clone", "chrome.open", "env.create", "workspace.make-agents-board", "workspace.agents-board-seen", "mcp.add", "mcp.signin", "mcp.check"];
 
+/** What came after the lists, each saying itself what a view may (the compliance rules and the two AI checks they ask; ticking a rule). */
+const NEW_AUTO = ["compliance.rules", "ai.providers", "ai.guard"];
+const NEW_CLICK = ["compliance.tick"];
+
 async function world() {
   const { setInstalled } = await import("@/plugins/state");
   for (const id of ["workspace", "jira", "gitlab", "todos", "work"] as const) setInstalled(id, true);
@@ -23,8 +27,8 @@ async function world() {
 
 test("what a view may do is what the kernel's lists allowed — 1:1, now said by each action", async () => {
   const { rights } = await world();
-  assert.deepEqual([...new Set(rights.viewActions("view"))].sort(), [...new Set(WAS_AUTO)].sort(), "by itself");
-  assert.deepEqual([...new Set(rights.viewActions("click"))].sort(), [...new Set(WAS_USER)].sort(), "on a click");
+  assert.deepEqual([...new Set(rights.viewActions("view"))].sort(), [...new Set([...WAS_AUTO, ...NEW_AUTO])].sort(), "by itself");
+  assert.deepEqual([...new Set(rights.viewActions("click"))].sort(), [...new Set([...WAS_USER, ...NEW_AUTO, ...NEW_CLICK])].sort(), "on a click");
   // (reading by itself; what changes something only on a click)
   assert.equal(rights.viewMay("db.query", "view"), true);
   assert.equal(rights.viewMay("db.insert", "view"), false);
