@@ -322,6 +322,11 @@ A learning platform built entirely from Zeff's building blocks, so you can chang
 - The one-click buttons on todos and rows, contributed by each plugin and proposed only while it is installed.
 - **Do in Zeff** runs a method a plugin offers. Every write happens on your click.
 
+### Repair monitor
+
+[Repair monitor](https://github.com/269652/zeff-plugins/tree/main/plugins/repair-monitor) shows successful repairs,
+recurrences, median recovery time and unresolved kit gaps for the local account.
+
 ### Introspection
 
 [In the marketplace](https://github.com/269652/zeff-plugins)
