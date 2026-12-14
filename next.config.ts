@@ -136,14 +136,69 @@ const eagerServerImports: NextJsWebpackConfig = (webpackConfig, { dev, isServer 
 // most of the 3+ GB peak of a clean checkout. `outputFileTracingExcludes` doesn't reach this plugin in a webpack build (Next
 // hands it `traceIgnores: []`), so it is told here: ignore every path with a "*" in it — which is exactly the searches the tracer
 // makes up (no file is named so); a file the code names outright is traced as before.
+// And none of what it writes is read: the .nft.json files are for `output: "standalone"` and hosting platforms, `next start` (the
+// live server and the release) never opens them. After the compile Next traced every server chunk once more (collect-build-traces:
+// all of .next/server parsed again for its requires — 40 to 80 s of every build, the longest step after the compile). So the tracer
+// follows nothing ("**": each .nft.json lists only its chunks — the files stay, Next renames the proxy's at the end), and that step
+// gets no chunks to read. ZEFF_BUILD_TRACES=1: full traces again (only the searches off).
+type Tracer = { traceIgnores?: unknown; buildTraceContext?: { chunksTrace?: { action?: { input?: string[] } } } };
 const noTraceSearches: NextJsWebpackConfig = (webpackConfig, { dev, isServer, nextRuntime }) => {
   if (dev || !isServer || nextRuntime !== "nodejs") return webpackConfig;
   const plugins: unknown[] = webpackConfig.plugins ?? [];
-  const tracer = plugins.find((p) => (p as object | null)?.constructor?.name === "TraceEntryPointsPlugin") as { traceIgnores?: unknown } | undefined;
-  if (Array.isArray(tracer?.traceIgnores)) tracer.traceIgnores.push("[*]");
-  else console.warn("[build] Next's file tracer wasn't found in the webpack config: its searches of the checkout are not switched off (next.config.ts, noTraceSearches) — the build may need far more memory.");
+  const tracer = plugins.find((p) => (p as object | null)?.constructor?.name === "TraceEntryPointsPlugin") as Tracer | undefined;
+  if (!tracer || !Array.isArray(tracer.traceIgnores)) {
+    console.warn("[build] Next's file tracer wasn't found in the webpack config: it is not switched off (next.config.ts, noTraceSearches) — the build may take far longer and need far more memory.");
+    return webpackConfig;
+  }
+  if (process.env.ZEFF_BUILD_TRACES === "1") {
+    tracer.traceIgnores.push("[*]");
+    return webpackConfig;
+  }
+  tracer.traceIgnores.push("**");
+  const noChunksToTrace = {
+    apply(compiler: { hooks: { done: { tap: (name: string, fn: () => void) => void } } }) {
+      compiler.hooks.done.tap("zeff-no-build-traces", () => {
+        const action = tracer.buildTraceContext?.chunksTrace?.action;
+        if (action) action.input = [];
+      });
+    },
+  };
+  plugins.push(noChunksToTrace);
+  webpackConfig.plugins = plugins as typeof webpackConfig.plugins;
   return webpackConfig;
 };
+// For every import of the server's code Next asks whether it is a package to leave outside the bundle (handle-externals) — and to
+// know, it RESOLVES the import again, up to four times (as ESM and CommonJS, from the file and from the checkout), outside webpack's
+// cache: in a build from a warm cache that was most of the time left. Zeff's own imports — "@/…" (tsconfig paths → src/) and relative
+// ones, from a file that isn't in node_modules — are always bundled (Next comes to the same answer, by resolving), so they get that
+// answer at once. A package's imports, and every bare package name, still go to Next as before.
+const ownImportsBundled: NextJsWebpackConfig = (webpackConfig, { dev, isServer, nextRuntime }) => {
+  if (dev || !isServer || nextRuntime !== "nodejs" || !Array.isArray(webpackConfig.externals)) return webpackConfig;
+  type Externals = (data: { context?: string; request?: string }, ...rest: unknown[]) => unknown;
+  const own = (context: string, request: string) =>
+    (request.startsWith("@/") || request.startsWith("./") || request.startsWith("../")) && !/[\\/]node_modules[\\/]/.test(context);
+  webpackConfig.externals = webpackConfig.externals.map((ext: unknown) => {
+    if (typeof ext !== "function") return ext;
+    const next = ext as Externals;
+    return (data: { context?: string; request?: string }, ...rest: unknown[]) =>
+      own(data?.context ?? "", data?.request ?? "") ? Promise.resolve(undefined) : next(data, ...rest);
+  });
+  return webpackConfig;
+};
+// Server code isn't sent to a browser: not minified, and not merged into fewer modules (scope hoisting) — both of them seconds of
+// every build's seal for bytes nobody downloads. (The browser's bundles stay minified.)
+const plainServerOutput: NextJsWebpackConfig = (webpackConfig, { dev, isServer }) => {
+  if (dev || !isServer) return webpackConfig;
+  webpackConfig.optimization ??= {};
+  webpackConfig.optimization.concatenateModules = false;
+  return webpackConfig;
+};
+// ZEFF_BUILD_PROFILE=1: what each compiler spends its time on (scripts/build-profile.cjs — a file of its own: an edit here, in
+// next.config.ts, makes webpack throw its whole cache away).
+const buildProfile: NextJsWebpackConfig = (webpackConfig, context) =>
+  process.env.ZEFF_BUILD_PROFILE === "1"
+    ? createRequire(path.join(process.cwd(), "next.config.ts"))("./scripts/build-profile.cjs").addBuildProfile(webpackConfig, context)
+    : webpackConfig;
 const configFor = (modHooks: boolean): NextConfig => {
   const turbopackRules = modHooks ? { rules: { "*.ts": hookRule, "*.tsx": hookRule } } : {};
   if (modHooks) writeCatalog();
@@ -189,7 +244,9 @@ const configFor = (modHooks: boolean): NextConfig => {
     // fail with "os error 32 (file in use)". Keep the whole folder out of the trace. The same for what is big and no part of
     // the app: the launcher and its release packages (dist/ — a trace reading a 380 MB zip ran out of system resources, os
     // error 1450), the worktrees (.claude/), the knowledge server's data, the build before the last.
+    // ("next-server": the trace of Next's own server, next-server.js.nft.json — read by nothing here either, see noTraceSearches.)
     outputFileTracingExcludes: {
+      ...(process.env.ZEFF_BUILD_TRACES === "1" ? {} : { "next-server": ["**/*"] }),
       "/": ["data/**", "data/**/*", "dist/**", ".claude/**", "knowledge/data/**", ".next-old/**"],
       "/**": ["data/**", "data/**/*", "dist/**", ".claude/**", "knowledge/data/**", ".next-old/**"],
     },
@@ -202,7 +259,8 @@ const configFor = (modHooks: boolean): NextConfig => {
     // back on). The callback is always there now — eagerServerImports for every build, the mods' hook
     // loader on top of it for a full build.
     webpack: (webpackConfig, context) => {
-      const base = noTraceSearches(eagerServerImports(webpackConfig, context), context);
+      const steps = [eagerServerImports, noTraceSearches, ownImportsBundled, plainServerOutput, buildProfile];
+      const base = steps.reduce((c, step) => step(c, context), webpackConfig);
       return modHooks ? webpackForMods(base, context) : base;
     },
     // Pages that moved: plain HTTP redirects (src/lib/moved-pages.ts — the proxy does the same under an account's prefix).
@@ -220,6 +278,8 @@ const configFor = (modHooks: boolean): NextConfig => {
       webpackMemoryOptimizations: true,
       parallelServerCompiles: false,
       parallelServerBuildTraces: false,
+      // (plainServerOutput above: the server's code is not minified either)
+      serverMinification: false,
       // Reuse a build cache when the same checkout is built again. A production
       // build is then much lighter for releases and local rebuilds.
       turbopackFileSystemCacheForBuild: true,

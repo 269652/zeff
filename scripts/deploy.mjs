@@ -32,7 +32,11 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { LIVE, OLD, STAGE, SYNC, clearStage, copyForSyncHost, swapDists } from "./swap-dist.mjs";
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
+// (The drive letter in capitals, however the deploy was started — "c:\…" from VS Code's terminal, "C:\…" from elsewhere: webpack's
+// cache is keyed by the checkout's path, so a build from the other spelling found none — every module built again, minutes more.)
+const ROOT = path
+  .resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..")
+  .replace(/^[a-z](?=:)/, (d) => d.toUpperCase());
 const DATA = path.join(ROOT, "data");
 const LOCK = path.join(DATA, ".deploy.lock");
 const PORT = 9333;
@@ -270,23 +274,15 @@ async function pauseForBuild(apps, { sync = false } = {}) {
  * .next-build/types already, so the build leaves it alone.
  */
 /**
- * The database a build opens (pages rendered at build time): a copy of the live one, made now — the build's workers opening the live
- * one held its lock for seconds at a time ("database is locked" in the running pages' and the sync host's writes). Null: none to copy.
+ * The database a build opens: a new, empty one of its own. Loading the pages opens one (the build collects their data), but nothing
+ * the build writes holds any data — every page renders on demand; what is prerendered is the icons, the web manifest and Next's error
+ * page. Not the live one: the build's workers held its lock for seconds at a time ("database is locked" in the running pages' and the
+ * sync host's writes). Not a copy of it either, as before: copying the live database (a gigabyte here) was 11 s of every deploy.
  */
 async function buildDatabase() {
-  const live = path.join(ROOT, "data", "zeff.db");
-  if (!fs.existsSync(live)) return null;
   const dir = path.join(ROOT, ".deploy-db");
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
-  const Database = createRequire(import.meta.url)("better-sqlite3");
-  const src = new Database(live, { readonly: true, fileMustExist: true });
-  try {
-    // (page by page — SQLite's online backup: a database over a gigabyte doesn't fit in memory at once, as serialize() needed it)
-    await src.backup(path.join(dir, "zeff.db"));
-  } finally {
-    src.close();
-  }
   return path.join(dir, "zeff.db");
 }
 
@@ -300,7 +296,8 @@ async function build(label, app) {
     ZEFF_MOD_HOOKS: "1",
     ZEFF_SKIP_TYPECHECK: "1",
     CIRCLE_NODE_TOTAL: "1",
-    UV_THREADPOOL_SIZE: "1",
+    // (Node's own four threads for file access: with one, every read of a module and the write of the build's cache waited in line)
+    UV_THREADPOOL_SIZE: "4",
     NODE_OPTIONS: "--max-old-space-size=4096",
     ...(db ? { DATABASE_PATH: db } : {}),
   });

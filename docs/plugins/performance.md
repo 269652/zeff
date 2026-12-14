@@ -179,3 +179,39 @@ a checkout beside Zeff's: webpack sees it as `…/Zeff-booking/…`, which the `
 Measured on that Windows machine (32 GB, cold): the tracing step 6 s instead of never; the server compile
 done after 98 s; the whole build **3.3 min** (`npm run build`), **4.3 min** as the deploy builds it (mods
 on, the dev server running beside it; the server compile's process peaks at ≈ 4.1 GB there).
+
+### A deploy from a warm cache: 285 s → 66 s
+
+By December the deploy's build took 4.5–5 minutes again, every time — webpack's own cache (`.next-build/cache/webpack`, 4 GB)
+didn't help. `ZEFF_BUILD_PROFILE=1` (scripts/build-profile.cjs) shows per compiler how many modules came from the cache and how long
+make, seal and emit took, how many imports were resolved again, and what the cache restored or found invalid;
+`ZEFF_BUILD_CPU_PROFILE=<folder>` writes the CPU profile of each compiler's make step besides. What it found:
+
+- **The cache was thrown away.** It is keyed by the checkout's path — `c:\…` when the deploy was started from VS Code's terminal,
+  `C:\…` from elsewhere — and by next.config.ts's text (any edit there: a cold build). The deploy and `npm run build` now spell the
+  drive letter in capitals. The profiler lives in its own file so that switching it on doesn't cost a cold build. Bonus: the
+  booking integration's imports no longer appear under both spellings ("multiple modules with names that only differ in casing",
+  220 modules built twice).
+- **Collecting build traces: 40–80 s for files nothing reads.** After the compile Next parsed every server chunk once more for the
+  `.nft.json` files (`output: "standalone"` and hosting platforms; `next start` never opens them). The tracer now follows nothing and
+  that step gets no chunks (next.config.ts, `noTraceSearches`; `ZEFF_BUILD_TRACES=1` brings full traces back): 2 s.
+- **Every import resolved again, outside the cache.** For each import of the server's code Next asks whether it is a package to keep
+  out of the bundle, and resolves it up to four times to know. Zeff's own imports (`@/…`, and relative ones from outside
+  node_modules) are always bundled, so they get that answer at once (`ownImportsBundled`): 340 000 resolves → 175 000, the server's
+  make from a warm cache 69 s → 31–38 s, a cold one 115–167 s → 49 s.
+- **The server's code is neither minified nor scope-hoisted** (`serverMinification: false`, `concatenateModules: false` on the server
+  only): nobody downloads it.
+- **Node had one thread for file access** (`UV_THREADPOOL_SIZE=1`): every module read and the cache's write waited in line. Four now.
+- **The deploy copied the live database (1 GB) before every build: 11 s.** The build opens a new, empty one now — nothing it writes
+  holds data (every page renders on demand; prerendered are only the icons, the manifest and Next's error page).
+
+Measured on the same machine (32 GB, the live server running beside it):
+
+| | build | server compile (make) | client compile |
+| --- | --- | --- | --- |
+| before, every deploy | 285 s | 130 s | 24 s |
+| after, cold (next.config.ts changed) | 171 s | 63 s (49 s) | 58 s |
+| after, warm (the usual deploy) | **66–70 s** | 41 s (31 s) | 6 s |
+
+What is left of a warm build: the server's make (Next's client-component scan ≈ 9 s, checking 175 000 cached resolves), the cache's
+write after each compiler (≈ 7 s), collecting the pages' data with one worker (≈ 6 s).
