@@ -346,6 +346,28 @@ Recovery counts only the latest change per problem. Superseded changes keep thei
 for the lifetime of the problem; no text or run inputs are archived. A successful run need not
 exercise the original input, and a recurrence is not proof the change caused it.
 
+## Offer measurements
+
+`kit.health` also reports `offers`: how the proposals of flows (sources `kit.…`) fared, from the proposals store's times and
+identifiers only, never what an offer says. A proposer may give `observedAt` with `proposal.put` or `proposal.sync`: when
+what the offer is about was first noticed. The earliest time given is kept; a later one never moves it, and one more than a
+minute ahead of now is ignored. `kit.health`'s findings carry it (a problem's first time, the first failed run in the
+window, when a function was held, when an app's checks ran; a flow waiting for permissions has none), and
+Self Improvement's repair check passes it on.
+
+- `medianObservedToOfferMs`: from that time to the offer. Offers without a time are counted in `offers` but are no
+  sample; a time given only after the offer was made is no sample either. No sample: `null`, never 0.
+- `acceptedShare`: accepted / (accepted + dismissed). `medianOfferToDecisionMs`: from the offer to your word on it; an
+  expired offer was never decided.
+- `afterAccept`: every `proposal.sync` is noted as a run of its source. An accepted offer its source names again after
+  you accepted is `persisting` (the change didn't help, or was rolled back); one a later run no longer names is `resolved`;
+  with no run since, `unknown`: too early to tell, not "no improvement".
+- `sources`: the same counts per source.
+
+Limits: offers are kept for good, so the numbers cover all retained proposals, not the `days` filter. A re-opened
+offer keeps its first offer time. "Resolved" means the detector stopped finding it, which is not proof the change fixed
+it.
+
 ## Safety and consent
 
 Problem repairs and `assistant.run` use the builder role in the rights gate. Only built-in Workspace tools

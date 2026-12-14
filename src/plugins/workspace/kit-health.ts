@@ -1,4 +1,5 @@
 import { getSqlite } from "@/db";
+import { offerMetrics } from "@/lib/proposals";
 import { recordProblem, repairMetrics } from "@/lib/problems";
 import { t } from "@/lib/i18n/server";
 
@@ -25,6 +26,11 @@ export type HealthFinding = {
   fix: string;
   /** The last error, cut short (only for a repair: it may name what a run handled). */
   error?: string;
+  /**
+   * When it was first seen, as far as the records tell (a problem's first time, the first failed run in the window, when a function was
+   * held, when an app's checks ran) — for measuring how fast an offer follows (proposal.put's observedAt). None: not known.
+   */
+  observedAt?: string;
 };
 
 const FAIL_MIN = 2;
@@ -43,8 +49,8 @@ export async function kitHealth(o: { days?: number; now?: Date } = {}) {
   const runs = (() => {
     try {
       return getSqlite()
-        .prepare("select name, page_id, count(*) n, sum(case when status = 'failed' then 1 else 0 end) fails, max(case when status = 'failed' then id end) last_failed from ws_flow_runs where dry = 0 and started_at >= ? group by name, page_id")
-        .all(since) as { name: string; page_id: number; n: number; fails: number; last_failed: number | null }[];
+        .prepare("select name, page_id, count(*) n, sum(case when status = 'failed' then 1 else 0 end) fails, max(case when status = 'failed' then id end) last_failed, min(case when status = 'failed' then started_at end) first_failed from ws_flow_runs where dry = 0 and started_at >= ? group by name, page_id")
+        .all(since) as { name: string; page_id: number; n: number; fails: number; last_failed: number | null; first_failed: string | null }[];
     } catch {
       return [];
     }
@@ -63,6 +69,7 @@ export async function kitHealth(o: { days?: number; now?: Date } = {}) {
       ref: String(r.page_id),
       fix: t("Open its last failed run, see the step that failed — or let the assistant repair it (Repair with the AI on the flow's page)."),
       ...(last ? { error: String(last).replace(/\s+/g, " ").slice(0, 200) } : {}),
+      ...(r.first_failed ? { observedAt: r.first_failed } : {}),
     });
   }
 
@@ -95,6 +102,7 @@ export async function kitHealth(o: { days?: number; now?: Date } = {}) {
         why: t("The assistant wrote {name}; nothing runs it until you switch it on — what calls it fails meanwhile.", { name: l.manifest.name }),
         href: `/studio?lambda=${encodeURIComponent(l.manifest.name)}`,
         fix: t("Read what it does and may reach in the Studio, then switch it on — or remove it."),
+        ...(l.updatedAt ? { observedAt: l.updatedAt } : {}),
       });
     }
   } catch {
@@ -108,6 +116,7 @@ export async function kitHealth(o: { days?: number; now?: Date } = {}) {
       const tests = p.history.at(-1)?.tests ?? [];
       const failed = tests.filter((x) => !x.ok);
       if (!failed.length) continue;
+      const checkedAt = p.history.at(-1)?.at;
       findings.push({
         key: `health.app-checks.${p.id}`,
         kind: "app-checks",
@@ -118,6 +127,7 @@ export async function kitHealth(o: { days?: number; now?: Date } = {}) {
         ref: String(p.rootId),
         fix: t("Open the app's page: its History says what changed; the assistant can repair it (Repair with the AI)."),
         error: failed.map((x) => x.detail).join(" · ").slice(0, 200),
+        ...(checkedAt ? { observedAt: checkedAt } : {}),
       });
     }
   } catch {
@@ -144,6 +154,7 @@ export async function kitHealth(o: { days?: number; now?: Date } = {}) {
             ? t("Only a change to Zeff's own code repairs it — the Problems page has the report for the developer.")
             : t("Let the assistant repair it (🩹 on the Problems page) — or Zeff tries by itself, on trial."),
         error: p.error.replace(/\s+/g, " ").slice(0, 200),
+        observedAt: p.firstAt,
       });
     }
   } catch {
@@ -152,10 +163,17 @@ export async function kitHealth(o: { days?: number; now?: Date } = {}) {
 
   const counts = { "flow-fails": 0, "flow-waits": 0, "function-held": 0, "app-checks": 0, problem: 0 } as Record<HealthFinding["kind"], number>;
   for (const f of findings) counts[f.kind]++;
+  // (how offers fared — times and identifiers of the proposals of flows, never what they say)
+  let offers: ReturnType<typeof offerMetrics> | null = null;
   try {
-    return { findings, counts, repairs: repairMetrics() };
+    offers = offerMetrics();
+  } catch (e) {
+    recordProblem({ kind: "action", ref: "kit.health", title: "Offer metrics unavailable", error: String(e) });
+  }
+  try {
+    return { findings, counts, repairs: repairMetrics(), offers };
   } catch (e) {
     recordProblem({ kind: "action", ref: "kit.health", title: "Repair metrics unavailable", error: String(e) });
-    return { findings, counts, repairs: null };
+    return { findings, counts, repairs: null, offers };
   }
 }

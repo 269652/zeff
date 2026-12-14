@@ -34,6 +34,10 @@ export type Proposal<P = Record<string, unknown>> = {
   createdAt: string;
   updatedAt: string;
   decidedAt: string | null;
+  /** When what it is about was first noticed — the earliest time a proposer gave; null: none gave one (never taken as "at once"). */
+  observedAt?: string | null;
+  /** When a proposer last named it — put or synced again, also after it was decided. */
+  seenAt?: string | null;
 };
 
 /** What a decision came to: a message to show, the thing it made or changed. */

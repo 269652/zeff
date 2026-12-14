@@ -1,5 +1,5 @@
 import { t } from "@/lib/i18n/server";
-import { decide, expireProposals, getProposal, inputHashOf, openProposals, propose, proposalsDb, proposalSources, snoozeProposal, type Proposal, type ProposalSource } from "@/lib/proposals";
+import { decide, expireProposals, getProposal, inputHashOf, noteProposalSync, openProposals, propose, proposalsDb, proposalSources, snoozeProposal, type Proposal, type ProposalSource } from "@/lib/proposals";
 import { flowByName } from "./flows/store";
 import { getInstalled, listInstalled } from "./package-registry";
 
@@ -88,6 +88,8 @@ export type PutInput = {
   label?: unknown;
   confidence?: unknown;
   reopen?: unknown;
+  /** When what it is about was first noticed (an ISO time) — the earliest given is kept. */
+  observedAt?: unknown;
 };
 
 /** A proposal put by a flow: new, renewed while open, left alone when you decided it. With a page, a hint shows it there. */
@@ -128,6 +130,7 @@ export async function putKitProposal(flow: string, i: PutInput): Promise<{ id: n
     why: clip(i.why, 500),
     confidence: Number.isFinite(conf) && i.confidence !== undefined && i.confidence !== "" ? conf : null,
     reopen: i.reopen === true,
+    observedAt: i.observedAt,
   });
   if (r.status === "open" && page) {
     try {
@@ -153,6 +156,8 @@ export async function syncKitProposals(flow: string, source: unknown, items: Put
   }
   const gone = openProposals(src, { snoozed: true }).filter((p) => !keys.has(p.inputHash)).map((p) => p.id);
   const expired = expireProposals(gone);
+  // (what it said now is all there is now: an accepted one it didn't name went away — offerMetrics' "resolved")
+  noteProposalSync(src);
   if (expired) {
     const { clearHint } = await import("@/lib/hints");
     for (const id of gone) clearHint(`proposal.${id}`);

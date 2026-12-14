@@ -2108,6 +2108,7 @@ export function viewReference(parts: PartMeta[] = [], actions: ActionMeta[] = []
     "VIEW TEMPLATE LANGUAGE — tags from this list only, {{ value | filter }}, {{#if …}}…{{#else}}…{{/if}}, {{#each …}}…{{/each}}, {{! a comment }}. No HTML, no script.",
     "Missing a kit capability? Call workspace_kit_gap with tried (made-up reproduction), missing and suggestion (smallest generic addition). Never change Zeff's code.",
     "A flow can supply kit.health's repairs aggregate to a view. medianToSuccessMs is time from first failure to first successful run after a change; null means no sample.",
+    "kit.health's offers aggregate: medianObservedToOfferMs is time from first noticing something to offering it (only offers given an observedAt; null means no sample); afterAccept counts accepted offers whose occasion went (resolved), came back (persisting) or wasn't looked at since (unknown).",
     "",
     "NAMES: rows (the view's rows — a collection), a row's properties by name ([Name with spaces]) inside a row (a list's item, {{#each rows}}, <selected>), title, id, text (what the row's page says — its first lines; show it with <text pre=true>), state.<name> (the view's state), app.<path> (the app's data), db.title, now, this (the current item), outputs.<name> (what a widget published for the whole of Zeff — a number, a text, a list, a table: {{ outputs.total | euro }}, <datatable source=\"outputs.results\">; a name with spaces or dashes: outputs.monthly_total or [outputs.Monthly total]).",
     "",

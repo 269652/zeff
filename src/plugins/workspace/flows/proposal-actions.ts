@@ -30,6 +30,7 @@ const PUT_FIELDS: FieldSpec[] = [
   f("label", "text", { help: "The group's heading in the review queue" }),
   f("confidence", "number", { help: "How sure, 0–1" }),
   f("reopen", "boolean", { help: "One that expired comes back when proposed again" }),
+  f("observedAt", "text", { help: "When what it is about was first noticed (an ISO time) — the earliest given is kept; leave it out when not known" }),
 ];
 
 export const PROPOSAL_ACTIONS: FlowAction[] = [
@@ -38,7 +39,7 @@ export const PROPOSAL_ACTIONS: FlowAction[] = [
     group: "zeff",
     label: "Propose something to you",
     summary:
-      "Something for you to accept or dismiss, in the review queue (with page/ref also as a hint on that page): key (the flow's stable name for it — put again it is the same proposal, renewed while it waits; one you decided is left alone, a dismissed one is never proposed again), title, why, detail, kind, href, row, data, and accept / dismiss — flows of the same app run with { proposal: { id, key, title, why, detail, kind, data } } as input (and row) when you decide. Grouped by source (default “proposals”) under label.",
+      "Something for you to accept or dismiss, in the review queue (with page/ref also as a hint on that page): key (the flow's stable name for it — put again it is the same proposal, renewed while it waits; one you decided is left alone, a dismissed one is never proposed again), title, why, detail, kind, href, row, data, and accept / dismiss — flows of the same app run with { proposal: { id, key, title, why, detail, kind, data } } as input (and row) when you decide. Grouped by source (default “proposals”) under label. observedAt: when what it is about was first noticed — kit.health's offers measure from it how fast an offer follows (the earliest time given is kept; none given is no sample).",
     input: PUT_FIELDS,
     output: "{ id, created, status, source } — status: open, or accepted / dismissed / expired when you decided it before",
     writes: true,
@@ -53,7 +54,7 @@ export const PROPOSAL_ACTIONS: FlowAction[] = [
     group: "zeff",
     label: "Proposals: the whole current set",
     summary:
-      "A detector's findings as they are now: each of items ({ key, title, why, … } as proposal.put) put, and the open proposals of that source it no longer names expired — what went away goes away (a dismissed one stays dismissed). source, label for the group.",
+      "A detector's findings as they are now: each of items ({ key, title, why, … } as proposal.put) put, and the open proposals of that source it no longer names expired — what went away goes away (a dismissed one stays dismissed). source, label for the group. Each sync is noted: an accepted one a later sync no longer names counts as resolved in kit.health's offers, one it names again as persisting.",
     input: [f("items", "list", { required: true, help: "The proposals as proposal.put takes them" }), f("source", "text"), f("label", "text")],
     output: "{ put, created, expired }",
     writes: true,
