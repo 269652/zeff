@@ -8,13 +8,13 @@ import { addSubtaskAction, placeRowAction } from "../../actions";
 import { dropValue, moveOption, moveOptionTo, removeOption, renameOption, setOptionDone, setWipLimit, type Group, groupRows, type DbSchema, type Property, type Row, type View } from "../../model";
 import { RowCard } from "../cards";
 import { Dropdown, MenuItem } from "../kit";
-import type { ViewProps } from "./shared";
+import type { Selection, ViewProps } from "./shared";
 import { RowMenu } from "./row-menu";
 import { moveJiraCardAction } from "@/plugins/jira-lage/move-actions";
 import { moveMirroredCardAction } from "../../actions/flows";
 import type { Api } from "./use-database";
 
-export function BoardView({ view, rows, visible, schema, ctx, api, labels, openRow, newRow, onForm }: ViewProps & { newRow: (cells?: Record<string, unknown>, templateId?: number, open?: boolean) => Promise<void>; onForm?: (cells: Record<string, unknown>) => void }) {
+export function BoardView({ view, rows, visible, schema, ctx, api, labels, openRow, newRow, onForm, sel }: ViewProps & { newRow: (cells?: Record<string, unknown>, templateId?: number, open?: boolean) => Promise<void>; onForm?: (cells: Record<string, unknown>) => void; /** Cards ticked, as a table's rows: the bar over them (set a field, move, the plugins' row actions) is the same. */ sel?: Selection }) {
   // A subtask (its parent named): no subtasks of its own.
   const parentProp = schema.properties.find((p) => p.type === "relation" && p.relationDb === ctx.data.id && !p.backOf);
   const isSubtask = (r: Row) => !!parentProp && (Array.isArray(r.cells[parentProp.id]) ? (r.cells[parentProp.id] as unknown[]).length > 0 : !!r.cells[parentProp.id]);
@@ -26,6 +26,8 @@ export function BoardView({ view, rows, visible, schema, ctx, api, labels, openR
   const [colOver, setColOver] = useState<string | null>(null);
   if (!gp) return <p className="rounded-lg border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-500 dark:border-zinc-700">{t("Choose a property to group the board by (a status or a select).")}</p>;
   const groups = groupRows(rows, gp.id, schema.properties, labels);
+  // (shift-click ticks a range: in the board's reading order, column by column)
+  const order = groups.flatMap((g) => g.rows.map((r) => r.id));
   const valueFor = (key: string): unknown => (gp.type === "checkbox" ? key === "true" : key === "" ? null : gp.type === "multi_select" ? [key] : gp.type === "person" || gp.type === "relation" ? [Number(key)] : key);
   // A manual order only when the view isn't sorted (else the sort decides).
   const ordered = !view.sorts.length;
@@ -111,7 +113,7 @@ export function BoardView({ view, rows, visible, schema, ctx, api, labels, openR
             <div
               data-row={r.id}
               data-attention={ctx.data.extras?.tickets[ctx.data.extras.keys[r.id] ?? ""]?.attention ?? undefined}
-              className={`ws-card group/card relative cursor-pointer ${over?.key === g.key && over.before === r.id ? "ws-card-drop-before" : ""}`}
+              className={`ws-card group/card relative cursor-pointer ${over?.key === g.key && over.before === r.id ? "ws-card-drop-before" : ""} ${sel?.has(r.id) ? "ring-2 ring-indigo-500" : ""}`}
               draggable={!ctx.data.locked || jiraMove || mirrorMove}
               onDragStart={(e) => {
                 e.dataTransfer.setData("text/ws-row", String(r.id));
@@ -124,6 +126,12 @@ export function BoardView({ view, rows, visible, schema, ctx, api, labels, openR
               tabIndex={0}
               onKeyDown={(e) => e.key === "Enter" && openRow(r.id)}
             >
+              {/* Its tick box in the corner, off the card's text: on hover, and on every card once one is ticked. */}
+              {sel && (
+                <span className={`absolute -top-1.5 -left-1.5 z-10 flex rounded bg-white p-0.5 shadow-sm dark:bg-zinc-900 ${sel.has(r.id) || sel.any ? "" : "opacity-0 group-hover/card:opacity-100 focus-within:opacity-100"}`} onClick={(e) => e.stopPropagation()}>
+                  <input type="checkbox" className="size-4 accent-indigo-600" checked={sel.has(r.id)} onChange={() => undefined} onClick={(e) => sel.toggle(r.id, e.shiftKey, order)} onKeyDown={(e) => e.stopPropagation()} aria-label={t("Select {name}", { name: r.title || t("Untitled") })} />
+                </span>
+              )}
               <span className="absolute top-1 right-1 rounded bg-white/90 opacity-0 group-hover/card:opacity-100 dark:bg-zinc-900/90" onClick={(e) => e.stopPropagation()}>
                 <RowMenu row={r} api={api} />
               </span>

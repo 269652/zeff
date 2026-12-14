@@ -219,7 +219,8 @@ isn't kept or waits for your tick.
 
 ### `rowActions`
 
-Buttons in the bar over a database's **ticked rows** (beside *Set a field*, *Move to*, *Delete*): each opens a
+Buttons in the bar over a database's **ticked rows** — ticked in a table, or as cards on a board (each card's tick box, top left) —
+(beside *Set a field*, *Move to*, *Delete*): each opens a
 **block of the plugin's packages** in a dialog, given the rows — its parameters `rows` (their ids, `"12,13"`) and `db` (the database's id). What is done with
 them is the block's: it reads them (`<data do="db.query" with="database={{ props.db }}, ids={{ props.rows }}"/>`, or a lambda of the
 plugin), shows a form, and its buttons do actions or run its package's flows — nothing happens before a click in the dialog. `source`

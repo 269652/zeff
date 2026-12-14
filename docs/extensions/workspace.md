@@ -134,7 +134,8 @@ The database's **⋯** menu, in five sections:
 | Sharing & protection | *Sensitivity* (open / personal / secret), *Data boundaries …*, *Outputs …*, *Share for formulas …*, *Protection …* (lock the rows, what the AI may do: everything / only add / nothing, fields whose values may not repeat) |
 | View | *View name*, *Card* (a card template for boards and galleries), *Code* (the view's template), *Navigation beside the view / in the Workspace tree*, *Only mine in this view*, *Show hidden rows*, *Hide empty groups*, duplicate / delete the view, *Reset to default* |
 
-Several ticked rows can be changed at once (set a field, move to another database, to the trash — with *Undo*). Every
+Several ticked rows — in a table, or cards on a board (a card's tick box, top left, on hover) — can be changed at once (set a field,
+move to another database, to the trash — with *Undo*; and what plugins bring, such as Jira's *Merge into one ticket*). Every
 change is in the row's *Activity* — who did it: you, the AI, an automation or a source.
 
 #### Templates

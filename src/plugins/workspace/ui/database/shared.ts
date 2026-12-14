@@ -14,7 +14,7 @@ export const SELECT_COLUMN = 72;
 /** The last column's room for its + (a new property). */
 export const ADD_COLUMN = 44;
 
-/** The rows ticked in a table: asked and told by the table's checkboxes. */
+/** The rows ticked in a table or on a board: asked and told by their tick boxes. */
 export type Selection = { has: (id: number) => boolean; any: boolean; toggle: (id: number, range: boolean, order: number[]) => void; all: (ids: number[]) => void };
 
 export type ViewProps = { view: View; rows: Row[]; visible: Property[]; schema: DbSchema; ctx: CellCtx; api: Api; labels: Labels; openRow: (id: number) => void };
