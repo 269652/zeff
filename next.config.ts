@@ -191,6 +191,10 @@ const plainServerOutput: NextJsWebpackConfig = (webpackConfig, { dev, isServer }
   if (dev || !isServer) return webpackConfig;
   webpackConfig.optimization ??= {};
   webpackConfig.optimization.concatenateModules = false;
+  // Which exports are used: worked out for the server's routes together, not per route. Per route, a module that 120 routes use
+  // differently (the view language, 195 KB) was generated — and kept in the cache — once per combination: 496 times, 156 KB each
+  // ("Serializing big strings" in every build). On the server an export one route doesn't use costs nothing: nobody downloads it.
+  webpackConfig.optimization.usedExports = "global";
   return webpackConfig;
 };
 // ZEFF_BUILD_PROFILE=1: what each compiler spends its time on (scripts/build-profile.cjs — a file of its own: an edit here, in

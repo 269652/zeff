@@ -6,9 +6,11 @@
  *   2. no Ticket-Lage or work run active in any account (else: stop — or wait, with --wait);
  *      work runs on the launcher's work host don't count: they outlive the restart; nor do an
  *      agent's runs (an outside session through the MCP: nothing of it lives in the server)
- *   3. typecheck, lint (errors), tests (npm test)
+ *   3. typecheck, lint (errors), tests (npm test) — side by side, while the old server still serves (Zeff is down only for
+ *      the build and the restart, not for the checks too); each into data/logs/deploy-<check>.log
  *   4. the old servers are paused, freeing several GB: the launcher won't restart them while
  *      next build (+ the knowledge server's with --knowledge) writes .next-build
+ *   Every step says how long it took.
  *   5. restart through the launcher (it must be running: it brings the server back), the new
  *      build swapped into .next while the server is down (scripts/swap-dist.mjs)
  *      A work session may deploy: its own run (ZEFF_WORK_RUN) isn't waited for, and its worker lives
@@ -25,7 +27,7 @@
  * rolled out once it is idle — the pages' server, its build and the knowledge stay as they are;
  * `npm run deploy:sync`).
  */
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -49,6 +51,9 @@ const OWN_RUN = process.env.ZEFF_WORK_RUN ? { id: Number(process.env.ZEFF_WORK_R
 const require = createRequire(path.join(ROOT, "package.json"));
 
 const log = (...a) => console.log("[deploy]", ...a);
+const STARTED = Date.now();
+/** Seconds since `t`, said. */
+const since = (t) => `${Math.round((Date.now() - t) / 1000)} s`;
 const fail = (msg) => {
   console.error(`\n[deploy] ✖ ${msg}`);
   process.exit(1);
@@ -188,12 +193,58 @@ async function waitIdle(what, opts = {}) {
 
 function exec(label, cmd, cmdArgs, env = {}) {
   log(`${label} …`);
+  const t = Date.now();
   // One command line (fixed words only, nothing from outside): the shell finds npx/npm on Windows.
-  return spawnSync([cmd, ...cmdArgs].join(" "), { cwd: ROOT, stdio: "inherit", shell: true, env: { ...process.env, ...env } }).status;
+  const status = spawnSync([cmd, ...cmdArgs].join(" "), { cwd: ROOT, stdio: "inherit", shell: true, env: { ...process.env, ...env } }).status;
+  log(`${label}: ${since(t)}`);
+  return status;
 }
 function run(label, cmd, cmdArgs) {
   const status = exec(label, cmd, cmdArgs);
   if (status !== 0) fail(`${label} fehlgeschlagen (exit ${status}).`);
+}
+
+/**
+ * 3. The checks side by side (each a process of its own — there are cores enough), while the old server still serves: one after the
+ * other and with Zeff stopped, as before, they were most of a deploy and all of it offline. Each writes into data/logs/deploy-<name>.log;
+ * the end of a failing one is shown. Lint keeps a cache of what it read (node_modules/.cache/eslint): only changed files are read
+ * again. tsc is incremental already (tsconfig.json, tsconfig.tsbuildinfo).
+ */
+async function checks() {
+  const list = [
+    ["Typecheck", "npx tsc --noEmit -p ."],
+    ["Lint", "npx eslint src --quiet --cache --cache-location node_modules/.cache/eslint/"],
+    ["Tests", "npm test --silent"],
+  ];
+  const t = Date.now();
+  log(`Checks nebeneinander (${list.map(([l]) => l).join(", ")}), der Server läuft weiter …`);
+  fs.mkdirSync(path.join(DATA, "logs"), { recursive: true });
+  const results = await Promise.all(
+    list.map(
+      ([label, cmd]) =>
+        new Promise((done) => {
+          const file = path.join(DATA, "logs", `deploy-${label.toLowerCase()}.log`);
+          const out = fs.openSync(file, "w");
+          const started = Date.now();
+          // (fixed command lines, nothing from outside — the shell finds npx/npm on Windows)
+          const p = spawn(cmd, { cwd: ROOT, shell: true, stdio: ["ignore", out, out], env: process.env, windowsHide: true });
+          const end = (code) => {
+            fs.closeSync(out);
+            log(`${code === 0 ? "✓" : "✖"} ${label}: ${since(started)}`);
+            done({ label, code, file });
+          };
+          p.on("error", () => end(-1));
+          p.on("exit", (code) => end(code));
+        }),
+    ),
+  );
+  const bad = results.filter((r) => r.code !== 0);
+  for (const r of bad) {
+    const lines = fs.readFileSync(r.file, "utf8").split(/\r?\n/).filter(Boolean);
+    console.error(`\n── ${r.label} (${r.file}), the end:\n${lines.slice(-40).join("\n")}`);
+  }
+  if (bad.length) fail(`${bad.map((r) => r.label).join(", ")} fehlgeschlagen — nichts wurde angehalten oder gebaut.`);
+  log(`Checks: ${since(t)}`);
 }
 
 let pausedMarkers = [];
@@ -445,16 +496,17 @@ async function main() {
   await waitIdle("before");
   const apps = [ROOT, ...(args.has("--knowledge") ? [path.join(ROOT, "knowledge")] : [])];
   if (!launcherRuns()) fail("Der Launcher (Zeff.exe) läuft nicht — ohne ihn käme der Server nach dem Build nicht wieder.");
-  const syncWasLive = fs.existsSync(path.join(ROOT, SYNC.LIVE, "BUILD_ID"));
-  await pauseForBuild(apps, { sync: syncWasLive && !args.has("--no-sync") });
-  for (const app of apps) clearStage(app);
   // The mounted integrations (Chrono, Punch: git submodules under integrations/) into the generated mount files — before anything compiles.
   run("Integrationen", "node", ["scripts/integrations.mjs"]);
+  // The checks while the old server still serves (they need neither its memory nor its port) — then what started meanwhile is looked at again.
   if (!args.has("--skip-checks")) {
-    run("Typecheck", "npx", ["tsc", "--noEmit", "-p", "."]);
-    run("Lint (Fehler)", "npx", ["eslint", "src", "--quiet"]);
-    run("Tests", "npm", ["test", "--silent"]);
+    await checks();
+    await waitIdle("before");
   } else log("⚠ Ohne Typecheck, Lint und Tests (--skip-checks).");
+  const syncWasLive = fs.existsSync(path.join(ROOT, SYNC.LIVE, "BUILD_ID"));
+  const down = Date.now();
+  await pauseForBuild(apps, { sync: syncWasLive && !args.has("--no-sync") });
+  for (const app of apps) clearStage(app);
   // (The types were checked just above — the build doesn't check them a second time.)
   await build("Build", ROOT);
   if (args.has("--knowledge")) await build("Build (Wissens-Server)", apps[1]);
@@ -483,13 +535,15 @@ async function main() {
   log(`${STAGE} → ${LIVE} getauscht (der vorige Build liegt in ${OLD}).`);
   await releasePort(PORT);
 
-  // 7. Back, from this checkout, the pages load.
+  // 7. Back, from this checkout, the pages load. (Asked every second: every 3 s was up to 3 s of waiting for nothing.)
+  const restart = Date.now();
   let up = false;
-  for (let i = 0; i < 40 && !up; i++) {
-    await sleep(3000);
+  for (let i = 0; i < 120 && !up; i++) {
+    await sleep(1000);
     up = (await probe(`http://127.0.0.1:${PORT}/favicon.ico`)).status === 200;
   }
   if (!up) fail(`Der Server antwortet nach 2 Minuten nicht auf :${PORT} — data/logs ansehen.`);
+  log(`Server wieder da: ${since(restart)}`);
   const now = servers(new RegExp(`next.*start.*-p ${PORT}`));
   const fromCheckout = now.some((p) => (p.CommandLine ?? "").toLowerCase().includes(path.join(ROOT, "node_modules", "next").toLowerCase()));
   if (!fromCheckout) fail(`Der Server läuft nicht aus diesem Checkout: ${now.map((p) => p.CommandLine).join(" | ")} (dist\\Zeff\\zeff-launcher.json prüfen).`);
@@ -501,7 +555,7 @@ async function main() {
     log(`${ok ? "✓" : "✖"} ${page} ${r.status}${r.broken ? " (Fehlerseite)" : ""}${r.error ? ` ${r.error}` : ""}`);
   }
   if (bad) fail(`${bad} Seite(n) laden nicht.`);
-  log("✓ Ausgerollt.");
+  log(`✓ Ausgerollt — in ${since(STARTED)}, davon ${since(down)} ohne Server.`);
 }
 
 main().catch((e) => fail(String(e?.stack ?? e)));
