@@ -9,7 +9,7 @@ before(async () => void (await import("@/plugins/contributions")));
 
 const ctx = (extra: Record<string, unknown> = {}) => ({ perms: { api: true }, ...extra }) as never;
 
-test("todos by ref are the kernel's: there with neither the Calendar nor the Todos app on, a write a flow may do with “api”, never a view", async () => {
+test("todos by ref are the kernel's: there with neither the Calendar nor the Todos app on, a write a flow may do with “api”, never a view; a connector is granted just these by name", async () => {
   const { setInstalled } = await import("@/plugins/state");
   setInstalled("calendar", false);
   setInstalled("todos", false);
@@ -19,7 +19,9 @@ test("todos by ref are the kernel's: there with neither the Calendar nor the Tod
     assert.equal(names.filter((x) => x === n).length, 1, `${n} listed once`);
     assert.deepEqual(flowAction(n)!.needs, ["api"]);
   }
-  await assert.rejects(() => Promise.resolve(flowAction("todos.add-by-ref")!.run({ items: [] }, { perms: {} } as never)), /permission “api”/);
+  await assert.rejects(() => Promise.resolve(flowAction("todos.add-by-ref")!.run({ items: [] }, { perms: {} } as never)), /may not run “todos.add-by-ref”/);
+  await assert.rejects(() => Promise.resolve(flowAction("todos.settle-by-ref")!.run({ items: [], source: "X" }, { perms: { commands: ["todos.add-by-ref"] } } as never)), /may not run “todos.settle-by-ref”/, "granted another command only");
+  assert.deepEqual(await flowAction("todos.settle-by-ref")!.run({ items: [], source: "X" }, { perms: { commands: ["todos.settle-by-ref"] } } as never), { done: 0, dismissed: 0 }, "granted by its name: no api needed");
   const dry = await flowAction("todos.settle-by-ref")!.run({ items: [{ ref: "x:1" }], source: "X" }, ctx({ dryRun: true }));
   assert.deepEqual(dry, { done: 0, dismissed: 0 });
   const { viewMay } = await import("@/os/rights");

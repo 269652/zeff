@@ -1,20 +1,22 @@
 import { extensionPoint } from "@/lib/plugin-kit/extension-point";
 import type { FlowAction } from "./actions";
+import { commandGranted, commandRefusal } from "./needs";
 import type { FieldSpec } from "./types";
 
 /**
  * Todos for things that have a ref — an appointment, a pull request, an issue, a task elsewhere — for any plugin's flow: made once
  * per ref, with what the thing is (its title, link, author, a few lines: the source the todo shows, lib/source-items.ts), taken
  * away, or settled when the thing is done where it lives. Only todos a flow made are taken away or settled: an open one whose
- * source line starts with the flow's `source`. The writes need the flow's permission "api". The kernel's own (always there: the
+ * source line starts with the flow's `source`. The writes are commands: the flow's permission "api", or each granted by its name. The kernel's own (always there: the
  * Calendar's flows and any connector's build on them, whether or not the Todos app is on). Server only.
  */
 
 const f = (name: string, type: FieldSpec["type"], extra: Partial<FieldSpec> = {}): FieldSpec => ({ name, type, ...extra });
 const text = (v: unknown): string => (v == null ? "" : String(v));
 const day = (v: unknown): string => (/^\d{4}-\d{2}-\d{2}/.test(text(v)) ? text(v).slice(0, 10) : "");
-const need = (ctx: { perms: { api?: boolean } }) => {
-  if (!ctx.perms.api) throw new Error("This flow may not make or settle todos — grant it the permission “api”.");
+/** Each is a command: the flow holds api, or was granted it by its name (permissions.commands) — a connector asks for just these. */
+const need = (name: string, ctx: { perms: { api?: boolean; commands?: string[] } }) => {
+  if (!ctx.perms.api && !commandGranted(ctx.perms.commands, name)) throw new Error(commandRefusal(name));
 };
 const list = (v: unknown) => (Array.isArray(v) ? v : []).slice(0, 200) as Record<string, unknown>[];
 
@@ -32,7 +34,7 @@ export const REF_TODO_ACTIONS: FlowAction[] = [
     writes: true,
     needs: ["api"],
     run: async (i, ctx) => {
-      need(ctx);
+      need("todos.add-by-ref", ctx);
       if (ctx.dryRun) return { added: 0 };
       const { addCalendarTodo } = await import("@/lib/todos/store");
       const { hasItemFields, saveSourceItem } = await import("@/lib/source-items");
@@ -56,7 +58,7 @@ export const REF_TODO_ACTIONS: FlowAction[] = [
     writes: true,
     needs: ["api"],
     run: async (i, ctx) => {
-      need(ctx);
+      need("todos.dismiss-by-ref", ctx);
       if (ctx.dryRun) return { dismissed: 0 };
       const { todoByRef, setTodoStatus } = await import("@/lib/todos/store");
       let dismissed = 0;
@@ -80,7 +82,7 @@ export const REF_TODO_ACTIONS: FlowAction[] = [
     writes: true,
     needs: ["api"],
     run: async (i, ctx) => {
-      need(ctx);
+      need("todos.settle-by-ref", ctx);
       if (ctx.dryRun) return { done: 0, dismissed: 0 };
       const source = text(i.source);
       if (!source) throw new Error("source: the start of the source line the flow gives its todos (\"GitHub\").");
