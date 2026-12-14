@@ -30,6 +30,10 @@ export type RefCard = {
   itemsLabel?: string;
   /** Where it opens ("Open in Jira ↗"), first is the main one. */
   links?: { label: string; href: string; external?: boolean }[];
+  /** Where the reference itself opens once its card is known — over the link its text gave it (a ticket on a Workspace board: its row or job there, not Jira). */
+  href?: string;
+  /** What can be done from it, as buttons: an action a click may do (as a view's `do`: "workspace.send-ticket" with { ticket }). Its answer's `what` (or `error`) is said under them; then the card is read again. */
+  actions?: { label: string; do: string; with?: Record<string, unknown>; tip?: string }[];
   /** Said instead of the rest: "Not synced from Jira yet". */
   note?: string;
 };

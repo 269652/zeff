@@ -8,6 +8,7 @@ import { ResolvedMark } from "./ResolvedMark";
 import { ResolveToggle } from "./ResolveToggle";
 import { formatDateTime, formatDayTime } from "@/lib/format";
 import { useT } from "@/components/I18nProvider";
+import { RefCardBar } from "./RefLink";
 
 const full = (iso: string) => formatDayTime(iso, { year: true });
 
@@ -106,7 +107,7 @@ export function JiraTicketBadge({ t: tk, className = "", expanded = false, onTog
   );
 }
 
-/** A Jira ticket in full, as a card: summary, status, assignee, description. */
+/** A Jira ticket in full, as a card: summary, status, assignee, description — where it is in the Workspace, sending it to the agents board. */
 export function JiraTicketDetails({ t: tk }: { t: JiraTicketBrief }) {
   const t = useT();
   return (
@@ -127,6 +128,7 @@ export function JiraTicketDetails({ t: tk }: { t: JiraTicketBrief }) {
         <dt className="text-zinc-500">{t("Assignee")}</dt>
         <dd>{tk.assignee || t("nobody")}</dd>
       </dl>
+      <RefCardBar kind="ticket" id={tk.key} />
     </div>
   );
 }

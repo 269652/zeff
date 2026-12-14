@@ -9,6 +9,7 @@ import { entityHeadline, entityText, entityWhoWhen } from "@/lib/entities-shared
 import { formatAgo } from "@/lib/format";
 import { groupOfKind, sourceKindOf, type ContextSummary } from "@/lib/context-summary";
 import { HoverCard } from "../HoverCard";
+import { RefCardBar } from "../RefLink";
 import { CollapseIcon, ExpandIcon, NoteIcon, SparkIcon } from "../icons";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { dismissTodoContextAction } from "@/plugins/todos/server-actions";
@@ -216,6 +217,8 @@ function ContextSource({ s, todoId, onChanged }: { s: TodoSource; todoId?: numbe
           {posted && <PostedMark by={posted} />}
         </span>
       )}
+      {/* A ticket (one an action made): where it is in the Workspace, and sending it to the agents board. */}
+      {s.source === "jira" && <RefCardBar kind="ticket" id={s.ticket.key} />}
       <ContentLightbox open={open} onClose={() => setOpen(false)} label={t("Context")}>
         <SourceDetails entity={s} />
         {synced && <SyncedNote s={synced} />}

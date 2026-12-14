@@ -20,7 +20,7 @@ const nums = (v: unknown, max = 200): number[] => (Array.isArray(v) ? v : typeof
 /** A source's ref, as a todo's refs name it. */
 const sourceRef = (s: { source: string } & Record<string, never>): string => {
   const x = s as unknown as Record<string, Record<string, string>> & { source: string };
-  return x.source === "teams" ? `teams:${x.teams.key}` : x.source === "mail" ? `mail:${x.mail.key}` : x.source === "jira-comment" ? `jira-comment:${x.comment.id}` : x.source === "gitlab" ? `gitlab:${x.gitlab.key}` : x.source === "fact" ? x.fact.ref : x.source === "document" ? x.doc.ref : x.source === "calendar" ? x.event.ref : x.source;
+  return x.source === "teams" ? `teams:${x.teams.key}` : x.source === "mail" ? `mail:${x.mail.key}` : x.source === "jira-comment" ? `jira-comment:${x.comment.id}` : x.source === "gitlab" ? `gitlab:${x.gitlab.key}` : x.source === "fact" ? x.fact.ref : x.source === "document" ? x.doc.ref : x.source === "calendar" ? x.event.ref : x.source === "jira" ? `jira:${x.ticket.key}` : x.source;
 };
 
 export const TODO_FLOW_ACTIONS: FlowAction[] = [

@@ -241,6 +241,23 @@ async function viaOutbox(o: Extract<JiraOp, { type: "jira-comment" | "jira-repor
  * has them now (assignee, status). What was done; on a failure, what was done before it
  * (`done`) and the error.
  */
+/** A ticket key as Jira writes it (PROJ-12) — a project alone (PROJ) is none. */
+const ISSUE_KEY = /^[A-Z][A-Z0-9]+-\d+$/;
+
+/**
+ * The ticket a create made, read from what it said ("Ticket PROJ-12 created …", in any language: one line per operation, in order) — the
+ * first key of its project (`project`: the op's ticket, its project or a ticket of it), else the first key. Null: none named.
+ */
+export function createdKeyOf(line: string, project = ""): string | null {
+  const keys = String(line ?? "").match(/\b[A-Z][A-Z0-9]+-\d+\b/g) ?? [];
+  const p = String(project ?? "").split("-")[0].trim().toUpperCase();
+  return (p && keys.find((k) => k.startsWith(`${p}-`))) || keys[0] || null;
+}
+
+/** The tickets a run of Jira operations created, by what each said (`done`: the lines, one per operation of `run`, in order). */
+export const createdTickets = (run: { type: string; ticket: string }[], done: string[]): string[] =>
+  [...new Set(run.flatMap((o, i) => (o.type === "jira-create" && done[i] ? [createdKeyOf(done[i], o.ticket)] : [])).filter((k): k is string => !!k))];
+
 export async function runJiraOps(run: JiraOp[], note: (line: string) => void): Promise<string[]> {
   // A new ticket's place: its source ticket, else its project (the only one there is, when none is named) — never sent without one;
   // from no ticket, it takes the labels and components of a ticket on the board you work on (`like`): it lands on that board.
@@ -305,18 +322,19 @@ export async function runJiraOps(run: JiraOp[], note: (line: string) => void): P
           results.push(await jiraOp(call, o));
           note(`[Zeff] ✓ ${results[results.length - 1]}`);
         }
-        // The tickets as Jira has them now (assignee, status) — not only at the next sync.
-        const keys = [...new Set(run.map((o) => o.ticket.toUpperCase()))];
-        try {
-          const p = resultToPayload(await call(cfg.tool, { jql: `key in (${keys.join(",")})`, limit: keys.length, fields: cfg.fields }));
-          const fresh = extractIssues(p)
-            .map((i) => normalizeIssue(i, cfg.baseUrl))
-            .filter((t): t is NormalizedTicket => t !== null);
-          if (fresh.length) upsertTickets(fresh);
-          note(`[Zeff] ${keys.join(", ")} re-read from Jira`);
-        } catch {
-          note(`[Zeff] ${keys.join(", ")} couldn't be re-read — the next Jira sync gets it`);
-        }
+        // The tickets as Jira has them now (assignee, status) — not only at the next sync; a new one too (a project alone is no key).
+        const keys = [...new Set([...run.map((o) => o.ticket.toUpperCase()), ...createdTickets(run, results)])].filter((k) => ISSUE_KEY.test(k));
+        if (keys.length)
+          try {
+            const p = resultToPayload(await call(cfg.tool, { jql: `key in (${keys.join(",")})`, limit: keys.length, fields: cfg.fields }));
+            const fresh = extractIssues(p)
+              .map((i) => normalizeIssue(i, cfg.baseUrl))
+              .filter((t): t is NormalizedTicket => t !== null);
+            if (fresh.length) upsertTickets(fresh);
+            note(`[Zeff] ${keys.join(", ")} re-read from Jira`);
+          } catch {
+            note(`[Zeff] ${keys.join(", ")} couldn't be re-read — the next Jira sync gets it`);
+          }
       },
       120000,
     );

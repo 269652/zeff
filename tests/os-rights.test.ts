@@ -16,7 +16,7 @@ const WAS_USER = ["db.query", "db.get", "db.schema", "db.add", "db.insert", "db.
 
 /** What came after the lists, each saying itself what a view may (the compliance rules and the two AI checks they ask; ticking a rule). */
 const NEW_AUTO = ["compliance.rules", "compliance.checks", "ai.providers", "ai.guard", "ai.reach", "ai.unattended", "ai.instructions", "secrets.written", "confluence.search", "confluence.page"];
-const NEW_CLICK = ["compliance.tick", "compliance.fix", "ai.use", "ai.instruct", "lookup.search"];
+const NEW_CLICK = ["compliance.tick", "compliance.fix", "ai.use", "ai.instruct", "lookup.search", "workspace.send-ticket"];
 
 async function world() {
   const { setInstalled } = await import("@/plugins/state");

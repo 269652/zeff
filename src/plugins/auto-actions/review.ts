@@ -192,7 +192,7 @@ function factsFor(t: TodoView, from: Parameters<typeof entityText>[0][]): string
 
 /** A source's ref, as the todo's refs name it. */
 const sourceRef = (s: Parameters<typeof entityText>[0]) =>
-  s.source === "teams" ? `teams:${s.teams.key}` : s.source === "mail" ? `mail:${s.mail.key}` : s.source === "jira-comment" ? `jira-comment:${s.comment.id}` : s.source === "gitlab" ? `gitlab:${s.gitlab.key}` : s.source === "fact" ? s.fact.ref : s.source === "document" ? s.doc.ref : s.source === "calendar" ? s.event.ref : s.source;
+  s.source === "teams" ? `teams:${s.teams.key}` : s.source === "mail" ? `mail:${s.mail.key}` : s.source === "jira-comment" ? `jira-comment:${s.comment.id}` : s.source === "gitlab" ? `gitlab:${s.gitlab.key}` : s.source === "fact" ? s.fact.ref : s.source === "document" ? s.doc.ref : s.source === "calendar" ? s.event.ref : s.source === "jira" ? `jira:${s.ticket.key}` : s.source;
 
 /** The todos as the prompt shows them: each its block, with what exists in Zeff that an action may adjust (retrieved per todo). */
 export async function todoBlocks(

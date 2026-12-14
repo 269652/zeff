@@ -106,6 +106,44 @@ export const SETUP_ACTIONS: FlowAction[] = [
       return { seen: true };
     },
   },
+  {
+    name: "workspace.send-ticket", view: "click",
+    group: "workspace",
+    label: "Send a Jira ticket to the agents board",
+    summary:
+      "A Jira ticket (its key) sent to the agents board: its row on a Jira board of the Workspace goes there as a job, linked, as the ticket's workbench sends it — once (sent again: the job it has). A ticket on no Workspace board yet (one made a moment ago): Jira's sync runs first and brings it onto its board, then it is sent. { ok, what, existing, row, href, board, error }.",
+    input: [f("ticket", "text", { required: true, help: "PROJ-12" })],
+    output: "{ ok, what, existing, row, href, board, error }",
+    writes: true,
+    needs: ["api"],
+    run: async (i) => {
+      const { t } = await import("@/lib/i18n/server");
+      const key = str(i.ticket).toUpperCase();
+      if (!/^[A-Z][A-Z0-9]+-\d+$/.test(key)) return { ok: false, error: t("“{ticket}” is no Jira ticket key.", { ticket: key }) };
+      const { ticketPlaces } = await import("../ticket-places");
+      let p = await ticketPlaces(key);
+      if (!p.agents) return { ok: false, error: t("There is no agents board yet — make one in the Workspace.") };
+      const already = (job: NonNullable<typeof p.job>) => ({ ok: true, existing: true, row: job.id, href: job.href, board: job.board, what: t("{ticket} is on “{board}” already ({state}).", { ticket: key, board: job.board, state: job.state }) });
+      if (p.job) return already(p.job);
+      // On no Workspace board yet (made a moment ago): Jira's sync brings it onto its board first — then it goes like any other.
+      if (!p.row) {
+        const last = await (await import("@/lib/sync/registry")).syncAndWait("jira");
+        p = await ticketPlaces(key);
+        if (p.job) return already(p.job);
+        if (!p.row)
+          return {
+            ok: false,
+            error:
+              last.lastOk === false && last.lastMessage
+                ? t("Jira's sync didn't bring {ticket} onto a Workspace board: {why}", { ticket: key, why: last.lastMessage })
+                : t("{ticket} is on none of your Jira boards in the Workspace — put it on one in Jira (or switch its board on under Jira), then send it again.", { ticket: key }),
+          };
+      }
+      const r = (await import("../links")).sendRow(p.row.id, p.agents!.id);
+      const { pageHref } = await import("../slugs");
+      return { ok: true, existing: r.existing, row: r.row, href: pageHref(r.row), board: p.agents!.title, what: r.existing ? t("{ticket} is on “{board}” already.", { ticket: key, board: p.agents!.title }) : t("{ticket} is on “{board}” — hand it to the agents there.", { ticket: key, board: p.agents!.title }) };
+    },
+  },
 ];
 
 // The kernel's own: always there (read with the other flow actions — flows/actions.ts flowActions()).

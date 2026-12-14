@@ -166,6 +166,11 @@ export function todoSources(
       const m = mails.get(ref.slice(5));
       return m ? { source: "mail", mail: m, synced: syncedOf(ref) } : null;
     }
+    // A ticket it led to (its action created it): as Jira's sync keeps it — the ticket right after it was made, re-read then.
+    if (ref.startsWith("jira:")) {
+      const tk = getJiraTicket(ref.slice(5));
+      return tk ? { source: "jira", ticket: { key: tk.key, summary: tk.summary, status: tk.status, assignee: tk.assignee, description: tk.description, url: tk.url ?? "" } } : null;
+    }
     if (ref.startsWith("keep:")) {
       const n = notes.get(ref);
       return n ? { source: "keep", note: n } : null;

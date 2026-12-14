@@ -9,7 +9,7 @@ import { t } from "@/lib/i18n/server";
 import { actionHref, actionOf } from "@/plugins/actions/catalog";
 import { RUNNERS } from "@/plugins/actions/run";
 import type { NextTodo } from "@/plugins/actions/run-types";
-import { runJiraOps, type JiraOp } from "@/plugins/jira/run";
+import { createdTickets, runJiraOps, type JiraOp } from "@/plugins/jira/run";
 import { opAvailable } from "@/plugins/ops";
 import { currentAccountId, isDemoAccount } from "@/db/accounts";
 
@@ -62,6 +62,13 @@ export async function runTodoOps(
     // Open pages show it gone at once (not at their next refresh).
     if (ranOps.length) emitChange("todos");
   };
+  // What it left to know on the todo (a sent message, a ticket it created): its references — in its context from now on.
+  const addRefs = (more: string[]) => {
+    if (!more.length) return;
+    const row = getDb().select({ refs: schema.todos.refs }).from(schema.todos).where(eq(schema.todos.id, todo.id)).get();
+    const refs = [...new Set([...(JSON.parse(row?.refs ?? "[]") as string[]), ...more])];
+    getDb().update(schema.todos).set({ refs: JSON.stringify(refs) }).where(eq(schema.todos.id, todo.id)).run();
+  };
   try {
     while (left.length) {
       const op = left[0];
@@ -81,13 +88,17 @@ export async function runTodoOps(
         const run: JiraOp[] = [];
         while (left.length && left[0].type.startsWith("jira-")) run.push(left.shift() as JiraOp);
         try {
-          done.push(...(await runJiraOps(run, note)));
+          const lines = await runJiraOps(run, note);
+          done.push(...lines);
           ranOps.push(...run);
+          // A ticket one of them created: in the todo's context ("jira:PROJ-12") — what came of it, to be sent on from there.
+          addRefs(createdTickets(run, lines).map((k) => `jira:${k}`));
         } catch (e) {
           const ok = (e as { done?: string[] }).done ?? [];
           left = [...run.slice(ok.length), ...left]; // not done: back on the list
           ranOps.push(...run.slice(0, ok.length));
           done.push(...ok);
+          addRefs(createdTickets(run.slice(0, ok.length), ok).map((k) => `jira:${k}`));
           throw e;
         }
         continue;
@@ -100,15 +111,8 @@ export async function runTodoOps(
       done.push(r.what);
       if (op.type === "gitlab-merge") (await import("@/lib/todos/followed-merges")).followMerge({ project: op.project, iid: Number(op.iid), todo: todo.id, ticket: todo.ticket ?? "" });
       // What it left to know (a sent message): on the todo — its reference, its note.
-      if (r.ref || r.todoNote) {
-        const row = getDb().select({ refs: schema.todos.refs }).from(schema.todos).where(eq(schema.todos.id, todo.id)).get();
-        const refs = [...new Set([...(JSON.parse(row?.refs ?? "[]") as string[]), ...(r.ref ? [r.ref] : [])])];
-        getDb()
-          .update(schema.todos)
-          .set({ refs: JSON.stringify(refs), ...(r.todoNote ? { note: r.todoNote.slice(0, 500) } : {}) })
-          .where(eq(schema.todos.id, todo.id))
-          .run();
-      }
+      if (r.ref) addRefs([r.ref]);
+      if (r.todoNote) getDb().update(schema.todos).set({ note: r.todoNote.slice(0, 500) }).where(eq(schema.todos.id, todo.id)).run();
       // What's next as a todo — unless this run delivers further itself (commit → push → MR, or → merge, in one go).
       if (r.next && !left.some((o) => actionOf(o.type).delivery)) next.push(r.next);
       if (op.type === "git-push" || op.type === "gitlab-open-mr" || op.type === "gitlab-merge") {

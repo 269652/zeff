@@ -4,7 +4,9 @@ import type { RefCard } from "./shared";
 /**
  * Who draws the hover card of a reference, by its kind: Jira a ticket's, People a person's, Todos a todo's, the Workspace a page's,
  * GitLab a merge request's. A plugin adds its kinds by contributing here (server.ts); an unknown kind has no card — its link stays
- * a plain link. Cheap reads of what Zeff keeps, never an AI or a web request. Server only.
+ * a plain link. Cheap reads of what Zeff keeps, never an AI or a web request. A card may name its own place (`href`: where the
+ * reference opens once the card is known) and offer `actions` — buttons doing an action a click may do (os/rights.ts), as a
+ * view's `do`. Server only.
  */
 export type RefCardProvider = {
   /** The kind it knows ("ticket", "person" …). */

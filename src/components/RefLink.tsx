@@ -1,9 +1,10 @@
 "use client";
 
-import { useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { HoverCard } from "@/components/HoverCard";
 import { useT } from "@/components/I18nProvider";
 import { refCardsAction } from "@/app/actions/ref-cards";
+import { runUserAction } from "@/plugins/workspace/actions/flows";
 import type { RefCard, RefTone } from "@/lib/refs/shared";
 
 /**
@@ -42,7 +43,12 @@ export function loadRefCard(kind: string, id: string) {
   queue.push({ kind, id });
   if (!timer) timer = setTimeout(flush, 15);
 }
-function useRefCard(kind: string, id: string): RefCard | null | undefined {
+/** Its card asked again (something was done from it: it changed). */
+export function reloadRefCard(kind: string, id: string) {
+  cards.delete(keyOf(kind, id));
+  loadRefCard(kind, id);
+}
+export function useRefCard(kind: string, id: string): RefCard | null | undefined {
   return useSyncExternalStore(
     (l) => (listeners.add(l), () => listeners.delete(l)),
     () => (cards.has(keyOf(kind, id)) ? cards.get(keyOf(kind, id)) : undefined),
@@ -61,6 +67,80 @@ const BADGE: Record<RefTone, string> = {
 const ITEM: Record<RefTone, string> = { plain: "", muted: "text-zinc-500", info: "text-sky-700 dark:text-sky-400", good: "text-emerald-700 dark:text-emerald-400", warn: "text-amber-700 dark:text-amber-400", bad: "text-red-600 dark:text-red-400" };
 
 const ext = (href: string, external?: boolean) => (external || /^https?:/i.test(href) ? { target: "_blank", rel: "noreferrer" } : {});
+
+/**
+ * A card's actions as buttons: each does its action (a click's — os/rights.ts), says its answer's `what` (or `error`) under them and
+ * asks for the card again. `small`: as quiet links in a line (a context card's foot).
+ */
+export function RefCardActions({ card, small = false }: { card: RefCard; small?: boolean }) {
+  const t = useT();
+  const [busy, setBusy] = useState(-1);
+  const [said, setSaid] = useState<{ text: string; bad: boolean } | null>(null);
+  if (!card.actions?.length) return null;
+  const go = async (i: number) => {
+    const a = card.actions![i];
+    setBusy(i);
+    setSaid(null);
+    try {
+      const r = await runUserAction(a.do, a.with ?? {});
+      const out = (r.ok ? r.output : null) as { what?: unknown; error?: unknown; ok?: unknown } | null;
+      const error = !r.ok ? r.error : typeof out?.error === "string" && out.error ? out.error : "";
+      setSaid(error ? { text: error, bad: true } : typeof out?.what === "string" && out.what ? { text: out.what, bad: false } : null);
+    } catch (e) {
+      setSaid({ text: e instanceof Error ? e.message : String(e), bad: true });
+    } finally {
+      setBusy(-1);
+      reloadRefCard(card.kind, card.id);
+    }
+  };
+  return (
+    <span className="flex flex-col gap-1">
+      <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {card.actions.map((a, i) => (
+          <button
+            key={i}
+            type="button"
+            disabled={busy >= 0}
+            title={a.tip}
+            onClick={(e) => {
+              e.stopPropagation();
+              void go(i);
+            }}
+            className={
+              small
+                ? "text-xs font-medium text-indigo-600 hover:underline disabled:opacity-50 dark:text-indigo-400"
+                : "rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-900 dark:bg-indigo-950 dark:text-indigo-300"
+            }
+          >
+            {busy === i ? t("Working …") : a.label}
+          </button>
+        ))}
+      </span>
+      {said && <span className={`text-xs ${said.bad ? "text-red-600 dark:text-red-400" : "text-emerald-700 dark:text-emerald-400"}`}>{said.text}</span>}
+    </span>
+  );
+}
+
+/**
+ * A reference's card reduced to what it opens in Zeff and what can be done from it — under something that shows it already
+ * (a Jira ticket in a todo's context: "On “Board” · 🤖 Send to the agents board"). Its card is asked for when it is drawn.
+ */
+export function RefCardBar({ kind, id }: { kind: string; id: string }) {
+  const card = useRefCard(kind, id);
+  useEffect(() => loadRefCard(kind, id), [kind, id]);
+  const inside = card?.links?.filter((l) => !l.external && !/^https?:/i.test(l.href)) ?? [];
+  if (!card || (!inside.length && !card.actions?.length)) return null;
+  return (
+    <span className="flex flex-wrap items-start gap-x-3 gap-y-1 px-1 text-xs">
+      {inside.map((l, i) => (
+        <a key={i} href={l.href} onClick={(e) => e.stopPropagation()} className="font-medium text-indigo-600 hover:underline dark:text-indigo-400">
+          {l.label}
+        </a>
+      ))}
+      <RefCardActions card={card} small />
+    </span>
+  );
+}
 
 /** What a reference's card shows: one look for every kind. */
 export function RefCardView({ card, loading }: { card: RefCard | null | undefined; loading?: string }) {
@@ -138,6 +218,7 @@ export function RefCardView({ card, loading }: { card: RefCard | null | undefine
               ))}
             </p>
           )}
+          <RefCardActions card={card} />
         </>
       )}
     </div>
@@ -145,15 +226,17 @@ export function RefCardView({ card, loading }: { card: RefCard | null | undefine
 }
 
 /**
- * The reference itself: `children` as a link to `href` (none: to where its card says, once loaded), with its card on hover.
+ * The reference itself: `children` as a link — to its card's own place once the card is loaded (its `href`: a ticket's row in the
+ * Workspace), else to `href`, else to the card's first link —, with its card on hover.
  * `className`: how the link looks (the text it stands in decides).
  */
 export function RefLink({ kind, id, href, className = "", title, children }: { kind: string; id: string; href?: string; className?: string; title?: string; children: ReactNode }) {
   const t = useT();
   const card = useRefCard(kind, id);
-  const to = href || card?.links?.[0]?.href || "";
+  // Its card's own place (a ticket's row in the Workspace) over the link the text gave it; that over the card's first link.
+  const to = card?.href || href || card?.links?.[0]?.href || "";
   const link = to ? (
-    <a href={to} {...ext(to, !href && card?.links?.[0]?.external)} className={className} title={card ? undefined : title} onClick={(e) => e.stopPropagation()}>
+    <a href={to} {...ext(to, !card?.href && !href && card?.links?.[0]?.external)} className={className} title={card ? undefined : title} onClick={(e) => e.stopPropagation()}>
       {children}
     </a>
   ) : (

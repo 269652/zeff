@@ -388,7 +388,9 @@ export type TodoSource =
   /** A document of the store attached to it (by hand) — its abstract is its context. */
   | { source: "document"; doc: import("@/plugins/documents/shared").DocView }
   /** An appointment of its calendar series (a recurring todo's) — shown in its context. */
-  | { source: "calendar"; event: import("@/lib/calendar/brief").CalendarBrief };
+  | { source: "calendar"; event: import("@/lib/calendar/brief").CalendarBrief }
+  /** A Jira ticket it led to (one its action created) — shown in its context with what can be done with it. */
+  | { source: "jira"; ticket: import("@/lib/entities-shared").JiraTicketBrief };
 
 /** A source's identity: its message, whichever ref named it. */
 export const sourceKey = (s: TodoSource) =>
@@ -406,7 +408,9 @@ export const sourceKey = (s: TodoSource) =>
               ? s.doc.ref
               : s.source === "calendar"
                 ? s.event.ref
-                : `gitlab:${s.gitlab.key}`;
+                : s.source === "jira"
+                  ? `jira:${s.ticket.key}`
+                  : `gitlab:${s.gitlab.key}`;
 
 /**
  * A todo's sources from its refs, each once (a message and its synced copy are one); a GitLab
