@@ -8,27 +8,28 @@
   <b>Everything that reaches you becomes one todo list.<br>
   Mail, chats, tickets, comments, appointments, letters and bank statements flow in —<br>
   Zeff derives what is yours to do, tells you why, and puts the button that finishes it right beside it.<br>
-  Locally, on your machine. Nothing leaves it unless you say so.</b>
+  On your computer, in your own database, with the AI you choose. Nothing is sent without your click.</b>
 </p>
 
 <p align="center">
   <a href="https://github.com/269652/zeff/stargazers"><img src="https://img.shields.io/github/stars/269652/zeff?style=flat&color=gold" alt="GitHub stars"></a>
   <a href="https://github.com/269652/zeff/releases"><img src="https://img.shields.io/github/v/release/269652/zeff?label=release" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/269652/zeff" alt="Licence"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-blue" alt="Platforms">
+  <img src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20Linux-blue" alt="Platforms">
   <img src="https://img.shields.io/badge/local-first-100%25-success" alt="Local first">
 </p>
 
 <p align="center">
-  <a href="https://getzeff.com">Website</a> ·
+  <a href="https://getzeff.com/demo/"><b>Try the demo in your browser</b></a> ·
   <a href="https://github.com/269652/zeff/releases">Download (alpha)</a> ·
+  <a href="https://getzeff.com">Website</a> ·
   <a href="EXTENSIONS.md">Features & screenshots</a> ·
   <a href="https://github.com/269652/zeff-plugins">Plugins</a> ·
   <a href="docs/plugins/README.md">Write a plugin</a>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/todos.png" width="900" alt="Zeff's todo list: each todo with where it came from, its kind, when it's due, its context and a ready action — one opened to show the mail it came from">
+  <img src="docs/screenshots/demo.gif" width="900" alt="A todo with its reason and the mail it came from, a reply the AI drafted, sent on a click; the todo settles, and a sync brings a new one">
 </p>
 
 ## Everything becomes a todo
@@ -53,6 +54,12 @@ list, each item with its reason and a ready-made action.
 - ✋ **Nothing behind your back.** Automatic steps only read and propose. Every message, comment or booking is sent on
   your click.
 - 🤖 **Todos that get done.** Hand one to an AI agent, which works on it and asks you when it needs a decision.
+- 🧠 **Your AI, your choice.** Claude Code, Codex or Copilot with your own sign-in, or a local model (Ollama, LM Studio).
+  With a cloud model, what the AI reads goes to that provider; every prompt is listed under *What went to the AI*.
+
+<p align="center">
+  <img src="docs/screenshots/todos.png" width="900" alt="Zeff's todo list: each todo with where it came from, its kind, when it's due, its context and a ready action — one opened to show the mail it came from">
+</p>
 
 ## Everything can be a plugin
 
@@ -155,9 +162,10 @@ built. No Node, npm or checkout needed.
 | --- | --- | --- |
 | Windows 10/11 x64 | `Zeff-<version>-windows-x64.zip` | `Zeff\Zeff.exe` |
 | Ubuntu 22.04+ x64 | `Zeff-<version>-linux-x64.tar.gz` | `Zeff/zeff` |
-| macOS | `Zeff-<version>-macos-*.zip` (when built) | `Zeff.app` (unsigned: "Open Anyway" once) |
+| macOS | not built yet | run it from source, see [For developers](#for-developers) |
 
-1. Unpack it anywhere (on Windows not into `Program Files` — Zeff keeps its data next to `Zeff.exe`).
+1. Unpack it anywhere (on Windows not into `Program Files` — Zeff keeps its data next to `Zeff.exe`). Windows may warn
+   about an unknown publisher: *More info* → *Run anyway*.
 2. Start it and say yes to the one-time setup of `https://zeff` (a hosts entry and Zeff's own certificate; without it
    Zeff runs on `https://127.0.0.1:1337`).
 3. Follow **Setup** in the app: plugins, sign-ins, first data.
