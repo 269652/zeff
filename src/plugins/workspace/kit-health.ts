@@ -1,4 +1,5 @@
 import { getSqlite } from "@/db";
+import { recordProblem, repairMetrics } from "@/lib/problems";
 import { t } from "@/lib/i18n/server";
 
 /**
@@ -29,7 +30,7 @@ export type HealthFinding = {
 const FAIL_MIN = 2;
 const FAIL_RATE = 0.2;
 
-export async function kitHealth(o: { days?: number; now?: Date } = {}): Promise<{ findings: HealthFinding[]; counts: Record<HealthFinding["kind"], number> }> {
+export async function kitHealth(o: { days?: number; now?: Date } = {}) {
   const days = Math.max(1, Math.min(90, Math.floor(o.days ?? 14)));
   const since = new Date((o.now ?? new Date()).getTime() - days * 864e5).toISOString();
   const findings: HealthFinding[] = [];
@@ -151,5 +152,10 @@ export async function kitHealth(o: { days?: number; now?: Date } = {}): Promise<
 
   const counts = { "flow-fails": 0, "flow-waits": 0, "function-held": 0, "app-checks": 0, problem: 0 } as Record<HealthFinding["kind"], number>;
   for (const f of findings) counts[f.kind]++;
-  return { findings, counts };
+  try {
+    return { findings, counts, repairs: repairMetrics() };
+  } catch (e) {
+    recordProblem({ kind: "action", ref: "kit.health", title: "Repair metrics unavailable", error: String(e) });
+    return { findings, counts, repairs: null };
+  }
 }

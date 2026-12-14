@@ -203,6 +203,7 @@ test("repairs by Zeff itself, on trial: a part of an app is handed over, its cha
   assert.equal(fixed.fix?.trial, true);
   assert.ok(fixed.fix?.undo);
   assert.ok(af.onTrial(fixed));
+  assert.equal(fixed.fix?.countAtChange, fixed.count);
   assert.deepEqual(af.repairsOnTrial().map((x) => x.id), [id]);
   const { undoEntries } = await import("@/plugins/workspace/undo");
   assert.equal(undoEntries(100).find((e) => e.id === fixed.fix!.undo)?.held, true, "its change is held");
@@ -226,11 +227,18 @@ test("repairs by Zeff itself, on trial: a part of an app is handed over, its cha
   assert.equal(r3.started, id2);
   const fixed2 = await settled(id2);
   assert.ok(af.onTrial(fixed2));
+  const before = p.repairMetrics();
+  p.partWentWell(fixed2.kind, fixed2.ref);
+  const after = p.repairMetrics();
+  assert.equal(after.verified, before.verified + 1);
+  assert.ok(after.regressed >= 1, "the first failure returned even though rollback cleared its returned flag");
+  assert.equal(after.medianToSuccessMs, Date.parse(p.getProblem(id2)!.fix!.verifiedAt!) - Date.parse(fixed2.firstAt));
   const r4 = await af.autoFixRound({ account: "default", ask, now: Date.now() + 8 * 864e5 });
   assert.deepEqual(r4.kept, [id2]);
   assert.ok(p.getProblem(id2)!.fix?.kept);
   assert.equal(undoEntries(100).find((e) => e.id === fixed2.fix!.undo)?.held, false, "let go");
   assert.equal(af.onTrial(p.getProblem(id2)!), false);
+  assert.deepEqual(p.repairMetrics(), after, "keeping the change preserves the first success");
 
   // At most a few a day.
   for (let i = 0; i < 5; i++) p.recordProblem({ kind: "lambda", ref: `t.many${i}`, title: `Function t.many${i} failed`, error: "nope" });

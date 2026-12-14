@@ -117,6 +117,8 @@ export async function startProblemFix(id: number, account: string, /** A stand-i
       delete fix.error;
       delete fix.kept;
       delete fix.rolledBack;
+      delete fix.verifiedAt;
+      delete fix.countAtChange;
       if (opts.auto) fix.auto = true;
       else delete fix.auto;
       if (opts.trial && out.undoId) fix.trial = true;
@@ -127,6 +129,7 @@ export async function startProblemFix(id: number, account: string, /** A stand-i
       // (on its own, and nothing changed: nothing to try — it waits for someone, with what the assistant said)
       const unchanged = !!opts.auto && !out.undoId;
       if (unchanged) fix.autoFailed = fix.at;
+      if (now && now.status !== "developer" && !waiting && out.undoId) fix.countAtChange = now.count;
       setProblemStatus(id, now?.status === "developer" ? "developer" : waiting || unchanged ? "open" : "fixed", fix);
       return out;
     } catch (e) {

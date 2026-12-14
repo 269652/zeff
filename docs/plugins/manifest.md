@@ -394,6 +394,9 @@ newer version of your plugin — updates the installed pages **in place**, migra
 
 ## `contributes.flowActions` — actions for flows
 
+The built-in `kit.health` flow action also returns `repairs` (null on failure). Use this aggregate rather than passing
+findings with error text to a metrics view. See [repair measurements](../self-improvement.md#repair-measurements).
+
 A plugin can bring **actions for flows** — blocks of the Studio's catalog (and of the AI's, when it builds a flow) — each done by one of its
 `functions`:
 

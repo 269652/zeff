@@ -334,6 +334,17 @@ What Zeff detects today, and what is still to come.
 - Suggestions come once a week or when you ask; they are not made while you work.
 - The findings are counts and fixed thresholds. There is no learned model of your behaviour.
 
+## Repair measurements
+
+`kit.health` reports `repairs` across retained account problems, independent of the `days` filter for flow runs.
+`changes` counts the latest tracked assistant change per problem with an undo entry, not proposals or developer handoffs.
+`verified` requires a subsequent success reported by the same part, no recorded rollback and no further occurrence.
+`medianToSuccessMs` measures first occurrence to that success. `verifiedShare` divides verified by all retained problems.
+`regressed` counts changes whose failure count increased, even after rollback; `regressionShare` divides by changes.
+Empty ratios and medians are null. Older repairs lack the baseline and are not counted as changes.
+This is a snapshot, not a history: retries can replace evidence and resolved problems expire. A successful run need not
+exercise the original input, and a recurrence is not proof the change caused it.
+
 ## Safety and consent
 
 | Runs by itself | Needs your click |

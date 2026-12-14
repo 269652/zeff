@@ -60,6 +60,8 @@ export const OWNER_LAYERS = ["kernel", "os", "app"] as const;
 
 export type ProblemFix = {
   at: string;
+  countAtChange?: number;
+  verifiedAt?: string;
   reply?: string;
   /** The undo entry of what the AI changed (the change card shows it and takes it back). */
   undo?: number | null;
@@ -243,7 +245,12 @@ export function recordProblem(p: ProblemInput): number | null {
 /** A part that went well again: its open problems (and those fixed) are over — gone by themselves. */
 export function partWentWell(kind: ProblemKind, ref: string): void {
   try {
-    table().prepare("update problems set status = 'gone' where kind = ? and ref = ? and status in ('open', 'fixed')").run(kind, ref);
+    table().prepare(`update problems set status = 'gone',
+      fix = case when status = 'fixed' and json_valid(fix) then
+        case when json_extract(fix, '$.countAtChange') = count and json_extract(fix, '$.verifiedAt') is null
+          then json_set(fix, '$.verifiedAt', ?) else fix end
+        else fix end
+      where kind = ? and ref = ? and status in ('open', 'fixed')`).run(new Date().toISOString(), kind, ref);
   } catch {
     // never fails the caller
   }
@@ -297,6 +304,37 @@ export function setProblemStatus(id: number, status: ProblemStatus, fix?: Proble
   if (!(PROBLEM_STATUSES as readonly string[]).includes(status)) throw new Error(`No such status: ${status}`);
   if (fix === undefined) table().prepare("update problems set status = ? where id = ?").run(status, id);
   else table().prepare("update problems set status = ?, fix = ?, returned = 0 where id = ?").run(status, fix ? JSON.stringify(fix) : null, id);
+}
+
+/** Latest change per retained problem. Read only counters and times, not the problem details. */
+export function repairMetrics() {
+  const rows = table().prepare(`select first_at, status, count,
+    json_extract(fix, '$.countAtChange') baseline, json_extract(fix, '$.verifiedAt') verified,
+    json_extract(fix, '$.rolledBack') rolledBack
+    from problems where fix is null or json_valid(fix)`).all() as {
+      first_at: string; status: ProblemStatus; count: number; baseline: number | null; verified: string | null; rolledBack: string | null;
+    }[];
+  let changes = 0, regressed = 0;
+  const times: number[] = [];
+  for (const row of rows) {
+    if (row.baseline == null) continue;
+    changes++;
+    if (row.count > row.baseline) {
+      regressed++;
+      continue;
+    }
+    if (row.status !== "gone" || !row.verified || row.rolledBack) continue;
+    const ms = Date.parse(row.verified) - Date.parse(row.first_at);
+    if (ms >= 0) times.push(ms);
+  }
+  times.sort((a, b) => a - b);
+  const mid = Math.floor(times.length / 2);
+  return {
+    problems: rows.length, changes, regressed, verified: times.length,
+    verifiedShare: rows.length ? times.length / rows.length : null,
+    regressionShare: changes ? regressed / changes : null,
+    medianToSuccessMs: times.length ? (times[mid] + times[Math.floor((times.length - 1) / 2)]) / 2 : null,
+  };
 }
 
 /** Only Zeff's own code can repair it: the problem goes to the developer, with what the AI found. */
