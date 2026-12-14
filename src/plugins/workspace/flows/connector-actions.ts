@@ -111,8 +111,8 @@ CONNECTOR_ACTIONS.push(
     name: "login.notice",
     group: "connectors",
     label: "Ask to sign in, or say it is fine again",
-    summary: "A service's sign-in notice (Zeff's attention, as the Connections page shows it): service (its id, e.g. keep), message — shown when the message says a sign-in is needed, gone when ok is true. url / label: a plugin's own service — where its sign-in page is and its name (the notice's \"Sign in\" opens that page).",
-    input: [f("service", "text", { required: true }), f("message", "text"), f("ok", "boolean"), f("url", "text"), f("label", "text")],
+    summary: "A service's sign-in notice (Zeff's attention, as the Connections page shows it): service (its id, e.g. keep), message — shown when the message says a sign-in is needed, gone when ok is true. url / label: a plugin's own service — where its sign-in page is and its name (the notice's \"Sign in\" opens that page). how: how you sign in again — browser (in the automation Chrome, the default), token (a new token into the plugin's settings), oauth (connect again on its page): what the notice tells you to do.",
+    input: [f("service", "text", { required: true }), f("message", "text"), f("ok", "boolean"), f("url", "text"), f("label", "text"), f("how", "text", { options: ["browser", "token", "oauth"] })],
     output: "{ shown }",
     writes: true,
     needs: ["api"],
@@ -121,14 +121,15 @@ CONNECTOR_ACTIONS.push(
       if (!/^[a-z][a-z0-9-]{0,39}$/.test(service)) throw new Error("Which service? (its id)");
       if (ctx.dryRun) return { shown: false };
       const a = await import("@/lib/attention");
-      if (typeof i.url === "string" && i.url.trim()) a.registerServiceLogin(service, i.url.trim(), typeof i.label === "string" && i.label.trim() ? i.label.trim() : undefined);
+      const how = i.how === "token" || i.how === "oauth" || i.how === "browser" ? i.how : undefined;
+      if (typeof i.url === "string" && i.url.trim()) a.registerServiceLogin(service, i.url.trim(), typeof i.label === "string" && i.label.trim() ? i.label.trim() : undefined, how);
       if (i.ok === true || i.ok === "true") {
         a.clearAttention(`login:${service}`);
         return { shown: false };
       }
       const message = String(i.message ?? "").slice(0, 300);
       if (!a.needsSignIn(message) && !/sign[- ]in|anmeld/i.test(message)) return { shown: false };
-      a.raiseLogin(service as never, message);
+      a.raiseLogin(service as never, message, how);
       return { shown: true };
     },
   },

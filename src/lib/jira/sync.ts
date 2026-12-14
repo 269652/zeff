@@ -215,7 +215,7 @@ export async function syncFromJira(): Promise<SyncResult> {
   } catch (e) {
     // Jira turned the token away: you're asked to sign in (or renew the token) — not Zeff.
     const message = e instanceof Error ? e.message : String(e);
-    if (/\b40[13]\b|unauthori[sz]ed|forbidden|not authenticated/i.test(message)) raiseLogin("jira", message);
+    if (/\b40[13]\b|unauthori[sz]ed|forbidden|not authenticated/i.test(message)) raiseLogin("jira", message, jiraRestAuth() ? "token" : "browser");
     throw e;
   }
 }

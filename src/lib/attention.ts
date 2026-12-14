@@ -14,23 +14,29 @@ export type ServiceId = CoreServiceId | (string & {});
 
 export const SERVICE_LABELS: Record<CoreServiceId, string> = { teams: "Teams", outlook: "Outlook", gmail: "Gmail", whatsapp: "WhatsApp", signal: "Signal", keep: "Google Keep", gcalendar: "Google Calendar", gitlab: "GitLab", jira: "Jira" };
 
+/**
+ * How you sign in to a service again: in the automation Chrome (browser — Zeff's own services, a scraper's), by a new token pasted into
+ * the plugin's settings (token), or by connecting it again on its page (oauth).
+ */
+export type SignInHow = "browser" | "token" | "oauth";
+
 /** Where an external plugin's service is signed in to, as its sync said (login.notice with a url) — kept per account. */
 const LOGINS = "attention:service-logins";
-function pluginLogins(): Record<string, { url: string; label: string }> {
+function pluginLogins(): Record<string, { url: string; label: string; how?: SignInHow }> {
   try {
-    return getPref<Record<string, { url: string; label: string }>>(LOGINS, {});
+    return getPref<Record<string, { url: string; label: string; how?: SignInHow }>>(LOGINS, {});
   } catch {
     return {};
   }
 }
 
-/** An external plugin's service: its sign-in page and name (its "Sign in" opens that page, its notice says that name). */
-export function registerServiceLogin(id: string, url: string, label?: string): void {
+/** An external plugin's service: its sign-in page, name and how you sign in again (its "Sign in" opens that page, its notice says that name and how). */
+export function registerServiceLogin(id: string, url: string, label?: string, how?: SignInHow): void {
   if (!/^https:\/\//i.test(url)) return;
   const all = pluginLogins();
   const had = all[id];
-  if (had && had.url === url && (!label || had.label === label)) return;
-  setPref(LOGINS, { ...all, [id]: { url: url.slice(0, 500), label: (label ?? had?.label ?? id).slice(0, 60) } });
+  if (had && had.url === url && (!label || had.label === label) && (!how || had.how === how)) return;
+  setPref(LOGINS, { ...all, [id]: { url: url.slice(0, 500), label: (label ?? had?.label ?? id).slice(0, 60), ...((how ?? had?.how) ? { how: how ?? had?.how } : {}) } });
 }
 
 /** A service's name — Zeff's own, else the mounted integration's, else an external plugin's; undefined when there is no such service. */
@@ -147,8 +153,16 @@ const store = (): Map<string, Attention> => {
 /** A sync's error that means: sign in (to that service) first. */
 export const needsSignIn = (message: string) => /sign(ed)?[- ]?in|anmeld|not signed|unauthori[sz]ed|\b401\b|session expired|login/i.test(message);
 
-/** A service wants you to sign in — shown (and pinged) till it's fine again. */
-export function raiseLogin(service: ServiceId, detail: string): void {
+/** What a sign-in notice asks you to do, by how the service is signed in to. */
+function signInBody(how: SignInHow, detail: string): string {
+  const d = detail.slice(0, 200);
+  if (how === "token") return t("{detail} — the token was refused: make a new one (Sign in opens the page) and put it into Zeff in place of the old one; the next sync uses it.", { detail: d });
+  if (how === "oauth") return t("{detail} — connect it again on its page (Sign in opens it); the next sync uses it.", { detail: d });
+  return t("{detail} — sign in in the automation Chrome (Zeff never types credentials), then try again.", { detail: d });
+}
+
+/** A service wants you to sign in — shown (and pinged) till it's fine again. `how`: how you sign in again (else as its plugin said, else in the automation Chrome). */
+export function raiseLogin(service: ServiceId, detail: string, how?: SignInHow): void {
   const key = `login:${service}`;
   if (store().has(key)) return;
   store().set(key, {
@@ -156,7 +170,7 @@ export function raiseLogin(service: ServiceId, detail: string): void {
     kind: "login",
     service,
     title: t("{service}: sign-in needed", { service: serviceLabel(service) ?? service }),
-    body: t("{detail} — sign in in the automation Chrome (Zeff never types credentials), then try again.", { detail: detail.slice(0, 200) }),
+    body: signInBody(how ?? pluginLogins()[service]?.how ?? "browser", detail),
     at: new Date().toISOString(),
   });
   emitChange("attention");

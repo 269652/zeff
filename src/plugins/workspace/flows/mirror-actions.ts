@@ -7,7 +7,12 @@ import type { FieldSpec } from "./types";
  * change), each sync writing only what changed. What the database has (its fields, options, views) and what each record says is the
  * plugin's; the kernel makes the database once, adds options named anew, writes rows by their key, the page from markdown, the record's
  * own times, and moves the rows no longer given to the trash. Named "<plugin>.<name>" and allowed by the flow's `store` permission for that
- * name. A port keeps its built-in's database (ADOPTED: the preference the built-in kept its id in). Server only.
+ * name. A port keeps its built-in's database (ADOPTED: the preference the built-in kept its id in).
+ *
+ * A board elsewhere (Jira's, a GitHub project's, Trello's) is a mirror like any other: one database per board (`part`: its id there), a
+ * board view grouped by its column field (a view's `groupBy`), its columns in the order they have there (`columns`, said on every sync),
+ * and — when the plugin has a flow for it (setup `move`) — a card dropped into another column runs that flow, which moves it there (the
+ * person's drag is the click a write to elsewhere needs). Server only.
  */
 
 const f = (name: string, type: FieldSpec["type"], extra: Partial<FieldSpec> = {}): FieldSpec => ({ name, type, ...extra });
@@ -27,7 +32,9 @@ type Setup = {
   title: string;
   titleName: string;
   properties: { id: string; name: string; type: string; options?: { name: string; color: string }[] }[];
-  views: { name: string; type: string; sorts?: { prop: string; dir: "asc" | "desc" }[]; hidden?: string[] }[];
+  views: { name: string; type: string; sorts?: { prop: string; dir: "asc" | "desc" }[]; hidden?: string[]; groupBy?: string }[];
+  /** A card dropped into another column of the board runs this flow (one allowed to keep this mirror): { flow, prop — the column field }. */
+  move: { flow: string; prop: string } | null;
   fullWidth: boolean;
   locked: boolean;
   source: string | null;
@@ -47,8 +54,13 @@ function setupOf(v: unknown): Setup {
     }),
     views: arr(o.views).slice(0, 8).flatMap((w) => {
       const x = obj(w);
-      return VIEW_TYPES.has(str(x.type)) ? [{ name: str(x.name, 60) || "View", type: str(x.type), sorts: arr(x.sorts).map((s) => ({ prop: id(obj(s).prop), dir: obj(s).dir === "desc" ? ("desc" as const) : ("asc" as const) })), hidden: arr(x.hidden).map(id) }] : [];
+      return VIEW_TYPES.has(str(x.type)) ? [{ name: str(x.name, 60) || "View", type: str(x.type), sorts: arr(x.sorts).map((s) => ({ prop: id(obj(s).prop), dir: obj(s).dir === "desc" ? ("desc" as const) : ("asc" as const) })), hidden: arr(x.hidden).map(id), ...(id(x.groupBy) ? { groupBy: id(x.groupBy) } : {}) }] : [];
     }),
+    move: (() => {
+      const m = obj(o.move);
+      const flow = str(m.flow, 120).trim();
+      return /^[a-z0-9][a-z0-9._-]*$/i.test(flow) && id(m.prop) ? { flow, prop: id(m.prop) } : null;
+    })(),
     fullWidth: o.fullWidth === true,
     locked: o.locked === true,
     source: /^[a-z][a-z0-9-]{0,39}$/.test(str(o.source)) ? str(o.source) : null,
@@ -57,32 +69,50 @@ function setupOf(v: unknown): Setup {
   };
 }
 
+/** A part's id as a preference's name takes it ("PVT_kw…", "5f3a…", "acme/web"): up to 80 of these characters. */
+const partOf = (v: unknown): string => str(v, 80).replace(/[^a-zA-Z0-9_.:/-]/g, "");
+/** Where the mirror (or one of its parts: a board of many) keeps its database's id. */
+const prefKey = (name: string, part: string) => (part ? `ext.mirror.${name}#${part}` : `ext.mirror.${name}`);
+
+/** What each mirrored database is (by its id): its mirror and part, its key field, the flow a card's move runs — said on every sync. */
+const META = "ext.mirror.meta";
+export type MirrorMeta = { name: string; part: string; key: string; move: { flow: string; prop: string } | null };
+export async function mirrorMeta(dbId: number): Promise<MirrorMeta | null> {
+  const { getPref } = await import("@/lib/prefs");
+  return getPref<Record<string, MirrorMeta>>(META, {})[String(dbId)] ?? null;
+}
+async function noteMeta(dbId: number, meta: MirrorMeta): Promise<void> {
+  const { getPref, setPref } = await import("@/lib/prefs");
+  const all = getPref<Record<string, MirrorMeta>>(META, {});
+  if (JSON.stringify(all[String(dbId)]) !== JSON.stringify(meta)) setPref(META, { ...all, [String(dbId)]: meta });
+}
+
 /** The mirror's database (null: not made, or gone) — its own preference, else the built-in's it goes on with. */
-async function mirrorDb(name: string): Promise<number | null> {
+async function mirrorDb(name: string, part = ""): Promise<number | null> {
   const { getPref } = await import("@/lib/prefs");
   const { getDatabase } = await import("../store");
-  for (const key of [`ext.mirror.${name}`, ADOPTED_MIRRORS[name]].filter(Boolean)) {
+  for (const key of [prefKey(name, part), part ? "" : ADOPTED_MIRRORS[name]].filter(Boolean)) {
     const id = getPref<number | null>(key, null);
     if (id && getDatabase(id) && !getDatabase(id)!.page.archivedAt) return id;
   }
   return null;
 }
 
-async function ensureMirror(name: string, s: Setup): Promise<number> {
-  const known = await mirrorDb(name);
+async function ensureMirror(name: string, s: Setup, part: string): Promise<number> {
+  const known = await mirrorDb(name, part);
   if (known) return known;
   const { createPage, updatePage } = await import("../store");
   const { newId, newView } = await import("../model");
   const schema = {
     titleName: s.titleName,
     properties: s.properties.map((p) => ({ id: p.id, name: p.name, type: p.type, ...(p.options ? { options: p.options.map((o) => ({ id: newId("o"), name: o.name, color: o.color })) } : {}) })),
-    views: (s.views.length ? s.views : [{ name: "Table", type: "table", sorts: [], hidden: [] }]).map((v) => ({ ...newView(v.name, v.type as never), sorts: v.sorts ?? [], hidden: v.hidden ?? [] })),
+    views: (s.views.length ? s.views : [{ name: "Table", type: "table", sorts: [], hidden: [] }]).map((v) => ({ ...newView(v.name, v.type as never), sorts: v.sorts ?? [], hidden: v.hidden ?? [], ...("groupBy" in v && v.groupBy ? { groupBy: v.groupBy } : {}) })),
   };
   const id = createPage({ kind: "database", title: s.title, schema: schema as never });
   updatePage(id, { fullWidth: s.fullWidth, locked: s.locked });
   if (s.source) (await import("../collections")).setDatabaseSource(id, s.source);
   if (s.briefing || s.knowledge) (await import("@/lib/items")).setCollection(`workspace:${id}`, { briefing: s.briefing, knowledge: s.knowledge });
-  (await import("@/lib/prefs")).setPref(`ext.mirror.${name}`, id);
+  (await import("@/lib/prefs")).setPref(prefKey(name, part), id);
   return id;
 }
 
@@ -95,11 +125,17 @@ const recordOf = (v: unknown): MirrorRecord | null => {
   return { key, title: str(o.title, 300), cells: obj(o.cells), markdown: str(o.markdown, 100000), createdAt: str(o.createdAt, 40) || null, updatedAt: str(o.updatedAt, 40) || null };
 };
 
-/** The records written into the mirror's database: what changed only; the rows no longer given to the trash. */
-export async function mirrorRecords(name: string, setupIn: unknown, keyProp: string, recordsIn: unknown[]): Promise<{ database: number; records: number; created: number; updated: number; archived: number }> {
+/**
+ * The records written into the mirror's database: what changed only; the rows no longer given to the trash. `part`: one of the mirror's
+ * databases (a board of many); `columns`: per select field, its options in the order they have where they live (a board's columns) — kept
+ * so on every sync, one no longer named and no longer used taken away.
+ */
+export async function mirrorRecords(name: string, setupIn: unknown, keyProp: string, recordsIn: unknown[], opts: { part?: string; columns?: unknown } = {}): Promise<{ database: number; records: number; created: number; updated: number; archived: number }> {
   const s = setupOf(setupIn);
+  const part = partOf(opts.part);
   const records = recordsIn.slice(0, 20000).flatMap((r) => recordOf(r) ?? []);
-  const dbId = await ensureMirror(name, s);
+  const dbId = await ensureMirror(name, s, part);
+  await noteMeta(dbId, { name, part, key: keyProp, move: s.move });
   const ws = await import("../store");
   const { COLORS } = await import("../model");
   const { newId } = await import("../model");
@@ -127,7 +163,22 @@ export async function mirrorRecords(name: string, setupIn: unknown, keyProp: str
     schemaChanged = true;
     return { ...p, options: [...(p.options ?? []), ...fresh.map((n, i) => ({ id: newId("o"), name: n, color: COLORS[(known.size + i + 3) % COLORS.length] }))] };
   });
-  if (schemaChanged) ws.updateSchema(dbId, { ...cur, properties });
+  // The columns' order as where they live has them (a board's): the options named in that order, the others after; one no longer named and
+  // no record's is taken away (an empty column gone there is gone here).
+  const order = obj(opts.columns);
+  const ordered = properties.map((p) => {
+    const names = [...new Set(arr(order[p.id]).map((n) => str(n, 80)).filter(Boolean))];
+    if (!names.length || (p.type !== "select" && p.type !== "multi_select")) return p;
+    const used = named.get(p.id) ?? new Set<string>();
+    const known = new Map((p.options ?? []).map((o) => [o.name, o]));
+    const fresh = names.filter((n) => !known.has(n)).map((n, i) => ({ id: newId("o"), name: n, color: COLORS[(known.size + i + 3) % COLORS.length] }));
+    const all = [...(p.options ?? []), ...fresh];
+    const next = [...names.map((n) => all.find((o) => o.name === n)!), ...all.filter((o) => !names.includes(o.name) && used.has(o.name))];
+    if (JSON.stringify(next.map((o) => o.id)) === JSON.stringify((p.options ?? []).map((o) => o.id))) return p;
+    schemaChanged = true;
+    return { ...p, options: next };
+  });
+  if (schemaChanged) ws.updateSchema(dbId, { ...cur, properties: ordered });
   const schema = ws.getDatabase(dbId)!.schema;
   const optionId = (prop: string, n: unknown) => schema.properties.find((p) => p.id === prop)?.options?.find((o) => o.name === str(n, 80))?.id;
   const cellsOf = (r: MirrorRecord): Record<string, unknown> => {
@@ -179,8 +230,8 @@ export const MIRROR_ACTIONS: FlowAction[] = [
     group: "databases",
     label: "Mirror records into a database",
     summary:
-      'A plugin\'s records kept in a database of the Workspace (read-only there): name "<plugin>.<name>" (allowed by the flow\'s store permission for it), setup — made once — { title, titleName, properties [{ id, name, type, options [{ name, color }] }], views [{ name, type, sorts, hidden }], fullWidth, locked, source, briefing, knowledge }, key (the field holding a record\'s key), records [{ key, title, cells { field id: value — a select\'s option by its name }, markdown, createdAt, updatedAt }]. Only what changed is written; rows no longer given go to the trash.',
-    input: [f("name", "text", { required: true }), f("setup", "json", { required: true }), f("key", "text", { required: true }), f("records", "json", { required: true })],
+      'A plugin\'s records kept in a database of the Workspace (read-only there): name "<plugin>.<name>" (allowed by the flow\'s store permission for it), setup — made once — { title, titleName, properties [{ id, name, type, options [{ name, color }] }], views [{ name, type, sorts, hidden, groupBy }], fullWidth, locked, source, briefing, knowledge, move { flow, prop } }, key (the field holding a record\'s key), records [{ key, title, cells { field id: value — a select\'s option by its name }, markdown, createdAt, updatedAt }]. Only what changed is written; rows no longer given go to the trash. A board elsewhere: part (its id there — a database of its own per part, under the same permission), a board view grouped by its column field (groupBy), columns { field id: [its columns\' names in their order there] } (kept so on every sync), and move { flow, prop }: a card dropped into another column of the board runs that flow (one allowed to keep this mirror) with { key, column, from, row } — it moves the card there; the next sync shows it.',
+    input: [f("name", "text", { required: true }), f("setup", "json", { required: true }), f("key", "text", { required: true }), f("records", "json", { required: true }), f("part", "text"), f("columns", "json")],
     output: "{ database, records, created, updated, archived }",
     writes: true,
     needs: ["store"],
@@ -188,7 +239,7 @@ export const MIRROR_ACTIONS: FlowAction[] = [
       const name = String(i.name ?? "").trim();
       if (!(ctx.perms.store ?? []).includes(name)) throw new Error(`This flow may not keep the mirror “${name}” — grant it under the flow's permissions (store).`);
       if (ctx.dryRun) return { database: null, records: arr(i.records).length, created: 0, updated: 0, archived: 0 };
-      return mirrorRecords(name, i.setup, String(i.key ?? "").replace(/[^a-zA-Z0-9_-]/g, "") || "key", arr(i.records));
+      return mirrorRecords(name, i.setup, String(i.key ?? "").replace(/[^a-zA-Z0-9_-]/g, "") || "key", arr(i.records), { part: typeof i.part === "string" ? i.part : i.part == null ? "" : String(i.part), columns: i.columns });
     },
   },
 ];

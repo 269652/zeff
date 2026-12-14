@@ -10,21 +10,29 @@ setupTempData();
 
 /**
  * The GitHub connector (zeff-plugins/plugins/github-ext), against a GitHub kept in memory with made-up repositories: what needs you
- * becomes todos that show their pull request or issue, and they settle by themselves — merged, closed, reviewed, green again, no longer
- * yours. A failed read settles nothing; a refused token asks you to sign in; nothing but reads reach GitHub.
+ * becomes todos that show their pull request or issue, and they settle by themselves — merged, closed, reviewed, green again, answered,
+ * no longer yours. A failed read settles nothing; a refused token asks for a new one. A project board becomes a Workspace board with
+ * GitHub's columns; a card dropped into another column is moved on GitHub — the plugin's only write, and only then.
  */
 const skip = skipWithoutRepo("github-ext");
 
-type Item = { repo: string; number: number; title: string; body?: string; user: string; pr: boolean; state: "open" | "closed"; merged?: boolean; reviewers?: string[]; assignee?: string; failing?: boolean; reviews?: string[] };
+type Comment = { id: number; user: string; body: string; created_at: string };
+type Item = { repo: string; number: number; title: string; body?: string; user: string; pr: boolean; state: "open" | "closed"; merged?: boolean; reviewers?: string[]; assignee?: string; failing?: boolean; reviews?: string[]; comments?: Comment[]; created_at?: string };
+type Card = { id: string; option: string | null; content: { __typename: string; title: string; url?: string; number?: number; state?: string; repository?: { nameWithOwner: string }; assignees?: { nodes: { login: string }[] } } };
+type Board = { id: string; title: string; url: string; fieldId: string; options: { id: string; name: string }[]; cards: Card[] };
 
+const ME = "me-test";
 const gh = {
   items: [] as Item[],
+  boards: {} as Record<string, Board>,
   token: "ghp_test",
   down: new Set<string>(),
   calls: [] as string[],
+  writes: [] as unknown[],
+  mayWrite: false,
 };
-const ME = "me-test";
 const realFetch = globalThis.fetch;
+const daysAgo = (n: number) => new Date(Date.now() - n * 864e5).toISOString();
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const issueOf = (i: Item) => ({
@@ -36,27 +44,75 @@ const issueOf = (i: Item) => ({
   html_url: `https://github.example/${i.repo}/${i.pr ? "pull" : "issues"}/${i.number}`,
   repository_url: `https://api.github.com/repos/${i.repo}`,
   updated_at: "2026-03-01T08:00:00Z",
-  created_at: "2026-02-28T08:00:00Z",
+  created_at: i.created_at ?? daysAgo(40),
   ...(i.pr ? { pull_request: { merged_at: i.merged ? "2026-03-02T08:00:00Z" : null } } : {}),
 });
+const mentionsMe = (i: Item) => [i.body ?? "", ...(i.comments ?? []).map((c) => c.body)].some((b) => b.includes(`@${ME}`));
+
+function graphql(body: { query: string; variables: Record<string, unknown> }): Response {
+  const q = body.query;
+  const v = body.variables;
+  if (q.includes("updateProjectV2ItemFieldValue")) {
+    assert.ok(gh.mayWrite, "a write to GitHub only when a card is dropped");
+    gh.writes.push(v);
+    const board = Object.values(gh.boards).find((b) => b.id === v.project)!;
+    const card = board.cards.find((c) => c.id === v.item)!;
+    assert.equal(v.field, board.fieldId);
+    card.option = String(v.option);
+    return json({ data: { updateProjectV2ItemFieldValue: { projectV2Item: { id: card.id } } } });
+  }
+  const owner = q.includes("organization(login") ? "organization" : "user";
+  const board = gh.boards[`${owner === "user" ? "users" : "orgs"}/${v.login}/${v.number}`];
+  if (!board) return json({ data: { [owner]: { projectV2: null } }, errors: [{ message: "Could not resolve to a ProjectV2" }] });
+  const field = { id: board.fieldId, name: "Status", options: board.options };
+  const items = {
+    pageInfo: { hasNextPage: false, endCursor: null },
+    nodes: board.cards.map((c) => ({
+      id: c.id,
+      type: c.content.__typename === "DraftIssue" ? "DRAFT_ISSUE" : c.content.__typename === "Issue" ? "ISSUE" : "PULL_REQUEST",
+      createdAt: daysAgo(3),
+      updatedAt: daysAgo(1),
+      content: c.content,
+      fieldValueByName: c.option ? { optionId: c.option, name: board.options.find((o) => o.id === c.option)!.name } : null,
+    })),
+  };
+  return json({ data: { [owner]: { projectV2: { id: board.id, title: board.title, url: board.url, field, ...(q.includes("items(") ? { items } : {}) } } } });
+}
 
 function fakeGitHub(input: string | URL, init?: RequestInit): Response {
   const url = new URL(String(input));
   assert.equal(url.hostname, "api.github.com", "only GitHub's API");
-  assert.equal(String(init?.method ?? "GET"), "GET", "reads only");
-  gh.calls.push(`${url.pathname}${url.search}`);
+  const method = String(init?.method ?? "GET");
+  gh.calls.push(`${method} ${url.pathname}${url.search}`);
   if (new Headers(init?.headers).get("authorization") !== `Bearer ${gh.token}`) return json({ message: "Bad credentials" }, 401);
+  if (url.pathname === "/graphql") {
+    assert.equal(method, "POST");
+    return graphql(JSON.parse(String(init?.body)));
+  }
+  assert.equal(method, "GET", "REST: reads only");
   if (url.pathname === "/user") return json({ login: ME });
   if (url.pathname === "/search/issues") {
     const q = url.searchParams.get("q") ?? "";
-    const kind = q.includes("review-requested:@me") ? "review" : q.includes("assignee:@me") ? "assigned" : "checks";
+    const kind = q.includes("review-requested:@me") ? "review" : q.includes("assignee:@me") ? "assigned" : q.includes("mentions:@me") ? "mentioned" : "checks";
     if (gh.down.has(kind)) return json({ message: "Server Error" }, 500);
     const open = gh.items.filter((i) => i.state === "open");
     const found =
-      kind === "review" ? open.filter((i) => i.pr && i.reviewers?.includes(ME)) : kind === "assigned" ? open.filter((i) => i.assignee === ME) : open.filter((i) => i.pr && i.user === ME && i.failing);
+      kind === "review"
+        ? open.filter((i) => i.pr && i.reviewers?.includes(ME))
+        : kind === "assigned"
+          ? open.filter((i) => i.assignee === ME)
+          : kind === "mentioned"
+            ? open.filter(mentionsMe)
+            : open.filter((i) => i.pr && i.user === ME && i.failing);
     return json({ total_count: found.length, incomplete_results: false, items: found.map(issueOf) });
   }
-  let m = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)$/.exec(url.pathname);
+  let m = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/comments$/.exec(url.pathname);
+  if (m) {
+    const i = gh.items.find((x) => x.repo === m![1] && x.number === Number(m![2]));
+    const since = url.searchParams.get("since") ?? "";
+    return json((i?.comments ?? []).filter((c) => c.created_at >= since).map((c) => ({ id: c.id, user: { login: c.user }, body: c.body, created_at: c.created_at, html_url: `https://github.example/${m![1]}/issues/${m![2]}#issuecomment-${c.id}` })));
+  }
+  m = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)$/.exec(url.pathname);
   if (m) {
     const i = gh.items.find((x) => x.repo === m![1] && x.number === Number(m![2]));
     return i ? json(issueOf(i)) : json({ message: "Not Found" }, 404);
@@ -68,6 +124,8 @@ function fakeGitHub(input: string | URL, init?: RequestInit): Response {
   }
   return json({ message: "Not Found" }, 404);
 }
+
+const FLOWS = ["github.sync", "github.sync-boards", "github.move-card"];
 
 before(async () => {
   if (skip) return;
@@ -81,31 +139,37 @@ before(async () => {
   const reg = await import("@/lib/ext/registry");
   reg.scanPlugins(true);
   reg.setEnabled("github-ext", true);
-  (await import("@/lib/ext/plugin-settings")).saveSettings("github-ext", reg.getPlugin("github-ext")!.manifest, { GITHUB_TOKEN: "ghp_test" });
+  (await import("@/lib/ext/plugin-settings")).saveSettings("github-ext", reg.getPlugin("github-ext")!.manifest, { GITHUB_TOKEN: "ghp_test", GITHUB_BOARDS: "https://github.com/users/me-test/projects/1, and not a board" });
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => fakeGitHub(input, init)) as typeof fetch;
-  // The package installed, its flow allowed what it asks (as “install and allow” does) — run by hand here, not by its schedule.
+  // The package installed, its flows allowed what they ask (as “install and allow” does) — run by hand here, not by their schedules.
   const life = await import("@/plugins/workspace/package-life");
   const pkg = await life.offeredPackage("github-ext");
   assert.ok(pkg, "the plugin brings its package");
   await life.installTracked(pkg!, null, { allow: true });
   const flows = await import("@/plugins/workspace/flows/store");
-  const f = flows.flowByName("github.sync")!;
-  assert.deepEqual(f.permissions?.commands, ["login.notice", "todos.add-by-ref", "todos.settle-by-ref"], "just the commands it uses — not api");
-  assert.equal(f.permissions?.api, undefined);
-  flows.saveFlow(f.pageId, { ...f, triggers: [] });
+  const sync = flows.flowByName("github.sync")!;
+  assert.deepEqual(sync.permissions?.commands, ["login.notice", "todos.add-by-ref", "todos.settle-by-ref"], "just the commands it uses — not api");
+  for (const name of FLOWS) {
+    const f = flows.flowByName(name)!;
+    assert.ok(f, name);
+    assert.equal(f.permissions?.api, undefined, `${name}: not api`);
+    flows.saveFlow(f.pageId, { ...f, triggers: [] });
+  }
 });
 after(() => {
   globalThis.fetch = realFetch;
 });
 
 type SyncOut = { ok: boolean; message: string; added: number; done: number; dismissed: number };
-const sync = async (): Promise<SyncOut> => {
+const runIt = async (name: string): Promise<Record<string, unknown>> => {
   const { runFlow } = await import("@/plugins/workspace/flows/engine");
-  const r = await runFlow("github.sync", {});
+  const r = await runFlow(name, {});
   assert.equal(r.status, "done", r.error ?? JSON.stringify(r.output));
-  return r.output as SyncOut;
+  return r.output as Record<string, unknown>;
 };
+const sync = async () => (await runIt("github.sync")) as unknown as SyncOut;
 const todo = async (ref: string) => (await import("@/lib/todos/store")).todoByRef(ref);
+const todosLike = async (prefix: string) => (await import("@/lib/todos/store")).listTodos({ status: "all" }).filter((t) => t.refs.some((r) => r.startsWith(prefix)));
 
 test("what needs you on GitHub becomes todos that show their pull request or issue — once each", { skip }, async () => {
   gh.items = [
@@ -119,7 +183,7 @@ test("what needs you on GitHub becomes todos that show their pull request or iss
   const out = await sync();
   assert.equal(out.ok, true);
   assert.equal(out.added, 5, JSON.stringify(out));
-  assert.match(out.message, /3 to review · 1 assigned · 1 with failing checks/);
+  assert.match(out.message, /3 to review · 1 assigned · 1 with failing checks · 0 mentions to answer/);
 
   const review = await todo("github:review:acme/web#12");
   assert.ok(review, "a review asked of you");
@@ -170,7 +234,39 @@ test("they settle by themselves: merged, reviewed, green → done; review reques
   setTodoStatus((await todo("github:assigned:acme/api#8"))!.id, "open");
 });
 
-test("a failed read settles nothing; a refused token asks you to sign in; the page draws what the last sync saw", { skip }, async () => {
+test("a mention is a todo until you answer it; a new mention after your answer is a new todo; an old one makes none", { skip }, async () => {
+  gh.items.push(
+    { repo: "acme/api", number: 40, title: "Export format", user: "someone", pr: false, state: "open", comments: [{ id: 901, user: "a-colleague", body: `@${ME} which format do we need?`, created_at: daysAgo(2) }] },
+    { repo: "acme/api", number: 41, title: "Old thread", user: "someone", pr: false, state: "open", comments: [{ id: 902, user: "a-colleague", body: `@${ME} ping`, created_at: daysAgo(60) }] },
+    { repo: "acme/api", number: 42, title: "Not you", user: "someone", pr: false, state: "open", comments: [{ id: 903, user: "a-colleague", body: `@${ME}-bot ping`, created_at: daysAgo(1) }] },
+  );
+  const first = await sync();
+  assert.match(first.message, /1 mentions to answer/);
+  const ask = await todo("github:mentioned:acme/api#40@901");
+  assert.ok(ask, "the mention's todo");
+  assert.equal(ask.text, "Answer a-colleague: Export format (acme/api#40)");
+  assert.equal(ask.source, "GitHub · mentioned");
+  const { todoSources } = await import("@/lib/todos/sources");
+  const card = todoSources([ask], [])[ask.refs[0]];
+  assert.equal(card?.source === "item" && card.item.url, "https://github.example/acme/api/issues/40#issuecomment-901", "it opens the comment");
+  assert.equal(card?.source === "item" && card.item.excerpt, `@${ME} which format do we need?`);
+  assert.equal((await todosLike("github:mentioned:acme/api#41")).length, 0, "a mention older than 30 days: none");
+  assert.equal((await todosLike("github:mentioned:acme/api#42")).length, 0, "another name that starts like yours: none");
+
+  const thread = gh.items.find((i) => i.number === 40)!;
+  thread.comments!.push({ id: 904, user: ME, body: "CSV, please.", created_at: daysAgo(1) });
+  const answered = await sync();
+  assert.equal(answered.done, 1, JSON.stringify(answered));
+  assert.equal((await todo("github:mentioned:acme/api#40@901"))?.status, "done", "answered");
+
+  thread.comments!.push({ id: 905, user: "a-colleague", body: `Thanks @${ME} — and the encoding?`, created_at: new Date().toISOString() });
+  const next = await sync();
+  assert.equal(next.added, 1);
+  assert.equal((await todo("github:mentioned:acme/api#40@905"))?.status, "open", "a new mention: a new todo");
+  assert.equal((await sync()).added, 0, "once");
+});
+
+test("a failed read settles nothing; a refused token asks for a new one; the page draws what the last sync saw", { skip }, async () => {
   gh.down.add("assigned");
   Object.assign(gh.items.find((i) => i.repo === "acme/api" && i.number === 8)!, { assignee: undefined });
   const out = await sync();
@@ -184,23 +280,94 @@ test("a failed read settles nothing; a refused token asks you to sign in; the pa
   assert.equal(refused.ok, false);
   assert.match(refused.message, /sign in again/);
   const { listAttention } = await import("@/lib/attention");
-  assert.ok((await listAttention()).some((a) => a.key === "login:github"), "a sign-in notice");
+  const notice = (await listAttention()).find((a) => a.key === "login:github");
+  assert.ok(notice, "a sign-in notice");
+  assert.match(String((notice as { body?: string }).body), /token was refused: make a new one/, "it says to renew the token — not to sign in in a browser");
+  assert.doesNotMatch(String((notice as { body?: string }).body), /automation Chrome/);
   assert.equal((await todo("github:assigned:acme/api#8"))?.status, "open", "nothing settled without a read");
   gh.token = "ghp_test";
   const fine = await sync();
   assert.equal(fine.ok, true);
   assert.equal((await todo("github:assigned:acme/api#8"))?.status, "dismissed", "settled once GitHub answers");
   assert.ok(!(await listAttention()).some((a) => a.key === "login:github"), "the notice goes once it works");
-  assert.ok(gh.calls.length > 0, "every call a GET (the fake refuses anything else)");
 
   const pkg = JSON.parse(fs.readFileSync(path.join(repoPlugin("github-ext"), "github.package.json"), "utf8")) as { blocks: { def: { name: string; template: string } }[] };
   const { renderView } = await import("@/plugins/workspace/view-template");
   const { viewMay } = await import("@/os/rights");
   const blocks = pkg.blocks.map((b) => ({ params: [], description: "", ...b.def }));
   for (const b of pkg.blocks) {
-    const r = renderView(b.def.template, { rows: [], props: [], titleName: "Name", state: {}, app: {}, data: { s: { tokenSet: true, review: 1, assigned: 2, checks: 0 } }, db: { id: 0, title: "" }, labels: { person: String, page: String, todo: String }, locale: "en", texts: {}, outputs: {}, settings: {}, now: new Date() } as never, { blocks: blocks as never });
+    const data = { s: { tokenSet: true, boardsSet: true, review: 1, assigned: 2, checks: 0, mentioned: 1, boards: [{ part: "users/me-test/1", title: "Roadmap", url: "https://github.example/users/me-test/projects/1", database: 7 }] } };
+    const r = renderView(b.def.template, { rows: [], props: [], titleName: "Name", state: {}, app: {}, data, db: { id: 0, title: "" }, labels: { person: String, page: String, todo: String }, locale: "en", texts: {}, outputs: {}, settings: {}, now: new Date() } as never, { blocks: blocks as never });
     assert.deepEqual(r.errors, [], b.def.name);
     for (const m of b.def.template.matchAll(/<data\b[^>]*\bdo="([^"]+)"/g)) assert.ok(viewMay(m[1], "view"), `${b.def.name}: a view can't read ${m[1]}`);
     for (const m of b.def.template.matchAll(/<(?:button|on)\b[^>]*\bdo="([^"]+)"/g)) assert.ok(viewMay(m[1], "click"), `${b.def.name}: a button can't do ${m[1]}`);
   }
+});
+
+test("a project board becomes a Workspace board with GitHub's columns; a card dropped into another column is moved on GitHub — the only write", { skip }, async () => {
+  gh.boards["users/me-test/1"] = {
+    id: "PVT_board1",
+    title: "Roadmap",
+    url: "https://github.example/users/me-test/projects/1",
+    fieldId: "PVTSSF_status",
+    options: [
+      { id: "opt-todo", name: "Todo" },
+      { id: "opt-doing", name: "In Progress" },
+      { id: "opt-done", name: "Done" },
+    ],
+    cards: [
+      { id: "PVTI_a", option: "opt-todo", content: { __typename: "Issue", title: "Export as CSV", url: "https://github.example/acme/api/issues/40", number: 40, state: "OPEN", repository: { nameWithOwner: "acme/api" }, assignees: { nodes: [{ login: ME }] } } },
+      { id: "PVTI_b", option: "opt-doing", content: { __typename: "PullRequest", title: "Faster search", url: "https://github.example/acme/web/pull/31", number: 31, state: "MERGED", repository: { nameWithOwner: "acme/web" }, assignees: { nodes: [] } } },
+      { id: "PVTI_c", option: null, content: { __typename: "DraftIssue", title: "An idea" } },
+    ],
+  };
+  gh.writes = [];
+  const out = await runIt("github.sync-boards");
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.match(String(out.message), /1 boards mirrored/);
+  assert.equal(gh.writes.length, 0, "mirroring only reads");
+
+  const { getPref } = await import("@/lib/prefs");
+  const db = getPref<number | null>("ext.mirror.github-ext.projects#users/me-test/1", null)!;
+  assert.ok(db, "the board's database");
+  const ws = await import("@/plugins/workspace/store");
+  const d = ws.getDatabase(db)!;
+  assert.equal(d.page.title, "Roadmap");
+  const board = d.schema.views.find((v) => v.type === "board")!;
+  assert.equal(board.groupBy, "status", "a board by GitHub's Status");
+  assert.deepEqual(d.schema.properties.find((p) => p.id === "status")!.options!.map((o) => o.name), ["Todo", "In Progress", "Done"], "GitHub's columns in GitHub's order");
+  const rows = ws.rawRows(db);
+  const statusOf = (key: string) => {
+    const r = rows.find((x) => x.cells.key === key)!;
+    return d.schema.properties.find((p) => p.id === "status")!.options!.find((o) => o.id === r.cells.status)?.name ?? null;
+  };
+  assert.equal(rows.length, 3);
+  assert.equal(statusOf("PVTI_a"), "Todo");
+  assert.equal(statusOf("PVTI_c"), null, "a draft without a column: “No value”");
+  const csv = rows.find((x) => x.cells.key === "PVTI_a")!;
+  assert.equal(csv.title, "Export as CSV");
+  assert.equal(csv.cells.ref, "acme/api#40");
+  assert.equal(csv.cells.url, "https://github.example/acme/api/issues/40");
+  assert.equal(csv.cells.assignees, ME);
+
+  const status = await (await import("@/plugins/workspace/lambdas/run")).runLambda((await import("@/plugins/workspace/lambdas/store")).getLambda("github.status")!, {}, {});
+  assert.ok(status.ok, JSON.stringify(status));
+  assert.deepEqual((status.ok ? (status.result as { boards: unknown[] }).boards : []).map((b) => (b as { database: unknown }).database), [db], "the page lists the board, with its database");
+
+  // Your drag: moved on GitHub, then the board mirrored again — the card is in its new column.
+  gh.mayWrite = true;
+  const done = d.schema.properties.find((p) => p.id === "status")!.options!.find((o) => o.name === "Done")!.id;
+  const { moveMirroredCardAction } = await import("@/plugins/workspace/actions/flows");
+  const moved = await moveMirroredCardAction(csv.id, done);
+  gh.mayWrite = false;
+  assert.equal(moved.ok, true, moved.ok ? "" : moved.error);
+  assert.equal(moved.ok && moved.message, "Moved to “Done” on GitHub.");
+  assert.deepEqual(gh.writes, [{ project: "PVT_board1", item: "PVTI_a", field: "PVTSSF_status", option: "opt-done" }]);
+  const after2 = ws.rawRows(db).find((x) => x.cells.key === "PVTI_a")!;
+  assert.equal(d.schema.properties.find((p) => p.id === "status")!.options!.find((o) => o.id === after2.cells.status)?.name, "Done", "mirrored again: in its new column");
+
+  // GitHub's columns change: the board follows on the next sync.
+  gh.boards["users/me-test/1"].options.splice(1, 0, { id: "opt-review", name: "In Review" });
+  await runIt("github.sync-boards");
+  assert.deepEqual(ws.getDatabase(db)!.schema.properties.find((p) => p.id === "status")!.options!.map((o) => o.name), ["Todo", "In Review", "In Progress", "Done"]);
 });

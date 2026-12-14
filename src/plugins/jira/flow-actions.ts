@@ -200,7 +200,7 @@ export const JIRA_FLOW_ACTIONS: FlowAction[] = [
       const { jiraDown } = await import("@/lib/jira/mcp-client");
       if (i.ok === false || i.ok === "false") {
         const message = String(i.message ?? "").slice(0, 300);
-        if (/\b40[13]\b|unauthori[sz]ed|forbidden|not authenticated/i.test(message)) raiseLogin("jira", message);
+        if (/\b40[13]\b|unauthori[sz]ed|forbidden|not authenticated/i.test(message)) raiseLogin("jira", message, (await import("@/lib/jira/connection")).jiraRestAuth() ? "token" : "browser");
         return { ok: false, message: jiraDown(message) ?? message };
       }
       const r = (i.read && typeof i.read === "object" ? i.read : {}) as Record<string, unknown>;

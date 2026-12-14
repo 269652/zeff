@@ -28,6 +28,34 @@ export async function runFlowAction(name: string, input: Record<string, unknown>
 }
 
 /**
+ * A card of a mirrored board (flows/mirror-actions.ts: a board elsewhere — a GitHub project's, Trello's) dropped into another column: the
+ * mirror's move flow run, by your drag as a button's run= is by your click, with the card's key, the column's name and the one it came
+ * from. Only a flow allowed to keep that mirror (its store permission) is run. It moves the card where it lives; the next sync shows it.
+ */
+export async function moveMirroredCardAction(rowId: number, toOptionId: string) {
+  return run(async () => {
+    const ws = await import("../store");
+    const { t } = await import("@/lib/i18n/server");
+    const row = ws.getPage(Number(rowId));
+    const dbId = row?.dbId ?? null;
+    const meta = dbId ? await (await import("../flows/mirror-actions")).mirrorMeta(dbId) : null;
+    if (!row || !dbId || !meta?.move) throw new Error(t("This card isn't on a mirrored board whose cards can be moved."));
+    const prop = ws.getDatabase(dbId)?.schema.properties.find((p) => p.id === meta.move!.prop);
+    const column = prop?.options?.find((o) => o.id === String(toOptionId))?.name;
+    if (!prop || !column) throw new Error(t("That column isn't one of the board's."));
+    const had = row.props[prop.id];
+    const from = prop.options?.find((o) => o.id === (Array.isArray(had) ? had[0] : had))?.name ?? null;
+    const flow = (await import("../flows/store")).flowByName(meta.move.flow);
+    if (!flow || !(flow.permissions?.store ?? []).includes(meta.name)) throw new Error(t("The board's move flow “{flow}” isn't there, or may not keep this board.", { flow: meta.move.flow }));
+    const { runFlow } = await import("../flows/engine");
+    const r = await runFlow(meta.move.flow, { key: String(row.props[meta.key] ?? ""), column, from, row: row.id, part: meta.part }, { trigger: { kind: "button" }, row: row.id, page: await fromPage() });
+    if (r.status !== "done") throw new Error(r.error ?? t("The move failed."));
+    const out = r.output && typeof r.output === "object" ? (r.output as Record<string, unknown>) : {};
+    return { message: typeof out.message === "string" && out.message ? out.message : t("Moved to “{column}”.", { column }) };
+  });
+}
+
+/**
  * A lambda run by its name for a view (<data lambda="…">): a function lambda — a plugin's or yours — with the view's values as its event;
  * its result as a flow's output. Lambdas only read (their own sandbox: lambdas/run.ts), so a view may ask one like a flow.
  */

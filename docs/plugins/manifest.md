@@ -681,8 +681,10 @@ A connector reads a service and turns what needs you into todos that settle by t
 
 1. **A lambda reads.** It names the one domain it calls (`"web": ["api.example.com"]`) and the setting with the token
    (`"secrets": ["EXAMPLE_TOKEN"]`, a `kind: "secret"` setting the person fills in). It returns what is open now, each with a
-   stable `ref` (`"example:issue:owner/repo#7"`). A 401 is said as such, so the flow can ask the person to sign in again.
-2. **A flow writes todos** with `todos.add-by-ref` (permission `api`): `items: [{ text, ref, source, due?, url, title, author, at,
+   stable `ref` (`"example:issue:owner/repo#7"`). A 401 is said as such, so the flow can ask the person to sign in again:
+   `login.notice` with `how: "token"` (the notice says the token was refused and *Sign in* opens the page where a new one is made),
+   `"oauth"` (connect again) or `"browser"` (sign in in the automation Chrome, the default).
+2. **A flow writes todos** with `todos.add-by-ref` (a command: granted by name in `requested.commands`, or with `api`): `items: [{ text, ref, source, due?, url, title, author, at,
    excerpt, state, site }]`. A todo is made once per ref. The item's other fields are kept as the todo's source: its card shows
    where the thing lives, its title, who, when, its first lines, its state there and a link to open it. They are said anew on every run.
 3. **The same flow settles them** with `todos.settle-by-ref` (`items: [{ ref, status: done|dismissed, state? }]`, `source`): only
@@ -693,6 +695,28 @@ A connector reads a service and turns what needs you into todos that settle by t
 
 Test it against a fake of the service (replace `globalThis.fetch` in the test; the lambda's web calls go through it) with made-up
 data, never a live account. Example: [zeff-plugins/plugins/github-ext](../../../zeff-plugins/plugins/github-ext).
+
+### Boards from another service: a mirrored board whose cards move there
+
+Anything kept as cards in columns — a GitHub project, a Trello board, a Jira board — can be a board in Zeff's Workspace, with no code
+of the kernel. The service stays where the cards change; Zeff shows them and moves one when the person drops it in another column.
+
+1. **A lambda reads the board** and returns what `db.mirror` keeps: the database's `setup` (title, icon, `properties` with a select
+   for the column, `views` with a board `groupBy` that select's id, `locked: true`, `source`), the `records` (each with the key
+   property, the service's id of the card) and the column names in the service's order.
+2. **A flow mirrors it** with `db.mirror` (permission `store` with the mirror's name): `{ name: "<plugin>.<name>", part, setup, key,
+   records, columns: { <select id>: ["Todo", "Doing", "Done"] } }`. `part` makes one database per board under one name (its link, its
+   id). `columns` puts the select's options in that order and adds the missing ones; options no card uses and the service no longer
+   has go, a card in a column the list doesn't name keeps its option. A card that left the board leaves the database.
+3. **Moving a card**: the setup's `move: { flow, prop }` names the flow the board view runs when a card is dropped in another column
+   of the select `prop`. It gets `{ key, column, from, row, part }` (the card's key, the column's and the old column's names) and does
+   the move on the service — the plugin's write, done by the person's drag. The flow must keep the mirror (its `store` permission names
+   it), else the drop is refused. It answers `{ message }` (shown to the person) and mirrors the board again, so the card lands where
+   the service put it. Without `move` the board stays read only (the database is locked). `mirrorMeta(databaseId)` tells which mirror a
+   database is.
+
+Example: GitHub's project boards in [github-ext](../../../zeff-plugins/plugins/github-ext) (`github.boards`, `github.sync-boards`,
+`github.move-card`), Trello's in [trello-ext](../../../zeff-plugins/plugins/trello-ext).
 
 ## `contributes.services` — filling a place of the kernel
 
