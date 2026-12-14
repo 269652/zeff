@@ -7,9 +7,10 @@ import { pad2 as two } from "@/lib/text";
 import type { Recurrence } from "./recurrence";
 import { localDay } from "@/lib/dates";
 
-export type CalendarSourceKind = "zeff" | "google" | "outlook";
+/** ext: a connector plugin's calendars (the flow action events.save), read only here like Google's. */
+export type CalendarSourceKind = "zeff" | "google" | "outlook" | "ext";
 
-export const SOURCE_LABELS: Record<CalendarSourceKind, string> = { zeff: "Zeff", google: "Google Calendar", outlook: "Outlook" };
+export const SOURCE_LABELS: Record<CalendarSourceKind, string> = { zeff: "Zeff", google: "Google Calendar", outlook: "Outlook", ext: "its service" };
 
 export type CalendarView = {
   id: number;

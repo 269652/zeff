@@ -1391,7 +1391,8 @@ export const calendars = sqliteTable(
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     key: text("key").notNull(),
-    source: text("source", { enum: ["zeff", "google", "outlook"] }).notNull(),
+    /** ext: a connector's (events.save — key "ext:<its sync source>:<its calendar id>"). */
+    source: text("source", { enum: ["zeff", "google", "outlook", "ext"] }).notNull(),
     name: text("name").notNull(),
     color: text("color").notNull(),
     visible: integer("visible", { mode: "boolean" }).notNull().default(true),

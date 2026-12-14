@@ -62,13 +62,14 @@ export function CalendarSettings({
 
   return (
     <div className="space-y-6">
-      {(["zeff", "google", "outlook"] as const).map((src) => {
+      {(["zeff", "google", "outlook", "ext"] as const).map((src) => {
         const list = calendars.filter((c) => c.source === src);
         if (src === "google" && !google && !list.length) return null;
         if (src === "outlook" && !outlook && !list.length) return null;
+        if (src === "ext" && !list.length) return null;
         return (
           <section key={src} className="space-y-2">
-            <h2 className="text-sm font-semibold text-zinc-500 uppercase">{src === "zeff" ? t("My calendars (Zeff)") : SOURCE_LABELS[src]}</h2>
+            <h2 className="text-sm font-semibold text-zinc-500 uppercase">{src === "zeff" ? t("My calendars (Zeff)") : src === "ext" ? t("Other calendars") : SOURCE_LABELS[src]}</h2>
             <ul className="card divide-y divide-zinc-100 dark:divide-zinc-800">
               {list.map((c) => (
                 <li key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-sm">

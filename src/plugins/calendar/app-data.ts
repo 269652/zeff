@@ -13,10 +13,10 @@ export function calendarAppData(d: CalendarData | null, v: { state: Record<strin
   const { t, today } = v;
   const view: ViewKind = isView(v.state.view) ? v.state.view : "week";
   const day = /^\d{4}-\d{2}-\d{2}$/.test(v.state.day ?? "") ? v.state.day : today;
-  const groups = (["zeff", "google", "outlook"] as const)
+  const groups = (["zeff", "google", "outlook", "ext"] as const)
     .map((source) => ({
       source,
-      label: source === "zeff" ? t("My calendars") : SOURCE_LABELS[source],
+      label: source === "zeff" ? t("My calendars") : source === "ext" ? t("Other calendars") : SOURCE_LABELS[source],
       calendars: (d?.calendars ?? []).filter((c) => c.source === source).map((c) => ({ id: c.id, name: c.name, color: c.color, free: !c.busy })),
     }))
     .filter((g) => g.calendars.length);

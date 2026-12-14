@@ -85,6 +85,97 @@ CONNECTOR_ACTIONS.push(
     },
   },
   {
+    name: "events.save",
+    group: "connectors",
+    label: "Keep appointments",
+    summary:
+      "Appointments a connector read (a lambda's: CalDAV, an iCal feed, a calendar API) kept in Zeff's calendars — the calendar app, free times, the day's todos read them: source (whose — needs the flow's sync permission for it), calendars [{ id, name, color?, shown?, busy? }] (each one of Zeff's, made once, read only here), events [{ calendar (its id), id, title, start, end — local YYYY-MM-DDTHH:MM, or YYYY-MM-DD all day, the end not included —, allDay?, location?, description?, showAs?, cancelled?, response?, organizer?, attendees?, url? }], from, to (the days read, YYYY-MM-DD, to not included): what Zeff has of those days in these calendars is replaced, so moved and deleted ones go; a calendar shown false keeps what it had. Nothing is written back to the service.",
+    input: [
+      f("source", "text", { required: true }),
+      f("calendars", "json", { required: true }),
+      f("events", "json", { required: true }),
+      f("from", "text", { required: true, help: "The first day read, YYYY-MM-DD" }),
+      f("to", "text", { required: true, help: "The day after the last one read" }),
+    ],
+    output: "{ calendars, events, skipped, what }",
+    writes: true,
+    needs: ["sync"],
+    run: async (i, ctx) => {
+      const source = String(i.source ?? "").trim();
+      if (!(ctx.perms.sync ?? []).includes(source)) throw new Error(`This flow may not keep appointments of ${source} — grant “${source}” under the flow's permissions (sync).`);
+      if (!/^[a-z][a-z0-9-]{0,39}$/.test(source)) throw new Error("Which source? (its id: small letters, digits, -)");
+      const from = day(i.from);
+      const to = day(i.to);
+      if (!from || !to || from >= to) throw new Error("from and to: the days read (YYYY-MM-DD), from before to.");
+      if ((Date.parse(to) - Date.parse(from)) / 86400000 > 800) throw new Error("At most 800 days at a time.");
+      const cals = Array.isArray(i.calendars) ? (i.calendars as Record<string, unknown>[]) : [];
+      const evs = Array.isArray(i.events) ? (i.events as Record<string, unknown>[]) : [];
+      if (cals.length > 50) throw new Error("At most 50 calendars at a time.");
+      if (evs.length > 5000) throw new Error("At most 5000 appointments at a time.");
+      const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : typeof v === "number" ? String(v) : "");
+      const two = (n: number) => String(n).padStart(2, "0");
+      // Local times as they are; a time with its zone (an API's 2026-12-20T09:00:00Z, …+01:00) in this computer's local time.
+      const when = (v: unknown) => {
+        const s = str(v, 40);
+        if (/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(s)) return s;
+        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(s)) return s.slice(0, 16);
+        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/.test(s)) return "";
+        const d = new Date(s);
+        return Number.isNaN(d.getTime()) ? "" : `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`;
+      };
+      const yes = (v: unknown, dflt: boolean) => (v === undefined || v === null ? dflt : v === true || v === "true");
+      // (Google Calendar's port keeps the calendars Zeff made of it before — key google:<id>; any other connector's are its own)
+      const kind = source === "gcalendar" ? ("google" as const) : ("ext" as const);
+      const keyOf = (id: string) => (kind === "google" ? `google:${id}` : `ext:${source}:${id}`);
+      type In = import("@/lib/calendar/ir").EventInput;
+      const byCal = new Map<string, { name: string; color?: string; shown: boolean; busy: boolean; events: In[] }>();
+      for (const c of cals) {
+        const id = str(c?.id, 200);
+        if (!id || byCal.has(id)) continue;
+        const color = str(c.color, 7);
+        byCal.set(id, { name: str(c.name, 80) || id, ...(/^#[0-9a-f]{6}$/i.test(color) ? { color } : {}), shown: yes(c.shown, true), busy: yes(c.busy, true), events: [] });
+      }
+      let skipped = 0;
+      for (const e of evs) {
+        const cal = byCal.get(str(e?.calendar, 200));
+        const id = str(e?.id, 300);
+        const start = when(e?.start);
+        const end = when(e?.end) || start;
+        if (!cal || !id || !start || end < start) {
+          skipped++;
+          continue;
+        }
+        const allDay = yes(e.allDay, start.length === 10);
+        cal.events.push({
+          key: id,
+          title: str(e.title, 300) || "(no title)",
+          start: allDay ? start.slice(0, 10) : start,
+          end: allDay ? end.slice(0, 10) : end,
+          allDay,
+          location: str(e.location, 300),
+          description: str(e.description, 8000),
+          ...(["busy", "free", "tentative", "oof", "workingElsewhere"].includes(str(e.showAs, 20)) ? { showAs: str(e.showAs, 20) } : {}),
+          cancelled: yes(e.cancelled, false),
+          ...(["accepted", "declined", "tentativelyAccepted", "notResponded", "organizer"].includes(str(e.response, 30)) ? { response: str(e.response, 30) } : {}),
+          organizer: str(e.organizer, 200),
+          attendees: (Array.isArray(e.attendees) ? e.attendees : []).slice(0, 100).map((a) => str(a, 200)).filter(Boolean),
+          url: /^https?:\/\//.test(str(e.url, 1000)) ? str(e.url, 1000) : "",
+        });
+      }
+      const { t } = await import("@/lib/i18n/server");
+      const total = [...byCal.values()].reduce((n, c) => n + (c.shown ? c.events.length : 0), 0);
+      if (ctx.dryRun) return { calendars: byCal.size, events: total, skipped, what: "dry run" };
+      const { ensureCalendar, replaceEvents } = await import("@/lib/calendar/ir");
+      let events = 0;
+      for (const [id, c] of byCal) {
+        const cal = ensureCalendar(keyOf(id), { source: kind, name: c.name, color: c.color, visible: c.shown, busy: c.busy });
+        // (a calendar hidden at its service shows nothing there: what Zeff has of it stays)
+        if (c.shown) events += replaceEvents(cal.id, c.events, { from, to });
+      }
+      return { calendars: byCal.size, events, skipped, what: t("{events} events in {calendars} calendars", { events, calendars: byCal.size }) };
+    },
+  },
+  {
     name: "messages.count",
     group: "connectors",
     label: "How many messages a folder has",

@@ -729,6 +729,29 @@ of the kernel. The service stays where the cards change; Zeff shows them and mov
 Example: GitHub's project boards in [github-ext](../../../zeff-plugins/plugins/github-ext) (`github.boards`, `github.sync-boards`,
 `github.move-card`), Trello's in [trello-ext](../../../zeff-plugins/plugins/trello-ext).
 
+### Calendars from another service: `events.save`
+
+A connector's appointments (CalDAV, an iCal feed, a calendar API) go into Zeff's calendars — the calendar app, the free-time search and
+the day's todos read them — with no code of the kernel: a lambda reads a range of days, and the sync flow hands it to `events.save`
+(the flow's `sync` permission names the source):
+
+```json
+{ "action": "events.save", "input": { "source": "my-cal", "from": "2026-12-14", "to": "2027-03-15",
+  "calendars": [{ "id": "work", "name": "Work", "color": "#3366ff" }, { "id": "bdays", "name": "Birthdays", "busy": false }],
+  "events": [{ "calendar": "work", "id": "abc", "title": "Standup", "start": "2026-12-14T09:00", "end": "2026-12-14T09:15" }] } }
+```
+
+- **Each calendar is one of Zeff's, made once** (key `ext:<source>:<id>`, listed under *Other calendars*); its name follows the service.
+  It is read only in Zeff, like Google's: nothing is written back.
+- **The days read are replaced**: what Zeff has of `from`…`to` (to not included) in these calendars goes, and what was read comes in,
+  so a moved or deleted appointment goes. Other days stay. A calendar with `shown: false` keeps what it had.
+- **Times** are local `YYYY-MM-DDTHH:MM`, or `YYYY-MM-DD` for a whole day (the end not included). A time with its zone (`…Z`,
+  `…+01:00`) is turned into this computer's local time. An appointment without a listed calendar, an id or a readable start is
+  skipped and counted (`skipped`).
+- Fields kept besides: `allDay`, `location`, `description`, `showAs` (busy, free, tentative, oof, workingElsewhere), `cancelled`,
+  `response`, `organizer`, `attendees`, `url` (where it opens). At most 50 calendars, 5000 appointments and 800 days a call.
+- Google Calendar's port uses it with the source `gcalendar` and keeps the calendars Zeff made of Google before.
+
 ## `contributes.services` — filling a place of the kernel
 
 ```json

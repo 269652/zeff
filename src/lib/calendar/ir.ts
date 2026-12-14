@@ -121,10 +121,10 @@ export function ensureCalendar(key: string, init: { source: CalendarSourceKind; 
   return toView(row);
 }
 
-/** Every calendar (Outlook's read in again first, if it changed): Zeff's own first, then Google's, then Outlook's. */
+/** Every calendar (Outlook's read in again first, if it changed): Zeff's own first, then Google's, then Outlook's, then the connectors'. */
 export function listCalendars(): CalendarView[] {
   syncOutlook();
-  const order: Record<CalendarSourceKind, number> = { zeff: 0, google: 1, outlook: 2 };
+  const order: Record<CalendarSourceKind, number> = { zeff: 0, google: 1, outlook: 2, ext: 3 };
   return getDb()
     .select()
     .from(calendars)

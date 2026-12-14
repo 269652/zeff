@@ -13,12 +13,12 @@ code out of it. A connector or app that needs no kernel change can be built at a
 
 ## 0. The OS's own moves (no connector, no app)
 
-These hold most of the 125 exceptions. They are mechanical and set the layer boundary, so they come first. A file may import from
-several of them.
+These hold most of the 125 exceptions. A file may import from several of them. The last three are moves of generic code; the
+first is not (checked 2026-12-14): it shrinks as each connector and app below takes its own code out of src/lib.
 
 | What lower layers import | Files | The change |
 |---|---|---|
-| `plugins/state` (whether a plugin is on) | 56 | The on/off registry moves into `src/os`. `PROVIDED_BY` stays with the ports. |
+| `plugins/state` (whether a plugin is on) | 56 | Not a move: a src/lib file importing `src/os` still reaches up. Most ask whether one plugin is on because they hold that plugin's behaviour, which leaves with its piece (1–9); the generic rest (`lib/ext`) moves up into the OS. |
 | the Workspace's store and actions | 34 | The kit's storage API moves into the OS layer (decided: the Workspace is the platform). |
 | the AI providers: `claude-cli`, `codex-cli`, `copilot-cli`, `llm` | 21 | They move into `src/os/ai` (decided: the AI CLIs are the kernel's). |
 | `plugins/drivers` (`runDriver`) | 12 | It moves into `src/os`. |
@@ -53,8 +53,8 @@ several of them.
      I recommend the transport: most todos come from mail, and `exec` is too much trust for that.
 3. **Google Calendar** (and Outlook's calendar).
    - **In the kernel today:** `gcal.sync`, the calendar sync and write code in `lib/google`, and 5 layer exceptions.
-   - **Missing:** `events.save`, the calendars' counterpart of `messages.save`. A connector hands over its events, and the kernel
-     keeps them in Zeff's calendars.
+   - **Done 2026-12-14:** `events.save`, the calendars' counterpart of `messages.save`. A connector hands over its events, and the
+     kernel keeps them in Zeff's calendars ([manifest](manifest.md); `tests/events-save.test.ts`). Google's port keeps its calendars.
    - Then the reader moves into the plugin (through `oauth.fetch`, or its driver).
 4. **GitLab.**
    - **In the kernel today:** the 14 `gitlab.*` actions, `lib/gitlab` (1.2k) and the built-in (1.4k).
