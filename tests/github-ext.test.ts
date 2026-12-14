@@ -30,6 +30,7 @@ const gh = {
   calls: [] as string[],
   writes: [] as unknown[],
   mayWrite: false,
+  scopes: "repo, read:org, project",
 };
 const realFetch = globalThis.fetch;
 const daysAgo = (n: number) => new Date(Date.now() - n * 864e5).toISOString();
@@ -61,6 +62,16 @@ function graphql(body: { query: string; variables: Record<string, unknown> }): R
     card.option = String(v.option);
     return json({ data: { updateProjectV2ItemFieldValue: { projectV2Item: { id: card.id } } } });
   }
+  if (q.includes("viewer")) {
+    // The board picker: your boards, and an organization's that the token may not read (single sign-on) — said, the rest listed.
+    const mine = Object.entries(gh.boards).filter(([part]) => part.startsWith(`users/${ME}/`));
+    const node = ([part, b]: [string, Board]) => ({ number: Number(part.split("/")[2]), title: b.title, url: b.url, closed: false, updatedAt: "2026-12-01T00:00:00Z", items: { totalCount: b.cards.length } });
+    const orgs = Object.entries(gh.boards).filter(([part]) => part.startsWith("orgs/acme/"));
+    return json({
+      data: { viewer: { login: ME, projectsV2: { nodes: mine.map(node) }, organizations: { nodes: [{ login: "acme", projectsV2: { nodes: orgs.map(node) } }, { login: "sso-org", projectsV2: null }] } } },
+      errors: [{ message: "Resource protected by organization SAML enforcement." }],
+    });
+  }
   const owner = q.includes("organization(login") ? "organization" : "user";
   const board = gh.boards[`${owner === "user" ? "users" : "orgs"}/${v.login}/${v.number}`];
   if (!board) return json({ data: { [owner]: { projectV2: null } }, errors: [{ message: "Could not resolve to a ProjectV2" }] });
@@ -90,7 +101,7 @@ function fakeGitHub(input: string | URL, init?: RequestInit): Response {
     return graphql(JSON.parse(String(init?.body)));
   }
   assert.equal(method, "GET", "REST: reads only");
-  if (url.pathname === "/user") return json({ login: ME });
+  if (url.pathname === "/user") return new Response(JSON.stringify({ login: ME, name: "Me Test", avatar_url: "https://avatars.example/me.png", html_url: "https://github.example/me-test" }), { status: 200, headers: { "content-type": "application/json", "x-oauth-scopes": gh.scopes } });
   if (url.pathname === "/search/issues") {
     const q = url.searchParams.get("q") ?? "";
     const kind = q.includes("review-requested:@me") ? "review" : q.includes("assignee:@me") ? "assigned" : q.includes("mentions:@me") ? "mentioned" : "checks";
@@ -295,10 +306,22 @@ test("a failed read settles nothing; a refused token asks for a new one; the pag
   const { renderView } = await import("@/plugins/workspace/view-template");
   const { viewMay } = await import("@/os/rights");
   const blocks = pkg.blocks.map((b) => ({ params: [], description: "", ...b.def }));
+  const counts = { review: 1, assigned: 2, checks: 0, mentioned: 1 };
+  const account = { tokenSet: true, connected: true, login: ME, signedIn: "Signed in as @me-test", avatar: "https://avatars.example/me.png", boardsReadOnly: true };
+  const picker = { ok: true, message: "Some boards couldn't be read", projects: [{ part: "users/me-test/1", owner: ME, title: "Roadmap", url: "https://github.example/users/me-test/projects/1", cards: 3, closed: false, chosen: true }] };
+  const states: [string, Record<string, unknown>, Record<string, string>][] = [
+    ["the wizard (no token)", { s: { tokenSet: false, boardsSet: false, ...counts, boards: [] } }, {}],
+    ["the dashboard, boards to pick", { s: { tokenSet: true, boardsSet: false, ...counts, boards: [] }, a: account, p: picker }, {}],
+    ["the dashboard with boards, the picker and the token dialog open", { s: { tokenSet: true, boardsSet: true, ...counts, boards: [{ part: "users/me-test/1", title: "Roadmap", url: "https://github.example/users/me-test/projects/1", database: 7, syncedAt: new Date().toISOString() }] }, a: { ...account, refused: true }, p: picker }, { pick: "true", swap: "true" }],
+  ];
   for (const b of pkg.blocks) {
-    const data = { s: { tokenSet: true, boardsSet: true, review: 1, assigned: 2, checks: 0, mentioned: 1, boards: [{ part: "users/me-test/1", title: "Roadmap", url: "https://github.example/users/me-test/projects/1", database: 7 }] } };
-    const r = renderView(b.def.template, { rows: [], props: [], titleName: "Name", state: {}, app: {}, data, db: { id: 0, title: "" }, labels: { person: String, page: String, todo: String }, locale: "en", texts: {}, outputs: {}, settings: {}, now: new Date() } as never, { blocks: blocks as never });
-    assert.deepEqual(r.errors, [], b.def.name);
+    for (const [what, data, state] of states) {
+      const r = renderView(b.def.template, { rows: [], props: [], titleName: "Name", state, app: {}, data, db: { id: 0, title: "" }, labels: { person: String, page: String, todo: String }, locale: "en", texts: {}, outputs: {}, settings: {}, now: new Date() } as never, { blocks: blocks as never });
+      assert.deepEqual(r.errors, [], `${b.def.name}: ${what}`);
+      const drawn = JSON.stringify(r.nodes ?? r);
+      if (what.startsWith("the wizard")) assert.match(drawn, /Create token on GitHub/, "the wizard: make a token, paste it");
+      else assert.doesNotMatch(drawn, /Connect GitHub/, "a token is set: no wizard");
+    }
     for (const m of b.def.template.matchAll(/<data\b[^>]*\bdo="([^"]+)"/g)) assert.ok(viewMay(m[1], "view"), `${b.def.name}: a view can't read ${m[1]}`);
     for (const m of b.def.template.matchAll(/<(?:button|on)\b[^>]*\bdo="([^"]+)"/g)) assert.ok(viewMay(m[1], "click"), `${b.def.name}: a button can't do ${m[1]}`);
   }
@@ -370,4 +393,84 @@ test("a project board becomes a Workspace board with GitHub's columns; a card dr
   gh.boards["users/me-test/1"].options.splice(1, 0, { id: "opt-review", name: "In Review" });
   await runIt("github.sync-boards");
   assert.deepEqual(ws.getDatabase(db)!.schema.properties.find((p) => p.id === "status")!.options!.map((o) => o.name), ["Todo", "In Review", "In Progress", "Done"]);
+});
+
+test("the page's board picker: your boards and your organizations' (one it can't read said); a board picked is mirrored at once, one dropped no longer", { skip }, async () => {
+  const { runLambda } = await import("@/plugins/workspace/lambdas/run");
+  const { getLambda } = await import("@/plugins/workspace/lambdas/store");
+  const lam = async <T>(name: string): Promise<T> => {
+    const r = await runLambda(getLambda(name)!, {}, {});
+    assert.ok(r.ok, JSON.stringify(r));
+    return (r.ok ? r.result : null) as T;
+  };
+  gh.boards["orgs/acme/2"] = {
+    id: "PVT_board2",
+    title: "Team plan",
+    url: "https://github.example/orgs/acme/projects/2",
+    fieldId: "PVTSSF_s2",
+    options: [
+      { id: "o-a", name: "Backlog" },
+      { id: "o-b", name: "Shipped" },
+    ],
+    cards: [{ id: "PVTI_x", option: "o-a", content: { __typename: "DraftIssue", title: "Plan Q1" } }],
+  };
+  const listed = await lam<{ ok: boolean; message: string; projects: { part: string; title: string; chosen: boolean; cards: number }[] }>("github.projects");
+  assert.deepEqual(
+    listed.projects.map((p) => [p.part, p.title, p.cards, p.chosen]),
+    [
+      ["users/me-test/1", "Roadmap", 3, true],
+      ["orgs/acme/2", "Team plan", 1, false],
+    ],
+    "yours and your organization's; the one linked in the settings is mirrored already",
+  );
+  assert.match(listed.message, /SAML/, "an organization it can't read is said — the rest listed");
+
+  const { runFlow } = await import("@/plugins/workspace/flows/engine");
+  const { getPref } = await import("@/lib/prefs");
+  const ws = await import("@/plugins/workspace/store");
+  const pick = async (part: string, on: boolean) => {
+    const r = await runFlow("github.choose-board", { part, on });
+    assert.equal(r.status, "done", r.error ?? JSON.stringify(r.output));
+  };
+  await pick("orgs/acme/2", true);
+  const db2 = getPref<number | null>("ext.mirror.github-ext.projects#orgs/acme/2", null)!;
+  assert.ok(db2, "picked: mirrored at once");
+  assert.deepEqual(ws.getDatabase(db2)!.schema.properties.find((p) => p.id === "status")!.options!.map((o) => o.name), ["Backlog", "Shipped"]);
+  const boardsNow = async () => (await lam<{ boards: { part: string }[] }>("github.status")).boards.map((b) => b.part).sort();
+  assert.deepEqual(await boardsNow(), ["orgs/acme/2", "users/me-test/1"]);
+  assert.equal((await lam<{ projects: { part: string; chosen: boolean }[] }>("github.projects")).projects.find((p) => p.part === "orgs/acme/2")?.chosen, true);
+  await pick("orgs/acme/2", false);
+  assert.deepEqual(await boardsNow(), ["users/me-test/1"], "dropped: no longer on the page");
+  await runIt("github.sync-boards");
+  assert.deepEqual(await boardsNow(), ["users/me-test/1"], "and not mirrored again");
+
+  const me = await lam<{ connected: boolean; login: string; signedIn: string; canMove: boolean; boardsReadOnly: boolean }>("github.account");
+  assert.deepEqual({ c: me.connected, l: me.login, s: me.signedIn, m: me.canMove, r: me.boardsReadOnly }, { c: true, l: ME, s: "Signed in as @me-test", m: true, r: false });
+  gh.scopes = "repo, read:project";
+  assert.equal((await lam<{ boardsReadOnly: boolean }>("github.account")).boardsReadOnly, true, "a token that can't move cards: said");
+  gh.scopes = "repo, read:org, project";
+});
+
+test("a plugin's page keeps a setting itself — a pasted token sealed, never said back — and tells which are set; only a click may keep one", { skip }, async () => {
+  const { viewMay } = await import("@/os/rights");
+  assert.equal(viewMay("plugin.save-setting", "click"), true);
+  assert.equal(viewMay("plugin.save-setting", "view"), false, "never by a view by itself");
+  assert.equal(viewMay("plugin.settings-state", "view"), true);
+  const { doViewAction } = await import("@/plugins/workspace/flows/view-actions");
+  const { pluginSettings } = await import("@/lib/ext/plugin-settings");
+  const reg = await import("@/lib/ext/registry");
+  const manifest = reg.getPlugin("github-ext")!.manifest;
+  const saved = await doViewAction("plugin.save-setting", { plugin: "github-ext", key: "GITHUB_TOKEN", value: " ghp_pasted " });
+  assert.ok(!JSON.stringify(saved).includes("ghp_pasted"), "the token isn't said back");
+  assert.equal(pluginSettings("github-ext", manifest).GITHUB_TOKEN, "ghp_pasted", "kept, trimmed");
+  const state = (await doViewAction("plugin.settings-state", { plugin: "github-ext" }, { auto: true })) as { set: Record<string, boolean>; complete: boolean };
+  assert.deepEqual({ token: state.set.GITHUB_TOKEN, complete: state.complete }, { token: true, complete: true });
+  assert.ok(!JSON.stringify(state).includes("ghp_pasted"));
+  await assert.rejects(doViewAction("plugin.save-setting", { plugin: "github-ext", key: "NOT_A_SETTING", value: "x" }), /has no setting/);
+  await assert.rejects(doViewAction("plugin.save-setting", { plugin: "github-ext", key: "GITHUB_TOKEN", value: "  " }), /paste it first/);
+  await assert.rejects(doViewAction("plugin.save-setting", { plugin: "no-such-plugin", key: "X", value: "x" }), /no plugin/);
+  await assert.rejects(doViewAction("plugin.save-setting", { plugin: "github-ext", key: "GITHUB_TOKEN", value: "x" }, { auto: true }), "not without a click");
+  await doViewAction("plugin.save-setting", { plugin: "github-ext", key: "GITHUB_TOKEN", clear: true });
+  assert.equal(((await doViewAction("plugin.settings-state", { plugin: "github-ext" }, { auto: true })) as { set: Record<string, boolean> }).set.GITHUB_TOKEN, false, "disconnected");
+  await doViewAction("plugin.save-setting", { plugin: "github-ext", key: "GITHUB_TOKEN", value: "ghp_test" });
 });

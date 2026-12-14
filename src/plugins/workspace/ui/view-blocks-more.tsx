@@ -151,7 +151,7 @@ function InputBlock({ a, env }: { a: Record<string, string>; env: BlockEnv }) {
   }, [v, a.grow]);
   useEffect(() => {
     if (v === (a.current ?? "")) return;
-    const timer = setTimeout(() => env.setState(a.bind, v), type === "text" || type === "textarea" || type === "email" || type === "url" ? 250 : 0);
+    const timer = setTimeout(() => env.setState(a.bind, v), type === "text" || type === "textarea" || type === "email" || type === "url" || type === "password" ? 250 : 0);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only what was typed
   }, [v]);
@@ -196,7 +196,7 @@ function InputBlock({ a, env }: { a: Record<string, string>; env: BlockEnv }) {
         onBlur={onBlur}
       />
     ) : (
-      <input type={type} className={`input ${a.size === "sm" ? "h-8 min-w-0 py-1 text-xs" : stack ? "text-sm" : "py-1 text-sm"} ${type === "color" ? "h-8 w-12 p-0.5" : stack ? "w-full" : type === "number" ? "w-28" : type === "text" || type === "email" || type === "url" ? "w-full min-w-40" : "w-auto"}`} placeholder={a.placeholder} aria-label={a.label || a.placeholder} value={v} onChange={(e) => setV(e.target.value)} onKeyDown={onKeyDown} onBlur={onBlur} />
+      <input type={type} className={`input ${a.size === "sm" ? "h-8 min-w-0 py-1 text-xs" : stack ? "text-sm" : "py-1 text-sm"} ${type === "color" ? "h-8 w-12 p-0.5" : stack ? "w-full" : type === "number" ? "w-28" : type === "text" || type === "email" || type === "url" || type === "password" ? "w-full min-w-40" : "w-auto"}`} placeholder={a.placeholder} aria-label={a.label || a.placeholder} value={v} onChange={(e) => setV(e.target.value)} onKeyDown={onKeyDown} onBlur={onBlur} {...(type === "password" ? { autoComplete: "off", spellCheck: false, "data-1p-ignore": true } : {})} />
     );
   if (!a.label) return <span className={`print:hidden ${type === "textarea" || stack ? "block w-full" : a.size === "sm" ? "flex min-w-0 flex-1" : "inline-flex"}`}>{field}</span>;
   return (

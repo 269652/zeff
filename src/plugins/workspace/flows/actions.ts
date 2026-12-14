@@ -24,6 +24,7 @@ import "./assistant-actions";
 import "./machine-actions";
 import "./proposal-actions";
 import "./todo-ref-actions";
+import "./plugin-setting-actions";
 import "./kit-actions";
 import "./setup-actions";
 import "./compliance-actions";

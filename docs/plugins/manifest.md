@@ -600,6 +600,13 @@ The functions are the plugin's own (`contributes.functions`) and do only what yo
       "ok": "It works: {{ hits | pluck('title') | take(3) | join(' · ') }}", "no": "No results — the key works, the search found nothing." }
     ```
 
+  - **From the plugin's own page**, so nobody has to find the card: a setup wizard asks `plugin.settings-state`
+    (`with="plugin=<id>"`, a view may: `{ set: { KEY: true|false }, missing, complete }`, never a value) and keeps what is pasted
+    with `plugin.save-setting` (`plugin`, `key`, `value`, or `clear=true`; a click only). Only a key the manifest declares is kept,
+    as it would be from the card (a secret sealed); the answer never says the value back. With `<input type=password>` the pasted
+    token is not shown either. GitHub's page (`plugins/github-ext`) is a wizard while no token is set and its dashboard once one
+    is (it asks its own lambda, which also says who the token signs in as); its Disconnect is `plugin.save-setting` with `clear=true`.
+
 ## `contributes.oauth` — signing in to a service
 
 ```json
