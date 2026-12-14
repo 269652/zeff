@@ -219,6 +219,11 @@ test("what stands in the way: a flow that fails waits as a repair — with a hin
   assert.ok(fix, JSON.stringify(w.repairs));
   assert.deepEqual([fix.title, fix.kind, fix.href], ["The flow “Breaks” fails", "Repair", `/studio?flow=${failing.pageId}`]);
   assert.match(fix.why, /^3 of 3 runs of mine\.breaks failed/);
+  // (the offer says when the flow first failed: kit.health's observedAt, passed on by the check)
+  const { getProposal, offerMetrics } = await import("@/lib/proposals");
+  const { getSqlite } = await import("@/db");
+  const firstFail = (getSqlite().prepare("select min(started_at) at from ws_flow_runs where name = ? and status = 'failed' and dry = 0").get("mine.breaks") as { at: string }).at;
+  assert.equal(getProposal(fix.id)?.observedAt, firstFail);
   // (a hint on the flow's own page, to the review queue)
   const hints = (await import("@/lib/hints")).hintsFor("/workspace/[id]", String(failing.pageId));
   assert.deepEqual(hints.map((h) => [h.text, h.href]), [["The flow “Breaks” fails", "/heute#review"]]);
@@ -233,7 +238,11 @@ test("what stands in the way: a flow that fails waits as a repair — with a hin
   // (another one that went away by itself — the flow switched off — goes from the page at the next look)
   const waits = s.createFlow({ name: "mine.waits", title: "Waits", permissions: {}, requested: { ai: true }, nodes: [{ id: "r", kind: "return", value: 1 }] });
   await runFlow("introspection.check", {}, { trigger: { kind: "manual" } });
-  assert.ok((await waiting()).repairs.some((r) => r.key === "health.flow-waits.mine.waits"));
+  const waitsOffer = (await waiting()).repairs.find((r) => r.key === "health.flow-waits.mine.waits");
+  assert.ok(waitsOffer);
+  assert.equal(getProposal(waitsOffer.id)?.observedAt, null, "waiting for a permission: no time known, none made up");
+  // (the repair taken on, the flow still failing: the next look found it again — persisting, not resolved)
+  assert.equal(offerMetrics().afterAccept.persisting, 1);
   s.saveFlow(waits.pageId, { ...s.flowByName("mine.waits")!, permissions: { ai: true } });
   await runFlow("introspection.check", {}, { trigger: { kind: "manual" } });
   assert.equal((await waiting()).repairs.some((r) => r.key === "health.flow-waits.mine.waits"), false);

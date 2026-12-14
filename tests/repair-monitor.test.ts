@@ -25,6 +25,13 @@ test("Repair monitor installs, returns only aggregates and renders without direc
   const { runFlow } = await import("@/plugins/workspace/flows/engine");
   const { renderView } = await import("@/plugins/workspace/view-template");
   const p = await import("@/lib/problems");
+  const proposals = await import("@/lib/proposals");
+  // (what the monitor's flow makes of kit.health's offers: the counts, the medians in seconds)
+  const offersShown = () => {
+    const o = proposals.offerMetrics();
+    const sec = (ms: number | null) => (ms == null ? null : Math.round(ms / 1000));
+    return { offers: o.offers, open: o.open, accepted: o.accepted, dismissed: o.dismissed, observed: o.observed, noticeToOfferS: sec(o.medianObservedToOfferMs), offerToDecisionS: sec(o.medianOfferToDecisionMs), afterAccept: o.afterAccept };
+  };
   const template: string = JSON.parse(fs.readFileSync(path.join(repoPlugin(id), "monitor.package.json"), "utf8")).items[1].schema.views[0].template;
   assert.doesNotMatch(template, /\bdo\s*=/);
   const draw = (data: Record<string, unknown>) => {
@@ -34,10 +41,11 @@ test("Repair monitor installs, returns only aggregates and renders without direc
   };
   draw({ m_loading: true });
   assert.match(draw({ m: { repairs: null } }), /unavailable/);
+  assert.match(draw({ m: { repairs: null, offers: null } }), /Offer measurements unavailable/);
   const summary = async () => {
     const result = await runFlow("repair-monitor.summary", {});
     assert.equal(result.status, "done", JSON.stringify(result).slice(0, 500));
-    assert.deepEqual(result.output, { repairs: p.repairMetrics() });
+    assert.deepEqual(result.output, { repairs: p.repairMetrics(), offers: offersShown() });
     return draw({ m: result.output });
   };
   assert.match(await summary(), /—/);
@@ -45,4 +53,10 @@ test("Repair monitor installs, returns only aggregates and renders without direc
   p.setProblemStatus(issue, "fixed", { at: new Date().toISOString(), undo: 1, countAtChange: 1 });
   p.partWentWell("lambda", "sample");
   assert.match(await summary(), /1 \/ 1/);
+
+  // (an offer of a flow, its cause noticed two minutes before: the median shows it — its words never)
+  proposals.propose({ source: "kit.sample.checks", inputHash: "sample-offer", payload: { title: "Words of the offer" }, why: "Words of the offer", observedAt: new Date(Date.now() - 120_000).toISOString() });
+  const shown = await summary();
+  assert.match(shown, /2 min/);
+  assert.doesNotMatch(shown, /Words of the offer/);
 });
