@@ -212,6 +212,8 @@ test("repairs by Zeff itself, on trial: a part of an app is handed over, its cha
 
   // It fails again: the change didn't hold — rolled back, and the problem waits for someone (no automatic try again).
   p.recordProblem({ kind: "lambda", ref: "t.auto", title: "Function “t.auto” failed", error: "TypeError: y is undefined" });
+  p.partWentWell("lambda", "t.auto");
+  assert.equal(p.getProblem(id)!.status, "gone", "a later success before the scheduler runs");
   const r2 = await af.autoFixRound({ account: "default", ask });
   assert.deepEqual(r2.rolledBack, [id]);
   const back = p.getProblem(id)!;

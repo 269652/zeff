@@ -96,12 +96,11 @@ export async function autoFixRound(o: { account: string; now?: number; ask?: Par
   })();
   for (const p of all.filter(onTrial)) {
     try {
-      if (p.status === "open" || p.status === "fixing") {
-        // (it failed again after the change: the change didn't hold)
-        if (p.status === "open") {
-          await rollBackRepair(p.id, "It came back after the repair.");
-          out.rolledBack.push(p.id);
-        }
+      if (p.status === "fixing") continue;
+      // A later success can mark a recurring failure gone between scheduler rounds.
+      if (p.status === "open" || (p.status === "gone" && p.returned)) {
+        await rollBackRepair(p.id, "It came back after the repair.");
+        out.rolledBack.push(p.id);
         continue;
       }
       if (p.kind === "probe" && !p.fix?.kept) {
