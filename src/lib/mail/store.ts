@@ -159,9 +159,13 @@ export function imapFolderNames(): Set<string> {
 
 /** The mails with these keys, by key. */
 export function mailsByKeys(keys: string[]): Map<string, MailView> {
-  const wanted = [...new Set(keys.filter(Boolean))].slice(0, 100);
-  if (!wanted.length) return new Map();
-  return new Map(getDb().select().from(emails).where(inArray(emails.key, wanted)).all().map((r) => [r.key, toView(r)]));
+  // All of them, in chunks (a todo list asks for every todo's mails at once — a cap left the later todos without theirs).
+  const wanted = [...new Set(keys.filter(Boolean))];
+  const out = new Map<string, MailView>();
+  for (let i = 0; i < wanted.length; i += 400) {
+    for (const r of getDb().select().from(emails).where(inArray(emails.key, wanted.slice(i, i + 400))).all()) out.set(r.key, toView(r));
+  }
+  return out;
 }
 
 /** The mails, newest first — those matching `q` (sender, subject, text). */

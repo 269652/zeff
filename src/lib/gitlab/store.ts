@@ -223,20 +223,22 @@ export function setGitlabState(key: string, state: "resolved" | "unresolved"): v
  * people wrote (no bots), oldest first — the last `max` of each.
  */
 export function conversationsOf(parents: string[], max = 12): Map<string, GitlabItemView[]> {
-  const wanted = [...new Set(parents.filter(Boolean))].slice(0, 30);
+  // (Every merge request asked for, 30 at a time — a todo list asks for all its todos' at once; a cap left the later ones without theirs.)
+  const wanted = [...new Set(parents.filter(Boolean))];
   const out = new Map<string, GitlabItemView[]>();
-  if (!wanted.length) return out;
-  const rows = getDb()
-    .select()
-    .from(gitlabItems)
-    .where(and(eq(gitlabItems.kind, "comment"), inArray(gitlabItems.parent, wanted)))
-    .orderBy(gitlabItems.createdAt)
-    .all()
-    .filter((r) => !/(\sbot|-bot)$/i.test((r.author ?? "").trim()));
-  for (const r of rows) {
-    const list = out.get(r.parent!) ?? [];
-    list.push(toView(r));
-    out.set(r.parent!, list);
+  for (let i = 0; i < wanted.length; i += 30) {
+    const rows = getDb()
+      .select()
+      .from(gitlabItems)
+      .where(and(eq(gitlabItems.kind, "comment"), inArray(gitlabItems.parent, wanted.slice(i, i + 30))))
+      .orderBy(gitlabItems.createdAt)
+      .all()
+      .filter((r) => !/(\sbot|-bot)$/i.test((r.author ?? "").trim()));
+    for (const r of rows) {
+      const list = out.get(r.parent!) ?? [];
+      list.push(toView(r));
+      out.set(r.parent!, list);
+    }
   }
   for (const [k, list] of out) out.set(k, list.slice(-max));
   return out;

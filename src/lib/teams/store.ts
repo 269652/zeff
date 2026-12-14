@@ -134,10 +134,13 @@ function toView(r: typeof teamsMessages.$inferSelect, inContext = false): TeamsM
 
 /** The synced messages with these keys ("<conversationId>|<messageId>"), by key. */
 export function teamsMessagesByKeys(keys: string[]): Map<string, TeamsMessageView> {
-  const wanted = [...new Set(keys.filter(Boolean))].slice(0, 50);
-  if (!wanted.length) return new Map();
-  const rows = getDb().select().from(teamsMessages).where(inArray(teamsMessages.key, wanted)).all();
-  return new Map(rows.map((r) => [r.key, toView(r)]));
+  // All of them, in chunks (a todo list asks for every todo's messages at once — a cap left the later todos without theirs).
+  const wanted = [...new Set(keys.filter(Boolean))];
+  const out = new Map<string, TeamsMessageView>();
+  for (let i = 0; i < wanted.length; i += 400) {
+    for (const r of getDb().select().from(teamsMessages).where(inArray(teamsMessages.key, wanted.slice(i, i + 400))).all()) out.set(r.key, toView(r));
+  }
+  return out;
 }
 
 /** How many messages there are, by kind. */
