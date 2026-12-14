@@ -379,7 +379,8 @@ context.
 | --- | --- |
 | [Jira](docs/extensions/jira.md) | A local copy of tickets and boards · jobs per ticket · status, assignee, comments and new tickets on a click |
 | [GitLab](docs/extensions/gitlab.md) | Merge requests, review comments, branches · reply, resolve, open and merge on a click |
-| GitHub *([marketplace](https://github.com/269652/zeff-plugins))* | Reviews asked of you, issues and pull requests assigned to you, your failing checks · todos that open them and tick themselves off · reads only |
+| GitHub *([marketplace](https://github.com/269652/zeff-plugins))* | Reviews asked of you, issues and pull requests assigned to you, your failing checks, mentions to answer · todos that open them and tick themselves off · your project boards as Workspace boards; drag a card to move it on GitHub |
+| Trello *([marketplace](https://github.com/269652/zeff-plugins))* | Your Trello boards as Workspace boards with Trello's lists · drag a card to move it on Trello |
 
 ### Web
 
