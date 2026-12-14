@@ -8,7 +8,7 @@ import { getPerson } from "@/plugins/people/store";
 import { labelResolver } from "./sensitivity";
 import { docText } from "./doc";
 import { cellText, isEmptyValue, type DbSchema, type Labels, type Row } from "./model";
-import { getDatabase, getPage, rawRows, setCell, tree, updatePage } from "./store";
+import { getDatabase, getPage, rawRowCount, rawRows, rowCounts, setCell, tree, updatePage } from "./store";
 
 /**
  * Your Workspace databases as collections (workspace:<id>), their rows as items (page:<id>). What
@@ -150,35 +150,44 @@ function rowAction(rowId: number, action: ItemAction): string {
   throw new Error(t("That doesn't work on a row (no assignment)."));
 }
 
+/** A database as a collection (what the switches, sources, labels and row counts — read once for all — say of it). */
+function asCollection(p: { id: number; icon: string; title: string }, ctx: { on: Switches; from: Record<string, string>; sens: ReturnType<typeof labelResolver>; count: (id: number) => number }): Collection {
+  const page = getPage(p.id);
+  const schema = page?.schema;
+  const status = schema?.properties.find((x) => x.type === "status");
+  const board = !!status && !!schema?.views.some((v) => v.type === "board" && v.groupBy === status.id);
+  return {
+    id: collectionId(p.id),
+    plugin: "workspace",
+    kind: board ? "board" : "database",
+    name: named(p.icon, p.title),
+    description: "",
+    color: null,
+    href: `/workspace/${p.id}`,
+    readOnly: !!page?.locked,
+    briefing: ctx.on.briefing.includes(p.id),
+    knowledge: ctx.on.knowledge.includes(p.id),
+    sensitivity: ctx.sens.database(p.id),
+    items: ctx.count(p.id),
+    ...(board ? { statuses: status!.options?.map((o) => o.name) ?? [] } : {}),
+    ...(ctx.from[p.id] ? { source: ctx.from[p.id] } : {}),
+  };
+}
+
 export const workspaceCollections: CollectionProvider = {
   collections: () => {
-    const on = switches();
-    const from = sources();
-    const sens = labelResolver();
+    const counts = rowCounts();
+    const ctx = { on: switches(), from: sources(), sens: labelResolver(), count: (id: number) => counts.get(id) ?? 0 };
     return tree()
       .filter((p) => p.kind === "database")
-      .map((p): Collection => {
-        const page = getPage(p.id);
-        const schema = page?.schema;
-        const status = schema?.properties.find((x) => x.type === "status");
-        const board = !!status && !!schema?.views.some((v) => v.type === "board" && v.groupBy === status.id);
-        return {
-          id: collectionId(p.id),
-          plugin: "workspace",
-          kind: board ? "board" : "database",
-          name: named(p.icon, p.title),
-          description: "",
-          color: null,
-          href: `/workspace/${p.id}`,
-          readOnly: !!page?.locked,
-          briefing: on.briefing.includes(p.id),
-          knowledge: on.knowledge.includes(p.id),
-          sensitivity: sens.database(p.id),
-          items: rawRows(p.id).length,
-          ...(board ? { statuses: status!.options?.map((o) => o.name) ?? [] } : {}),
-          ...(from[p.id] ? { source: from[p.id] } : {}),
-        };
-      });
+      .map((p) => asCollection(p, ctx));
+  },
+  // (One database's — opening it asks for its switches: not all the others made for that.)
+  collection: (id) => {
+    const m = /^workspace:(\d+)$/.exec(id);
+    const p = m ? tree().find((x) => x.id === Number(m[1]) && x.kind === "database") : undefined;
+    if (!p) return null;
+    return asCollection(p, { on: switches(), from: sources(), sens: labelResolver(), count: (dbId) => rawRowCount(dbId) });
   },
   set(id, patch) {
     const m = /^workspace:(\d+)$/.exec(id);

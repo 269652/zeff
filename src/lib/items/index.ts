@@ -35,6 +35,15 @@ export function listCollections(filter: CollectionFilter = {}): Collection[] {
     );
 }
 
+/** One collection by its id (as listCollections has it), or null — asked of the provider directly where it can say. */
+export function collectionById(id: string): Collection | null {
+  for (const p of providers()) {
+    const c = p.collection ? p.collection(id) : (p.collections().find((x) => x.id === id) ?? null);
+    if (c) return bounded(c);
+  }
+  return null;
+}
+
 /** A collection's items (`archived`: the archived ones too); null when no installed plugin has it. */
 export function collectionItems(id: string, opts: { archived?: boolean } = {}): Item[] | null {
   for (const p of providers()) {

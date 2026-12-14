@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "../Toaster";
+import { onLiveChange } from "@/lib/live-events";
 
 /** What a panel is told about where it's shown (a session panel: that session). */
 export type ExtContext = { runId?: number; ticket?: string; todoId?: number };
@@ -84,11 +85,10 @@ export function ExtFrame({ plugin, entry, title, context, fill = true }: { plugi
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the listener is in place: the frame may load now
     setListening(true);
 
-    const events = new EventSource("/api/events");
-    events.addEventListener("change", (ev) => send({ event: "change", data: { topic: (ev as MessageEvent).data } }));
+    const off = onLiveChange((topic) => send({ event: "change", data: { topic } }));
     return () => {
       window.removeEventListener("message", onMessage);
-      events.close();
+      off();
     };
   }, [plugin, router]);
 

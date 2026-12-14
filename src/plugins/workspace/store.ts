@@ -7,6 +7,7 @@
 import { afterJobChange } from "./jobs";
 import { syncLinkedFrom } from "./links";
 import { getSqlite } from "@/db";
+import { dbMemo } from "@/kernel/storage/memo";
 import { getPref, setPref } from "@/lib/prefs";
 import { isInstalled } from "@/plugins/state";
 import { isPluginId } from "@/plugins/catalog";
@@ -124,7 +125,13 @@ function packageFlowPages(): Set<number> {
 }
 
 /** The pages of the tree (not the rows of databases, not the trash), split: the page tree, and your templates (a page marked one and what is below it — its top at the top). */
-function splitTree(): { pages: TreeItem[]; templates: TreeItem[] } {
+/**
+ * The tree, kept until the database changes (kernel/storage/memo.ts): asked many times in every request (the sidebar, each database
+ * opened, the collections, the flows …) — 5 ms each time it is worked out.
+ */
+const splitTree = (): { pages: TreeItem[]; templates: TreeItem[] } => dbMemo("workspace.tree", readTree);
+
+function readTree(): { pages: TreeItem[]; templates: TreeItem[] } {
   const system = new Set(systemPageIds());
   // (A day list: switched on, or a checkbox recording the time and not switched off — model.ts's isDayList without reading each schema.)
   const rows = db().prepare("select id, parent_id, kind, title, icon, favorite, position, template, (kind = 'database' and (instr(schema, '\"dayList\":true') > 0 or (instr(schema, '\"dayList\":false') = 0 and instr(schema, '\"stampTime\":true') > 0))) day, (kind = 'database' and instr(schema, '\"app\":\"people\"') > 0) people from ws_pages where db_id is null and archived_at is null order by position, id").all() as { id: number; parent_id: number | null; kind: string; title: string; icon: string; favorite: number; position: number; template: number; day: number; people: number }[];
@@ -152,9 +159,9 @@ function splitTree(): { pages: TreeItem[]; templates: TreeItem[] } {
 }
 
 /** Every page of the tree (not the rows of databases, not the trash, not your templates), in sibling order. */
-export const tree = (): TreeItem[] => splitTree().pages;
+export const tree = (): TreeItem[] => [...splitTree().pages];
 /** Your templates' pages: each marked a template, with what is below it, in sibling order. */
-export const templateTree = (): TreeItem[] => splitTree().templates;
+export const templateTree = (): TreeItem[] => [...splitTree().templates];
 
 /** Whether a page is one of your templates or inside one (a row: its database is). */
 export function inTemplates(id: number): boolean {
@@ -785,6 +792,14 @@ export function rawRows(dbId: number, opts: { templates?: boolean } = {}): Row[]
     updatedAt: r.updated_at,
   }));
 }
+
+/** How many rows each database has (as rawRows counts them: not archived, no templates) — one query, not every row read. */
+export function rowCounts(): Map<number, number> {
+  return new Map((db().prepare("select db_id, count(*) n from ws_pages where db_id is not null and template = 0 and archived_at is null group by db_id").all() as { db_id: number; n: number }[]).map((r) => [r.db_id, r.n]));
+}
+
+/** How many rows one database has (as rawRows counts them). */
+export const rawRowCount = (dbId: number): number => (db().prepare("select count(*) n from ws_pages where db_id = ? and template = 0 and archived_at is null").get(dbId) as { n: number }).n;
 
 /** The rows of a database with the computed properties filled in. */
 export function rowsOf(dbId: number): { schema: DbSchema; rows: Row[] } | null {

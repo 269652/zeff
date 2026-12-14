@@ -18,6 +18,13 @@ const DDL = `
     create index if not exists ws_pages_db on ws_pages (db_id);
     -- Only the databases: finding them scanned every page, through the long texts that stand before archived_at in a row.
     create index if not exists ws_pages_databases on ws_pages (archived_at) where kind = 'database';
+    -- A database's rows (rawRows, rowCounts): found and counted in the index alone — counting every database's rows read 77 000
+    -- rows' texts (45 ms on every database opened), now 2 ms.
+    create index if not exists ws_pages_db_rows on ws_pages (db_id, template, archived_at);
+    -- The favorites and the pages opened last (the sidebar, the Workspace's start — on every page): each scanned and sorted every
+    -- page, 40 ms; with these, 0.05 ms. (recent() orders by exactly this expression: the index is only used for the same one.)
+    create index if not exists ws_pages_favorites on ws_pages (favorite) where favorite = 1;
+    create index if not exists ws_pages_recent on ws_pages (max(coalesce(opened_at, ''), updated_at)) where archived_at is null and template = 0;
     create table if not exists ws_versions (id integer primary key autoincrement, page_id integer not null, title text not null default '', content text not null, at text not null);
     create index if not exists ws_versions_page on ws_versions (page_id, id);
     create table if not exists ws_view_versions (id integer primary key autoincrement, db_id integer not null, view_id text not null, template text not null, by text not null default '', at text not null);

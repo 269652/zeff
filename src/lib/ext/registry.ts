@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import path from "node:path";
-import { eq } from "drizzle-orm";
 import { BASE_DIR, currentAccountId } from "@/db/accounts";
 import { getDb, schema } from "@/db";
 import { getPref, setPref } from "@/lib/prefs";
@@ -69,10 +68,26 @@ export function scanPlugins(force = false): Scan {
 const stateKey = (id: string) => `x:${id}`;
 const grantKey = (id: string) => `ext:granted:${id}`;
 
+/**
+ * The plugins on, by account — read once for 2 s (as plugins/state.ts keeps the built-in ones): asked for each plugin, many times
+ * in every request (a database's field types, its sources, the header …), one query each was a good part of a page's time.
+ * Switching one here forgets it at once; another process's switch is seen within 2 s.
+ */
+const enabledMemo = ((globalThis as { __zeffExtEnabled?: Map<string, { at: number; on: Set<string> }> }).__zeffExtEnabled ??= new Map());
+const ENABLED_MS = 2000;
+function enabledIds(): Set<string> {
+  const account = currentAccountId();
+  const hit = enabledMemo.get(account);
+  if (hit && Date.now() - hit.at < ENABLED_MS) return hit.on;
+  const on = new Set(getDb().select({ id: schema.plugins.id, installed: schema.plugins.installed }).from(schema.plugins).all().flatMap((r) => (r.installed && r.id.startsWith("x:") ? [r.id] : [])));
+  enabledMemo.set(account, { at: Date.now(), on });
+  return on;
+}
+
 /** On for the account this runs for? (Off unless you turned it on — and off for all while Zeff is in safe mode: lib/kernel/safe-mode.ts.) */
 export function isEnabled(id: string): boolean {
   if (safeMode()) return false;
-  return !!getDb().select({ installed: schema.plugins.installed }).from(schema.plugins).where(eq(schema.plugins.id, stateKey(id))).get()?.installed;
+  return enabledIds().has(stateKey(id));
 }
 
 /** What you granted a plugin when you turned it on (what its manifest asked for then). */
@@ -88,6 +103,7 @@ export function setEnabled(id: string, on: boolean): void {
     .values({ id: stateKey(id), installed: on, changedAt: now })
     .onConflictDoUpdate({ target: schema.plugins.id, set: { installed: on, changedAt: now } })
     .run();
+  enabledMemo.clear();
   if (on && found) setPref(grantKey(id), found.manifest.permissions);
 }
 

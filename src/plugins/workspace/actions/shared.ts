@@ -1,6 +1,6 @@
 import { t } from "@/lib/i18n/server";
 import { isInstalled } from "@/plugins/state";
-import { listCollections } from "@/lib/items";
+import { collectionById } from "@/lib/items";
 import * as store from "../store";
 import "../metrics"; // (kennzahl() in the databases' formulas reads the Kennzahlen)
 import { pluginAction, type Result as ActionResult } from "@/lib/action-result";
@@ -35,11 +35,11 @@ export async function whoAmI(): Promise<{ names: string[]; ids: number[] }> {
 }
 
 /** The sync that keeps a database (jira …), or null: its own. */
-export const collectionSource = (dbId: number): string | null => listCollections({ plugin: "workspace" }).find((x) => x.id === `workspace:${dbId}`)?.source ?? null;
+export const collectionSource = (dbId: number): string | null => collectionById(`workspace:${dbId}`)?.source ?? null;
 
 /** Whether a database is in the briefing and in the knowledge (its collection's switches). */
 export function collectionSwitches(dbId: number): { briefing: boolean; knowledge: boolean; sensitivity: "open" | "personal" | "secret" } {
-  const c = listCollections({ plugin: "workspace" }).find((x) => x.id === `workspace:${dbId}`);
+  const c = collectionById(`workspace:${dbId}`);
   return { briefing: !!c?.briefing, knowledge: !!c?.knowledge, sensitivity: c?.sensitivity ?? "open" };
 }
 

@@ -19,9 +19,18 @@ const file = () => path.join(/*turbopackIgnore: true*/ BASE_DIR, ".safe-mode");
 /** The switch the Mods page had before safe mode covered everything (`<mods>/.safe-mode`): still honoured. */
 const legacyFile = () => path.join(/*turbopackIgnore: true*/ process.env.ZEFF_MODS_DIR ? path.resolve(/*turbopackIgnore: true*/ process.env.ZEFF_MODS_DIR) : path.join(BASE_DIR, "mods"), ".safe-mode");
 
-/** Is Zeff in safe mode now? Cheap enough to ask on every call (two file checks). */
+/**
+ * Is Zeff in safe mode now? Asked on every call of a plugin's part (thousands of times in a request): the two file checks are made
+ * at most once a second — switched here, it counts at once; by another process (the boot guard, a script), within a second.
+ */
+const seen = ((globalThis as { __zeffSafeMode?: { at: number; on: boolean } }).__zeffSafeMode ??= { at: 0, on: false });
 export function safeMode(): boolean {
-  return process.env.ZEFF_SAFE_MODE === "1" || fs.existsSync(file()) || fs.existsSync(legacyFile());
+  if (process.env.ZEFF_SAFE_MODE === "1") return true;
+  const now = Date.now();
+  if (now - seen.at < 1000) return seen.on;
+  seen.on = fs.existsSync(file()) || fs.existsSync(legacyFile());
+  seen.at = now;
+  return seen.on;
 }
 
 /** Safe mode, with why and since when (for the banner and the Mods page). */
@@ -46,6 +55,7 @@ export function safeModeState(): SafeModeState {
 
 /** Switch safe mode on (with why) or off. Off removes both switches; `ZEFF_SAFE_MODE=1` can only be lifted where it is set. */
 export function setSafeMode(on: boolean, opts: { reason?: string; by?: "you" | "auto" } = {}): void {
+  seen.at = 0;
   if (on) {
     fs.mkdirSync(/*turbopackIgnore: true*/ BASE_DIR, { recursive: true });
     const state = { since: new Date().toISOString(), by: opts.by ?? "you", ...(opts.reason ? { reason: opts.reason } : {}) };

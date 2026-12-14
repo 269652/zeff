@@ -19,6 +19,8 @@ import { docGeneratorsPoint, docsFromSource } from "@/plugins/documents/generato
 import fs from "node:fs";
 import path from "node:path";
 import { currentAccountId } from "@/db/accounts";
+import { dbMemo } from "@/kernel/storage/memo";
+import { getLanguage } from "@/lib/i18n/server";
 import { builtinLambdasPoint } from "./lambdas/store";
 import { enabledPlugins, type ExtPlugin } from "@/lib/ext/registry";
 import { isInstalled } from "@/plugins/state";
@@ -398,8 +400,13 @@ async function runPart(plugin: string, part: { function?: string; lambda?: strin
   return runPluginFunction(plugin, part.function!, args);
 }
 
-/** The daily series you may see, as a select's options — your own databases' fields first (optionsFrom: "series"). */
-function seriesOptions(): { value: string; label: string }[] {
+/**
+ * The daily series you may see, as a select's options — your own databases' fields first (optionsFrom: "series"). Kept until the
+ * database changes (kernel/storage/memo.ts): every widget's settings ask for them each time its data or its badge is read, and
+ * making them reads every database's schema and rows (110 ms with 40 databases).
+ */
+const seriesOptions = (): { value: string; label: string }[] => dbMemo(`workspace.series-options:${getLanguage()}`, readSeriesOptions);
+function readSeriesOptions(): { value: string; label: string }[] {
   try {
     // (lib/series reads the kernel's series — the series.catalog flow action's list)
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -425,7 +432,11 @@ workspaceWidgets.provide("ext:widgets", () =>
         ttl: w.ttl,
         ...(w.replaces ? { replaces: w.replaces } : {}),
         get settings() {
-          return w.settings.map(({ optionsFrom, ...s }) => (optionsFrom === "series" ? { ...s, kind: "select" as const, options: seriesOptions(), default: s.default ?? seriesOptions()[0]?.value ?? "" } : s));
+          return w.settings.map(({ optionsFrom, ...s }) => {
+            if (optionsFrom !== "series") return s;
+            const options = seriesOptions();
+            return { ...s, kind: "select" as const, options, default: s.default ?? options[0]?.value ?? "" };
+          });
         },
         data: async (config) => widgetDataFrom(await runPart(p.id, { function: w.function, lambda: w.lambda }, { config })),
         ...(w.act || w.actLambda || w.actFlow

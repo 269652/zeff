@@ -266,6 +266,27 @@ export function listTodos(opts: { ticket?: string; status?: TodoStatus | "all"; 
   return toTodos(getDb().select().from(todos).where(where).orderBy(todos.id).all());
 }
 
+/**
+ * Every todo in brief — its ticket(s), text, owner, state, due day — read from its own columns only: what a list of tickets needs
+ * (a database's cards, items/tickets.ts), without building whole todos (their links, notes, knowledge: 20+ ms for all of them).
+ */
+export function todoBriefs(): { id: number; ticket: string | null; alsoTickets: string[]; text: string; owner: "me" | "other"; status: TodoStatus; due: string | null }[] {
+  return getDb()
+    .select({ id: todos.id, ticket: todos.ticket, alsoTickets: todos.alsoTickets, text: todos.text, owner: todos.owner, status: todos.status, due: todos.due })
+    .from(todos)
+    .orderBy(todos.id)
+    .all()
+    .map((r) => ({
+      id: r.id,
+      ticket: r.ticket,
+      alsoTickets: parse<string[]>(r.alsoTickets, []).filter((k) => typeof k === "string"),
+      text: r.text,
+      owner: r.owner === "other" ? "other" : "me",
+      status: r.status === "done" || r.status === "dismissed" ? r.status : "open",
+      due: r.due ?? null,
+    }));
+}
+
 /** Open todos hidden from the normal list, excluding worker-owned and merged rows. */
 export function countHiddenTodos(): number {
   return getDb()

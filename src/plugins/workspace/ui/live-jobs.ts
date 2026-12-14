@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { onLiveChange } from "@/lib/live-events";
 
 /**
  * Keeps a view of agent jobs current without a reload: read again as soon as Zeff announces a change, and every few seconds
@@ -15,18 +16,16 @@ export function useLiveJobs(reload: () => unknown, on = true): void {
       soon = null;
       if (document.visibilityState !== "hidden") void reload();
     };
-    const source = new EventSource("/api/events");
-    const changed = (e: Event) => {
-      if (["workspace", "work", "todos"].includes((e as MessageEvent<string>).data) && !soon) soon = setTimeout(read, 500);
-    };
-    source.addEventListener("change", changed);
+    const off = onLiveChange((topic) => {
+      if (["workspace", "work", "todos"].includes(topic) && !soon) soon = setTimeout(read, 500);
+    });
     document.addEventListener("visibilitychange", read);
     const every = setInterval(read, 8000);
     return () => {
       if (soon) clearTimeout(soon);
       clearInterval(every);
       document.removeEventListener("visibilitychange", read);
-      source.close();
+      off();
     };
   }, [reload, on]);
 }

@@ -1,11 +1,12 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/IntentLink";
 import { openSearch } from "@/lib/search/shared";
 import { useRouter, useSearchParams } from "next/navigation";
 import { usePagePathname } from "@/lib/use-page-pathname";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@/components/Toaster";
+import { onLiveChange } from "@/lib/live-events";
 import { useT } from "@/components/I18nProvider";
 import { createDayListAction } from "../actions/todos";
 import { setNavHiddenAction, createSourceDatabaseAction } from "../actions/databases";
@@ -85,17 +86,15 @@ function useBadges(initial: PageBadges & { stale?: boolean }, current: number | 
     if (current) soon(1500);
   }, [current, soon]);
   useEffect(() => {
-    const source = new EventSource("/api/events");
-    const onChange = (e: Event) => BADGE_TOPICS.has((e as MessageEvent<string>).data) && soon();
     const mine = () => soon(800);
     const shown = () => document.visibilityState === "visible" && stale.current && soon(300);
-    source.addEventListener("change", onChange);
+    const off = onLiveChange((topic) => BADGE_TOPICS.has(topic) && soon());
     window.addEventListener(WS_CHANGED, mine);
     document.addEventListener("visibilitychange", shown);
     return () => {
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
-      source.close();
+      off();
       window.removeEventListener(WS_CHANGED, mine);
       document.removeEventListener("visibilitychange", shown);
     };

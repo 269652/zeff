@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { usePagePathname } from "@/lib/use-page-pathname";
 import { useEffect } from "react";
 import { topicsFor } from "./live-topics";
+import { onLiveChange } from "@/lib/live-events";
 
 /**
  * Follows Zeff's changes (/api/events) and refreshes the page when a run starts or ends or a
@@ -21,7 +22,6 @@ export function LiveRefresh() {
   useEffect(() => {
     if (!topics) return;
     const wanted = new Set(topics.split(","));
-    const source = new EventSource("/api/events");
     let timer: ReturnType<typeof setTimeout> | null = null;
     let last = 0;
     let stale = false;
@@ -42,14 +42,14 @@ export function LiveRefresh() {
     const shown = () => {
       if (document.visibilityState === "visible" && stale) schedule();
     };
-    source.addEventListener("change", (e) => {
-      if (wanted.has((e as MessageEvent<string>).data)) schedule();
+    const off = onLiveChange((topic) => {
+      if (wanted.has(topic)) schedule();
     });
     document.addEventListener("visibilitychange", shown);
     return () => {
       if (timer) clearTimeout(timer);
       document.removeEventListener("visibilitychange", shown);
-      source.close();
+      off();
     };
   }, [topics, router]);
   return null;

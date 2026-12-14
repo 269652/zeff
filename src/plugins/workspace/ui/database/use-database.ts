@@ -10,6 +10,7 @@ import { duplicateRowAction, placeRowAction } from "../../actions/rows";
 import { isComputed, newId, TITLE, withCell, type DbSchema } from "../../model";
 import { createReloadGate } from "./reload-gate";
 import { useLiveJobs } from "../live-jobs";
+import { onLiveChange } from "@/lib/live-events";
 import { postJson } from "../job/post-json";
 
 /** The views' state and the changes to the database: shared by the page and the blocks. */
@@ -83,7 +84,6 @@ export function useDatabase(initial: DatabaseData | null, dbId: number) {
   // every 1.5 s; in a hidden tab it waits until the tab is shown.
   useEffect(() => {
     const topics = new Set(["workspace", "todos", "attention", "kanban", "work", "sync"]) /* a run that ends: a jobs database settles it as it reloads */;
-    const source = new EventSource("/api/events");
     let timer: ReturnType<typeof setTimeout> | null = null;
     let stale = false;
     const read = () => {
@@ -92,16 +92,16 @@ export function useDatabase(initial: DatabaseData | null, dbId: number) {
       stale = false;
       void reload();
     };
-    const onChange = (e: Event) => {
-      if (topics.has((e as MessageEvent<string>).data) && !timer) timer = setTimeout(read, 1500);
+    const onChange = (topic: string) => {
+      if (topics.has(topic) && !timer) timer = setTimeout(read, 1500);
     };
     const shown = () => document.visibilityState === "visible" && stale && read();
-    source.addEventListener("change", onChange);
+    const off = onLiveChange(onChange);
     document.addEventListener("visibilitychange", shown);
     return () => {
       if (timer) clearTimeout(timer);
       document.removeEventListener("visibilitychange", shown);
-      source.close();
+      off();
     };
   }, [reload]);
 

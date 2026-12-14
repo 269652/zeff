@@ -3,7 +3,7 @@ import { attentionLabels, isAttention } from "@/lib/runs/shared";
 import { contextByTicket, lageByTicket, type TicketContextItem } from "@/lib/runs/ticket-lage";
 import { ticketChats, type ChatItem } from "@/lib/runs/ticket-chat";
 import type { TicketAction, TicketQuestion } from "@/lib/runs/shared";
-import { listTodos } from "@/lib/todos/store";
+import { todoBriefs } from "@/lib/todos/store";
 import { nextRemindersOf } from "@/lib/reminders";
 import { t } from "@/lib/i18n/server";
 import { provideOwnTicketCards, type TicketCard } from "@/lib/jira/ticket-card-shared";
@@ -89,12 +89,13 @@ export function itemTicketCards(keys: string[]): Record<string, TicketCard> {
 export function ticketExtras(keys: string[]): Record<string, TicketExtras> {
   if (!isInstalled("todos")) return {};
   const wanted = new Set(keys.map((k) => k.trim().toUpperCase()));
+  if (!wanted.size) return {};
   const todos = new Map<string, ExtraTodo[]>();
-  const allTodos = listTodos({ status: "all" });
-  const reminderOf = nextRemindersOf(allTodos.map((x) => x.id));
-  for (const todo of allTodos) {
-    if (todo.status === "dismissed") continue;
-    for (const k of new Set([todo.ticket, ...todo.alsoTickets].map((x) => x.toUpperCase())))
+  // (only the todos on these tickets get their reminders read)
+  const onThese = todoBriefs().filter((todo) => todo.status !== "dismissed" && [todo.ticket, ...todo.alsoTickets].some((x) => !!x && wanted.has(x.toUpperCase())));
+  const reminderOf = nextRemindersOf(onThese.map((x) => x.id));
+  for (const todo of onThese) {
+    for (const k of new Set([todo.ticket, ...todo.alsoTickets].flatMap((x) => (x ? [x.toUpperCase()] : []))))
       if (wanted.has(k)) todos.set(k, [...(todos.get(k) ?? []), { id: todo.id, text: todo.text, owner: todo.owner, status: todo.status === "done" ? "done" : "open", due: todo.due, reminder: reminderOf.get(todo.id)?.at ?? null }]);
   }
   const { byKey } = lageByTicket();

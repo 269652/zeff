@@ -9,6 +9,8 @@ import type { Collection, CollectionSwitches, Item, ItemAction } from "./shared"
 export type CollectionProvider = {
   /** Its collections. */
   collections(): Collection[];
+  /** One of its collections by its id, without making all the others (optional: else it is found among collections()). */
+  collection?(collectionId: string): Collection | null;
   /** A collection's items (`archived`: the archived ones too); null when the id isn't one of its collections. */
   items(collectionId: string, opts?: { archived?: boolean }): Item[] | null;
   /** The items among `refs` that are its own and still there. */

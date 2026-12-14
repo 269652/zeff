@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/IntentLink";
 import { useSearchParams } from "next/navigation";
 import { usePagePathname } from "@/lib/use-page-pathname";
 import { Suspense, useEffect, useSyncExternalStore, type ReactNode } from "react";
