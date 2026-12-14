@@ -122,6 +122,9 @@ test("board issues, boards, transitions, transition, assign, comment, edit, crea
   assert.deepEqual(j.seen.find((r) => r.method === "POST" && new URL(r.url).pathname === "/rest/api/2/issue")!.body, {
     fields: { project: { key: "PROJ" }, summary: "New", issuetype: { name: "Aufgabe" }, description: "h1. Head", components: [{ name: "Relaunch" }], labels: ["a"] },
   });
+  // A sub-task: its parent by key, as the MCP server takes it — Jira's REST wants it as an object.
+  await call("jira_create_issue", { project_key: "PROJ", summary: "Part", issue_type: "Unteraufgabe", additional_fields: JSON.stringify({ parent: "proj-7" }) });
+  assert.deepEqual(j.seen.filter((r) => r.method === "POST" && new URL(r.url).pathname === "/rest/api/2/issue").at(-1)!.body, { fields: { project: { key: "PROJ" }, summary: "Part", issuetype: { name: "Unteraufgabe" }, parent: { key: "PROJ-7" } } });
   await call("jira_create_issue_link", { link_type: "Relates", inward_issue_key: "PROJ-9", outward_issue_key: "PROJ-7" });
   assert.deepEqual(last().body, { type: { name: "Relates" }, inwardIssue: { key: "PROJ-9" }, outwardIssue: { key: "PROJ-7" } });
 });
