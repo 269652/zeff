@@ -44,7 +44,7 @@ export async function runAssistantRequest(request: string, opts: { page?: number
   if (inAgentScope()) throw new Error("The assistant can't hand a request to itself — this runs when you start it, not when the assistant does.");
   const label = (opts.label?.trim() || `Assistant: ${text.replace(/\s+/g, " ")}`).slice(0, 120);
   // (a flow's order is no chat message of yours — often written in English: the answer comes in Zeff's language)
-  const { value, undoId } = await undoable(label, () => workspaceChat([{ role: "user", text }], opts.page, opts.ask, undefined, answerLanguage()), "ai", { ...(opts.into ? { into: opts.into } : {}), ...(opts.hold ? { hold: true } : {}) });
+  const { value, undoId } = await undoable(label, () => workspaceChat([{ role: "user", text }], opts.page, opts.ask, undefined, answerLanguage(), "builder"), "ai", { ...(opts.into ? { into: opts.into } : {}), ...(opts.hold ? { hold: true } : {}) });
   let made: AssistantRun["made"] = [];
   if (undoId) {
     const set = await (await import("./undo-changes")).undoChanges(undoId);

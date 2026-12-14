@@ -12,6 +12,7 @@ import type { FlowPermissions } from "@/plugins/workspace/flows/types";
  */
 
 export type Caller =
+  | { kind: "builder"; args?: unknown }
   /** A view by itself, as you: <data do="…">, a setup step's or a Today card's check, a probe. */
   | { kind: "view" }
   /** Your click in a view: <button do="…">, <on do="…">. */
@@ -23,6 +24,14 @@ export type Caller =
 
 /** What the gate reads of an action. */
 export type Doable = { name: string; writes?: boolean; view?: "auto" | "click"; needs?: readonly string[] };
+
+// Only the built-in Workspace registry is consulted for builds. A plugin's readOnlyHint is not a grant.
+const builderWrites = new Set([
+  "workspace_create_page", "workspace_write_page", "workspace_update_page", "workspace_append",
+  "workspace_create_database", "workspace_update_database", "workspace_set_lifecycle",
+  "workspace_save_block", "workspace_save_flow", "workspace_save_lambda", "workspace_save_function",
+  "workspace_widget", "workspace_propose_change", "workspace_kit_gap", "workspace_problem_for_developer",
+]);
 
 /** The names of the actions a view may do: by itself ("view") or on a click ("click" — which includes those it may do by itself). */
 export function viewActions(how: "view" | "click"): string[] {
@@ -36,6 +45,13 @@ export function whyNot(caller: Caller, a: Doable | string): string | null {
   const name = typeof a === "string" ? a : a.name;
   const action = typeof a === "string" ? undefined : a;
   switch (caller.kind) {
+    case "builder":
+      if (!action || !name.startsWith("workspace_")) return `Not a Workspace build tool: ${name}.`;
+      if (name === "workspace_run_flow") {
+        const args = caller.args;
+        return args && typeof args === "object" && "dry" in args && args.dry === true ? null : "Builders can only run flows with dry: true.";
+      }
+      return action.writes === false || builderWrites.has(name) ? null : `Builders may only change kit parts: ${name} is unavailable.`;
     case "view":
       return action?.view === "auto" ? null : `A view can't do “${name}” by itself — only ${viewActions("view").join(", ")}; the rest takes a click (a button's do=).`;
     case "click":

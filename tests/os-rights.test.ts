@@ -37,6 +37,28 @@ test("what a view may do is what the kernel's lists allowed — 1:1, now said by
   assert.equal(rights.viewMay("no.such-action", "click"), false);
 });
 
+test("a build can create an app page but cannot manage recovery or run live flows", async () => {
+  const { rights } = await world();
+  const { runAssistantRequest } = await import("@/plugins/workspace/agent-run");
+  for (const name of ["workspace_write_kernel", "workspace_write_os", "workspace_safe_mode", "workspace_undo", "workspace_keep_app_state", "workspace_restore_app", "workspace_package_rollback", "workspace_restore_lambda", "workspace_unknown"]) {
+    assert.equal(rights.may({ kind: "builder" }, { name, writes: true }), false, name);
+  }
+  assert.ok(rights.may({ kind: "builder", args: { dry: true } }, { name: "workspace_run_flow", writes: true }));
+  let round = 0;
+  const result = await runAssistantRequest("Make a sample page", { ask: async (prompt) => {
+    if (round++) return { calls: [], reply: "Finished." };
+    assert.doesNotMatch(prompt, /### workspace_(keep_app_state|restore_app|package_rollback|restore_lambda)\b/);
+    return { reply: "", calls: [
+      { tool: "workspace_keep_app_state", args: { id: "sample" } },
+      { tool: "workspace_run_flow", args: { flow: "sample", dry: false } },
+      { tool: "workspace_create_page", args: { title: "Sample" } },
+    ] };
+  } });
+  assert.equal(result.failed, 2);
+  assert.ok(result.undo);
+  assert.ok(result.made.some((part) => part.title === "Sample"));
+});
+
 test("the gate says why not, as the views and lambdas did", async () => {
   const { rights, actions } = await world();
   assert.match(rights.whyNot({ kind: "view" }, actions.flowAction("db.insert")!) ?? "", /A view can't do “db\.insert” by itself — only .*db\.query.*; the rest takes a click/);

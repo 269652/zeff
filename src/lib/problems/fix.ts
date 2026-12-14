@@ -19,7 +19,7 @@ How to look into it:
 Rules:
 - Change the smallest thing that repairs it, in what was built in Zeff: a view's template, a flow, a function (lambda), a block, a widget, a package's part. Keep what it does and how it looks; repair, don't rebuild.
 - When the cause is how an AI step or a jobs board's agents are told to work — a prompt (workspace_prompts; the agents' rules are in the group “Agents board”) or a board's agent settings (workspace_board_agents) — propose the change with workspace_propose_change (with the problem's number); a person applies it.
-- If a recent change broke it, going back to the version before (the part's versions) is often the best repair.
+- Inspect previous versions for a working example. Save the repaired kit part; only the person restores versions.
 - Don't delete anyone's data. Don't widen what a flow or function may do — a flow's new permission is only asked for, the user grants it.
 - What you write into a function stays switched off until the user switches it on — say so.
 - When only a change to Zeff's own code (its TypeScript, not what was built in it) can repair it: don't write a mod and don't patch around it — call workspace_problem_for_developer with the problem's number, what you found, where, and the change you suggest. Then stop.
@@ -33,9 +33,9 @@ export function lookFor(p: Pick<Problem, "id" | "kind" | "ref" | "detail">): str
   const [head, ...rest] = p.ref.split(":");
   const tail = rest.join(":");
   const looks: Record<ProblemKind, string> = {
-    flow: `It is the flow “${tail || p.ref}” (page ${head}). workspace_read_flow reads it; workspace_flow_runs shows its runs with every step's log${p.detail.runId ? ` (this failure: run ${p.detail.runId})` : ""}; workspace_flow_docs is its language. Save the repair with workspace_save_flow and try it with workspace_run_flow (dry: true first). workspace_part_versions (kind flow, ref ${head}) and workspace_restore_part go back to a version before. A function it calls may be the cause: workspace_lambda_source / workspace_function_source.`,
-    lambda: `It is the function (lambda) “${p.ref}”. workspace_lambda_source reads its code, its manifest and its versions; workspace_lambda_docs says how one is written. Save the repair with workspace_save_lambda; workspace_restore_lambda brings back an earlier version. workspace_flows shows the flows that call it — a wrong input from one of them may be the cause.`,
-    view: `It is the view “${tail || "?"}” of database ${head}. workspace_database_schema shows its views and their templates; workspace_view_template_docs is the view language. Repair it with workspace_update_database (update_view); workspace_view_versions / workspace_restore_view go back to a version before.`,
+    flow: `It is the flow “${tail || p.ref}” (page ${head}). workspace_read_flow reads it; workspace_flow_runs shows its runs with every step's log${p.detail.runId ? ` (this failure: run ${p.detail.runId})` : ""}; workspace_flow_docs is its language. Save the repair with workspace_save_flow and try it with workspace_run_flow (dry: true only). workspace_part_versions (kind flow, ref ${head}) shows earlier versions. A function it calls may be the cause: workspace_lambda_source / workspace_function_source.`,
+    lambda: `It is the function (lambda) “${p.ref}”. workspace_lambda_source reads its code, its manifest and its versions; workspace_lambda_docs says how one is written. Save the repair with workspace_save_lambda. workspace_flows shows the flows that call it — a wrong input from one of them may be the cause.`,
+    view: `It is the view “${tail || "?"}” of database ${head}. workspace_database_schema shows its views and their templates; workspace_view_template_docs is the view language. Repair it with workspace_update_database (update_view); workspace_view_versions shows earlier versions.`,
     widget: `It is a widget (page ${head}${tail ? `, block ${tail}` : ""}). workspace_widget reads and writes it, workspace_widget_docs says how one is written.`,
     sync: `It is the sync step “${p.ref}”. If a plugin's flow does this sync (workspace_flows lists flows named like “${p.ref}.sync”), read its runs with workspace_flow_runs and repair the flow or the function it calls. A sign-in that ran out or a service that is down is nothing to repair here: say what the person has to do (Menu → Sign-ins, or wait).`,
     page: `A page of Zeff failed to show (${p.ref || "?"}). Read the error and the stack. If something built in Zeff caused it (a view's template, a widget, a block on that page), repair that. If the stack points into Zeff's own code, it is for the developer.`,
@@ -111,7 +111,7 @@ export async function startProblemFix(id: number, account: string, /** A stand-i
   setProblemStatus(id, "fixing");
   const job = startChatJob(async (onStep) => {
     try {
-      const out = await asUndoable(`${opts.auto ? "Repair on trial" : "Repair"}: ${p.title}`.slice(0, 120), () => workspaceChat([{ role: "user", text: request }], pageOf(p), ask, onStep, answerLanguage()), "ai", opts.trial ? { hold: true } : {});
+      const out = await asUndoable(`${opts.auto ? "Repair on trial" : "Repair"}: ${p.title}`.slice(0, 120), () => workspaceChat([{ role: "user", text: request }], pageOf(p), ask, onStep, answerLanguage(), "builder"), "ai", opts.trial ? { hold: true } : {});
       const now = getProblem(id);
       const fix: ProblemFix = { ...(now?.fix ?? {}), at: new Date().toISOString(), reply: out.reply, undo: out.undoId };
       delete fix.error;

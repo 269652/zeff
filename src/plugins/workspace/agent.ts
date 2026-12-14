@@ -7,6 +7,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { promptText } from "@/lib/prompts";
 import { z } from "zod";
 import { runAi } from "@/lib/ai";
+import { whyNot } from "@/os/rights";
 import { docToMarkdown } from "./doc";
 import { registerWorkspaceTools } from "./mcp";
 import { registerWebSearchTools } from "@/plugins/web-search/mcp";
@@ -24,7 +25,7 @@ export type ChatResult = { reply: string; steps: ChatStep[]; changed: boolean; /
 type Tool = { name: string; description: string; schema: z.ZodType; handler: (args: unknown) => Promise<{ content: { type: string; text?: string }[]; isError?: boolean }> | { content: { type: string; text?: string }[]; isError?: boolean }; readOnly: boolean };
 
 /** The workspace tools, as the MCP registers them - collected by handing the registration a stand-in for the server. */
-function collectTools(): Map<string, Tool> {
+function collectTools(builder: boolean): Map<string, Tool> {
   const tools = new Map<string, Tool>();
   const stand = {
     registerTool: (name: string, meta: { description: string; inputSchema: z.ZodType; annotations?: { readOnlyHint?: boolean } }, handler: Tool["handler"]) => {
@@ -46,6 +47,12 @@ function collectTools(): Map<string, Tool> {
     fail: (t: string) => text(t, true) as never,
   };
   registerWorkspaceTools(stand, helpers);
+  if (builder) {
+    for (const [name, tool] of tools) {
+      if (whyNot({ kind: "builder", args: { dry: true } }, { name, writes: !tool.readOnly })) tools.delete(name);
+    }
+    return tools;
+  }
   // The web (search, read a page) — while its plugin is installed: the chat can look up facts and fill a database with them.
   registerWebSearchTools(stand, helpers);
   // A browser of its own (while that plugin is installed): pages that load with JavaScript, the address of a picture.
@@ -132,8 +139,8 @@ function pageContext(pageId?: number): string {
 type Answer = { calls?: { tool?: string; args?: unknown }[]; reply?: string };
 const askAi = async (prompt: string): Promise<Answer> => (await runAi<Answer>(prompt, SCHEMA, { task: "workspace-chat", timeoutMs: 4 * 60000, maxBudgetUsd: 0.6 })).output ?? {};
 
-export async function workspaceChat(messages: ChatMessage[], pageId?: number, ask: (prompt: string) => Promise<Answer> = askAi, onStep?: (steps: ChatStep[]) => void, /** The language to answer in, when the messages don't tell it (an order from a flow). */ language?: string): Promise<ChatResult> {
-  const tools = collectTools();
+export async function workspaceChat(messages: ChatMessage[], pageId?: number, ask: (prompt: string) => Promise<Answer> = askAi, onStep?: (steps: ChatStep[]) => void, /** The language to answer in, when the messages don't tell it (an order from a flow). */ language?: string, mode: "chat" | "builder" = "chat"): Promise<ChatResult> {
+  const tools = collectTools(mode === "builder");
   const catalog = [...tools.values()].map((t) => `### ${t.name}\n${t.description}\nargs: ${shape(z.toJSONSchema(t.schema) as JsonSchema)}`).join("\n\n");
   const talk = messages.slice(-12).map((m) => `${m.role === "user" ? "Nutzer" : "Du"}: ${m.text.slice(0, 4000)}`).join("\n");
   const steps: ChatStep[] = [];
@@ -164,6 +171,10 @@ export async function workspaceChat(messages: ChatMessage[], pageId?: number, as
           ok = false;
         } else {
           try {
+            if (mode === "builder") {
+              const refusal = whyNot({ kind: "builder", args: parsed.data }, { name: tool.name, writes: !tool.readOnly });
+              if (refusal) throw new Error(refusal);
+            }
             const res = await tool.handler(parsed.data);
             text = res.content.map((x) => x.text ?? "").join("\n");
             ok = !res.isError;

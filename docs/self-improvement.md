@@ -348,6 +348,11 @@ exercise the original input, and a recurrence is not proof the change caused it.
 
 ## Safety and consent
 
+Problem repairs and `assistant.run` use the builder role in the rights gate. Only built-in Workspace tools
+are considered. Writes are limited to an explicit list of kit editing, proposal and problem-reporting tools.
+The builder can inspect versions but cannot manage save points, roll back packages, restore versions or run
+a flow without `dry: true`. The ordinary interactive chat and external MCP clients are separate entry points.
+
 | Runs by itself | Needs your click |
 | --- | --- |
 | Noting names and counts of use (on by default, one switch) | Building anything new (*Try it*) |
