@@ -397,6 +397,11 @@ newer version of your plugin — updates the installed pages **in place**, migra
 The built-in `kit.health` flow action also returns `repairs` (null on failure). Use this aggregate rather than passing
 findings with error text to a metrics view. See [repair measurements](../self-improvement.md#repair-measurements).
 
+When the kit cannot express a feature, call the assistant tool `workspace_kit_gap` with `tried` (a minimal
+reproduction using made-up data), `missing` (a short stable capability name), and `suggestion` (the smallest
+generic addition). Repeated reports count against the same problem. `repairs.openKitGaps` counts unresolved
+reports, not occurrences. The developer handles them; do not change kernel or OS code.
+
 A plugin can bring **actions for flows** — blocks of the Studio's catalog (and of the AI's, when it builds a flow) — each done by one of its
 `functions`:
 

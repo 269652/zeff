@@ -8,6 +8,32 @@ import { guarded, type Helpers } from "./mcp";
 
 export function registerProblemTools(server: McpServer, h: Helpers): void {
   server.registerTool(
+    "workspace_kit_gap",
+    {
+      title: "Report a missing kit capability",
+      description: "When the kit cannot express a requested app or connector, report the smallest missing generic capability instead of changing Zeff itself. Use a minimal made-up reproduction, never personal data or credentials.",
+      inputSchema: z.object({
+        tried: z.string().trim().min(1).max(1500),
+        missing: z.string().trim().min(1).max(180),
+        suggestion: z.string().trim().min(1).max(1000),
+      }),
+    },
+    (a) =>
+      guarded(h, async () => {
+        const { getProblem, markForDeveloper, recordProblem, redact } = await import("@/lib/problems");
+        const missing = redact(a.missing);
+        const id = recordProblem({
+          kind: "other", ref: "kit-gap", title: `Kit gap: ${missing}`, error: missing,
+          owner: { layer: "os", part: "kit" },
+        });
+        if (!id) return h.fail("Could not record this kit gap.");
+        if (getProblem(id)?.status === "dismissed") return h.ok(`Kit gap ${id} remains dismissed.`);
+        markForDeveloper(id, { analysis: redact(a.tried), suggestion: redact(a.suggestion) });
+        return h.ok(`Kit gap ${id} recorded for the developer.`);
+      }),
+  );
+
+  server.registerTool(
     "workspace_problems",
     {
       title: "Problems in Zeff",

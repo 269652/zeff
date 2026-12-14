@@ -309,10 +309,11 @@ export function setProblemStatus(id: number, status: ProblemStatus, fix?: Proble
 /** Latest change per retained problem. Read only counters and times, not the problem details. */
 export function repairMetrics() {
   const rows = table().prepare(`select first_at, status, count,
+    (kind = 'other' and ref = 'kit-gap' and status in ('open', 'fixing', 'developer')) gap,
     json_extract(fix, '$.countAtChange') baseline, json_extract(fix, '$.verifiedAt') verified,
     json_extract(fix, '$.rolledBack') rolledBack
     from problems where fix is null or json_valid(fix)`).all() as {
-      first_at: string; status: ProblemStatus; count: number; baseline: number | null; verified: string | null; rolledBack: string | null;
+      first_at: string; status: ProblemStatus; count: number; gap: number; baseline: number | null; verified: string | null; rolledBack: string | null;
     }[];
   let changes = 0, regressed = 0;
   const times: number[] = [];
@@ -331,6 +332,7 @@ export function repairMetrics() {
   const mid = Math.floor(times.length / 2);
   return {
     problems: rows.length, changes, regressed, verified: times.length,
+    openKitGaps: rows.filter((r) => r.gap).length,
     verifiedShare: rows.length ? times.length / rows.length : null,
     regressionShare: changes ? regressed / changes : null,
     medianToSuccessMs: times.length ? (times[mid] + times[Math.floor((times.length - 1) / 2)]) / 2 : null,

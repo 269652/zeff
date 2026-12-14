@@ -124,6 +124,34 @@ test("the repair: the assistant gets the problem and how to look into it; what i
   assert.match(report, /## Suggested change\nCheck the row first\./);
 });
 
+test("a missing kit capability goes to the developer once and stays dismissed", async () => {
+  const { p } = await world();
+  const { workspaceChat } = await import("@/plugins/workspace/agent");
+  const report = async () => {
+    let called = false;
+    await workspaceChat([{ role: "user", text: "Report the missing capability." }], undefined, async () => {
+      if (called) return { calls: [], reply: "Reported." };
+      called = true;
+      return { calls: [{ tool: "workspace_kit_gap", args: {
+        tried: "Render a sample for example@example.test", missing: "Example chart", suggestion: "Add a chart tag",
+      } }], reply: "" };
+    });
+  };
+  assert.equal(p.repairMetrics().openKitGaps, 0);
+  await report();
+  await report();
+  const gap = p.listProblems().find((x) => x.ref === "kit-gap")!;
+  assert.equal(gap.count, 2);
+  assert.equal(gap.status, "developer");
+  assert.equal(gap.owner?.layer, "os");
+  assert.match(p.developerReport(gap), /Render a sample for <email>/);
+  assert.match(p.developerReport(gap), /Add a chart tag/);
+  assert.equal(p.repairMetrics().openKitGaps, 1);
+  p.setProblemStatus(gap.id, "dismissed");
+  await report();
+  assert.equal(p.repairMetrics().openKitGaps, 0);
+});
+
 test("a server error found again by the id the page showed", async () => {
   const { p } = await world();
   const id = p.recordProblem({ kind: "page", ref: "/workspace/[id]", title: "The page failed", error: "Error: boom", detail: { digest: "1234567890" } })!;
