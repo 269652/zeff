@@ -152,6 +152,26 @@ test("a missing kit capability goes to the developer once and stays dismissed", 
   assert.equal(p.repairMetrics().openKitGaps, 0);
 });
 
+test("a successful retry does not erase the previous change's recurrence", async () => {
+  const { p } = await world();
+  const input = { kind: "lambda" as const, ref: "retry", title: "Retry", error: "missing chart" };
+  const id = p.recordProblem(input)!;
+  const before = p.repairMetrics();
+  const first = { at: new Date().toISOString(), undo: 123, countAtChange: 1 };
+  p.setProblemStatus(id, "fixed", first);
+  p.partWentWell(input.kind, input.ref);
+  p.recordProblem(input);
+  p.setProblemStatus(id, "open", { ...first, rolledBack: new Date().toISOString() });
+  p.setProblemStatus(id, "fixing");
+  p.setProblemStatus(id, "fixed", { at: new Date().toISOString(), undo: 124, countAtChange: 2 });
+  p.partWentWell(input.kind, input.ref);
+  const after = p.repairMetrics();
+  assert.equal(after.changes, before.changes + 2);
+  assert.equal(after.regressed, before.regressed + 1);
+  assert.equal(after.verified, before.verified + 1);
+  assert.equal(after.regressionShare, after.regressed / after.changes);
+});
+
 test("a server error found again by the id the page showed", async () => {
   const { p } = await world();
   const id = p.recordProblem({ kind: "page", ref: "/workspace/[id]", title: "The page failed", error: "Error: boom", detail: { digest: "1234567890" } })!;

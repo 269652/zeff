@@ -119,6 +119,27 @@ function table(): Database.Database {
     create table if not exists problems (id integer primary key autoincrement, kind text not null, ref text not null default '', title text not null, href text, error text not null, detail text not null default '{}', signature text not null unique, count integer not null default 1, first_at text not null, last_at text not null, status text not null default 'open', fix text, returned integer not null default 0);
     create index if not exists problems_status on problems (status, last_at);
     create index if not exists problems_ref on problems (kind, ref);
+    create table if not exists repair_history (
+      problem integer not null references problems(id) on delete cascade,
+      change_id integer not null,
+      changed_at text not null,
+      verified_at text,
+      regressed integer not null,
+      kept_at text,
+      rolled_back_at text,
+      primary key (problem, change_id)
+    );
+    create trigger if not exists archive_replaced_repair before update of fix on problems
+    when old.fix is not null and json_valid(old.fix) and json_extract(old.fix, '$.countAtChange') is not null
+      and (json_extract(new.fix, '$.undo') is not json_extract(old.fix, '$.undo')
+        or json_extract(new.fix, '$.countAtChange') is null)
+    begin
+      insert or ignore into repair_history values (
+        old.id, json_extract(old.fix, '$.undo'), json_extract(old.fix, '$.at'),
+        json_extract(old.fix, '$.verifiedAt'), old.count > json_extract(old.fix, '$.countAtChange'),
+        json_extract(old.fix, '$.kept'), json_extract(old.fix, '$.rolledBack')
+      );
+    end;
   `);
   // (the owner came later: a column added to the problems kept before)
   if (!(d.prepare("pragma table_info(problems)").all() as { name: string }[]).some((c) => c.name === "owner")) d.exec("alter table problems add column owner text");
@@ -306,7 +327,7 @@ export function setProblemStatus(id: number, status: ProblemStatus, fix?: Proble
   else table().prepare("update problems set status = ?, fix = ?, returned = 0 where id = ?").run(status, fix ? JSON.stringify(fix) : null, id);
 }
 
-/** Latest change per retained problem. Read only counters and times, not the problem details. */
+/** Recovery is per problem; recurrence is per change, including superseded attempts. */
 export function repairMetrics() {
   const rows = table().prepare(`select first_at, status, count,
     (kind = 'other' and ref = 'kit-gap' and status in ('open', 'fixing', 'developer')) gap,
@@ -315,7 +336,9 @@ export function repairMetrics() {
     from problems where fix is null or json_valid(fix)`).all() as {
       first_at: string; status: ProblemStatus; count: number; gap: number; baseline: number | null; verified: string | null; rolledBack: string | null;
     }[];
-  let changes = 0, regressed = 0;
+  const history = table().prepare(`select count(*) changes, coalesce(sum(h.regressed), 0) regressed
+    from repair_history h join problems p on p.id = h.problem`).get() as { changes: number; regressed: number };
+  let { changes, regressed } = history;
   const times: number[] = [];
   for (const row of rows) {
     if (row.baseline == null) continue;
