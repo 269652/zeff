@@ -358,18 +358,42 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
       setWorking(new Set(workingRef.current));
     }
   };
+  // A key pressed while typing in a field of this view: the field has just set what was typed (InputBlock), so the key acts once the view
+  // is drawn with it — the button with those keys nearest the field (the Save under this note, not another form's), as if clicked, so
+  // never while it is disabled; without such a button, an <on keys=…>.
+  const rootRef = useRef<HTMLDivElement>(null);
+  type Pressed = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">;
+  const [keyLater, setKeyLater] = useState<{ pressed: Pressed; field: HTMLElement; id: number } | null>(null);
+  const keySeq = useRef(0);
+  useEffect(() => {
+    if (!keyLater) return;
+    const { pressed, field } = keyLater;
+    const root = rootRef.current;
+    for (let p = field.parentElement; p && root?.contains(p); p = p.parentElement) {
+      const b = [...p.querySelectorAll<HTMLButtonElement>("button[aria-keyshortcuts]")].find((x) => keysMatch(x.getAttribute("aria-keyshortcuts") ?? "", pressed));
+      if (b) return void (b.disabled || b.click());
+    }
+    const on = handlersRef.current.find((h) => h.t === "on" && h.a.keys && keysMatch(h.a.keys, pressed));
+    if (on) void runRef.current(on.a);
+  }, [keyLater?.id]); // eslint-disable-line react-hooks/exhaustive-deps -- once per key press
   useEffect(() => {
     const keyed = handlers.filter((h) => h.a.keys);
     if (!keyed.length) return;
     const onKey = (e: KeyboardEvent) => {
-      const hit = keyed.find((h) => keysMatch(h.a.keys, e));
-      if (!hit) return;
+      const hits = keyed.filter((h) => keysMatch(h.a.keys, e));
+      if (!hits.length) return;
       // Typing in a field (or on a focused button, which Enter presses itself): only combinations with Ctrl/⌘/Alt count.
       const el = e.target as HTMLElement | null;
       const typing = !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.tagName === "BUTTON" || el.isContentEditable);
       if (typing && !(e.ctrlKey || e.metaKey || e.altKey)) return;
+      // (A field of another view on the page: that view's keys, not these.)
+      const view = el?.closest?.("[data-view-root]");
+      if (typing && view && view !== rootRef.current) return;
       e.preventDefault();
-      void runRef.current(hit.a);
+      if (typing && view && el.tagName !== "BUTTON") return void setKeyLater({ pressed: { key: e.key, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey }, field: el, id: ++keySeq.current });
+      // (A disabled button's keys do nothing.)
+      const hit = hits.find((h) => !(h.t === "button" && h.a.disabled === "true"));
+      if (hit) void runRef.current(hit.a);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -1398,7 +1422,7 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
   useReportRefreshing(refreshing);
   if (nav && !inTree && props.view.nav !== "off")
     return (
-      <div className={`relative flex flex-col gap-5 md:flex-row md:items-start ${firstLoad ? "zeff-first-load" : ""}`} data-print-root style={theme as CSSProperties} aria-busy={firstLoad || undefined} data-awaiting={firstLoad ? [...awaited, ...(app.loading ? ["app"] : []), ...(needsSettings && !settingsIn ? ["settings"] : [])].join(" ") : undefined}>
+      <div ref={rootRef} data-view-root className={`relative flex flex-col gap-5 md:flex-row md:items-start ${firstLoad ? "zeff-first-load" : ""}`} data-print-root style={theme as CSSProperties} aria-busy={firstLoad || undefined} data-awaiting={firstLoad ? [...awaited, ...(app.loading ? ["app"] : []), ...(needsSettings && !settingsIn ? ["settings"] : [])].join(" ") : undefined}>
         {loading}
         <ViewNav title={nav.title} entries={nav.entries} active={(e) => (e.state ? (r.state[e.state] ?? "") === (e.value ?? "") : false)} onPick={go} />
         <div className="min-w-0 flex-1 space-y-5">
@@ -1408,7 +1432,7 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
       </div>
     );
   return (
-    <div className={`relative space-y-5 ${firstLoad ? "zeff-first-load" : ""}`} data-print-root style={theme as CSSProperties} aria-busy={firstLoad || undefined} data-awaiting={firstLoad ? [...awaited, ...(app.loading ? ["app"] : []), ...(needsSettings && !settingsIn ? ["settings"] : [])].join(" ") : undefined}>
+    <div ref={rootRef} data-view-root className={`relative space-y-5 ${firstLoad ? "zeff-first-load" : ""}`} data-print-root style={theme as CSSProperties} aria-busy={firstLoad || undefined} data-awaiting={firstLoad ? [...awaited, ...(app.loading ? ["app"] : []), ...(needsSettings && !settingsIn ? ["settings"] : [])].join(" ") : undefined}>
       {loading}
       {!onErrors && <PackageUpdateNote dbId={props.data.id} reload={props.reload} />}
       {!onErrors && r.errors.length > 0 && <TemplateTrouble errors={r.errors} view={props.view.name} dbId={props.data.id} dbTitle={props.data.title} reload={props.reload} />}

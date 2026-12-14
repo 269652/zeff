@@ -106,7 +106,7 @@ write(
     {
       format: 1,
       id: "todos-ext",
-      version: "1.8.2",
+      version: "1.8.3",
       name: "Todos",
       description: "Your todos on a screen made of Zeff's own kit: grouped by urgency, with the ones you wait on, done, hidden and the workers' — tick, flag, hide, set aside, dismiss, a due day, add.",
       icon: "✅",

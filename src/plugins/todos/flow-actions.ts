@@ -13,6 +13,8 @@ import { amountIn, ibansIn } from "@/lib/girocode";
 
 const f = (name: string, type: FieldSpec["type"], extra: Partial<FieldSpec> = {}): FieldSpec => ({ name, type, ...extra });
 const text = (v: unknown): string => (v == null ? "" : String(v));
+/** A todo's source (its ref's kind) as the channel it came from — a row's origin when it has no ticket. */
+const ORIGINS: Record<string, string> = { mail: "Mail", teams: "Teams", gitlab: "GitLab", doc: "Document" };
 const nums = (v: unknown, max = 200): number[] => (Array.isArray(v) ? v : typeof v === "string" ? v.split(",") : []).map(Number).filter((n) => Number.isInteger(n)).slice(0, max);
 
 /** A source's ref, as a todo's refs name it. */
@@ -146,8 +148,9 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
       const en = translator("en");
       const toRow = (t0: (typeof enriched)[number]) => {
         const t = rich.get(t0.id) ?? t0;
-        // (No ticket: where it came from — an appointment, else a message: what the built-in page said too.)
-        const origin = !t.ticket ? (t.refs.some((r) => r.startsWith("event:")) ? "Calendar" : "Mail") : "";
+        // (No ticket: where it came from — an appointment, else the channel of its first source: a mail, a Teams message, a GitLab comment, a
+        // document; none for one typed in.)
+        const origin = !t.ticket ? (t.refs.some((r) => r.startsWith("event:")) ? "Calendar" : (ORIGINS[t.refs.map((r) => r.split(":")[0]).find((k) => Object.hasOwn(ORIGINS, k)) ?? ""] ?? "")) : "";
         const d = deferred[t.id];
         const isDeferred = !!d?.deferred;
         return {

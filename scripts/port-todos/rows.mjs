@@ -11,7 +11,9 @@ export function rowTools(t, lang) {
   const dueText = (d, due) => (d < 0 ? (d === -1 ? t("overdue (1 day)") : t("overdue ({n} days)", { n: -d })) : d === 0 ? t("due today") : d === 1 ? t("due tomorrow") : t("due {date}", { date: day(due) }));
 
   const minutes = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`);
-  const ORIGIN = { Calendar: t("From an appointment — no ticket"), Mail: t("From a mail — no ticket") };
+  // (Where a todo without a ticket came from: the channel of its source, as todos.rows says it.)
+  const ORIGIN = { Calendar: t("From an appointment — no ticket"), Mail: t("From a mail — no ticket"), Teams: t("From a Teams message — no ticket"), GitLab: t("From a GitLab comment — no ticket"), Document: t("From a document — no ticket") };
+  const ORIGIN_SHORT = { Calendar: t("from Calendar"), Mail: t("from Mail"), Teams: t("from Teams"), GitLab: t("from GitLab"), Document: t("from a document") };
   // A todo's words with what they name as references (<ref>: a link with its hover card), as the built-in page drew them: ticket keys (to Jira),
   // merge requests ("!168", to GitLab), other todos ("T-37"); the people named in the words between are the template's (<reftext>).
   const textParts = (text, data, mrs) => {
@@ -84,7 +86,7 @@ export function rowTools(t, lang) {
       opsWhy: r.opsWhy ? t("Suggested: {why}", { why: r.opsWhy }) : "",
       opsHint: t("Click: review, adjust, run"),
       origin: r.origin ? (ORIGIN[r.origin] ?? "") : "",
-      originShort: r.origin === "Calendar" ? t("from Calendar") : r.origin ? t("from Mail") : "",
+      originShort: r.origin ? (ORIGIN_SHORT[r.origin] ?? "") : "",
       duePill: closed ? "off" : !hasDue ? "plain" : r.dueDays <= 0 ? "bad" : r.dueDays <= 3 ? "warn" : "plain",
       dueTip: hasDue ? t("Due: {date} — change", { date: day(r.due, true) }) : t("Set a due date"),
       repeatTip: r.repeats ? t("Comes back {when} — change", { when: FREQ[r.repeats] }) : t("Make it come back"),

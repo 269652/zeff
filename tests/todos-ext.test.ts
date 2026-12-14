@@ -493,6 +493,13 @@ test("the rest of the row and the panel: repeats, notes changed, instruction, dr
   const after = (await call<Screen>("todos.screen", { scope: "open" })).groups.flatMap((g) => g.items) as unknown as Extra[];
   assert.equal(after.find((x) => x.id === fresh.id)?.isNew, true);
   assert.equal(after.find((x) => x.id === ids.today)?.isNew, false);
+  // Where a todo without a ticket came from: its source's channel — a Teams message is not a mail; one typed in came from nowhere.
+  const chat = store.addRefTodo({ ticket: "", text: "Answer the colleague in the chat", kind: "reply", refs: ["teams:k1"], runId: null }, { source: "Teams-Durchsicht", prefix: "teams:", gate: false }) as { id: number };
+  const origins = (await call<Screen>("todos.screen", { scope: "open" })).groups.flatMap((g) => g.items) as unknown as (Extra & { originShort: string })[];
+  assert.equal(origins.find((x) => x.id === chat.id)?.originShort, "from Teams");
+  assert.equal(origins.find((x) => x.id === chat.id)?.origin, "From a Teams message — no ticket");
+  assert.equal(origins.find((x) => x.id === fresh.id)?.originShort, "");
+  await out("todos-ext.status", { id: chat.id, status: "dismissed" });
 
   // A note changed, and put on Jira (dry: needs both permissions; the flow asks for them).
   await out("todos-ext.note", { id: ids.today, text: "First wording" });

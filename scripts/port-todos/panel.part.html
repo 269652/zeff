@@ -70,7 +70,7 @@
 <col gap=2>
 <input bind="instr" rows=3 placeholder="What should Copilot do on {{ data.p.ref }}? (e.g. “Check whether this is already done on the branch”)"/>
 <row gap=2 wrap=true>
-<button run="todos-ext.instruct" with="id={{ data.p.id }}, text={{ state.instr }}" into="instd" then="instr=" emit="todos-changed" label="To Copilot" disabled="{{ not state.instr }}" tip="Copilot CLI gets the todo with all its context; the result shows on the Code tab."/>
+<button run="todos-ext.instruct" with="id={{ data.p.id }}, text={{ state.instr }}" into="instd" then="instr=" emit="todos-changed" keys="mod+enter" label="To Copilot" disabled="{{ not state.instr }}" tip="Copilot CLI gets the todo with all its context; the result shows on the Code tab."/>
 <button action="state" state="instr" value="Instruction: look in the repo and the context and report" label="Research" variant=quiet/>
 <button action="state" state="instr" value="Instruction: where it stands and the next step" label="Summarize" variant=quiet/>
 <button action="state" state="instr" value="Instruction: draft the reply or message it is about" label="Reply" variant=quiet/>
@@ -169,7 +169,7 @@
 {{#if data.men.hits}}<row gap=1 wrap=true>{{#each data.men.hits}}<button action="state" state="newnote" value="{{ next }}" label="@{{ name }}" variant=quiet tip="{{ jira }}"/>{{/each}}</row>{{/if}}
 {{#if data.p.nImages}}<row gap=1 wrap=true><small><muted>Add a picture</muted></small>{{#each data.p.attachments}}{{#if image}}<button action="state" state="newnote" value="{{ state.newnote }}{{ insert }}" label="🖼 {{ name }}" variant=quiet/>{{/if}}{{/each}}</row>{{/if}}
 <row gap=2>
-<button run="todos-ext.note" with="id={{ data.p.id }}, text={{ state.newnote }}" into="noted" then="newnote=" emit="todos-changed" label="Save note" variant=primary disabled="{{ not state.newnote }}"/>
+<button run="todos-ext.note" with="id={{ data.p.id }}, text={{ state.newnote }}" into="noted" then="newnote=" emit="todos-changed" keys="mod+enter" label="Save note" variant=primary disabled="{{ not state.newnote }}"/>
 </row>
 {{#if data.jira.message}}<small><text tone=good>{{ data.jira.message }}</text></small>{{/if}}
 {{#if data.jira.error}}<small><text tone=bad>{{ data.jira.error }}</text></small>{{/if}}
