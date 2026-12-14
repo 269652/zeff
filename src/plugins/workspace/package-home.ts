@@ -1,5 +1,23 @@
 import { getPref, setPref } from "@/lib/prefs";
-import { getPage, movePage, updatePage } from "./store";
+import { t } from "@/lib/i18n/server";
+import { addSystemPage } from "@/lib/prompts/system-pages";
+import { createPage, getPage, movePage, updatePage } from "./store";
+
+const SYSTEM_ROOT = "system.root";
+
+/**
+ * The Workspace's System folder (🛠, the prompts' and the plumbing's home): the one kept by its pref, made when there is none or it is in
+ * the trash — never a second one beside a live one. Server only.
+ */
+export function systemHome(): number {
+  const known = getPref<number | null>(SYSTEM_ROOT, null);
+  const page = known ? getPage(known) : null;
+  if (known && page && !page.archivedAt) return known;
+  const id = createPage({ title: t("System"), icon: "🛠", parentId: null });
+  setPref(SYSTEM_ROOT, id);
+  addSystemPage(id);
+  return id;
+}
 
 /**
  * The screen of a package as an app of its own at the top of the Workspace (as Jira is) — not a page deep in System among the flows behind its buttons.

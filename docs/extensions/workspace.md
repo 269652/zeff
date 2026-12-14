@@ -185,6 +185,11 @@ version **updates those pages in place** — *Workspace settings → Packages*, 
   routines switched off, as always.
 - **Tests that ship with the package** (`tests`): `page`, `property` (with a type), `rows` (min/max), `view` (its templates hold together),
   `flow` (a dry run). They run after an install or update, and on demand.
+- **Plumbing goes under System** (`"place": "system"`): a package that is only what a feature shown elsewhere runs — the flow behind a
+  board's row action, a sync's flow — is installed under the Workspace's **System** folder instead of the top level (unless you say where),
+  so it is no app beside yours and no second page of the same name as the thing you open. An update moves an older install from the top
+  level there once; a place you choose afterwards stays. Installing a remembered package again is refused (*update it instead*), so
+  switching a plugin on twice or running a setup again makes nothing twice.
 - **History and roll-back.** Every install, update and roll-back is in the package's history with what changed and the test results; the
   last eight versions are kept and can be brought back (the structure comes back over yours; migrated data is not undone).
 

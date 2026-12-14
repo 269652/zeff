@@ -19,7 +19,6 @@ export { allPrompts, PROMPTS, PROMPT_GROUPS } from "./catalog";
 const PAGES = "system.prompts";
 /** What each page got when it was written: its text (as the page keeps it), and what besides the built-in text went in. */
 const WRITTEN = "system.promptsWritten";
-const ROOT = "system.root";
 const FOLDER = "system.promptsFolder";
 const GROUPS = "system.promptGroups";
 /** The steps whose own instructions are in their page now (not added on top any more). */
@@ -101,7 +100,7 @@ export async function ensureSystemPrompts(): Promise<void> {
   if (!isInstalled("workspace")) return;
   const { createPage, updatePage } = await import("@/plugins/workspace/store");
   const { getContextPrefs } = await import("@/lib/runs/context-prefs");
-  const root = await folder(t("System"), "🛠", null, () => getPref<number | null>(ROOT, null) ?? undefined, (id) => setPref(ROOT, id));
+  const root = (await import("@/plugins/workspace/package-home")).systemHome();
   const top = await folder("Prompts", "💬", root, () => getPref<number | null>(FOLDER, null) ?? undefined, (id) => setPref(FOLDER, id));
   for (const g of PROMPT_GROUPS) {
     const entries = allPrompts().filter((e) => e.group === g && installed(e));

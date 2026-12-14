@@ -6,7 +6,8 @@ import { exportPackage, installPackage, localizePackage, mapDoc, mapSchema, page
 import { addSavePoint, savePoint, savePoints, type SavePoint } from "./app-savepoints";
 import { blocksFolder, getBlock, listBlockVersions, saveBlock } from "./block-store";
 import { normalizeBlock } from "./blocks";
-import { addRow, createPage, getPage, setPageProps, updatePage, updateSchema } from "./store";
+import { addRow, createPage, getPage, movePage, setPageProps, updatePage, updateSchema } from "./store";
+import { systemHome } from "./package-home";
 import { setPageState } from "./widget-bridge";
 import { adoptFlow, createFlow, flowByName, getFlow, saveFlow } from "./flows/store";
 import { withAskedCommands } from "./flows/asks";
@@ -120,7 +121,8 @@ export function installRemember(rawPkg: WorkspacePackage, parentId: number | nul
   if (problems.length) throw new Error(problems.join(" "));
   const id = packageIdOf(pkg);
   if (pkg.version && getInstalled(id)) throw new Error(`“${pkg.name}” is installed already (version ${getInstalled(id)!.version}) — update it instead.`);
-  const res = installPackage(pkg, parentId);
+  // (plumbing — place "system" — goes under System when nobody said where)
+  const res = installPackage(pkg, parentId === null && pkg.place === "system" ? systemHome() : parentId);
   if (!pkg.version) return { rootId: res.rootId, id, remembered: false };
   const now = new Date().toISOString();
   const hashes = Object.fromEntries(Object.entries(res.map).map(([k, pid]) => [k, hashOf(pid)]));
@@ -472,6 +474,13 @@ export async function updateTracked(id: string, rawPkg: WorkspacePackage, opts: 
   }
   applyBlocks(id, pkg, { force: !!opts.force, changes, kept });
   if (!opts.rollback) migrate({ ...inst, map }, pkg, changes, "data");
+  // A package that now says it is plumbing (place "system") leaves the top level, where it was put before it said so — once: a place you
+  // chose since stays.
+  const root = getPage(inst.rootId);
+  if (pkg.place === "system" && readSnaps()[id]?.[inst.version]?.place !== "system" && root && !root.archivedAt && root.parentId === null) {
+    movePage(inst.rootId, systemHome());
+    changes.push("moved under System (it is the plumbing of a feature shown elsewhere)");
+  }
   for (const [k, pid] of Object.entries(inst.map)) if (!byId.has(k) && getPage(pid)) kept.push(`“${getPage(pid)!.title}” is no longer in the package — it stays`);
 
   for (const k of Object.keys(map)) hashes[k] = hashOf(map[k]);

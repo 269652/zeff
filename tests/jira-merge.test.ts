@@ -104,6 +104,9 @@ test("Jira merge: its button on a Jira board's rows only, its dialog drawn witho
   assert.equal(flow?.permissions?.send, true, "allowed to change Jira");
 
   const w = await import("@/plugins/workspace/store");
+  // No app of its own beside yours: the flow behind the dialog sits under System (place "system"), the feature is the board's button.
+  const { systemHome } = await import("@/plugins/workspace/package-home");
+  assert.equal(w.getPage(life.getInstalled("jira-merge")!.rootId)?.parentId, systemHome(), "the package's page is under System");
   const m = await import("@/plugins/workspace/model");
   const board = w.createPage({ kind: "database", title: "Support", schema: { titleName: "Summary", properties: [{ id: "ticketkey", name: "Key", type: "text" }], views: [m.newView("Table")] } });
   const other = w.createPage({ kind: "database", title: "Notes", schema: { titleName: "Name", properties: [], views: [m.newView("Table")] } });

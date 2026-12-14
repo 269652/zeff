@@ -72,6 +72,12 @@ export type WorkspacePackage = {
   /** Its identity and version: with both, an install is remembered and a newer version updates the pages in place (package-life.ts). */
   id?: string;
   version?: string;
+  /**
+   * Where it goes when nobody says where: "system" — under the Workspace's System folder, for a package that is only the plumbing of a
+   * feature shown elsewhere (the flows a sync or a board's row action runs), so it is no app beside yours. An update moves it there
+   * from the top level too. None: the top level.
+   */
+  place?: "system";
   /** Other packages (id + range: "^1.0.0") and plugins it needs. */
   requires?: { package: string; version?: string }[];
   /** The kernel contract version it was written for (docs/kernel-contract.md; the extension API version): a newer one than this Zeff's is refused. None: 1. */

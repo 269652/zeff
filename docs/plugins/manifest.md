@@ -302,6 +302,10 @@ an app's widgets and flows may do is asked of whoever installs it.
 "workspacePackages": ["app.json"]
 ```
 
+A package that is only the plumbing of a feature shown elsewhere — the flow behind a `rowActions` dialog, a sync's flow — says
+`"place": "system"`: it goes under the Workspace's System folder, not beside the person's apps (Jira merge, the Jira reader). An
+update moves an older install from the top level there once.
+
 The easiest way to make one: open the page in the Workspace, **⋯ → Save as plugin** — Zeff writes the folder
 (`app-<name>/zeff-plugin.json` and `app.json`) into the plugins folder, with the lambdas of yours it calls (`lambdas/`) and a `README.md`; saved again, its version goes
 one up and the version before is kept in `.versions/`. Copy
