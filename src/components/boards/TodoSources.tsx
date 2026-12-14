@@ -207,7 +207,7 @@ function ContextSource({ s, todoId, onChanged }: { s: TodoSource; todoId?: numbe
   const t = useT();
   const [open, setOpen] = useState(false);
   const posted = s.source === "jira-comment" ? s.comment.postedBy : undefined;
-  const synced = s.source === "jira-comment" || s.source === "keep" || s.source === "fact" || s.source === "document" || s.source === "calendar" ? undefined : s.synced;
+  const synced = s.source === "jira-comment" || s.source === "keep" || s.source === "fact" || s.source === "document" || s.source === "calendar" || s.source === "item" ? undefined : s.synced;
   return (
     <span className="group relative flex w-full flex-col items-stretch gap-1">
       <SourceBadge entity={s} className="min-w-0 flex-1" resolved={synced?.resolved || undefined} onToggle={() => setOpen(true)} />
@@ -453,6 +453,7 @@ const CONTEXT_GROUPS: { group: string; label: (t: T) => string; icon: React.Reac
   { group: "jira", label: () => "Jira", icon: <svg {...iconProps} className="size-3.5 text-jira-500 dark:text-jira-400"><path d="M4 4.5h12v8.5H9.5L6 16v-3H4z" /></svg> },
   { group: "gitlab", label: () => "GitLab", icon: <svg {...iconProps} className="size-3.5 text-orange-600 dark:text-orange-400"><circle cx="6" cy="4.5" r="1.75" /><circle cx="6" cy="15.5" r="1.75" /><circle cx="14" cy="7" r="1.75" /><path d="M6 6.25v7.5M14 8.75c0 3-8 2.5-8 5" /></svg> },
   { group: "note", label: (t) => t("Notes"), icon: <NoteIcon className="size-3.5 text-indigo-600 dark:text-indigo-400" /> },
+  { group: "item", label: (t) => t("Connectors"), icon: <svg {...iconProps} className="size-3.5 text-zinc-600 dark:text-zinc-400"><path d="M8.5 11a3.5 3.5 0 0 0 5 0l2-2a3.5 3.5 0 0 0-5-5l-1 1" /><path d="M11.5 9a3.5 3.5 0 0 0-5 0l-2 2a3.5 3.5 0 0 0 5 5l1-1" /></svg> },
   { group: "report", label: (t) => t("AI reports"), icon: <SparkIcon className="size-3.5 text-violet-600 dark:text-violet-400" /> },
 ];
 const groupOf = groupOfKind;

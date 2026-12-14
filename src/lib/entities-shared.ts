@@ -8,6 +8,7 @@ import { gitlabDone, gitlabHeadline, type GitlabItemView } from "./gitlab/shared
 import type { TeamsMessageView } from "./teams/shared";
 import { mailSender, type MailView } from "./mail/shared";
 import { noteHeadline } from "@/plugins/keep/shared";
+import { sourceItemDone } from "./source-items-shared";
 
 /** A Jira ticket, as a source: what it's called, where it stands, its link. */
 export type JiraTicketBrief = { key: string; summary: string; status: string; assignee: string | null; description: string | null; url: string };
@@ -126,7 +127,9 @@ export const entityKey = (e: Sourced) =>
                     ? e.doc.ref
                     : e.source === "calendar"
                       ? e.event.ref
-                      : `todo:${e.todo.id}`;
+                      : e.source === "item"
+                        ? e.item.ref
+                        : `todo:${e.todo.id}`;
 
 /** Who wrote it and when (ISO). A todo: nobody's words — when it was done (else found). */
 export function entityWhoWhen(e: Sourced): { author: string | null; at: string | null } {
@@ -141,6 +144,7 @@ export function entityWhoWhen(e: Sourced): { author: string | null; at: string |
   if (e.source === "fact") return { author: null, at: e.fact.updatedAt };
   if (e.source === "document") return { author: null, at: e.doc.createdAt };
   if (e.source === "calendar") return { author: null, at: e.event.start };
+  if (e.source === "item") return { author: e.item.author, at: e.item.at };
   const g = e.gitlab;
   return { author: g.author, at: g.kind === "branch" ? g.updatedAt : g.createdAt };
 }
@@ -158,6 +162,7 @@ export function entityHeadline(e: Sourced): string {
   if (e.source === "fact") return `Fakt: ${e.fact.subject}`;
   if (e.source === "document") return `Dokument: ${e.doc.name}`;
   if (e.source === "calendar") return `Termin: ${e.event.title}${e.event.rule ? ` (${e.event.rule})` : ""}`;
+  if (e.source === "item") return [e.item.site, e.item.title].filter(Boolean).join(": ");
   return gitlabHeadline(e.gitlab);
 }
 
@@ -174,12 +179,13 @@ export function entityText(e: Sourced): string {
   if (e.source === "fact") return `${e.fact.subject}: ${e.fact.text}`;
   if (e.source === "document") return e.doc.abstract;
   if (e.source === "calendar") return [e.event.title, e.event.rule, e.event.start.slice(0, 10)].filter(Boolean).join(" — ");
+  if (e.source === "item") return [e.item.title, e.item.excerpt].filter(Boolean).join(" — ");
   return e.gitlab.body;
 }
 
 /** Where it lives: "Teams" / "GitLab" / "Jira" / "Todo". */
 export const entitySourceLabel = (e: Sourced) =>
-  e.source === "teams" ? "Teams" : e.source === "gitlab" ? "GitLab" : e.source === "mail" ? "Mail" : e.source === "todo" ? "Todo" : e.source === "work" ? "Lauf" : e.source === "time" ? "Zeit" : e.source === "keep" ? "Notiz" : e.source === "fact" ? "Fakt" : e.source === "document" ? "Dokument" : e.source === "calendar" ? "Termin" : "Jira";
+  e.source === "teams" ? "Teams" : e.source === "gitlab" ? "GitLab" : e.source === "mail" ? "Mail" : e.source === "todo" ? "Todo" : e.source === "work" ? "Lauf" : e.source === "time" ? "Zeit" : e.source === "keep" ? "Notiz" : e.source === "fact" ? "Fakt" : e.source === "document" ? "Dokument" : e.source === "calendar" ? "Termin" : e.source === "item" ? e.item.site || "Connector" : "Jira";
 
 /** Whether it's been dealt with (marked done here, resolved where it lives). */
 export const entityDone = (e: Sourced): boolean =>
@@ -197,5 +203,7 @@ export const entityDone = (e: Sourced): boolean =>
               ? e.run.status === "done"
               : e.source === "keep"
                 ? e.note.archived
-                : false;
+                : e.source === "item"
+                  ? sourceItemDone(e.item)
+                  : false;
 // (A fact is never "done": it's knowledge.)

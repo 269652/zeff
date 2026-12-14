@@ -297,6 +297,7 @@ export function todoContextUrls(ticket: string | null, todoIds: number[]): strin
         if (s.source === "mail") return [mailLink(s.mail.key)];
         if (s.source === "keep") return s.note.url.startsWith("http") ? [s.note.url] : [];
         if (s.source === "fact" || s.source === "document" || s.source === "calendar") return [];
+        if (s.source === "item") return s.item.url ? [s.item.url] : [];
         const url =
           s.comment.url ??
           (ticketUrl(s.comment.ticket)

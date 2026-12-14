@@ -6,7 +6,7 @@ import type { FieldSpec } from "../workspace/flows/types";
  * The kernel's reads and writes of the appointment model (the calendars and their appointments — one model for Zeff's own, Google's and Outlook's) for
  * plugins' lambdas and flows (docs/zeff-kernel.md): the calendars with their appointments between two days (a series as its occurrences, the todos'
  * proposals too), one appointment with its calendar, an appointment made, changed, proposed, answered, accepted or deleted, a calendar changed — and what
- * the AI steps of an appointments app write to todos (a todo once per ref, one taken away, the related appointments). The writes need the flow's
+ * the AI steps of an appointments app write to todos (a due day, the related appointments; a todo once per ref: todos/ref-actions.ts). The writes need the flow's
  * permission "api". What the Calendar plugin's flows use; nothing here knows that plugin. Server only.
  */
 
@@ -199,51 +199,6 @@ export const CALENDAR_FLOW_ACTIONS: FlowAction[] = [
       // (the Workspace's database of the appointments follows)
       void import("../workspace/calendar-database").then((m) => m.refreshCalendarDatabase()).catch(() => undefined);
       return { ok: true, message };
-    },
-  },
-  {
-    name: "todos.add-by-ref",
-    group: "todos",
-    label: "Todos for things with a ref, once each",
-    summary: "Per item (items: [{ text, due, ref, source }]) a todo that carries the ref (\"event:12@2026-11-16\"): made once — when a todo has that ref already, none is made. { added: how many }",
-    input: [f("items", "json", { required: true })],
-    output: "{ added }",
-    writes: true,
-    needs: ["api"],
-    run: async (i, ctx) => {
-      need(ctx);
-      if (ctx.dryRun) return { added: 0 };
-      const { addCalendarTodo } = await import("@/lib/todos/store");
-      let added = 0;
-      for (const x of (Array.isArray(i.items) ? i.items : []).slice(0, 200) as Record<string, unknown>[]) {
-        if (!text(x?.text).trim() || !text(x?.ref)) continue;
-        if (addCalendarTodo({ text: text(x.text), due: day(x.due), ref: text(x.ref).slice(0, 200), source: text(x.source) || "Plugin" })) added++;
-      }
-      return { added };
-    },
-  },
-  {
-    name: "todos.dismiss-by-ref",
-    group: "todos",
-    label: "Take away the todos made for refs",
-    summary: "Per item (items: [{ ref }]) the todo that carries the ref, while it is open and its source line starts with `source` (a todo you made or worked on stays): dismissed. { dismissed: how many }",
-    input: [f("items", "json", { required: true }), f("source", "text", { required: true })],
-    output: "{ dismissed }",
-    writes: true,
-    needs: ["api"],
-    run: async (i, ctx) => {
-      need(ctx);
-      if (ctx.dryRun) return { dismissed: 0 };
-      const { todoByRef, setTodoStatus } = await import("@/lib/todos/store");
-      let dismissed = 0;
-      for (const x of (Array.isArray(i.items) ? i.items : []).slice(0, 200) as Record<string, unknown>[]) {
-        const made = text(x?.ref) ? todoByRef(text(x.ref)) : undefined;
-        if (made && made.status === "open" && text(i.source) && made.source?.startsWith(text(i.source))) {
-          setTodoStatus(made.id, "dismissed");
-          dismissed++;
-        }
-      }
-      return { dismissed };
     },
   },
   {

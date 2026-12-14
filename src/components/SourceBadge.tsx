@@ -8,6 +8,7 @@ import { KeepNoteBadge, KeepNoteDetails } from "@/plugins/keep/KeepNoteBadge";
 import { FactBadge, FactDetails } from "./FactBadge";
 import { DocBadge, DocDetails } from "@/plugins/documents/DocBadge";
 import { CalendarBadge, CalendarDetails } from "./CalendarBadge";
+import { SourceItemBadge, SourceItemDetails } from "./SourceItemBadge";
 import { MailBadge, MailDetails } from "./MailBadge";
 import { JiraCommentBadge, JiraCommentDetails, JiraTicketBadge, JiraTicketDetails } from "./JiraBadges";
 import { TeamsMessageBadge, TeamsMessageDetails } from "./TeamsMessageBadge";
@@ -34,6 +35,7 @@ export function SourceBadge({ entity, resolved, ...rest }: { entity: Sourced; cl
   if (entity.source === "fact") return <FactBadge f={entity.fact} {...rest} />;
   if (entity.source === "document") return <DocBadge d={entity.doc} {...rest} />;
   if (entity.source === "calendar") return <CalendarBadge e={entity.event} {...rest} />;
+  if (entity.source === "item") return <SourceItemBadge i={entity.item} {...rest} />;
   return <GitlabItemBadge item={entity.gitlab} resolved={resolved} {...rest} />;
 }
 
@@ -50,6 +52,7 @@ export function SourceDetails({ entity }: { entity: Sourced }) {
   if (entity.source === "fact") return <FactDetails f={entity.fact} />;
   if (entity.source === "document") return <DocDetails d={entity.doc} />;
   if (entity.source === "calendar") return <CalendarDetails e={entity.event} />;
+  if (entity.source === "item") return <SourceItemDetails i={entity.item} />;
   return <GitlabItemDetails item={entity.gitlab} />;
 }
 

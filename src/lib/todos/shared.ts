@@ -390,7 +390,9 @@ export type TodoSource =
   /** An appointment of its calendar series (a recurring todo's) — shown in its context. */
   | { source: "calendar"; event: import("@/lib/calendar/brief").CalendarBrief }
   /** A Jira ticket it led to (one its action created) — shown in its context with what can be done with it. */
-  | { source: "jira"; ticket: import("@/lib/entities-shared").JiraTicketBrief };
+  | { source: "jira"; ticket: import("@/lib/entities-shared").JiraTicketBrief }
+  /** A thing a connector read (a pull request, an issue, a task elsewhere) that it made the todo for — as the connector said it (lib/source-items.ts). */
+  | { source: "item"; item: import("@/lib/source-items-shared").SourceItemView };
 
 /** A source's identity: its message, whichever ref named it. */
 export const sourceKey = (s: TodoSource) =>
@@ -410,7 +412,9 @@ export const sourceKey = (s: TodoSource) =>
                 ? s.event.ref
                 : s.source === "jira"
                   ? `jira:${s.ticket.key}`
-                  : `gitlab:${s.gitlab.key}`;
+                  : s.source === "item"
+                    ? s.item.ref
+                    : `gitlab:${s.gitlab.key}`;
 
 /**
  * A todo's sources from its refs, each once (a message and its synced copy are one); a GitLab

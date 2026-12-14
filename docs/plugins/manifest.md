@@ -675,6 +675,25 @@ lambda gets as its `lib.mjs`. These are the same as the Studio's lambdas: lookup
 
 Lookups is built this way ([zeff-plugins/plugins/lookups-ext](../../../zeff-plugins/plugins/lookups-ext)).
 
+### Connectors: todos from another service, each showing where it came from
+
+A connector reads a service and turns what needs you into todos that settle by themselves. It needs no code of the kernel:
+
+1. **A lambda reads.** It names the one domain it calls (`"web": ["api.example.com"]`) and the setting with the token
+   (`"secrets": ["EXAMPLE_TOKEN"]`, a `kind: "secret"` setting the person fills in). It returns what is open now, each with a
+   stable `ref` (`"example:issue:owner/repo#7"`). A 401 is said as such, so the flow can ask the person to sign in again.
+2. **A flow writes todos** with `todos.add-by-ref` (permission `api`): `items: [{ text, ref, source, due?, url, title, author, at,
+   excerpt, state, site }]`. A todo is made once per ref. The item's other fields are kept as the todo's source: its card shows
+   where the thing lives, its title, who, when, its first lines, its state there and a link to open it. They are said anew on every run.
+3. **The same flow settles them** with `todos.settle-by-ref` (`items: [{ ref, status: done|dismissed, state? }]`, `source`): only
+   open todos whose source line starts with `source` (the flow's own), never one the person made. `todos.dismiss-by-ref` takes
+   them away instead. Done runs what ticking it off runs.
+4. **Reading only.** A connector reads by default. What would change the service (a comment, an approval) waits for the person's
+   click, and AI that reads the incoming text gets no action tools.
+
+Test it against a fake of the service (replace `globalThis.fetch` in the test; the lambda's web calls go through it) with made-up
+data, never a live account. Example: [zeff-plugins/plugins/github-ext](../../../zeff-plugins/plugins/github-ext).
+
 ## `contributes.services` — filling a place of the kernel
 
 ```json

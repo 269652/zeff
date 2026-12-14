@@ -23,6 +23,7 @@ import "./hint-actions";
 import "./assistant-actions";
 import "./machine-actions";
 import "./proposal-actions";
+import "./todo-ref-actions";
 import "./kit-actions";
 import "./setup-actions";
 import "./compliance-actions";

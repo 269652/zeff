@@ -8,6 +8,7 @@ import { noteBriefsByRefs } from "@/plugins/keep/boards";
 import type { KeepNoteBrief } from "@/plugins/keep/shared";
 import { isNotNull } from "drizzle-orm";
 import { getDb, getSqlite, schema } from "@/db";
+import { sourceItemsByRefs } from "@/lib/source-items";
 import { gitlabLinkKey } from "@/lib/gitlab/shared";
 import { conversationsOf, gitlabItemsByKeys } from "@/lib/gitlab/store";
 import { commentsByIds } from "@/lib/jira/comments";
@@ -117,6 +118,8 @@ export function todoSources(
   const docs = refs.some((r) => r.startsWith("doc:")) ? docsByRefs(refs) : new Map<string, DocView>();
   // Appointments of its calendar series (a recurring todo's).
   const appointments = refs.some((r) => r.startsWith("cal:")) ? calendarBriefsByRefs(refs) : new Map<string, CalendarBrief>();
+  // What a connector made a todo for (a pull request, an issue elsewhere), as it said it: by any other ref.
+  const items = sourceItemsByRefs(refs.filter((r) => !/^(mail|teams|gitlab|jira-comment|jira|keep|fact|doc|cal):/.test(r)));
   const gitlab = gitlabItemsByKeys([
     ...of("gitlab:"),
     ...originals.filter((r) => r.startsWith("gitlab:")).map((r) => r.slice(7)),
@@ -202,7 +205,8 @@ export function todoSources(
           }
         : null;
     }
-    return null;
+    const item = items.get(ref);
+    return item ? { source: "item", item } : null;
   };
 
   const kept = commentsByIds(ids);

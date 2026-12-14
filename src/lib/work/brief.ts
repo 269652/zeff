@@ -47,6 +47,7 @@ function sourceText(s: TodoSource): string {
   if (s.source === "fact") return `- [${s.fact.ref}] Fakt: ${s.fact.subject}: ${s.fact.text}`;
   if (s.source === "calendar") return `- [${s.event.ref}] Termin${s.event.rule ? ` (Serie: ${s.event.rule})` : ""}: ${s.event.title}, ab ${s.event.start.slice(0, 10)}`;
   if (s.source === "document") return `- [${s.doc.ref}] Dokument „${s.doc.name}“ (${s.doc.kind}): ${s.doc.abstract}`;
+  if (s.source === "item") return `- [${s.item.ref}] ${s.item.site || "Connector"}: „${s.item.title}“${s.item.author ? ` von ${s.item.author}` : ""}${s.item.state ? ` (${s.item.state})` : ""}${s.item.excerpt ? `:\n${indent(cut(s.item.excerpt, 600))}` : ""}`;
   const g = s.gitlab;
   return `- [gitlab:${g.key}] GitLab-${g.kind === "comment" ? "Kommentar" : "Eintrag"} auf ${g.ref} „${g.title}“ von ${g.author ?? "?"}, ${day(g.createdAt)}${g.state ? ` (${g.state})` : ""}${g.resolvedAt ? " [erledigt]" : ""} — ${g.url}:\n${indent(cut(g.body, 2500))}`;
 }
