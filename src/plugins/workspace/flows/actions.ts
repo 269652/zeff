@@ -513,15 +513,18 @@ const CORE: FlowAction[] = [
     name: "db.query", view: "auto",
     group: "data",
     label: "Read rows",
-    summary: 'Rows of a database (by its name or id): where {"Status": "Open"} (the fields that must be so), search (a text), sort ("Field" or "-Field"), limit.',
-    input: [f("database", "db", { required: true }), f("where", "json"), f("search", "text"), f("sort", "text"), f("limit", "number", { default: 100 }), f("raw", "boolean", { help: "the values as kept: a relation's row ids, a date as written ({ start, end } for a range), a choice's option name" })],
+    summary: 'Rows of a database (by its name or id): ids (these rows only — a list, or "12,13": the rows ticked, as a row action hands them over), where {"Status": "Open"} (the fields that must be so), search (a text), sort ("Field" or "-Field"), limit.',
+    input: [f("database", "db", { required: true }), f("ids", "json", { help: "these rows only: [12, 13] or \"12,13\"" }), f("where", "json"), f("search", "text"), f("sort", "text"), f("limit", "number", { default: 100 }), f("raw", "boolean", { help: "the values as kept: a relation's row ids, a date as written ({ start, end } for a range), a choice's option name" })],
     output: "{ rows: [{ id, title, <field>: value … }], count }",
     run: async (i) => {
       const db = await databaseOf(i.database);
       const { rowsOf } = await import("../store");
       const d = rowsOf(db)!;
       // (raw: what code needs — ids and dates as kept — not the words shown)
-      let rows = d.rows.map((r) => (i.raw === true ? rawRowObject(d.schema, r) : rowObject(d.schema, r)));
+      // (these rows only, in the order asked)
+      const ids = (Array.isArray(i.ids) ? i.ids : typeof i.ids === "string" || typeof i.ids === "number" ? String(i.ids).split(",") : []).map((x) => Number(String(x).trim())).filter((n) => Number.isInteger(n) && n > 0);
+      const picked = ids.length ? ids.map((id) => d.rows.find((r) => r.id === id)).filter((r): r is (typeof d.rows)[number] => !!r) : d.rows;
+      let rows = picked.map((r) => (i.raw === true ? rawRowObject(d.schema, r) : rowObject(d.schema, r)));
       const where = i.where && typeof i.where === "object" ? (i.where as Record<string, unknown>) : {};
       const low = (v: unknown) => text(v).trim().toLowerCase();
       for (const [k, want] of Object.entries(where)) rows = rows.filter((r) => { const key = Object.keys(r).find((x) => x.toLowerCase() === k.toLowerCase()); const v = key ? r[key] : undefined; return typeof want === "boolean" ? (v === true) === want : low(v) === low(want); });

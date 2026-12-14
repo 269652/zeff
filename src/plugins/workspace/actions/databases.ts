@@ -364,6 +364,11 @@ export async function databasesAction() {
   return run(() => ({ databases: store.tree().filter((x) => x.kind === "database").map((x) => ({ id: x.id, title: x.title || t("Untitled"), icon: x.icon, rules: !!store.getDatabase(x.id)?.schema.rules, jobs: !!store.getDatabase(x.id)?.schema.jobs, people: store.getDatabase(x.id)?.schema.dataType === "people" })) }));
 }
 
+/** The plugins' buttons for this database's ticked rows (manifest rowActions, os/row-actions.ts): each opens a block of its package. */
+export async function rowActionsAction(dbId: number) {
+  return run(async () => ({ actions: await (await import("@/os/row-actions")).rowActionsOf(Number(dbId)) }));
+}
+
 /** People and open todos to put in person/todo cells. */
 export async function cellChoicesAction(kind: "person" | "todo", q: string) {
   return run(async () => {

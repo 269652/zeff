@@ -38,6 +38,7 @@ const KEYS = [
   "(linked to {ticket})",
   "(linking to {ticket} didn't work — please set it in Jira)",
   "Ticket {key} created",
+  "(a sub-task of {ticket})",
   "(labels: {labels})",
   "Comment posted on {ticket}",
   "Comment posted",

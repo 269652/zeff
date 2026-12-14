@@ -34,6 +34,19 @@ function issueTypesFor(asked: string, ticket: string): string[] {
   return [...new Set([asked, ...(ALIASES[asked.trim().toLowerCase()] ?? []), getJiraTicket(ticket)?.issueType ?? "", ...used].filter(Boolean))].slice(0, 6);
 }
 
+/** The types a sub-task can have here — Jira's own names, German ones, and those this Jira's sub-tasks have. */
+function subtaskTypes(project: string): string[] {
+  const used = getDb()
+    .select({ t: schema.jiraTickets.issueType })
+    .from(schema.jiraTickets)
+    .where(sql`${schema.jiraTickets.key} like ${`${project}-%`} and ${schema.jiraTickets.issueType} is not null`)
+    .groupBy(schema.jiraTickets.issueType)
+    .all()
+    .map((r) => r.t!)
+    .filter((t) => /sub-?task|unteraufgabe|teilaufgabe/i.test(t));
+  return [...new Set([...used, "Sub-task", "Unteraufgabe", "Subtask", "Teilaufgabe"])].slice(0, 6);
+}
+
 /** The key of a ticket jira_create_issue made ({ issue: { key } }, { key }, or in its words). */
 function createdKey(payload: unknown): string | null {
   const o = (payload ?? {}) as Record<string, unknown>;
@@ -132,7 +145,9 @@ async function jiraOp(call: Call, op: JiraOp): Promise<string> {
     // The description goes as Markdown — the Jira connection writes it as Jira's markup.
     // The type as asked, else as this Jira names it (a German one: Aufgabe, Fehler), the source
     // ticket's, the ones the project has — till one is taken.
-    const project = op.ticket.split("-")[0];
+    // (a sub-task: in its parent's project)
+    const parent = op.parent?.trim().toUpperCase() || null;
+    const project = (parent ?? op.ticket).split("-")[0];
     // (no source ticket — only its project, a ticket asked for in a chat: not linked, nothing taken over)
     const linkTo = op.ticket.includes("-") ? op.ticket : null;
     // Its source ticket's labels and components: they put a ticket on its board (PROJ: "Relaunch" or "Support") — from no ticket, those of
@@ -144,7 +159,8 @@ async function jiraOp(call: Call, op: JiraOp): Promise<string> {
     const components = names(source.components);
     let created: unknown = null;
     let lastError: unknown = null;
-    for (const issueType of issueTypesFor(op.issueType, op.ticket)) {
+    const more = { ...(labels.length ? { labels } : {}), ...(parent ? { parent } : {}) };
+    for (const issueType of parent ? subtaskTypes(project) : issueTypesFor(op.issueType, op.ticket)) {
       try {
         created = resultToPayload(
           await call("jira_create_issue", {
@@ -153,7 +169,7 @@ async function jiraOp(call: Call, op: JiraOp): Promise<string> {
             issue_type: issueType,
             description: op.body,
             ...(components.length ? { components: components.join(",") } : {}),
-            ...(labels.length ? { additional_fields: JSON.stringify({ labels }) } : {}),
+            ...(Object.keys(more).length ? { additional_fields: JSON.stringify(more) } : {}),
           }),
         );
         break;
@@ -176,7 +192,8 @@ async function jiraOp(call: Call, op: JiraOp): Promise<string> {
         assigned = ` ${t("(assigning {assignee} didn't work — please set it in Jira)", { assignee })}`;
       }
     }
-    const sprinted = newTicketPrefs().sprint ? await intoActiveSprint(call, key, project, linkTo) : "";
+    // (a sub-task goes where its parent goes)
+    const sprinted = newTicketPrefs().sprint && !parent ? await intoActiveSprint(call, key, project, linkTo) : "";
     let linked = "";
     if (linkTo)
       try {
@@ -194,7 +211,7 @@ async function jiraOp(call: Call, op: JiraOp): Promise<string> {
         .limit(1)
         .get()?.key;
     const url = sibling ? getJiraTicket(sibling)?.url?.replace(/\/browse\/.*$/, `/browse/${key}`) : undefined;
-    return `${t("Ticket {key} created", { key })}${assigned}${labels.length ? ` ${t("(labels: {labels})", { labels: labels.join(", ") })}` : ""}${sprinted}${linked}${url ? `: ${url}` : ""}`;
+    return `${t("Ticket {key} created", { key })}${parent ? ` ${t("(a sub-task of {ticket})", { ticket: parent })}` : ""}${assigned}${labels.length ? ` ${t("(labels: {labels})", { labels: labels.join(", ") })}` : ""}${sprinted}${linked}${url ? `: ${url}` : ""}`;
   }
   await call("jira_add_comment", { issue_key: op.ticket, body: op.body });
   return t("Comment posted on {ticket}", { ticket: op.ticket });
@@ -256,7 +273,7 @@ export function createdKeyOf(line: string, project = ""): string | null {
 
 /** The tickets a run of Jira operations created, by what each said (`done`: the lines, one per operation of `run`, in order). */
 export const createdTickets = (run: { type: string; ticket: string }[], done: string[]): string[] =>
-  [...new Set(run.flatMap((o, i) => (o.type === "jira-create" && done[i] ? [createdKeyOf(done[i], o.ticket)] : [])).filter((k): k is string => !!k))];
+  [...new Set(run.flatMap((o, i) => (o.type === "jira-create" && done[i] ? [createdKeyOf(done[i], (o as { parent?: string }).parent || o.ticket)] : [])).filter((k): k is string => !!k))];
 
 export async function runJiraOps(run: JiraOp[], note: (line: string) => void): Promise<string[]> {
   // A new ticket's place: its source ticket, else its project (the only one there is, when none is named) — never sent without one;
@@ -268,7 +285,7 @@ export async function runJiraOps(run: JiraOp[], note: (line: string) => void): P
       // (none named at all: the project most of your tickets are in — as the auto-actions are told)
       const target = createTarget(o.ticket) ?? (o.ticket.trim() ? null : (jiraProjects()[0] ?? null));
       if (!target) throw new Error(t("Which Jira project the new ticket goes into isn't known — name the ticket it comes from, or its project."));
-      return { ...o, ticket: target, ...(target.includes("-") ? {} : { like: boardTemplate(target) ?? undefined }) };
+      return { ...o, ticket: target, ...(target.includes("-") ? {} : { like: o.like || (boardTemplate(target) ?? undefined) }) };
     });
   }
   // (who it goes to by their full name — "Oliver" as the todo says it is the Oliver Zeff knows: Jira finds a person by it)
@@ -304,7 +321,7 @@ export async function runJiraOps(run: JiraOp[], note: (line: string) => void): P
         : o.type === "jira-assign"
           ? { type: "assign" as const, ticket: o.ticket, assignee: o.assignee }
           : o.type === "jira-create"
-            ? { type: "create" as const, ticket: o.ticket, like: (o as { like?: string }).like, summary: o.summary, body: o.body, assignee: o.assignee, issueTypes: issueTypesFor(o.issueType, o.ticket), browseUrl: getJiraTicket(o.ticket)?.url ?? getJiraTicket((o as { like?: string }).like ?? "")?.url ?? undefined }
+            ? { type: "create" as const, ticket: o.ticket, like: o.like, parent: o.parent, summary: o.summary, body: o.body, assignee: o.assignee, issueTypes: o.parent ? subtaskTypes(o.parent.split("-")[0]) : issueTypesFor(o.issueType, o.ticket), browseUrl: getJiraTicket(o.ticket)?.url ?? getJiraTicket(o.parent ?? "")?.url ?? getJiraTicket(o.like ?? "")?.url ?? undefined }
             : { type: "comment" as const, ticket: o.ticket, body: (o as { body: string }).body },
     );
     const done = await runJiraPortOps(ops);

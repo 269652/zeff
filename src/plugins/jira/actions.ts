@@ -10,7 +10,15 @@ declare module "@/lib/todos/shared" {
   /** A report on the ticket: files attached (screenshots of a test run — their full paths), the comment that shows them, the ticket moved on (`to`). */
   "jira-report": { ticket: string; body: string; files: string[]; to?: string; /** You wrote the comment (edited the draft): posted as it is, not written anew when it runs. */ edited?: boolean; /** Screenshots you took out (their file names): not attached, not in the comment. */ removed?: string[] };
   /** A new ticket (in the project of `ticket`, linked to it): its title, type and description (Markdown — Jira's markup when it's created). */
-  "jira-create": { ticket: string; summary: string; issueType: string; body: string; /** Who works on it (Jira user name), set when it is created. */ assignee?: string };
+  "jira-create": {
+      ticket: string;
+      summary: string;
+      issueType: string;
+      body: string;
+      /** Who works on it (Jira user name), set when it is created. */ assignee?: string;
+      /** A sub-task of this ticket (in its project, as a sub-task type) — `ticket` is still the one it comes from (linked, its labels). */ parent?: string;
+      /** From a project only: the ticket whose labels and components it takes (they put it on that ticket's board). */ like?: string;
+    };
   }
 }
 

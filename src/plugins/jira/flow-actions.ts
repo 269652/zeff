@@ -252,6 +252,40 @@ export const JIRA_FLOW_ACTIONS: FlowAction[] = [
     run: (i, ctx) => change({ type: "jira-assign", ticket: ticketOf(i.ticket), assignee: String(i.assignee ?? "").trim() }, ctx),
   },
   {
+    name: "jira.create",
+    group: "jira",
+    label: "Create a Jira ticket",
+    summary:
+      "Creates a ticket in Jira: from a ticket (its key — in its project, linked to it, with its labels and components: it lands on its board) or in a project (its key — `like`: a ticket whose labels and components it takes). `parent`: a sub-task of that ticket (in its project, as a sub-task type). The type as asked (Task, Story, Bug …), else one this Jira has. Changes Jira: the flow needs “send”.",
+    input: [
+      { name: "ticket", type: "text", required: true, help: "The ticket it comes from (PROJ-12), or its project (PROJ)" },
+      { name: "summary", type: "text", required: true, help: "Its title" },
+      { name: "body", type: "text", help: "Its description (Markdown)" },
+      { name: "issueType", type: "text", help: "Task, Story, Bug … (default Task; a sub-task: its own type)" },
+      { name: "parent", type: "text", help: "A sub-task of this ticket (PROJ-40)" },
+      { name: "like", type: "text", help: "From a project: the ticket whose labels and components it takes" },
+      { name: "assignee", type: "text", help: "Who works on it (Jira user name)" },
+    ],
+    output: "{ key, url, done } — the new ticket and what happened, in words",
+    needs: ["send"],
+    writes: true,
+    run: async (i, ctx) => {
+      const from = String(i.ticket ?? "").trim().toUpperCase();
+      if (!/^[A-Z][A-Z0-9]+(-\d+)?$/.test(from)) throw new Error(`“${String(i.ticket ?? "")}” is neither a Jira ticket (PROJ-12) nor a project (PROJ).`);
+      const summary = String(i.summary ?? "").replace(/\s+/g, " ").trim().slice(0, 250);
+      if (!summary) throw new Error("The new ticket has no title.");
+      const key = (v: unknown) => (String(v ?? "").trim() ? ticketOf(v) : undefined);
+      const op: Op = { type: "jira-create", ticket: from, summary, body: String(i.body ?? "").trim(), issueType: String(i.issueType ?? "").trim() || "Task", ...(key(i.parent) ? { parent: key(i.parent) } : {}), ...(key(i.like) ? { like: key(i.like) } : {}), ...(String(i.assignee ?? "").trim() ? { assignee: String(i.assignee).trim() } : {}) };
+      const r = await change(op, ctx);
+      if (!("done" in r)) return r;
+      const { createdKeyOf } = await import("./run");
+      const made = createdKeyOf(r.done, op.type === "jira-create" ? (op.parent ?? from) : from);
+      if (!made) throw new Error(`Jira answered, but which ticket it made isn't known: ${r.done.slice(0, 200)}`);
+      const { getJiraTicket } = await import("@/lib/jira/store");
+      return { key: made, url: getJiraTicket(made)?.url ?? (/https?:\/\/\S+/.exec(r.done)?.[0] ?? ""), done: r.done };
+    },
+  },
+  {
     name: "jira.sync",
     group: "jira",
     label: "Sync the Jira tickets",

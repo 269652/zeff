@@ -2472,6 +2472,68 @@
             ]
           }
         },
+        "rowActions": {
+          "default": [],
+          "description": "Buttons in the bar over a database's ticked rows: each opens a block of its packages in a dialog, given the rows (and the database) — what is done with them is the block's (its buttons, its flows).",
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,39}$",
+                "description": "Its id (unique in the plugin)."
+              },
+              "icon": {
+                "description": "An emoji before its label.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "description": "The button's words (translated by its locales)."
+              },
+              "tip": {
+                "description": "Its tooltip (translated by its locales).",
+                "type": "string",
+                "maxLength": 200
+              },
+              "block": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z0-9_-]+)+$",
+                "description": "The block of its packages that opens in a dialog — given the ticked rows (its parameter `rows`: their ids, \"12,13\") and the database (`db`: its id)."
+              },
+              "source": {
+                "description": "Only on the databases a source keeps (jira: Jira's boards, keep: Google Keep …); none: on every database.",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]{0,39}$"
+              },
+              "min": {
+                "default": 1,
+                "description": "At least this many rows ticked.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 500
+              },
+              "max": {
+                "description": "At most this many.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 500
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "block"
+            ]
+          }
+        },
         "headerItems": {
           "default": [],
           "description": "Buttons at the header's right end (before the communications circle): each an emoji that opens a block of its packages under it, shown while its check holds, with a red dot while its alert holds.",

@@ -1,17 +1,24 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { confirmAction } from "@/components/confirm";
+import { ContentLightbox } from "@/components/ContentLightbox";
+import type { RowAction } from "@/os/row-actions";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { archiveRowsAction, bulkSetAction, databasesAction, moveRowsAction, restorePageAction, undoAction } from "../actions";
+import { archiveRowsAction, bulkSetAction, databasesAction, moveRowsAction, restorePageAction, rowActionsAction, undoAction } from "../actions";
 import { isComputed, type DbSchema, type Property } from "../model";
 import { Dropdown } from "./kit";
 
 /**
  * What can be done with several selected rows at once: set one field for all of them, move them to another database, send them to
- * the trash (with "Undo"). Shown above a table while rows are ticked.
+ * the trash (with "Undo") — and what plugins bring for them (manifest rowActions: a block of theirs in a dialog, given the rows).
+ * Shown above a table while rows are ticked.
  */
+
+// (the view language's engine only once a plugin's button is opened)
+const PageBlock = dynamic(() => import("./page-block").then((m) => m.PageBlock), { ssr: false, loading: () => <div className="h-16 animate-pulse rounded bg-zinc-100 dark:bg-zinc-900" /> });
 
 const SETTABLE = (p: Property) => !isComputed(p) && !["person", "relation", "todo", "ai"].includes(p.type) && !["srcref", "srcedited", "srcurl", "ticketkey", "noteref"].includes(p.id);
 
@@ -57,9 +64,14 @@ export function BulkBar({ ids, schema, dbId, onChanged, onClear, onHide }: { ids
   const [value, setValue] = useState<unknown>(null);
   const [databases, setDatabases] = useState<{ id: number; title: string }[]>([]);
   const [busy, setBusy] = useState(false);
+  const [plugins, setPlugins] = useState<RowAction[]>([]);
+  // A plugin's dialog: its block, given the rows ticked when it opened.
+  const [opened, setOpened] = useState<{ a: RowAction; rows: number[] } | null>(null);
   useEffect(() => {
     void databasesAction().then((r) => r.ok && setDatabases(r.databases.filter((d) => d.id !== dbId).map((d) => ({ id: d.id, title: d.title }))));
+    void rowActionsAction(dbId).then((r) => r.ok && setPlugins(r.actions));
   }, [dbId]);
+  const params = useMemo(() => (opened ? { rows: opened.rows.join(","), db: String(dbId) } : {}), [opened, dbId]);
   const p = schema.properties.find((x) => x.id === prop);
 
   const set = async (close: () => void) => {
@@ -141,6 +153,23 @@ export function BulkBar({ ids, schema, dbId, onChanged, onClear, onHide }: { ids
           </div>
         )}
       </Dropdown>
+      {plugins.map((a) => {
+        const few = ids.length < a.min;
+        const many = a.max !== null && ids.length > a.max;
+        return (
+          <button
+            key={`${a.plugin}.${a.id}`}
+            type="button"
+            className="btn btn-sm"
+            disabled={busy || few || many}
+            title={few ? t("Tick at least {n} rows for it", { n: a.min }) : many ? t("At most {n} rows at once", { n: a.max! }) : a.tip ? t(a.tip) : undefined}
+            onClick={() => setOpened({ a, rows: [...ids] })}
+          >
+            {a.icon ? `${a.icon} ` : ""}
+            {t(a.label)}
+          </button>
+        );
+      })}
       {onHide && (
         // All picked hidden already: shown again; else hidden.
         <button type="button" className="btn btn-sm" disabled={busy} aria-busy={!!busy || undefined} onClick={() => onHide(!ids.every((id) => schema.hiddenRows?.includes(id)))}>
@@ -154,6 +183,10 @@ export function BulkBar({ ids, schema, dbId, onChanged, onClear, onHide }: { ids
       <button type="button" className="text-sm text-zinc-500 hover:underline" onClick={onClear}>
         {t("Clear")}
       </button>
+      {/* (closed: the table read again — what the block did shows) */}
+      <ContentLightbox open={!!opened} onClose={() => (setOpened(null), onChanged())} label={opened ? t(opened.a.label) : ""}>
+        {opened && <PageBlock block={opened.a.block} params={params} pageId={dbId} />}
+      </ContentLightbox>
     </div>
   );
 }

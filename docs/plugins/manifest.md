@@ -217,6 +217,23 @@ isn't kept or waits for your tick.
 ]
 ```
 
+### `rowActions`
+
+Buttons in the bar over a database's **ticked rows** (beside *Set a field*, *Move to*, *Delete*): each opens a
+**block of the plugin's packages** in a dialog, given the rows — its parameters `rows` (their ids, `"12,13"`) and `db` (the database's id). What is done with
+them is the block's: it reads them (`<data do="db.query" with="database={{ props.db }}, ids={{ props.rows }}"/>`, or a lambda of the
+plugin), shows a form, and its buttons do actions or run its package's flows — nothing happens before a click in the dialog. `source`
+puts it only on the databases a source keeps (`jira`: Jira's boards, `keep`: Google Keep); none: on every database. `min` / `max`: how
+many rows must be ticked (the button is greyed out otherwise; `min` default 1). Label and tip are translated with the plugin's
+`locales`. When the dialog closes the table is read again. The Jira merge plugin (zeff-plugins `plugins/jira-merge`) is the example:
+tickets ticked on a Jira board become one collective ticket with a sub-task per ticket.
+
+```json
+"rowActions": [
+  { "id": "merge", "icon": "🧩", "label": "Merge into one ticket", "block": "jira-merge.merge", "source": "jira", "min": 2, "max": 50 }
+]
+```
+
 ### `probes`
 
 Checks Zeff's clock runs again and again, so what a plugin set up once is seen to break later — a token expired, a board renamed,
