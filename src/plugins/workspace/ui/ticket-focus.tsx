@@ -154,7 +154,7 @@ export function TicketFocus({ rowId, back }: { rowId: number; back: string }) {
     return () => window.removeEventListener("keydown", on);
   }, [router, back]);
 
-  if (error) return <p className="p-6 text-sm text-red-600">{error}</p>;
+  if (error && !wb) return <p className="p-6 text-sm text-red-600">{error}</p>;
   if (!wb)
     return (
       <div className="mx-auto max-w-7xl space-y-4 p-6">

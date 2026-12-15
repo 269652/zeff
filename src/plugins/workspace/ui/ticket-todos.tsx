@@ -29,7 +29,7 @@ export function TicketTodos({ rowId, Box }: { rowId: number; Box: (p: { title: s
     try {
       do {
         again.current = false;
-        const r = await postJson<Read>("/api/workspace/read", { what: "ticket-todos", rowId });
+        const r = await postJson<Read>("/api/workspace/read", { what: "ticket-todos", rowId }).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
         if (r.ok) {
           setData({ key: r.key, todos: r.todos, closed: r.closed });
           setError("");

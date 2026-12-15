@@ -6,6 +6,7 @@ import { useT } from "../I18nProvider";
 import { Markdown } from "../Markdown";
 import { EditDiff } from "./Diff";
 import { Spinner as SharedSpinner } from "../Spinner";
+import { useFollowEnd } from "@/lib/use-follow-end";
 
 /** One message of yours and the run that answered it. `ask`: your words (null: the todo's own work, `label` says what). */
 export type SessionTurn = { run: WorkRunView; ask: string | null; label: string };
@@ -332,25 +333,11 @@ function Answer({ run }: { run: WorkRunView }) {
  */
 export function SessionThread({ turns }: { turns: SessionTurn[] }) {
   const t = useT();
-  const box = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
-    const follow = new MutationObserver(() => {
-      if (stick.current) el.scrollTop = el.scrollHeight;
-    });
-    follow.observe(el, { childList: true, subtree: true, characterData: true });
-    return () => follow.disconnect();
-  }, []);
+  const { attach, onScroll } = useFollowEnd<HTMLDivElement>();
   return (
     <div
-      ref={box}
-      onScroll={(e) => {
-        const el = e.currentTarget;
-        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-      }}
+      ref={attach}
+      onScroll={onScroll}
       className="min-h-0 flex-1 overflow-y-auto"
       role="log"
       aria-label={t("Conversation")}

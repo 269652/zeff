@@ -34,24 +34,32 @@ export function useWorkbench(rowId: number) {
   const loading = useRef(false);
   const again = useRef(false);
   const took = useRef(0);
+  const failed = useRef(0);
   const load = useCallback(async () => {
     // (one read at a time — asked again meanwhile: one more after it, at least twice as long after as the read took)
     if (loading.current) return void (again.current = true);
     loading.current = true;
     const started = performance.now();
     try {
-      const r = await postJson<{ wb: Workbench; panel: JobPanelData | null }>("/api/workspace/read", { what: "workbench", rowId });
+      // (no answer — a page instead of one — is an error like any other)
+      const r = await postJson<{ wb: Workbench; panel: JobPanelData | null }>("/api/workspace/read", { what: "workbench", rowId }).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
       if (r.ok) {
         setWb(r.wb);
         setPanel(r.panel);
         setError("");
-      } else setError(r.error);
+        failed.current = 0;
+      } else {
+        // (what it showed stays — useWorkbench's users show the error only with nothing to show; tried again, less often each time)
+        setError(r.error);
+        failed.current++;
+        again.current = true;
+      }
     } finally {
       took.current = performance.now() - started;
       loading.current = false;
       if (again.current) {
         again.current = false;
-        setTimeout(() => void load(), Math.max(1000, 2 * took.current));
+        setTimeout(() => void load(), Math.max(failed.current ? Math.min(60_000, 2000 * 2 ** (failed.current - 1)) : 1000, 2 * took.current));
       }
     }
   }, [rowId]);
@@ -81,10 +89,11 @@ const sendRow = (rowId: number, to: number) => postJson(JOB_MOVE, { rowId, what:
 export function TicketWorkbench({ rowId }: { rowId: number }) {
   const t = useT();
   const { wb, panel, error } = useWorkbench(rowId);
-  if (error) return <p className="text-sm text-red-600">{error}</p>;
+  if (error && !wb) return <p className="text-sm text-red-600">{error}</p>;
   if (!wb) return <div className="h-40 animate-pulse rounded-xl bg-zinc-100 dark:bg-zinc-900" />;
   return (
     <section className="space-y-4" data-workbench>
+      {error && <StaleNote error={error} />}
       <Header wb={wb} rowId={rowId} />
       {wb.job && <ToolLights rowId={wb.job.rowId} />}
       {wb.groups.length > 0 && <StageRail groups={wb.groups} working={panel?.worker?.busy ?? false} />}
@@ -442,6 +451,16 @@ function headlineOf(wb: Workbench, t: (s: string, v?: Record<string, string | nu
   if (state === "Fehlgeschlagen") return t("It failed — see why, then try again");
   if (state && wb.job.after.includes(state)) return t("{stage}: its steps", { stage: state });
   return t("{stage}: at work", { stage: state ?? "" });
+}
+
+/** A read of the ticket failed while it was shown: it stays as it was, and this says so (Zeff tries again by itself). */
+export function StaleNote({ error }: { error: string }) {
+  const t = useT();
+  return (
+    <p role="status" className="rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+      {t("Couldn't refresh — shown as it was; trying again.")} <span className="text-amber-700/70 dark:text-amber-400/70">{error}</span>
+    </p>
+  );
 }
 
 export function Description({ text }: { text: string }) {

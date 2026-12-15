@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useT } from "@/components/I18nProvider";
+import { useFollowEnd } from "@/lib/use-follow-end";
 import type { ActivityStep } from "../worker-activity";
 
 /** A shell command lightly coloured: strings, flags, variables, keywords and the command itself — enough to read it at a glance. */
@@ -31,10 +32,12 @@ function Shell({ code }: { code: string }) {
 export function ActivityList({ steps }: { steps: ActivityStep[] }) {
   const t = useT();
   const [open, setOpen] = useState<number | null>(null);
+  // (the newest step in sight as they come, like a tailed log — unless you scrolled up to read)
+  const { attach, onScroll } = useFollowEnd<HTMLOListElement>();
   if (!steps.length) return <div className="text-xs text-zinc-500">{t("Nothing yet …")}</div>;
   const fail = <span className="ml-1 shrink-0 text-rose-600 dark:text-rose-400" title={t("failed")}>✗</span>;
   return (
-    <ol className="max-h-72 space-y-1 overflow-auto pr-0.5 text-xs" onClick={(e) => e.stopPropagation()}>
+    <ol ref={attach} onScroll={onScroll} className="max-h-72 space-y-1 overflow-auto pr-0.5 text-xs" onClick={(e) => e.stopPropagation()}>
       {steps.map((s, i) => {
         switch (s.kind) {
           case "shell": {
