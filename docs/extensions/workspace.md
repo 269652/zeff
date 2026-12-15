@@ -364,7 +364,11 @@ shows the whole way on one page: where the ticket stands, the one thing to do ne
   and the project's environments, briefing and instructions for agents.
 - **Timeline** — one list of Jira comments and status changes, scope changes, agent runs, code changes, review
   verdicts, merge requests, todos and booked time, filtered by kind. *Check comments* has the AI read the open comments
-  and offers to send the job back when one asks for changes.
+  and offers to send the job back when one asks for changes. Under 📎 *Sources* it shows what the ticket's todos came
+  from, whatever its kind: a Teams message, a mail, a note, a document, a connector's issue (`sourceEntry` in
+  `src/lib/todos/shared.ts` describes every kind the same way). Each source has the todos it led to (→ T-12), and a todo
+  put on the ticket later brings its sources along. A source that is already a Jira or merge request comment on the
+  timeline is not shown twice. A dismissed todo's sources are left out.
 
 **Stages after review.** Switch them on in the agent board's menu (*Stages after review*). A job waits in *Zur Prüfung*
 until its merge request is merged, then goes through the stages in order, each a column of the board. You get *Testing*

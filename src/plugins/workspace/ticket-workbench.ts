@@ -14,8 +14,8 @@ import { getDatabase, getPage } from "./store";
  * is kept (no index to wait for). For a Jira board's row and for its job on an agent board alike — each finds the other through their link.
  */
 
-export type TimelineKind = "comment" | "status" | "scope" | "agent" | "review" | "code" | "mr" | "todo" | "time" | "field";
-export type TimelineItem = { id: string; at: string; kind: TimelineKind; title: string; body?: string; by?: string; url?: string; verdict?: "pass" | "changes"; /** Code changed: its files with + / −. */ files?: { path: string; delta: string }[]; /** A Jira comment: its id and ticket, and whether it is marked done (resolved) in Zeff. */ comment?: { id: string; ticket: string; resolved: boolean }; /** Its body is Markdown (shown formatted). */ markdown?: boolean };
+export type TimelineKind = "comment" | "source" | "status" | "scope" | "agent" | "review" | "code" | "mr" | "todo" | "time" | "field";
+export type TimelineItem = { id: string; at: string; kind: TimelineKind; title: string; body?: string; by?: string; url?: string; verdict?: "pass" | "changes"; /** Code changed: its files with + / −. */ files?: { path: string; delta: string }[]; /** A Jira comment: its id and ticket, and whether it is marked done (resolved) in Zeff. */ comment?: { id: string; ticket: string; resolved: boolean }; /** What it is as a todo's source ("jira-comment:…", "gitlab:…": lib/todos/shared.ts sourceKey) — and the todos (their numbers) it led to. */ ref?: string; todos?: number[]; /** Its body is Markdown (shown formatted). */ markdown?: boolean };
 export type WorkStage = { name: string; state: "done" | "now" | "next"; verdict?: "pass" | "changes"; asking?: boolean; /** It waits on something outside (the pipeline, the deploy to test …) — or for your merge. */ waits?: import("./deploy-wait").DeployWait; /** The Jira column the board maps it to; `jiraHere`: Jira stands there now. */ jira?: string; jiraHere?: boolean };
 /** A stage of the way with its own steps: done (folded into one badge), now (its steps shown), next. */
 export type StageGroup = WorkStage & { steps: WorkStage[] };
@@ -230,7 +230,7 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
     // (each with whether it is done: an open one is what someone still waits for)
     const done = (await import("@/lib/resolved")).resolvedCommentIds(jcs.map((c) => c.id));
     for (const c of jcs)
-      push({ id: `jc${c.id}`, at: c.at, kind: "comment", title: "Kommentar in Jira", by: c.author ?? undefined, body: jiraForDisplay(c.body).slice(0, 3000), markdown: true, ...(ticket?.url ? { url: ticket.url } : {}), comment: { id: c.id, ticket: key, resolved: done.has(c.id) } });
+      push({ id: `jc${c.id}`, at: c.at, kind: "comment", title: "Kommentar in Jira", by: c.author ?? undefined, body: jiraForDisplay(c.body).slice(0, 3000), markdown: true, ...(ticket?.url ? { url: ticket.url } : {}), comment: { id: c.id, ticket: key, resolved: done.has(c.id) }, ref: `jira-comment:${c.id}` });
     for (const g of q<{ key: string; kind: string; title: string; body: string | null; author: string | null; state: string | null; created_at: string | null; updated_at: string | null; url: string | null; ref: string | null; branch: string | null }>(
       "select key, kind, title, body, author, state, created_at, updated_at, url, ref, branch from gitlab_items where kind in ('mr','comment') and (upper(title) like ? or upper(coalesce(branch,'')) like ? or upper(coalesce(body,'')) like ?) limit 80",
       `%${key}%`,
@@ -239,8 +239,8 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
     ))
       push(
         g.kind === "mr"
-          ? { id: `mr${g.key}`, at: g.created_at ?? g.updated_at ?? "", kind: "mr", title: `Merge Request ${g.ref ?? ""} ${g.state ? `(${g.state})` : ""}`.trim(), body: [g.title, g.branch ? `${g.branch}` : ""].filter(Boolean).join(" — "), by: g.author ?? undefined, url: g.url ?? undefined }
-          : { id: `gc${g.key}`, at: g.created_at ?? "", kind: "comment", title: "Kommentar im Merge Request", body: (g.body ?? g.title).slice(0, 1500), by: g.author ?? undefined, url: g.url ?? undefined },
+          ? { id: `mr${g.key}`, at: g.created_at ?? g.updated_at ?? "", kind: "mr", title: `Merge Request ${g.ref ?? ""} ${g.state ? `(${g.state})` : ""}`.trim(), body: [g.title, g.branch ? `${g.branch}` : ""].filter(Boolean).join(" — "), by: g.author ?? undefined, url: g.url ?? undefined, ref: `gitlab:${g.key}` }
+          : { id: `gc${g.key}`, at: g.created_at ?? "", kind: "comment", title: "Kommentar im Merge Request", body: (g.body ?? g.title).slice(0, 1500), by: g.author ?? undefined, url: g.url ?? undefined, ref: `gitlab:${g.key}` },
       );
     // the agents' runs: started, ended (what they said), what they changed in the code
     for (const r of q<{ id: number; provider: string; model: string | null; status: string; summary: string | null; git_summary: string | null; branch: string | null; started_at: string | null; finished_at: string | null; queued_at: string | null; duration_ms: number | null; error: string | null; text: string | null }>(
@@ -268,6 +268,14 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
       key,
     ))
       push({ id: `tt${tt.id}`, at: tt.at, kind: "time", title: `${tt.minutes} min gebucht${tt.note ? `: ${tt.note}` : ""}`, by: tt.reported_by ?? undefined });
+    // what its todos came from, whatever its kind: one already on it (its Jira or merge request comment) only gets the todos it led to
+    const had = new Map(items.flatMap((x) => (x.ref ? [[x.ref, x] as const] : [])));
+    let shown = 0;
+    for (const s of await ticketSources(key)) {
+      const same = had.get(s.ref!);
+      if (same) same.todos = s.todos;
+      else if (shown++ < SOURCES_SHOWN) push(s);
+    }
   }
   // the rows' own history: the Jira row (status, scope: title and description, priority, assignee …), the job (the agents' events, plan, reports, verdicts, result)
   const actorName = (a: string) => (a === "ai" ? "Agent" : a === "source" ? "Jira" : "Du");
@@ -357,6 +365,35 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
 }
 
 /** A ticket's todo on its page: the todo, and what it came from (the Teams message, the mail, the comment …). */
+/** How many of the sources its todos came from a ticket's timeline shows (the newest). */
+const SOURCES_SHOWN = 60;
+
+/**
+ * What the ticket's todos came from — a Teams message, a mail, a comment, a note, a document, a connector's issue: any kind of source
+ * (lib/todos/shared.ts sourceEntry), often one that doesn't name the ticket (a todo put on the ticket afterwards brings its sources
+ * along) — as timeline entries with what they say, newest first, each once with the todos it led to (`ref`: its source key). A
+ * dismissed todo's are not the ticket's. One without a time of its own (a Jira ticket) stands at its todo's.
+ */
+export async function ticketSources(key: string): Promise<TimelineItem[]> {
+  const [{ listTodos }, { todoSources }, { sourcesOf, sourceEntry }, { lastGoodRun }] = await Promise.all([import("@/lib/todos/store"), import("@/lib/todos/sources"), import("@/lib/todos/shared"), import("@/lib/runs/store")]);
+  const todos = listTodos({ ticket: key, status: "all", byWorker: false }).filter((t) => !t.mergedInto && t.status !== "dismissed");
+  if (!todos.length) return [];
+  const sources = todoSources(todos, lastGoodRun()?.tickets ?? []);
+  const out = new Map<string, TimelineItem>();
+  for (const todo of todos)
+    for (const s of sourcesOf(todo.refs, sources)) {
+      const e = sourceEntry(s);
+      const had = out.get(e.key);
+      if (had) {
+        if (!had.todos!.includes(todo.id)) had.todos!.push(todo.id);
+        continue;
+      }
+      const title = [e.label, e.where].filter(Boolean).join(" · ") + (e.title ? `: ${e.title}` : "");
+      out.set(e.key, { id: `src:${e.key}`, at: e.at || todo.createdAt, kind: "source", title, ...(e.by ? { by: e.by } : {}), ...(e.text.trim() ? { body: e.text.trim().slice(0, 3000) } : {}), ...(e.url ? { url: e.url } : {}), ref: e.key, todos: [todo.id] });
+    }
+  return [...out.values()].sort((a, b) => b.at.localeCompare(a.at));
+}
+
 export type TicketTodo = { todo: import("@/lib/todos/shared").TodoView; from: import("@/lib/todos/shared").TodoSource[] };
 
 /** How many closed todos a ticket's page shows (the newest). */

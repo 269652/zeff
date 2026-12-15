@@ -417,6 +417,39 @@ export const sourceKey = (s: TodoSource) =>
                     : `gitlab:${s.gitlab.key}`;
 
 /**
+ * Any source the same way, whatever its kind: what it is (`label`: "Teams-Nachricht", "Mail", "GitHub"), who wrote it (`by`) and when
+ * (`at`), where (`where`: the chat, the folder, the ticket), its headline (`title`), its text and its address — how a list of sources
+ * (a ticket's timeline) shows each one. A new kind of source is described here once (the switch must cover every kind), and every such
+ * list shows it; a connector's things (a plugin's) are `item`s and need nothing here.
+ */
+export type SourceEntry = { key: string; label: string; at: string | null; by: string | null; where: string | null; title: string | null; text: string; url: string | null };
+export function sourceEntry(s: TodoSource): SourceEntry {
+  const key = sourceKey(s);
+  switch (s.source) {
+    case "jira-comment":
+      return { key, label: "Jira-Kommentar", at: s.comment.at || null, by: s.comment.author || null, where: s.comment.ticket, title: null, text: s.comment.text, url: s.comment.url };
+    case "teams":
+      return { key, label: "Teams-Nachricht", at: s.teams.sentAt, by: s.teams.senderName, where: s.teams.place, title: s.teams.subject, text: s.teams.text, url: s.teams.link || null };
+    case "mail":
+      return { key, label: "Mail", at: s.mail.receivedAt, by: s.mail.fromName ?? s.mail.fromEmail, where: s.mail.folder || null, title: s.mail.subject, text: s.mail.preview, url: null };
+    case "gitlab":
+      return { key, label: s.gitlab.kind === "comment" ? "GitLab-Kommentar" : "GitLab", at: s.gitlab.createdAt ?? s.gitlab.updatedAt, by: s.gitlab.author, where: s.gitlab.ref, title: s.gitlab.title, text: s.gitlab.body, url: s.gitlab.url };
+    case "keep":
+      return { key, label: "Notiz", at: s.note.updatedAt, by: null, where: s.note.where, title: s.note.title || null, text: s.note.text, url: s.note.url };
+    case "fact":
+      return { key, label: "Fakt", at: s.fact.updatedAt, by: null, where: null, title: s.fact.subject, text: s.fact.text, url: null };
+    case "document":
+      return { key, label: "Dokument", at: s.doc.createdAt, by: null, where: null, title: s.doc.name, text: s.doc.abstract, url: null };
+    case "calendar":
+      return { key, label: "Termin", at: s.event.start, by: null, where: s.event.rule ?? s.event.calendar, title: s.event.title, text: "", url: null };
+    case "jira":
+      return { key, label: "Jira-Ticket", at: null, by: null, where: s.ticket.status, title: `${s.ticket.key} ${s.ticket.summary}`, text: s.ticket.description ?? "", url: s.ticket.url };
+    case "item":
+      return { key, label: s.item.site || "Connector", at: s.item.at ?? s.item.updatedAt, by: s.item.author, where: s.item.state, title: s.item.title, text: s.item.excerpt, url: s.item.url };
+  }
+}
+
+/**
  * A todo's sources from its refs, each once (a message and its synced copy are one); a GitLab
  * or Jira comment comes with its whole conversation (its MR's, its ticket's), oldest first.
  */

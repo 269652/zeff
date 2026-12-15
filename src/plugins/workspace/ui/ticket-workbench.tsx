@@ -461,6 +461,7 @@ export function Description({ text }: { text: string }) {
 
 const KIND: Record<TimelineKind, { icon: string; dot: string }> = {
   comment: { icon: "💬", dot: "bg-sky-500" },
+  source: { icon: "📎", dot: "bg-teal-500" },
   status: { icon: "🔀", dot: "bg-indigo-500" },
   scope: { icon: "📐", dot: "bg-amber-500" },
   agent: { icon: "🤖", dot: "bg-violet-500" },
@@ -479,6 +480,7 @@ export function Timeline({ items, booked, bookings, tall = false }: { items: Tim
     () => [
       { id: "all", label: t("All"), kinds: [] },
       { id: "talk", label: `💬 ${t("Comments")}`, kinds: ["comment"] },
+      { id: "sources", label: `📎 ${t("Sources")}`, kinds: ["source"] },
       { id: "scope", label: `📐 ${t("Status & scope")}`, kinds: ["status", "scope", "field"] },
       { id: "agents", label: `🤖 ${t("Agents")}`, kinds: ["agent"] },
       { id: "review", label: `🔍 ${t("Reviews")}`, kinds: ["review"] },
@@ -710,6 +712,11 @@ function Item({ x }: { x: TimelineItem }) {
           </a>
         )}
         {x.comment && <CommentDone c={x.comment} />}
+        {x.todos?.map((n) => (
+          <a key={n} href={`/t/${n}`} className="text-indigo-600 hover:underline dark:text-indigo-400">
+            → T-{n}
+          </a>
+        ))}
       </div>
       {x.body && (
         <div

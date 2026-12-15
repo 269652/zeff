@@ -94,6 +94,43 @@ test("a todo the Teams-Durchsicht made on no ticket, put on it by you: it shows 
   assert.doesNotMatch(briefFor(work), /Solr anhand der README/);
 });
 
+test("a ticket's timeline shows what its todos came from, whatever its kind — a todo put on it afterwards brings its sources along", async () => {
+  const teams = await seed("SHOP-85", "5");
+  const other = await seed("SHOP-85", "6");
+  const { getSqlite } = await import("@/db");
+  getSqlite().prepare("insert or replace into jira_comments (id, ticket, author, at, body) values ('c-85', 'SHOP-85', 'Kim Muster', '2026-12-14T08:00:00Z', 'Bitte die Sortierung prüfen')").run();
+  // (a connector's thing — a plugin's source: nothing in the kernel knows its kind)
+  (await import("@/lib/source-items")).saveSourceItem({ ref: "acme:issue-7", site: "Acme Tracker", title: "Suche zeigt alte Rezepte", author: "Sam Probe", at: "2026-12-13T10:00:00Z", excerpt: "Die Treffer sind nicht nach Datum sortiert.", url: "https://tracker.example/7" });
+  const w = await import("@/plugins/workspace/store");
+  const store = await import("@/lib/todos/store");
+  const { ticketWorkbench } = await import("@/plugins/workspace/ticket-workbench");
+  const db = w.createPage({ kind: "database", title: "Tickets", schema: { titleName: "Summary", properties: [{ id: "ticketkey", name: "Key", type: "text" }], views: [] } });
+  const row = w.addRow(db, { title: "Suche im Shop", cells: { ticketkey: "SHOP-85" } });
+  const loose = store.addRefTodo({ ticket: "", text: "Solr für die Rezeptsuche konfigurieren", kind: "other", refs: [teams], runId: null }, { source: "Teams-Durchsicht", prefix: "teams:", gate: false });
+  const fromTracker = store.addRefTodo({ ticket: "", text: "Alte Rezepte in der Suche ansehen", kind: "other", refs: ["acme:issue-7"], runId: null }, { source: "Acme", prefix: "acme:", gate: false });
+  const onComment = store.addRefTodo({ ticket: "SHOP-85", text: "Sortierung prüfen", kind: "other", refs: ["jira-comment:c-85"], runId: null }, { source: "Jira", prefix: "jira-comment:", gate: false });
+  const wrong = store.addRefTodo({ ticket: "SHOP-85", text: "Gehört woanders hin", kind: "other", refs: [other], runId: null }, { source: "Teams-Durchsicht", prefix: "teams:", gate: false });
+  store.setTodoStatus(wrong.id, "dismissed");
+  const sources = async () => (await ticketWorkbench(row)).timeline.filter((x) => x.kind === "source");
+
+  assert.deepEqual(await sources(), [], "on no ticket yet: not the ticket's");
+  store.setTodoTicket(loose.id, "SHOP-85");
+  store.setTodoTicket(fromTracker.id, "SHOP-85");
+  const got = await sources();
+  assert.deepEqual(
+    got.map((x) => [x.title, x.by, x.todos]),
+    [
+      ["Teams-Nachricht · Shop Devs", "Alex Beispiel", [loose.id]],
+      ["Acme Tracker: Suche zeigt alte Rezepte", "Sam Probe", [fromTracker.id]],
+    ],
+    "each kind the same way, newest first; the dismissed todo's message is none of them",
+  );
+  assert.match(got[0].body!, /Anleitung für Solr/);
+  assert.equal(got[1].url, "https://tracker.example/7");
+  const comment = (await ticketWorkbench(row)).timeline.filter((x) => x.ref === "jira-comment:c-85");
+  assert.deepEqual(comment.map((x) => [x.kind, x.todos]), [["comment", [onComment.id]]], "a source on the timeline already: once, with its todo");
+});
+
 test("an agent (or the assistant) puts a todo on its ticket through Zeff's MCP server: todo_set_ticket", async () => {
   (await import("@/plugins/state")).setInstalled("todos", true);
   const store = await import("@/lib/todos/store");
