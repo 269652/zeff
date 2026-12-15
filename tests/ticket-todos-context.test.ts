@@ -76,3 +76,20 @@ test("the Teams-Durchsicht sees what each ticket is about — a message about th
   assert.match(prompts[0], /- SHOP-63 — Suche im Shop \(In Progress\)\n  Worum es geht: Die Rezeptsuche soll Treffer nach Relevanz sortieren\./);
   assert.match(prompts[0], /auch wenn die Nachricht den Schlüssel nicht nennt: erkenne das Ticket am Inhalt/);
 });
+
+test("a todo the Teams-Durchsicht made on no ticket, put on it by you: it shows on the ticket's page and goes to its workers with its message", async () => {
+  const ref = await seed("SHOP-74", "4");
+  const store = await import("@/lib/todos/store");
+  const { briefFor } = await import("@/lib/work/brief");
+  const loose = store.addRefTodo({ ticket: "", text: "Solr anhand der README einrichten", kind: "other", refs: [ref], runId: null }, { source: "Teams-Durchsicht", prefix: "teams:" });
+  const work = store.addFollowUp({ ticket: "SHOP-74", text: "Suche fertig machen", kind: "other", parentId: null as unknown as number, workRunId: null, source: "test" });
+  assert.doesNotMatch(briefFor(work), /Solr anhand der README/);
+
+  assert.throws(() => store.setTodoTicket(loose.id, "keine Nummer"), /ticket key/);
+  assert.equal(store.setTodoTicket(loose.id, " shop-74 ").ticket, "SHOP-74");
+  assert.match(briefFor(work), /Solr anhand der README einrichten\n  Woher:\n  - \[teams:[^\]]+\] Teams-Nachricht von Alex Beispiel/);
+  assert.ok(store.listTodos({ ticket: "SHOP-74", status: "open" }).some((x) => x.id === loose.id));
+
+  assert.equal(store.setTodoTicket(loose.id, "").ticket, "", "and off it again");
+  assert.doesNotMatch(briefFor(work), /Solr anhand der README/);
+});

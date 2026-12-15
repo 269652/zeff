@@ -1000,6 +1000,25 @@ export function promoteSessionTodo(id: number, text: string): TodoView {
 
 /** A todo's operations, replaced (e.g. merging straight into main instead of a merge request). */
 /** A todo's text changed where it shows (the todo block): trimmed, not empty; the rest as it was. */
+/**
+ * A todo moved to a ticket by you ("": to none) — one the Teams-Durchsicht or a mail made without seeing which ticket it belongs to. On the
+ * ticket it then shows on its page and goes with what it came from to every worker on the ticket (brief.ts).
+ */
+export function setTodoTicket(id: number, ticket: string): TodoView {
+  const key = ticket.trim().toUpperCase();
+  if (key && !/^[A-Z][A-Z0-9]+-\d+$/.test(key)) throw new ValidationError(t("That isn't a ticket key (like ABC-123)."));
+  const todo = getTodo(id);
+  if (!todo) throw new NotFoundError(t("That todo doesn't exist."));
+  if (todo.ticket === key) return todo;
+  getDb()
+    .update(todos)
+    .set({ ticket: key, alsoTickets: JSON.stringify(todo.alsoTickets.filter((k) => k !== key)), updatedAt: new Date().toISOString() })
+    .where(eq(todos.id, id))
+    .run();
+  emitChange("todos");
+  return getTodo(id)!;
+}
+
 export function setTodoText(id: number, text: string): TodoView {
   const v = text.trim().slice(0, 500);
   if (!v) throw new ValidationError(t("A todo's text can't be empty."));

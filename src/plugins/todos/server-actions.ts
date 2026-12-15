@@ -46,6 +46,18 @@ export async function setTodoTextAction(id: number, text: string): Promise<Actio
   }
 }
 
+/** A todo moved to a ticket by you ("": to none). */
+export async function setTodoTicketAction(id: number, ticket: string): Promise<ActionState> {
+  try {
+    const { setTodoTicket } = await import("@/lib/todos/store");
+    const todo = setTodoTicket(Number(id), String(ticket ?? ""));
+    revalidateAll();
+    return { ok: true, message: todo.ticket ? t("{ref} is on {ticket} now.", { ref: todo.ref, ticket: todo.ticket }) : t("{ref} is on no ticket now.", { ref: todo.ref }) };
+  } catch (err) {
+    return { ok: false, error: errorMessage(err) };
+  }
+}
+
 /**
  * A todo's status, set by you. A repeat (the next rate) ticked off more than a week before its day is not done at once: the answer asks
  * (`confirm`) — the caller asks you and sends it again with `early` (setTodoStatusConfirmed does both).
