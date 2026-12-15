@@ -5,7 +5,7 @@ import { getTodo, listTodos } from "@/lib/todos/store";
 import { parseTodoRef, todoRef } from "@/lib/todos/shared";
 import { run, pluginOff, ok, fail, type ToolResult } from "./kit";
 
-/** Registers list_todos, start_todo, todo_context, ticket_brief, todo_attachment. */
+/** Registers list_todos, start_todo, todo_context, todo_set_ticket, ticket_brief, todo_attachment. */
 export function registerTodoTools(server: McpServer): void {
   server.registerTool(
     "list_todos",
@@ -107,6 +107,32 @@ export function registerTodoTools(server: McpServer): void {
         if (!todo) return fail(`"${args.todo}" isn't a todo — list_todos shows them (T-12).`);
         const { briefFor } = await import("@/lib/work/brief");
         return ok(briefFor(todo));
+      }),
+  );
+
+  server.registerTool(
+    "todo_set_ticket",
+    {
+      title: "Put a todo on a ticket",
+      description:
+        "Puts a todo on the ticket it belongs to — one made without seeing its ticket (from a Teams message, a mail: list_todos shows it without a ticket). " +
+        "On the ticket it shows on the ticket's page and goes, with what it came from, to every worker on the ticket. ticket empty: on no ticket. Only Zeff changes; nothing leaves it.",
+      inputSchema: z.object({
+        todo: z.string().min(1).describe("The todo, e.g. 'T-12'."),
+        ticket: z.string().describe("The ticket key, e.g. 'PROJ-371' — empty to take it off its ticket."),
+      }),
+      annotations: { idempotentHint: true },
+    },
+    async (args) =>
+      run(async () => {
+        const off = pluginOff("todos");
+        if (off) return off;
+        const id = parseTodoRef(args.todo);
+        const todo = id === null ? undefined : getTodo(id);
+        if (!todo) return fail(`"${args.todo}" isn't a todo — list_todos shows them (T-12).`);
+        const { setTodoTicket } = await import("@/lib/todos/store");
+        const now = setTodoTicket(todo.id, args.ticket);
+        return ok(now.ticket ? `${now.ref} is on ${now.ticket} now (was: ${todo.ticket || "no ticket"}).` : `${now.ref} is on no ticket now (was: ${todo.ticket || "none"}).`);
       }),
   );
 

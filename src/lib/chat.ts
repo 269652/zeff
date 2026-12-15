@@ -49,6 +49,7 @@ export const CHAT_ALLOWED_TOOLS = zeff([
   "finish_todo",
   "todo_note",
   "todo_context",
+  "todo_set_ticket",
   "todo_progress",
   "todo_needs_input",
   "todo_attachment",

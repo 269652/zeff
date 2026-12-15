@@ -93,3 +93,26 @@ test("a todo the Teams-Durchsicht made on no ticket, put on it by you: it shows 
   assert.equal(store.setTodoTicket(loose.id, "").ticket, "", "and off it again");
   assert.doesNotMatch(briefFor(work), /Solr anhand der README/);
 });
+
+test("an agent (or the assistant) puts a todo on its ticket through Zeff's MCP server: todo_set_ticket", async () => {
+  (await import("@/plugins/state")).setInstalled("todos", true);
+  const store = await import("@/lib/todos/store");
+  const loose = store.addFollowUp({ ticket: "", text: "Solr-Kern neu laden", kind: "other", parentId: null as unknown as number, workRunId: null, source: "test" });
+  const { handleMcp } = await import("@/mcp/http");
+  const { accountToken } = await import("@/lib/account-tokens");
+  const H = { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${accountToken("mcp", "default")}` };
+  const post = async (body: unknown) => {
+    const res = await handleMcp(new Request("http://127.0.0.1/api/mcp", { method: "POST", headers: H, body: JSON.stringify(body) }), undefined);
+    const text = await res.text();
+    const data = text.trim().startsWith("{") ? text : text.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5)).join("");
+    return JSON.parse(data) as { result?: { content?: { text?: string }[]; isError?: boolean } };
+  };
+  await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } } });
+  const call = async (args: Record<string, unknown>) => (await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "todo_set_ticket", arguments: args } })).result!;
+  assert.match((await call({ todo: `T-${loose.id}`, ticket: "shop-85" })).content![0].text!, new RegExp(`T-${loose.id} is on SHOP-85 now \\(was: no ticket\\)`));
+  assert.equal(store.getTodo(loose.id)?.ticket, "SHOP-85");
+  const bad = await call({ todo: `T-${loose.id}`, ticket: "kein Schlüssel" });
+  assert.equal(bad.isError, true);
+  assert.equal(store.getTodo(loose.id)?.ticket, "SHOP-85");
+  assert.equal((await call({ todo: "T-999999", ticket: "SHOP-85" })).isError, true);
+});

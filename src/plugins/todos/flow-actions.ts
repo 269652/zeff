@@ -341,6 +341,24 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     },
   },
   {
+    name: "todos.set-ticket",
+    group: "todos",
+    label: "A todo's ticket",
+    summary:
+      "A todo put on a ticket (a key like ABC-123; empty: on none) — one made without seeing its ticket (from a Teams message, a mail). On the ticket it shows on the ticket's page and goes, with what it came from, to every worker on the ticket. Needs the flow's todos permission.",
+    input: [f("id", "number", { required: true }), f("ticket", "text")],
+    output: "{ ticket }",
+    writes: true,
+    needs: ["todos"],
+    run: async (i, ctx) => {
+      if (!ctx.perms.todos) throw new Error("This flow may not change todos — grant it under the flow's permissions (todos).");
+      const key = text(i.ticket).trim().toUpperCase();
+      if (key && !/^[A-Z][A-Z0-9]+-\d+$/.test(key)) throw new Error("A ticket is written like ABC-123.");
+      if (ctx.dryRun) return { ticket: key };
+      return { ticket: (await import("@/lib/todos/store")).setTodoTicket(Number(i.id), key).ticket };
+    },
+  },
+  {
     name: "todos.add-note",
     group: "todos",
     label: "A note on a todo",

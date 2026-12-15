@@ -237,7 +237,7 @@ test("what a click does is a flow over the engine: tick off, open again, flag, s
   // Without the flow's permission "todos" nothing changes.
   const { flowAction } = await import("@/plugins/workspace/flows/actions");
   const none = { flow: "x", runId: null, dryRun: false, perms: {}, web: async () => new URL("https://x.y"), canWrite: () => undefined, may: () => undefined, log: () => undefined };
-  for (const name of ["todos.set-status", "todos.flag", "todos.hide", "todos.defer", "todos.set-due", "todos.set-text", "todos.add-note"]) {
+  for (const name of ["todos.set-status", "todos.flag", "todos.hide", "todos.defer", "todos.set-due", "todos.set-text", "todos.set-ticket", "todos.add-note"]) {
     assert.equal(flowAction(name)?.writes, true, `${name} writes`);
     await assert.rejects(async () => flowAction(name)!.run({ id: ids.plain, status: "done", text: "x", flagged: true, hidden: true, deferred: true }, none), /may not change todos/);
   }
@@ -295,6 +295,16 @@ test("a todo's panel: its notes, actions in words, time — and what the panel d
   assert.equal((await call<Panel>("todos.panel", { id: 999999 })).found, false);
   assert.equal((await engine.runFlow("todos-ext.text", { id, text: "Send the form to Anna" })).status, "done");
   assert.equal(store.getTodo(id)?.text, "Send the form to Anna");
+  // Its ticket (the ✎ beside it — a todo made without its ticket put on it): the key as written, in capitals; not a word that isn't one; back again.
+  const was = store.getTodo(id)!.ticket;
+  assert.equal((await engine.runFlow("todos-ext.ticket", { id, ticket: "wsx-7" })).status, "done");
+  assert.equal(store.getTodo(id)?.ticket, "WSX-7");
+  const wrong = await engine.runFlow("todos-ext.ticket", { id, ticket: "no key" });
+  assert.notEqual(wrong.status, "done");
+  assert.match(wrong.error ?? "", /ABC-123/);
+  assert.equal(store.getTodo(id)?.ticket, "WSX-7");
+  assert.equal((await engine.runFlow("todos-ext.ticket", { id, ticket: was })).status, "done");
+  assert.equal(store.getTodo(id)?.ticket, was);
   // An action taken off (its place), a place that isn't there said so.
   const removed = await engine.runFlow("todos-ext.op-remove", { id, index: "0" });
   assert.equal(removed.status, "done", removed.error ?? "");
@@ -330,11 +340,14 @@ test("a todo's panel: its notes, actions in words, time — and what the panel d
   const template = fs.readFileSync(path.join(repoPlugin("todos-ext"), "views", "todos.html"), "utf8");
   const x = await call<Screen>("todos.screen", { scope: "open" });
   const p2 = await call<Panel>("todos.panel", { id });
-  for (const state of [{ scope: "open", panel: String(id) }, { scope: "open", panel: String(id), textedit: String(id), edittext: "x" }]) {
+  for (const state of [{ scope: "open", panel: String(id) }, { scope: "open", panel: String(id), textedit: `T-${id}`, edittext: "x" }, { scope: "open", panel: String(id), ticketedit: `T-${id}`, editticket: "WSX-7" }]) {
     const r = renderView(template, { rows: [], props: [], titleName: "Todos", state, app: {}, data: { x, p: p2, ran: { message: "done" }, noted: { message: "Note saved" } }, db: { id: 1, title: "Todos" } } as never);
     assert.deepEqual(r.errors, []);
     const drawn = JSON.stringify(r.nodes);
-    for (const word of ["Zweiter Kommentar", "Suggested: Rico wartet", "Add time you spent on this todo"]) assert.ok(drawn.includes(word), word);
+    for (const word of ["Zweiter Kommentar", "Suggested: Rico wartet", "Add time you spent on this todo", "Put this todo on a ticket"]) assert.ok(drawn.includes(word), word);
+    // (the browser keeps a state as text: the ✎ sets the todo's ref, and the field opens for it)
+    assert.equal(drawn.includes("todos-ext.ticket"), "ticketedit" in state, "the field to put it on a ticket: only once ✎ is clicked");
+    assert.equal(drawn.includes("todos-ext.text"), "textedit" in state, "the field to change the words: only once ✎ is clicked");
   }
 });
 
