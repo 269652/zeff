@@ -66,7 +66,12 @@ repository, so the file stays what this Zeff has. What following it did is in `<
 ## Update notes
 
 Every half hour (and on "Check now" under Plugins → Sources) Zeff fetches each source and compares: a plugin installed from there
-with a newer version — or the same version with other commits — becomes an **update note**. The note shows on every page (bottom
+with a higher version number becomes an **update note** (the same version is none, whatever its files or commits say). "From there"
+means from the same repository under any of its addresses: `https://`, `git@host:` or `ssh://` forms of one URL, and a folder on
+this computer that is a clone of it (its `origin`, `src/lib/ext/git.ts` `repoIdentity`). So a plugin installed from your clone
+(`../zeff-plugins`) gets the note when the newer version is only on GitHub, pushed there but not pulled here. When both addresses
+offer it, there is one note: the higher version, and on a tie the address it was installed from. **Update** takes it from there,
+merged against the version installed from the clone. A plugin of the same name in another repository is no update of it. The note shows on every page (bottom
 right, `src/components/ext/PluginUpdates.tsx`): the plugin, `from → to`, the commits since your version that touched its folder, and
 **Update** / **Later** (this version isn't offered again; a newer one is). The notes are kept in `<plugins>/.updates.json`. A note goes
 as soon as its plugin is installed again — from the note, Browse or the Sources —, and the check of every source follows behind the

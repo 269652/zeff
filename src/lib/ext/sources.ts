@@ -166,6 +166,26 @@ const backendFor = (s: Source): Backend => (git.isGitUrl(s.url) ? gitBackend(s) 
 
 const stored = (): Source[] => getPref<Source[]>(SOURCES, []);
 const norm = (url: string) => url.trim().toLowerCase().replace(/[\\/]+$/, "");
+/**
+ * Whether two addresses are one repository: the same address, or your clone and the repository it came from (git.ts repoIdentity) — a
+ * plugin installed from either has its updates from both (the newer one offered).
+ */
+export const sameRepository = (a: string, b: string): boolean => {
+  if (norm(a) === norm(b)) return true;
+  const x = git.repoIdentity(a);
+  return !!x && x === git.repoIdentity(b);
+};
+
+/**
+ * Of a plugin offered by two addresses of its repository, which one to take: the higher version — the same one from the address it was
+ * installed from (it doesn't move for nothing). True: `a` (version, source address) is to be taken over `b`.
+ */
+export function betterOffer(pluginId: string, a: { version: string; url: string }, b: { version: string; url: string }): boolean {
+  const c = compareVersions(a.version, b.version);
+  if (c !== 0) return c > 0;
+  const from = origin(pluginId)?.url;
+  return !!from && norm(a.url) === norm(from) && norm(b.url) !== norm(from);
+}
 
 /** Where an installed plugin came from — kept beside the plugins (shared by every account); an older Zeff kept it in the account. */
 export function origin(pluginId: string): Origin | null {
@@ -398,13 +418,14 @@ function withInstalled(state: SourceState): SourceState {
     ...state,
     mods: (state.mods ?? []).map((m) => {
       const inst = modsHere.get(m.id);
-      const fromHere = !!inst?.from && norm(inst.from.url) === norm(state.source.url) && inst.from.path === m.path;
+      const fromHere = !!inst?.from && sameRepository(inst.from.url, state.source.url) && inst.from.path === m.path;
       return { ...m, installed: inst?.version ?? null, fromHere, updateAvailable: !!inst && fromHere && compareVersions(m.version, inst.version) > 0 };
     }),
     plugins: state.plugins.map((p) => {
       const inst = here.get(p.id);
       const from = origin(p.id);
-      const fromHere = !!from && norm(from.url) === norm(state.source.url);
+      // (installed from this repository — under this address, or another of it: your clone and its GitHub)
+      const fromHere = !!from && sameRepository(from.url, state.source.url);
       const waiting = pending(pluginsRoot(), p.id);
       // (only a higher version number is an update: the same version is none, whatever its files or commits say)
       const candidate = !!inst && compareVersions(p.version, inst.manifest.version) > 0;
@@ -679,7 +700,14 @@ export const cancelMerge = (pluginId: string): void => dropPending(pluginsRoot()
 /** Every plugin of every source that has a newer version, updated (installed ones only; one with conflicts waits). */
 export async function updateAll(): Promise<InstallReport[]> {
   const out: InstallReport[] = [];
-  for (const st of await checkAll({ fresh: true })) for (const p of st.plugins) if (p.updateAvailable && p.fromHere) out.push(await installFromSource(st.source.id, p.id));
+  // (one repository under two addresses offers a plugin twice: the newer one)
+  const best = new Map<string, { sourceId: string; version: string; url: string }>();
+  for (const st of await checkAll({ fresh: true }))
+    for (const p of st.plugins) {
+      const offer = { sourceId: st.source.id, version: p.version, url: st.source.url };
+      if (p.updateAvailable && p.fromHere && (!best.has(p.id) || betterOffer(p.id, offer, best.get(p.id)!))) best.set(p.id, offer);
+    }
+  for (const [id, b] of best) out.push(await installFromSource(b.sourceId, id));
   return out;
 }
 

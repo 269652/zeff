@@ -38,6 +38,50 @@ export const gitTarget = (url: string): string => {
   return path.resolve(/*turbopackIgnore: true*/ process.cwd(), u);
 };
 
+/**
+ * Which repository an address is, however it is written — so that your clone (a folder on this computer) and the repository it was
+ * cloned from count as one: "github.com/owner/repo" for https://github.com/owner/repo(.git), git@github.com:owner/repo.git and
+ * ssh://git@github.com/owner/repo; for a folder, that of its "origin" remote (read from its git config — no git started), else the folder
+ * itself. Null: not a repository Zeff could tell (a folder without git).
+ */
+export function repoIdentity(url: string): string | null {
+  return identityOf(String(url).trim(), 0);
+}
+
+const remoteIdentity = (u: string): string | null => {
+  const m = /^[\w.-]+@([\w.-]+):(.+)$/.exec(u) ?? /^(?:ssh|git|https?):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+)$/i.exec(u);
+  return m ? `${m[1]}/${m[2]}`.toLowerCase().replace(/\/+$/, "").replace(/\.git$/, "") : null;
+};
+
+// (a folder's origin read again at most once a minute: the half-hourly check and every page of the sources ask)
+const g2 = globalThis as { __zeffRepoIdentity?: Map<string, { at: number; id: string | null }> };
+function identityOf(u: string, depth: number): string | null {
+  if (/^file:\/\//i.test(u)) return identityOf(decodeURIComponent(u.replace(/^file:\/\/\/?/i, "")), depth);
+  if (/^(ssh|git|https?):\/\//i.test(u) || /^[\w.-]+@[\w.-]+:/.test(u)) return remoteIdentity(u);
+  const dir = gitTarget(u);
+  const kept = (g2.__zeffRepoIdentity ??= new Map());
+  const hit = kept.get(dir);
+  if (hit && Date.now() - hit.at < 60_000) return hit.id;
+  let id: string | null = null;
+  try {
+    // (a clone: .git a folder; a worktree: .git names its folder, whose commondir is the repository's; a bare repository: the folder itself)
+    const dotgit = path.join(dir, ".git");
+    let gitDir = fs.existsSync(dotgit) ? (fs.statSync(dotgit).isDirectory() ? dotgit : path.resolve(dir, /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(dotgit, "utf8"))?.[1]?.trim() ?? "")) : dir;
+    if (fs.existsSync(path.join(gitDir, "commondir"))) gitDir = path.resolve(gitDir, fs.readFileSync(path.join(gitDir, "commondir"), "utf8").trim());
+    const config = fs.readFileSync(path.join(gitDir, "config"), "utf8");
+    const origin = /\[remote "origin"\]([^[]*)/.exec(config)?.[1];
+    const remote = origin ? /^\s*url\s*=\s*(.+?)\s*$/m.exec(origin)?.[1] : undefined;
+    // (its origin another folder — a clone of a clone: that one's; none: this repository itself)
+    // (a relative one from where the repository is, as git takes it)
+    const next = remote && /^\.\.?[\\/]/.test(remote) ? path.resolve(dir, remote) : remote;
+    id = next && depth < 3 ? identityOf(next, depth + 1) : `file:${path.resolve(gitDir).replace(/\\/g, "/").toLowerCase()}`;
+  } catch {
+    id = null;
+  }
+  kept.set(dir, { at: Date.now(), id });
+  return id;
+}
+
 /** Where the bare copy of a repository is kept. */
 export const mirrorDir = (root: string, url: string): string => path.join(root, ".sources", `${crypto.createHash("sha1").update(gitTarget(url).toLowerCase()).digest("hex").slice(0, 16)}.git`);
 

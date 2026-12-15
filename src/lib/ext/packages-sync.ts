@@ -4,7 +4,7 @@ import { activeAccountId, withAccount } from "@/db/accounts";
 import { getPref, setPref } from "@/lib/prefs";
 import { packagesFilePath, readPackagesFile, sourceNameFor, writePackagesFile, type PackagesFile } from "./packages-file";
 import { pluginsRoot, scanPlugins } from "./registry";
-import { checkAll, checkSource, installFromSource, origin, pendingMerges, sourceByUrl, updateNotes } from "./sources";
+import { betterOffer, checkAll, checkSource, installFromSource, origin, pendingMerges, sourceByUrl, updateNotes } from "./sources";
 
 /**
  * packages.json kept and followed (packages-file.ts): a running Zeff watches the file and, when it changed, brings every plugin it lists to
@@ -108,9 +108,17 @@ export async function checkForUpdates(): Promise<UpdateNote[]> {
   // (when it began: an update made while it runs is newer than what it found — storedUpdates)
   const at = new Date().toISOString();
   const out: UpdateNote[] = [];
+  const offeredFrom = new Map<string, string>();
   for (const st of await checkAll({ fresh: true })) {
     for (const p of st.plugins) {
       if (!p.updateAvailable || !p.fromHere) continue;
+      // (one repository under two addresses — your clone and its GitHub — offers it twice: one note, the newer version's)
+      const twice = out.findIndex((n) => n.id === p.id);
+      if (twice >= 0) {
+        if (!betterOffer(p.id, { version: p.version, url: st.source.url }, { version: out[twice].to, url: offeredFrom.get(p.id) ?? "" })) continue;
+        out.splice(twice, 1);
+      }
+      offeredFrom.set(p.id, st.source.url);
       out.push({ id: p.id, name: p.name, from: p.installed, to: p.version, sourceId: st.source.id, source: st.source.fromPackages ?? st.source.url, notes: await updateNotes(st.source.id, p.id).catch(() => []), conflicts: [] });
     }
     // Patches to Zeff itself (lib/mods/feed.ts) from where they came: "mod:<id>" — Update installs the signed release.
