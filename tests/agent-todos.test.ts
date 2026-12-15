@@ -99,3 +99,18 @@ test("todo_note: the AI leaves a note on a todo (an AI note, with its name; show
   const gone = await t.todo_note({ todo: "T-999999", note: "x" });
   assert.ok(gone.isError);
 });
+
+test("a plan's steps as todos at once (addAgentTodos): the same as one by one — none twice, one that repeats an open todo of the ticket is that one", async () => {
+  const { setInstalled } = await import("@/plugins/state");
+  setInstalled("todos", true);
+  const { addAgentTodo, addAgentTodos, listTodos } = await import("@/lib/todos/store");
+  const was = addAgentTodo({ ticket: "PROJ-50", text: "Header Navigation auf Mobile umbauen" });
+  addAgentTodo({ ticket: "PROJ-51", text: "Footer Links prüfen" });
+  const got = addAgentTodos("PROJ-50", ["1. Footer Links prüfen", "2. Header Navigation auf Mobile umbauen", "3. Suchfeld im Header ergänzen", "4. Suchfeld im Header ergänzen"]);
+  assert.equal(got.length, 4);
+  assert.notEqual(got[0].id, was.id, "the same words on another ticket: a todo of this one");
+  assert.equal(got[1].id, was.id, "repeats an open todo of the ticket: that todo");
+  assert.equal(got[3].id, got[2].id, "a step that repeats an earlier step: the same todo");
+  const open = listTodos({ status: "open" }).filter((x) => x.ticket === "PROJ-50");
+  assert.deepEqual(open.map((x) => x.id).sort((a, b) => a - b), [...new Set([was.id, got[0].id, got[2].id])].sort((a, b) => a - b));
+});

@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useT } from "@/components/I18nProvider";
-import { approvePlanAction, replanJobAction, setCellAction } from "../../actions";
 import type { JobPanel as JobPanelData } from "../../jobs";
 import { latestLine } from "../../worker-activity";
 import { ActivityList } from "../activity-list";
 import { Notice, Fold, HEAD } from "./notice";
 import type { JobAct } from "./use-job-act";
+import { postJson, warmUp } from "./post-json";
 
 type Steps = NonNullable<JobPanelData["planSteps"]>;
 
@@ -67,6 +67,9 @@ export function WorkingBox({ panel, waitsFor, working }: { panel: JobPanelData; 
   );
 }
 
+/** Where the plan box's clicks go (a route: they don't wait behind the board's reading). */
+const PLAN_ROUTE = "/api/workspace/job-plan";
+
 const PLAN_HINTS = (t: (s: string) => string) => [t("First do what can be done now — put the open questions last"), t("Smaller steps — each one testable on its own"), t("Leave out what isn't asked for in the ticket")];
 
 /** The plan, while it is made ("Planung") and while it waits for your check ("Plan prüfen"): read it, edit it, plan it again with a note, approve it. */
@@ -79,12 +82,37 @@ export function PlanBox({ rowId, panel, job }: { rowId: number; panel: JobPanelD
   const [activityOpen, setActivityOpen] = useState(false);
   const [note, setNote] = useState("");
   const [noteOpen, setNoteOpen] = useState(false);
+  // (approved at your click — the box says so and the card is in Ready at once; back as it was when Zeff says no. A new state of the job
+  // is the board's: the click's own is dropped)
+  const [approved, setApproved] = useState(false);
+  const [seenState, setSeenState] = useState(panel.state);
+  if (seenState !== panel.state) {
+    setSeenState(panel.state);
+    setApproved(false);
+  }
+  // (the route compiled while you read the plan — not at the click)
+  useEffect(() => {
+    if (panel.state === "Plan prüfen") warmUp(PLAN_ROUTE);
+  }, [panel.state]);
   if (panel.plan === undefined) return null;
   const planning = panel.state === "Planung";
   const checking = panel.state === "Plan prüfen";
   const changed = plan !== (panel.plan ?? "");
   const hasSteps = !!panel.planSteps?.length;
-  const saveFirst = async () => (changed ? setCellAction(rowId, "job_plan", plan) : ({ ok: true } as const));
+  const unreached = t("That didn't reach Zeff — try again.");
+  const toColumn = (name: string) => window.dispatchEvent(new CustomEvent("ws-preview-status", { detail: { rowId, propId: "job_status", name } }));
+  const approve = () => {
+    setApproved(true);
+    toColumn("Ready");
+    void act(async () => {
+      const r = await postJson(PLAN_ROUTE, { rowId, what: "approve", ...(changed ? { plan } : {}) }, unreached);
+      if (!r.ok) {
+        setApproved(false);
+        toColumn("Plan prüfen");
+      }
+      return r.ok ? { ok: true as const } : r;
+    }, t("Approved — to Ready."));
+  };
   return (
     <Notice tone="sky" className="overflow-hidden">
       {planning ? (
@@ -108,7 +136,11 @@ export function PlanBox({ rowId, panel, job }: { rowId: number; panel: JobPanelD
           </button>
         </div>
       )}
-      {checking ? (
+      {checking && approved ? (
+        <div role="status" className="mt-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+          ✓ {t("Approved — to Ready.")}
+        </div>
+      ) : checking ? (
         <>
           {(editing || !hasSteps) && <textarea className="input mt-1.5 w-full font-mono text-xs" rows={Math.min(16, Math.max(4, plan.split("\n").length + 1))} value={plan} readOnly={busy} aria-label={t("The plan")} onChange={(e) => setPlan(e.target.value)} />}
           <div className="mt-1 flex flex-wrap gap-1.5">
@@ -118,7 +150,7 @@ export function PlanBox({ rowId, panel, job }: { rowId: number; panel: JobPanelD
               </button>
             )}
             {changed && (
-              <button type="button" className="btn btn-sm" disabled={busy} aria-busy={busy || undefined} onClick={() => void act(async () => { const r = await setCellAction(rowId, "job_plan", plan); return r.ok ? { ok: true as const } : r; }, t("Plan saved."))}>
+              <button type="button" className="btn btn-sm" disabled={busy} aria-busy={busy || undefined} onClick={() => void act(async () => { const r = await postJson(PLAN_ROUTE, { rowId, what: "save", plan }, unreached); return r.ok ? { ok: true as const } : r; }, t("Plan saved."))}>
                 {t("Save the plan")}
               </button>
             )}
@@ -130,14 +162,7 @@ export function PlanBox({ rowId, panel, job }: { rowId: number; panel: JobPanelD
               className="btn btn-primary btn-sm"
               disabled={busy || !plan.trim()}
               aria-busy={busy || undefined}
-              onClick={() =>
-                void act(async () => {
-                  const saved = await saveFirst();
-                  if (!saved.ok) return saved;
-                  const r = await approvePlanAction(rowId);
-                  return r.ok ? { ok: true as const } : r;
-                }, t("Approved — to Ready."))
-              }
+              onClick={approve}
             >
               {t("Approve the plan")}
             </button>
@@ -163,7 +188,7 @@ export function PlanBox({ rowId, panel, job }: { rowId: number; panel: JobPanelD
                 aria-busy={busy || undefined}
                 onClick={() =>
                   void act(async () => {
-                    const r = await replanJobAction(rowId, note);
+                    const r = await postJson(PLAN_ROUTE, { rowId, what: "again", note }, unreached);
                     if (r.ok) {
                       setNote("");
                       setNoteOpen(false);

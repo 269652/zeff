@@ -975,3 +975,29 @@ test("a card dragged into 'In Arbeit' by hand gets a worker after a minute — n
   assert.equal(calls.instructions.length, 1, "a minute later it gets its worker");
   assert.equal(stateOf(id), "In Arbeit");
 });
+
+test("a plan approved: the job in Ready at once, each step a todo on the ticket (one reading of the open todos for all), its ids on the job", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const { setInstalled } = await import("@/plugins/state");
+  setInstalled("todos", true);
+  const src = w.createPage({ kind: "database", title: "Tickets", schema: { titleName: "Summary", properties: [{ id: "ticketkey", name: "Key", type: "text" }], views: [] } });
+  const dbId = j.createJobsDatabase(null, "Plan-Freigabe");
+  const d0 = w.getDatabase(dbId)!;
+  w.updateSchema(dbId, { ...d0.schema, agents: { parallel: 1, perDay: 20, ...(d0.schema.agents ?? {}), planning: true } as never });
+  j.ensureJobStates(dbId);
+  const row = w.addRow(src, { title: "Mobile Navigation", cells: { ticketkey: "PROJ-90" } });
+  const { sendRow } = await import("@/plugins/workspace/links");
+  const job = sendRow(row, dbId).row;
+  j.setState(job, "Plan prüfen");
+  w.setCell(job, j.JOB.plan, "1. Burger-Menü einbauen\n2. Untermenüs aufklappbar machen\n3. Tastatur-Bedienung prüfen");
+  await j.approvePlan(job);
+  assert.equal(j.stateOf(job), "Ready");
+  const ids = JSON.parse(String(w.getPage(job)!.props[j.JOB.planTodos])) as number[];
+  assert.equal(ids.length, 3);
+  const { listTodos } = await import("@/lib/todos/store");
+  const mine = listTodos({ status: "open" }).filter((x) => x.ticket === "PROJ-90");
+  assert.deepEqual(mine.map((x) => x.id).sort((a, b) => a - b), [...ids].sort((a, b) => a - b));
+  assert.match(mine.find((x) => x.id === ids[0])!.text, /^1\. Burger-Menü einbauen/);
+  await assert.rejects(() => j.approvePlan(job), /Only a plan that is being checked/, "approved once: not again");
+});

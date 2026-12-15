@@ -1181,12 +1181,8 @@ export async function approvePlan(rowId: number, deps?: JobDeps): Promise<void> 
   const steps = planSteps(plan);
   const ticket = (await linkedTicket(rowId)).key;
   if (steps.length && ticket && !planTodoIds(getPage(rowId)?.props[JOB.planTodos]).length) {
-    const { addAgentTodo } = await import("@/lib/todos/store");
-    const ids = steps.flatMap((text, i) => {
-      const g = addAgentTodo({ ticket, text: `${i + 1}. ${text}`.slice(0, 500) }) as { id?: number; todo?: { id: number } };
-      const id = g.id ?? g.todo?.id;
-      return id ? [id] : [];
-    });
+    const { addAgentTodos } = await import("@/lib/todos/store");
+    const ids = addAgentTodos(ticket, steps.map((text, i) => `${i + 1}. ${text}`.slice(0, 500))).flatMap((g) => (g.id ? [g.id] : []));
     if (ids.length) setCell(rowId, JOB.planTodos, JSON.stringify(ids));
   }
   setState(rowId, "Ready");

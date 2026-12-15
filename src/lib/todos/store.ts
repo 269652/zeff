@@ -544,13 +544,13 @@ const RECENTLY_CLOSED_DAYS = 3;
  */
 export function existingTodoFor(
   c: { ticket: string; text: string; ops?: unknown[]; target?: string | null },
-  opts: { closed?: boolean; planned?: boolean; skipId?: number | null } = {},
+  opts: { closed?: boolean; planned?: boolean; skipId?: number | null; /** The open todos, read once by the caller (gateTodo's). */ open?: TodoView[] } = {},
 ): TodoView | undefined {
   const ticket = c.ticket.trim().toUpperCase();
   const text = c.text.trim();
   const ops = cleanOps(c.ops, ticket);
   const onTicket = (t: TodoView) => (ticket ? t.ticket === ticket || t.alsoTickets.includes(ticket) : !t.ticket);
-  const open = listTodos({ status: "open" }).filter((t) => t.id !== opts.skipId);
+  const open = (opts.open ?? listTodos({ status: "open" })).filter((t) => t.id !== opts.skipId);
   const byWords = open.find((t) => repeatsByRecord({ text, ops }, t) || (onTicket(t) && similarText(text, t.text)));
   if (byWords) return byWords;
   if (opts.planned !== false) {
@@ -618,15 +618,19 @@ export type Gated = TodoView & { outcome?: "merged" | "known" };
  * ones. `skipId`: a todo that never takes the candidate (a follow-up's parent that its run is closing - the
  * follow-up exists because of it). Null: it's new, the caller inserts it.
  */
-export function gateTodo(c: TodoCandidate, opts: { closed?: boolean; planned?: boolean; skipId?: number | null; anyTicket?: boolean } = {}): Gated | null {
+export function gateTodo(
+  c: TodoCandidate,
+  opts: { closed?: boolean; planned?: boolean; skipId?: number | null; anyTicket?: boolean; /** The open todos as read by a caller that gates several in a row (a plan's steps): not read again for each. */ open?: TodoView[] } = {},
+): Gated | null {
   const ticket = c.ticket.trim().toUpperCase();
   const text = c.text.trim();
   const ops = cleanOps(c.ops, ticket);
   // The same message / numbers is the same anywhere; mostly the same words only on its own ticket - except the Ticket-Lage's
-  // (`anyTicket`: it says the same thing on two tickets, which then get linked on the todo).
+  // (`anyTicket`: it says the same thing on two tickets, which then get linked on the todo). (The ticket first: comparing the words is the
+  // costly part — a thousand open todos, each compared, made a plan of twelve steps take seconds to approve.)
   const here = (t: TodoView) => (ticket ? t.ticket === ticket || t.alsoTickets.includes(ticket) : !t.ticket);
-  const same = listTodos({ status: "open" }).filter(
-    (t) => t.id !== opts.skipId && (repeatsByRecord({ text, ops }, t) || (similarText(text, t.text) && (here(t) || opts.anyTicket))),
+  const same = (opts.open ?? listTodos({ status: "open" })).filter(
+    (t) => t.id !== opts.skipId && (repeatsByRecord({ text, ops }, t) || ((here(t) || opts.anyTicket) && similarText(text, t.text))),
   );
   if (same.length) {
     const [oldest, ...rest] = same;
@@ -868,8 +872,8 @@ export const AGENT_SOURCE = "From agent";
  * A step the agent writes on the ticket as a todo (add_todo): in your list like any other, open — so you can add more and send the
  * agent for another round. One that repeats an open todo is that todo (the gate), never a second.
  */
-export function addAgentTodo(v: { ticket: string; text: string; owner?: "me" | "other" }): Gated {
-  const g = gateTodo({ ticket: v.ticket, text: v.text, byWorker: false, source: AGENT_SOURCE, actor: "agent:MCP", owner: v.owner });
+export function addAgentTodo(v: { ticket: string; text: string; owner?: "me" | "other" }, open?: TodoView[]): Gated {
+  const g = gateTodo({ ticket: v.ticket, text: v.text, byWorker: false, source: AGENT_SOURCE, actor: "agent:MCP", owner: v.owner }, open ? { open } : {});
   if (g) return g;
   const now = new Date().toISOString();
   const row = getDb()
@@ -880,6 +884,20 @@ export function addAgentTodo(v: { ticket: string; text: string; owner?: "me" | "
   runTodoCreatedHooks(row.id); // (what hangs on it follows — its due from its case, its debt: todo-settle.ts)
   emitChange("todos");
   return toTodo(row);
+}
+
+/**
+ * Several steps on one ticket as todos (a plan's), each through the gate as addAgentTodo — the open todos read once for all of them (a new
+ * one joins them, so a step that repeats an earlier one is that one; read again only after one went into a todo that was there).
+ */
+export function addAgentTodos(ticket: string, texts: string[]): Gated[] {
+  let open = listTodos({ status: "open" });
+  return texts.map((text) => {
+    const g = addAgentTodo({ ticket, text }, open);
+    if (g.outcome) open = listTodos({ status: "open" });
+    else open.push(g);
+    return g;
+  });
 }
 
 /**
