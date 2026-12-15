@@ -1,5 +1,5 @@
 import { desc, eq } from "drizzle-orm";
-import { getDb, getSqlite, schema } from "@/db";
+import { cachedStatement, getDb, getSqlite, schema } from "@/db";
 import { sourcesOf, type TodoSource, type TodoUserNote } from "../todos/shared";
 import { type BoardResult, type BoardTicket } from "./shared";
 import { todoSources } from "../todos/sources";
@@ -26,7 +26,8 @@ export function lageByTicket(): LageNow {
   const d = getSqlite();
   let sig = "";
   try {
-    sig = JSON.stringify([d.prepare("select count(*) n, max(id) m, max(finished_at) f from board_runs where status = 'ok'").get(), lageTableSig(d)]);
+    // (in the index alone — a run's finished_at, behind its long result, took the whole table read through its texts: seconds a minute)
+    sig = JSON.stringify([cachedStatement("select count(*) n, max(id) m from board_runs where status = 'ok'").get(), lageTableSig(d)]);
   } catch {
     return readLage();
   }

@@ -25,6 +25,8 @@ const DDL = `
     -- page, 40 ms; with these, 0.05 ms. (recent() orders by exactly this expression: the index is only used for the same one.)
     create index if not exists ws_pages_favorites on ws_pages (favorite) where favorite = 1;
     create index if not exists ws_pages_recent on ws_pages (max(coalesce(opened_at, ''), updated_at)) where archived_at is null and template = 0;
+    -- The entries closed (the sidebar's, on every page — app-nav.ts): found in the index, not every page read through its texts for "locked".
+    create index if not exists ws_pages_closed on ws_pages (updated_at) where locked = 1 and archived_at is null and template = 0 and db_id is not null;
     create table if not exists ws_versions (id integer primary key autoincrement, page_id integer not null, title text not null default '', content text not null, at text not null);
     create index if not exists ws_versions_page on ws_versions (page_id, id);
     create table if not exists ws_view_versions (id integer primary key autoincrement, db_id integer not null, view_id text not null, template text not null, by text not null default '', at text not null);

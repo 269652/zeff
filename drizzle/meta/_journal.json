@@ -813,6 +813,13 @@
       "when": 1793800000001,
       "tag": "0115_board_read_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "6",
+      "when": 1793800000002,
+      "tag": "0116_arrival_indexes",
+      "breakpoints": true
     }
   ]
 }

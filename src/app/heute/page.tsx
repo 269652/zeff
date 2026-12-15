@@ -124,7 +124,8 @@ async function heuteData() {
     (async (): Promise<import("@/components/SourceHealthLine").SourceIssue[]> => {
       try {
         const [{ sourceHealth }, { healthLabel, healthReason }] = await Promise.all([import("@/lib/sync/source-health"), import("@/lib/sync/source-health-shared")]);
-        return (await sourceHealth()).flatMap((h) =>
+        // (what was known last, at once — the page waits for no source's check: that reads every source's items)
+        return (await sourceHealth({ stale: true })).flatMap((h) =>
           h.state === "stale" || h.state === "silent" || h.state === "drift" ? [{ key: h.key, label: h.label, href: h.href, state: h.state, word: healthLabel(t, h.state), reason: healthReason(t, h) }] : [],
         );
       } catch (e) {

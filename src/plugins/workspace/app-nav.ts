@@ -1,4 +1,5 @@
 import { getSqlite } from "@/db";
+import { dbMemo } from "@/kernel/storage/memo";
 import { t } from "@/lib/i18n/server";
 import type { NavEntry } from "@/plugins/documents/nav";
 import { appNavProviders, pageNavProviders } from "./app-nav-point";
@@ -36,8 +37,15 @@ async function templateNav(dbId: number, view: View): Promise<AppNavEntry[]> {
   return (navOf(r.nodes)?.entries ?? []).map((e) => ({ id: e.id, label: e.label, icon: e.icon, n: e.n, ...(e.group ? { group: e.group } : {}), hidden: false, ...(e.row ? { href: `/workspace/${e.row}` } : e.href ? { href: e.href } : {}) }));
 }
 
-/** The databases whose view keeps its navigation in the tree, by database id. */
-export async function appNavs(): Promise<Record<number, AppNav>> {
+/**
+ * The databases whose view keeps its navigation in the tree, by database id — kept until the database changes (the sidebar asks on
+ * every page and every navigation). Shared: never change what it gives.
+ */
+export function appNavs(): Promise<Record<number, AppNav>> {
+  return dbMemo("workspace.appNavs", () => readAppNavs());
+}
+
+async function readAppNavs(): Promise<Record<number, AppNav>> {
   const out: Record<number, AppNav> = {};
   const ids = getSqlite().prepare("select id from ws_pages where kind = 'database' and archived_at is null and instr(schema, '\"nav\"') > 0").all() as { id: number }[];
   for (const { id } of ids) {
