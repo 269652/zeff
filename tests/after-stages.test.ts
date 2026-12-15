@@ -193,6 +193,67 @@ test("Jira follows the board when you say so: the move is offered while Jira sta
   }
 });
 
+test("a job whose ticket isn't in Jira: “Create in Jira” where the move would be — none, or Jira said it isn't there; a key Zeff hasn't read gets nothing", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const st = await import("@/plugins/workspace/after-stages");
+  const { getSqlite } = await import("@/db");
+  const dbId = j.createJobsDatabase(null, "Jira-Anlegen");
+  const d0 = w.getDatabase(dbId)!;
+  w.updateSchema(dbId, { ...d0.schema, properties: [...d0.schema.properties, { id: "ticketkey", name: "Key", type: "text" }], agents: { parallel: 1, perDay: 20, jira: { "In Arbeit": "In Arbeit", Fertig: "Erledigt" } } });
+  j.ensureJobStates(dbId);
+  const { deps } = fakeDeps();
+  j.useJobDeps(deps);
+  getSqlite().exec("create table if not exists jira_tickets (key text primary key, status text)");
+  const cols = new Set((getSqlite().prepare("select name from pragma_table_info('jira_tickets')").all() as { name: string }[]).map((c) => c.name));
+  const ticket = (key: string, status: string) =>
+    cols.has("mine") ? getSqlite().prepare("insert or replace into jira_tickets (key, summary, status, mine) values (?, 'x', ?, 1)").run(key, status) : getSqlite().prepare("insert or replace into jira_tickets (key, status) values (?, ?)").run(key, status);
+  try {
+    const none = j.addJob(dbId, { title: "Collective ticket", instruction: "x" });
+    j.setState(none, "Ready");
+    assert.equal(st.jiraMoveOffer(none), null, "Ready maps to no Jira column: nothing to create yet");
+    j.setState(none, "In Arbeit");
+    assert.deepEqual(st.jiraMoveOffer(none), { to: "In Arbeit", from: null, ticket: "", assign: false, create: true }, "no ticket at all: creating it is offered");
+    j.setState(none, "Fertig");
+    assert.equal(st.jiraMoveOffer(none), null, "a done job: no ticket made after the fact");
+    j.setState(none, "In Arbeit");
+
+    const unread = j.addJob(dbId, { title: "Somewhere", instruction: "x" });
+    w.setCell(unread, "ticketkey", "PROJ-77");
+    j.setState(unread, "In Arbeit");
+    assert.equal(st.jiraMoveOffer(unread), null, "a key Zeff hasn't read may be in Jira: no ticket made twice");
+
+    const gone = j.addJob(dbId, { title: "Gone", instruction: "x" });
+    w.setCell(gone, "ticketkey", "PROJ-78");
+    ticket("PROJ-78", "Offen");
+    j.setState(gone, "In Arbeit");
+    assert.deepEqual(st.jiraMoveOffer(gone), { to: "In Arbeit", from: "Offen", ticket: "PROJ-78", assign: false }, "known to Zeff: the move");
+    assert.equal(st.notInJira(new Error("Issue does not exist or you do not have permission to see it."), "PROJ-78"), true);
+    assert.equal(st.notInJira(new Error("404 Client Error: Not Found for url: https://jira.example.com/rest/api/2/issue/PROJ-78/transitions"), "PROJ-78"), true);
+    assert.equal(st.notInJira(new Error("PROJ-78: no transition “In Arbeit” from here — possible: Start."), "PROJ-78"), false, "a refused move isn't a missing ticket");
+    assert.equal(st.notInJira(new Error("spawn npx ENOENT: command not found"), "PROJ-78"), false, "a connection that failed isn't one either");
+    st.markMissingInJira("PROJ-78");
+    assert.equal(st.jiraOfJob(gone), null, "Jira said it isn't there: not its ticket any more");
+    assert.deepEqual(st.jiraMoveOffer(gone), { to: "In Arbeit", from: null, ticket: "PROJ-78", assign: false, create: true }, "the move becomes Create in Jira");
+    assert.deepEqual(st.jiraProjectOfJob(gone, "PROJ-78"), { project: "PROJ" }, "made in the project of the key Jira didn't know");
+    if (cols.has("synced_at")) {
+      getSqlite().prepare("update jira_tickets set synced_at = ? where key = 'PROJ-78'").run(new Date(Date.now() + 1000).toISOString());
+      assert.equal(st.jiraOfJob(gone)?.ticket, "PROJ-78", "a sync read it after that: there after all — the move again");
+    }
+
+    // (a new ticket goes where the board's other jobs' tickets are: their project, the newest of them as its pattern)
+    const other = j.addJob(dbId, { title: "Other", instruction: "x" });
+    w.setCell(other, "ticketkey", "WEB-5");
+    ticket("WEB-5", "In Arbeit");
+    const newer = j.addJob(dbId, { title: "Newer", instruction: "x" });
+    w.setCell(newer, "ticketkey", "WEB-6");
+    ticket("WEB-6", "In Arbeit");
+    assert.deepEqual(st.jiraProjectOfJob(none), { project: "WEB", like: "WEB-6" });
+  } finally {
+    j.useJobDeps(undefined);
+  }
+});
+
 test("the stages form: the stages by name, their steps dragged in from the kinds; the agents' settings keep the team and the stages", async () => {
   const w = await import("@/plugins/workspace/store");
   const j = await import("@/plugins/workspace/jobs");

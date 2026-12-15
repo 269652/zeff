@@ -137,10 +137,12 @@ export function JobCard({ rowId, panel, todosShown = false }: { rowId?: number; 
               disabled={jiraBusy}
               aria-busy={jiraBusy || undefined}
               onClick={(e) => void takeJira(e)}
-              title={offer.from ? t("In Jira now: {status}", { status: offer.from }) : undefined}
+              title={offer.create ? (offer.ticket ? t("Jira doesn't know {ticket} — the board says “{to}”.", { ticket: offer.ticket, to: offer.to ?? "" }) : t("This job has no Jira ticket yet — the board says “{to}”.", { to: offer.to ?? "" })) : offer.from ? t("In Jira now: {status}", { status: offer.from }) : undefined}
               className={`${chip} cursor-pointer bg-sky-100 text-sky-900 ring-1 ring-sky-300 hover:bg-sky-200 disabled:cursor-wait disabled:opacity-60 dark:bg-sky-950 dark:text-sky-200 dark:ring-sky-800`}
             >
-              {/* (the ring while it works is the button's own — aria-busy, globals.css) */}{!jiraBusy && <span aria-hidden>⇢</span>} {offer.ticket}: {jiraOfferLabel(offer, t)}
+              {/* (the ring while it works is the button's own — aria-busy, globals.css) */}
+              {!jiraBusy && <span aria-hidden>{offer.create ? "＋" : "⇢"}</span>} {offer.ticket && !offer.create ? `${offer.ticket}: ` : ""}
+              {jiraOfferLabel(offer, t)}
             </button>
           )}
         </div>

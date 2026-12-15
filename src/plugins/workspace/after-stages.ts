@@ -8,7 +8,8 @@ import { listRepos } from "@/lib/repos";
 import { signInForms, signInFormOf } from "@/lib/sign-in-forms";
 import { getRepoSystems } from "@/plugins/knowledge/repo-systems-store";
 import { findLogins, lastLoginSearch, type LoginSearch } from "@/plugins/knowledge/env-logins";
-import { getDatabase, getPage, setCell } from "./store";
+import { getPref, setPref } from "@/lib/prefs";
+import { getDatabase, getPage, setCell, updateSchema } from "./store";
 import * as jobs from "./jobs";
 import { CMS_TEST_CONTENT, CMS_TEST_FLOW, JIRA_DRAFT, JIRA_DRAFT_RULES, rulesOf, STAGE_STEP_RULES } from "./job-prompts";
 
@@ -1289,47 +1290,99 @@ export async function stepAction(rowId: number, key: string, what: StepWhat, v: 
  * Where the Jira ticket should be now, when it stands behind the job: the board maps its columns to Jira's — the mapping of the job's column
  * (or of the last one before it that has one); Jira's status is a column before that, or none of the mapped ones. Null: nothing to offer.
  */
-/** The job's Jira ticket as Zeff last read it: its column (status), and whether it is yours. Null: no ticket, or not read yet. */
+/** A job's Jira key: its Key (not Zeff's own WS-<id>), else its source row's. "": none. */
+function jobKey(rowId: number, row: NonNullable<ReturnType<typeof getPage>>): string {
+  const own = String(row.props.ticketkey ?? "").trim().toUpperCase();
+  return (own && !/^WS-\d+$/.test(own) ? own : "") || linkedKey(rowId);
+}
+
+// Jira's answer that a ticket doesn't exist (a move refused with it): the key and when — it counts until a sync reads the ticket after that.
+const MISSING = "workspace.jiraMissing";
+const missingKept = new WeakMap<object, Record<string, string>>();
+function missingInJira(): Record<string, string> {
+  const d = getSqlite();
+  let m = missingKept.get(d);
+  if (!m) missingKept.set(d, (m = getPref<Record<string, string>>(MISSING, {})));
+  return m;
+}
+export function markMissingInJira(key: string): void {
+  const all = Object.entries({ ...missingInJira(), [key]: new Date().toISOString() })
+    .sort((a, b) => b[1].localeCompare(a[1]))
+    .slice(0, 200);
+  const m = Object.fromEntries(all);
+  setPref(MISSING, m);
+  missingKept.set(getSqlite(), m);
+}
+const saidMissing = (key: string, syncedAt: string | null | undefined): boolean => {
+  const at = missingInJira()[key];
+  return !!at && !(syncedAt && syncedAt > at);
+};
+/** Whether what Jira (or its connection) answered says the ticket isn't there — not a connection that failed. */
+export function notInJira(e: unknown, key: string): boolean {
+  const said = e instanceof Error ? e.message : String(e ?? "");
+  return /issue does not exist|vorgang existiert nicht/i.test(said) || (said.toUpperCase().includes(key) && /\b404\b|not found|does not exist|existiert nicht/i.test(said));
+}
+
+/** The job's Jira ticket as Zeff last read it: its column (status), and whether it is yours. Null: no ticket, not read yet, or Jira said it isn't there. */
 export function jiraOfJob(rowId: number, page?: ReturnType<typeof getPage>): { ticket: string; status: string | null; mine: boolean; url: string | null } | null {
   const row = page ?? getPage(rowId);
   if (!row) return null;
-  const key = String(row.props.ticketkey ?? "").trim().toUpperCase() || linkedKey(rowId);
+  const key = jobKey(rowId, row);
   if (!key) return null;
   try {
-    const t = cachedStatement("select status, mine, url from jira_tickets where key = ?").get(key) as { status: string | null; mine: number; url: string | null } | undefined;
-    return t ? { ticket: key, status: t.status, mine: !!t.mine, url: t.url ?? null } : null;
+    const t = cachedStatement("select status, mine, url, synced_at from jira_tickets where key = ?").get(key) as { status: string | null; mine: number; url: string | null; synced_at: string | null } | undefined;
+    return t && !saidMissing(key, t.synced_at) ? { ticket: key, status: t.status, mine: !!t.mine, url: t.url ?? null } : null;
   } catch {
     // (a store without all of the columns: its status is enough)
     const t = getSqlite().prepare("select status from jira_tickets where key = ?").get(key) as { status: string | null } | undefined;
-    return t ? { ticket: key, status: t.status, mine: true, url: null } : null;
+    return t && !saidMissing(key, null) ? { ticket: key, status: t.status, mine: true, url: null } : null;
   }
 }
+
+/** What the card offers so Jira follows the board. */
+export type JiraOffer = {
+  to: string | null;
+  from: string | null;
+  ticket: string;
+  assign: boolean;
+  /** Not in Jira (the job has no ticket, or Jira said its ticket isn't there): the click creates it — the move is offered after. */
+  create?: true;
+};
 
 /** The columns where the job is being worked on: a ticket not yours yet is offered to you there. */
 const WORKING = ["Planung", "Plan prüfen", "In Arbeit", "Rückfrage"];
 
 /**
  * What to do in Jira so it follows the board: the move (Jira stands behind the column the board maps the job's column to) and/or taking
- * the ticket over (the job is being worked on and the ticket isn't yours). Null: Jira is where it should be — nothing to offer.
+ * the ticket over (the job is being worked on and the ticket isn't yours). A job whose ticket isn't in Jira — none, or Jira said so — in a
+ * column the board maps (not a done one): creating it. Null: Jira is where it should be — nothing to offer.
  */
 export function jiraMoveOffer(
   rowId: number,
   /** What the caller read already (a board's rows: each read once). */
   known: { row?: ReturnType<typeof getPage>; db?: ReturnType<typeof getDatabase>; state?: string; jira?: ReturnType<typeof jiraOfJob> } = {},
-): { to: string | null; from: string | null; ticket: string; assign: boolean } | null {
+): JiraOffer | null {
   const row = known.row !== undefined ? known.row : getPage(rowId);
   const db = known.db !== undefined ? known.db : row?.dbId ? getDatabase(row.dbId) : null;
   if (!row || !db) return null;
   const map = db.schema.agents?.jira ?? {};
   const state = "state" in known ? known.state : jobs.stateOf(rowId);
+  if (!state) return null;
   const jira = "jira" in known ? known.jira : jiraOfJob(rowId, row);
-  if (!jira || !state) return null;
-  const assign = WORKING.includes(state) && !jira.mine;
-  let to: string | null = null;
   const at = state === "Rückfrage" ? String(row.props[jobs.JOB.stage] ?? "") || "In Arbeit" : state;
-  const columns = (db.schema.properties.find((p) => p.id === jobs.JOB.status)?.options ?? []).map((o) => o.name);
+  const options = db.schema.properties.find((p) => p.id === jobs.JOB.status)?.options ?? [];
+  const columns = options.map((o) => o.name);
   const now = columns.indexOf(at);
   const target = now >= 0 ? columns.slice(0, now + 1).reverse().find((c) => map[c]) : undefined;
+  if (!jira) {
+    // (a Jira key Zeff hasn't read — maybe there, not on your boards: nothing offered, no ticket made twice)
+    if (!target || options[now]?.group === "done") return null;
+    const key = jobKey(rowId, row);
+    if (key && !missingInJira()[key]) return null;
+    return { to: map[target], from: null, ticket: key, assign: false, create: true };
+  }
+  const assign = WORKING.includes(state) && !jira.mine;
+  let to: string | null = null;
   const same = (a: string | null, b: string) => !!a && a.trim().toLowerCase() === b.trim().toLowerCase();
   if (target && !same(jira.status, map[target])) {
     // (Jira ahead of the job — in a column mapped to one after it: not moved back)
@@ -1351,16 +1404,30 @@ function linkedKey(rowId: number): string {
   }
 }
 
-/** The ticket moved in Jira to where the board says it should be now (your click on the offer). */
+/**
+ * The ticket moved in Jira to where the board says it should be now (your click on the offer) — or, not in Jira, created there: the job's
+ * title and text, in the project of its board's other tickets (their newest one's labels and components: it lands on their board), the
+ * job's Key the new ticket. Created only by your click, never by the board's own move.
+ */
 export async function moveJiraAsBoard(rowId: number, opts: { /** The board's own move (Jira follows by itself): the column only — taking it over stays your click. */ auto?: boolean } = {}): Promise<string> {
   const found = jiraMoveOffer(rowId);
-  const offer = found && opts.auto ? (found.to ? { ...found, assign: false } : null) : found;
+  const offer = found && opts.auto ? (found.to && !found.create ? { ...found, assign: false } : null) : found;
   if (!offer) throw new Error("Jira is where the board says already.");
+  if (offer.create) return createJiraOfJob(rowId, offer.ticket);
   const { runJiraOps, myJiraLogin } = await import("@/plugins/jira/run");
   const me = offer.assign ? await myJiraLogin() : null;
   if (offer.assign && !me && !offer.to) throw new Error("Zeff doesn't know your Jira login — sign in on the Jira page.");
   const ops = [...(me ? [{ type: "jira-assign" as const, ticket: offer.ticket, assignee: me }] : []), ...(offer.to ? [{ type: "jira-transition" as const, ticket: offer.ticket, to: offer.to }] : [])];
-  const done = await runJiraOps(ops, () => {});
+  let done: string[];
+  try {
+    done = await runJiraOps(ops, () => {});
+  } catch (e) {
+    if (!notInJira(e, offer.ticket)) throw e;
+    // (Jira doesn't know it: the card offers to create it from now on — until a sync reads it after all)
+    markMissingInJira(offer.ticket);
+    jobs.jobLog(rowId, `Jira: ${offer.ticket} isn't there — ${e instanceof Error ? e.message : String(e)}`);
+    throw new Error(t("Jira doesn't know {ticket} — the card offers to create it there now.", { ticket: offer.ticket }));
+  }
   try {
     if (offer.to) getSqlite().prepare("update jira_tickets set status = ? where key = ?").run(offer.to, offer.ticket);
     if (me) getSqlite().prepare("update jira_tickets set mine = 1 where key = ?").run(offer.ticket);
@@ -1370,6 +1437,47 @@ export async function moveJiraAsBoard(rowId: number, opts: { /** The board's own
   const what = [me ? `→ ${me}` : "", offer.to ? `→ ${offer.to}` : ""].filter(Boolean).join(", ");
   jobs.jobLog(rowId, `Jira: ${offer.ticket} ${what} (${opts.auto ? "the board's column" : "by you"})`);
   return done.join(" · ") || `${offer.ticket} ${what}`;
+}
+
+/**
+ * Where a job's new ticket goes: the project of the key Jira didn't know, else the project most of its board's other jobs' tickets are in,
+ * with the newest of them as the one whose labels and components it takes. "": not known here — the project most of your tickets are in.
+ */
+export function jiraProjectOfJob(rowId: number, missing = ""): { project: string; like?: string } {
+  if (missing) return { project: missing.split("-")[0] };
+  const row = getPage(rowId);
+  if (!row?.dbId) return { project: "" };
+  const others = cachedStatement("select id from ws_pages where db_id = ? and id <> ? and archived_at is null and template = 0 order by id desc limit 300").all(row.dbId, rowId) as { id: number }[];
+  const by = new Map<string, string[]>();
+  for (const { id } of others) {
+    const j = jiraOfJob(id);
+    if (j) by.set(j.ticket.split("-")[0], [...(by.get(j.ticket.split("-")[0]) ?? []), j.ticket]);
+  }
+  const best = [...by].sort((a, b) => b[1].length - a[1].length)[0];
+  return best ? { project: best[0], like: best[1][0] } : { project: "" };
+}
+
+/** The job's ticket created in Jira (your click on “Create in Jira”): its title and text; the job's Key the new ticket. */
+async function createJiraOfJob(rowId: number, missing: string): Promise<string> {
+  const row = getPage(rowId);
+  const db = row?.dbId ? getDatabase(row.dbId) : null;
+  if (!row || !db) throw new Error("Not a job.");
+  const summary = row.title.replace(/\s+/g, " ").trim().slice(0, 250);
+  if (!summary) throw new Error(t("The job has no title — give it one, then create its ticket."));
+  const { docToMarkdown } = await import("./doc");
+  const { project, like } = jiraProjectOfJob(rowId, missing);
+  const { runJiraOps, createdKeyOf } = await import("@/plugins/jira/run");
+  const done = await runJiraOps([{ type: "jira-create", ticket: project, summary, body: docToMarkdown(row.content).trim(), issueType: "Task", ...(like ? { like } : {}) }], () => {});
+  const key = createdKeyOf(done[0] ?? "", project);
+  if (!key) throw new Error(t("Jira answered, but which ticket it made isn't known: {said}", { said: (done[0] ?? "").slice(0, 200) }));
+  // (the job's Key: the new ticket — a board without the property gets it)
+  const { KEY_PROP } = await import("./collections");
+  const dbId = row.dbId!;
+  const now = getDatabase(dbId) ?? db;
+  if (!now.schema.properties.some((p) => p.id === KEY_PROP)) updateSchema(dbId, { ...now.schema, properties: [...now.schema.properties, { id: KEY_PROP, name: "Key", type: "text" }] });
+  setCell(rowId, KEY_PROP, key);
+  jobs.jobLog(rowId, `Jira: ${key} created (by you)${missing ? ` — Jira didn't know ${missing}` : ""}`);
+  return done.join(" · ") || t("{ticket} created in Jira.", { ticket: key });
 }
 
 /** The stage's reachability checks that asked for the test system (or its login) — looked at again now (you just entered it). */

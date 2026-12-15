@@ -14,8 +14,9 @@ import { PipelineProgress } from "./pipeline-progress";
 import { ActivityList } from "./activity-list";
 import { latestLine } from "../worker-activity";
 
-/** The offer's button: take the ticket over, move it, or both. */
+/** The offer's button: create the ticket (not in Jira yet), take it over, move it, or both. */
 export function jiraOfferLabel(m: NonNullable<JobPanelData["jiraMove"]>, t: (s: string, v?: Record<string, string | number>) => string): string {
+  if (m.create) return t("Create in Jira");
   if (m.assign && m.to) return t("Assign to me and move to “{to}”", { to: m.to });
   if (m.assign) return t("Assign to me in Jira");
   return t("Move in Jira to “{to}”", { to: m.to ?? "" });
@@ -84,14 +85,18 @@ export function StageSteps({ rowId, after, jiraMove, draft }: { rowId: number; a
       {jiraMove && moved !== offer && (
         <Notice tone="sky" className="flex flex-wrap items-center gap-2">
           <span className="flex-1">
-            {jiraMove.to
+            {jiraMove.create
+              ? jiraMove.ticket
+                ? t("Jira doesn't know {ticket} — the board says “{to}”.", { ticket: jiraMove.ticket, to: jiraMove.to ?? "" })
+                : t("This job has no Jira ticket yet — the board says “{to}”.", { to: jiraMove.to ?? "" })
+              : jiraMove.to
               ? jiraMove.from
                 ? t("Jira still says “{from}” — the board says “{to}” now.", { from: jiraMove.from, to: jiraMove.to })
                 : t("The board says “{to}” in Jira now.", { to: jiraMove.to })
               : t("{ticket} isn't yours in Jira yet.", { ticket: jiraMove.ticket })}
           </span>
           <button type="button" className="btn btn-sm" disabled={!!busy} aria-busy={busy === "jira" || undefined} onClick={() => void moveJira()}>
-            ⇢ {jiraOfferLabel(jiraMove, t)}
+            {jiraMove.create ? "＋" : "⇢"} {jiraOfferLabel(jiraMove, t)}
           </button>
         </Notice>
       )}

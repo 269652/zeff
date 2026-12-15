@@ -383,7 +383,9 @@ A step runs when the one before it is done; you can run it again or skip it, and
 time. **Change them as you like:** *Stages (n)* in the board's menu renames, adds and removes stages, and you drag their
 steps into place and edit what each agent is told. *Jira columns (n)* says which Jira status belongs to which column:
 when Jira is behind, the card offers the move; only if you choose *By itself* there does Zeff move the ticket forward
-without a click.
+without a click. A job with no ticket in Jira (made on the board, or one Jira answered doesn't exist) offers **Create in
+Jira** instead: its title and text become a ticket in the project of the board's other tickets, the job's Key is the new
+one, and the move follows from there. Only your click creates it, never *By itself*.
 
 The picture above is made from invented data: `node e2e/ticket-demo.mjs` takes it again on a throwaway server.
 

@@ -360,7 +360,7 @@ dbFormsPoint.contribute("workspace", [
       const statuses = jiraStatuses();
       return {
         title: t("Jira columns"),
-        intro: t("Pick for each column of this board the Jira column (status) the ticket belongs in while the job is there. When the job is further than Jira, the card offers “Move in Jira to …” — or, switched on below, Zeff moves it by itself as the job changes column (only forward). A column without one: nothing happens in Jira."),
+        intro: t("Pick for each column of this board the Jira column (status) the ticket belongs in while the job is there. When the job is further than Jira, the card offers “Move in Jira to …” — or, switched on below, Zeff moves it by itself as the job changes column (only forward). A job with no ticket in Jira offers “Create in Jira” instead — only your click makes one. A column without one: nothing happens in Jira."),
         submit: t("Save"),
         fields: [
           {

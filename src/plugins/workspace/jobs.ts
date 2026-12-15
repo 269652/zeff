@@ -303,8 +303,8 @@ export type JobPanel = {
   requests?: { todoId: number; text: string; by: string | null; instruction: string }[];
   /** In a stage after review: its steps as they stand. */
   after?: import("./after-stages").StageView;
-  /** Jira doesn't follow the board yet: the move offered (Jira behind the column the board maps the job's to), and/or taking the ticket over (being worked on, not yours). */
-  jiraMove?: { to: string | null; from: string | null; ticket: string; assign: boolean };
+  /** Jira doesn't follow the board yet: the move offered (Jira behind the column the board maps the job's to), and/or taking the ticket over (being worked on, not yours); not in Jira at all: creating it. */
+  jiraMove?: import("./after-stages").JiraOffer;
   /** The job's Jira ticket as last read: its column there — the card's small badge. */
   jiraAt?: { ticket: string; status: string; url: string | null };
   /** Sent back after its merge (mr-rework.ts): what was delivered before is stale — the round needs a follow-up merge request of its own. */
@@ -1917,7 +1917,7 @@ export function afterJobChange(rowId: number, propId: string): void {
         const st = await import("./after-stages");
         if (stateOf(rowId) !== state) return;
         const offer = st.jiraMoveOffer(rowId);
-        if (offer?.to) await st.moveJiraAsBoard(rowId, { auto: true });
+        if (offer?.to && !offer.create) await st.moveJiraAsBoard(rowId, { auto: true });
       })().catch((e) => jobLog(rowId, "Jira couldn't follow the board", e));
     }, 0);
   }
