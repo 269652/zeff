@@ -114,6 +114,7 @@ export function BoardView({ view, rows, visible, schema, ctx, api, labels, openR
               data-row={r.id}
               data-attention={ctx.data.extras?.tickets[ctx.data.extras.keys[r.id] ?? ""]?.attention ?? undefined}
               className={`ws-card group/card relative cursor-pointer ${over?.key === g.key && over.before === r.id ? "ws-card-drop-before" : ""} ${sel?.has(r.id) ? "ring-2 ring-indigo-500" : ""}`}
+              data-picking={sel?.any || undefined}
               draggable={!ctx.data.locked || jiraMove || mirrorMove}
               onDragStart={(e) => {
                 e.dataTransfer.setData("text/ws-row", String(r.id));
@@ -126,10 +127,15 @@ export function BoardView({ view, rows, visible, schema, ctx, api, labels, openR
               tabIndex={0}
               onKeyDown={(e) => e.key === "Enter" && openRow(r.id)}
             >
-              {/* Its tick box in the corner, off the card's text: on hover, and on every card once one is ticked. */}
+              {/* Its tick box fitted into the top-left corner (the card's own curve; the whole corner takes the click): on hover, and on
+                  every card once one is ticked — then the card's content moves aside for it (data-picking). */}
               {sel && (
-                <span className={`absolute -top-1.5 -left-1.5 z-10 flex rounded bg-white p-0.5 shadow-sm dark:bg-zinc-900 ${sel.has(r.id) || sel.any ? "" : "opacity-0 group-hover/card:opacity-100 focus-within:opacity-100"}`} onClick={(e) => e.stopPropagation()}>
-                  <input type="checkbox" className="size-4 accent-indigo-600" checked={sel.has(r.id)} onChange={() => undefined} onClick={(e) => sel.toggle(r.id, e.shiftKey, order)} onKeyDown={(e) => e.stopPropagation()} aria-label={t("Select {name}", { name: r.title || t("Untitled") })} />
+                <span
+                  className={`ws-card-pick ${sel.has(r.id) || sel.any ? "" : "opacity-0 group-hover/card:opacity-100 focus-within:opacity-100"}`}
+                  data-on={sel.has(r.id) || undefined}
+                  onClick={(e) => (e.stopPropagation(), sel.toggle(r.id, e.shiftKey, order))}
+                >
+                  <input type="checkbox" className="pointer-events-none accent-indigo-600" checked={sel.has(r.id)} onChange={() => undefined} onKeyDown={(e) => e.stopPropagation()} aria-label={t("Select {name}", { name: r.title || t("Untitled") })} />
                 </span>
               )}
               <span className="absolute top-1 right-1 rounded bg-white/90 opacity-0 group-hover/card:opacity-100 dark:bg-zinc-900/90" onClick={(e) => e.stopPropagation()}>

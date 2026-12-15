@@ -865,6 +865,51 @@
   outline: 2px solid var(--color-indigo-400, #818cf8);
   outline-offset: 2px;
 }
+/* A board card's tick box (cards ticked as a table's rows): a piece fitted into the card's top-left corner, its curve the card's. */
+.ws-card-pick {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  border-top-left-radius: calc(0.7rem - 1px);
+  border-bottom-right-radius: 0.65rem;
+  border-right: 1px solid var(--color-zinc-200, #e4e4e7);
+  border-bottom: 1px solid var(--color-zinc-200, #e4e4e7);
+  background: var(--color-zinc-50, #fafafa);
+  cursor: pointer;
+  transition: opacity 0.15s, background-color 0.15s;
+}
+.ws-card-pick[data-on] {
+  background: var(--color-indigo-50, #eef2ff);
+  border-color: var(--color-indigo-200, #c7d2fe);
+}
+.ws-card-pick input {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+@media (prefers-color-scheme: dark) {
+  .ws-card-pick {
+    background: var(--color-zinc-800, #27272a);
+    border-color: var(--color-zinc-700, #3f3f46);
+  }
+  .ws-card-pick[data-on] {
+    background: var(--color-indigo-950, #1e1b4b);
+    border-color: var(--color-indigo-800, #3730a3);
+  }
+}
+/* While cards are ticked every card shows its box: the content moves aside for it (a cover picture still reaches the edges). */
+.ws-card[data-picking] {
+  padding-left: 2.6rem;
+}
+.ws-card[data-picking] .ws-card-cover {
+  width: calc(100% + 3.5rem);
+  margin-left: -2.6rem;
+}
 .ws-card-cover {
   display: block;
   width: calc(100% + 1.8rem);
