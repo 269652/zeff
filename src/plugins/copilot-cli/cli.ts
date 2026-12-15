@@ -7,10 +7,13 @@ import path from "node:path";
 import type { AiAnswer } from "@/lib/ai/shared";
 import { toolDirs } from "@/lib/prerequisites-shared";
 
+/** Copilot saying your plan is used up (its monthly quota, its premium requests): nothing on Copilot gets through until it renews. */
+export const PLAN_USED_UP = /exceeded your (monthly )?quota|quota (is )?exceeded|premium requests?.*(limit|used up|exhausted)/i;
+
 /** Why the Copilot CLI failed, in plain words where it is your plan's limit (its own words after) — else as it said it. */
 export function copilotFailed(code: number | null, said: string): string {
-  if (/exceeded your (monthly )?quota|quota (is )?exceeded|premium requests?.*(limit|used up|exhausted)/i.test(said))
-    return `Your GitHub Copilot plan's monthly quota is used up: every AI task on Copilot fails until it renews at the start of next month, or until you allow more on github.com → Settings → Copilot (a budget for more requests). Copilot said: ${said}`;
+  if (PLAN_USED_UP.test(said))
+    return `Your GitHub Copilot plan's monthly quota is used up: every AI task on Copilot fails until it renews at the start of next month, or until you allow more on github.com → Settings → Copilot (a budget for more requests) — or switch to another AI (Settings → AI) and start it again. Copilot said: ${said}`;
   if (/rate.?limit|too many requests/i.test(said)) return `GitHub Copilot is asked too often just now — try again in a few minutes. Copilot said: ${said}`;
   return `The Copilot CLI failed (exit ${code}): ${said}`;
 }

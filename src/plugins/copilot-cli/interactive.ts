@@ -8,6 +8,7 @@ import { errPath, logPath } from "@/lib/work/log";
 import { currentAccountId } from "@/db/accounts";
 import { fencedJson } from "@/lib/ai/json";
 import { pathToFileURL } from "node:url";
+import { copilotFailed, PLAN_USED_UP } from "./cli";
 
 /**
  * Interactive workers: Copilot as an Agent Client Protocol server (`copilot --acp`), driven by
@@ -209,11 +210,23 @@ async function turn(live: Live, text: string, extra: Record<string, unknown>[] =
   live.turnText = "";
   emitChange("work");
   emitChange("attention");
+  let failed = "";
   try {
     const r = await call<{ stopReason?: string }>(live, "session/prompt", { sessionId: live.sessionId, prompt: [{ type: "text", text }, ...extra] });
     log(live.runId, `\n[Zeff] Turn ended (${r?.stopReason ?? "?"})\n`);
   } catch (e) {
-    log(live.runId, `\n[Zeff] Error: ${e instanceof Error ? e.message : String(e)}\n`);
+    failed = e instanceof Error ? e.message : String(e);
+    log(live.runId, `\n[Zeff] Error: ${failed}\n`);
+  }
+  // Your plan used up: no turn gets through until it renews — the run ends as failed and says why (its job can go to another AI), never
+  // left waiting for you, asked again and again to wrap up, every answer of yours going into it.
+  const usedUp = [failed, live.turnText].find((x) => PLAN_USED_UP.test(x));
+  if (usedUp && !live.child.killed) {
+    live.inbox?.splice(0);
+    live.view.busy = false;
+    fs.appendFileSync(/*turbopackIgnore: true*/ errPath(live.runId), `\n${copilotFailed(null, usedUp.trim().slice(-600))}\n`);
+    await end(live);
+    return;
   }
   // What was said to it while it worked: its next turn — before the session ends or waits.
   const told = live.inbox?.splice(0) ?? [];

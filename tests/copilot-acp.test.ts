@@ -97,3 +97,27 @@ test("a message to a running run that is a Copilot session is its next turn (an 
     }
   }
 });
+test("Copilot saying your plan is used up: the run ends as failed and says why — not left waiting for you, asked again and again to wrap up", async () => {
+  const { startInteractive } = await import("@/plugins/copilot-cli/interactive");
+  const { lives } = await import("@/plugins/copilot-cli/live-state");
+  const { createRun, updateRun, getRun } = await import("@/lib/work/store");
+  const { addManualTodo } = await import("@/lib/todos/store");
+  const todo = addManualTodo({ ticket: "ACP-2", text: "Quote" });
+  const run = createRun({ ticket: "ACP-2", todoId: todo.id, mode: "code", provider: "copilot", model: null, permissionMode: "acp", repo: null, prompt: "FAKE_QUOTA Baue es." });
+  updateRun(run.id, { status: "running" });
+  await startInteractive({ runId: run.id, command: process.execPath, args: [path.join(ROOT, "tests", "fake-acp-agent.mjs")], cwd: dir, env: process.env, prompt: "FAKE_QUOTA Baue es.", autopilot: false });
+  try {
+    for (let i = 0; i < 300 && getRun(run.id)?.status === "running"; i++) await new Promise((r) => setTimeout(r, 30));
+    const r = getRun(run.id)!;
+    assert.equal(r.status, "failed");
+    assert.match(r.error ?? "", /monthly quota is used up/);
+    assert.match(r.error ?? "", /Settings → AI/, "where to switch to another AI");
+    assert.equal(lives.get(run.id), undefined, "its session is closed");
+  } finally {
+    const live = lives.get(run.id);
+    if (live) {
+      lives.delete(run.id, live.account);
+      live.child.kill();
+    }
+  }
+});

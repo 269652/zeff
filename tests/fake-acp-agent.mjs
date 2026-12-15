@@ -27,7 +27,10 @@ process.stdin.on("data", (d) => {
       config[m.params.configId] = m.params.value;
       out({ id: m.id, result: { configOptions: options() } });
     } else if (m.method === "session/prompt") {
-      out({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done looking." } } } });
+      // (a prompt saying FAKE_QUOTA: answered as Copilot does once your plan is used up)
+      const quota = JSON.stringify(m.params?.prompt ?? "").includes("FAKE_QUOTA");
+      const text = quota ? "Error: You have exceeded your monthly quota (Request ID: 1A2B:3C4D)" : "Done looking.";
+      out({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } } } });
       out({ id: m.id, result: { stopReason: "end_turn" } });
     } else if (m.id !== undefined) out({ id: m.id, result: {} });
   }
