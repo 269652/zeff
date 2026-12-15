@@ -173,8 +173,10 @@ scheduledTasks.contribute("workspace", [
     },
   },
   // The agents of the jobs databases that take their Ready column by themselves (when switched on): ended jobs settled, the next taken.
+  // (and soon after a worker's change — its turn over, its run ended: taken in then, not on the next minute)
   {
     id: "agent jobs",
+    after: ["work"],
     run: async () => {
       (await import("./jobs")).runAutoJobs();
     },

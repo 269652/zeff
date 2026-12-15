@@ -40,3 +40,20 @@ test("a merge request given to someone: its Teams message is a row suggestion, n
   assert.deepEqual(repeated.sources, ["", "mr-assigned:grp/proj!289"]);
   assert.equal(listTodos({ status: "all" }).length, 0, "assignment doesn't create a todo");
 });
+
+test("on a board without a Suggested actions column yet: the column is made (hidden) and the Teams draft lands in it", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const dbId = w.createPage({
+    kind: "database",
+    title: "Agents",
+    schema: { titleName: "Name", properties: [], views: [{ id: "table", name: "Table", type: "table", filter: { op: "and", rules: [] }, sorts: [], hidden: [] }] },
+  });
+  const rowId = w.addRow(dbId, { title: "SHOP-570" });
+  const { noteMrAssigned } = await import("@/plugins/workspace/mr-assigned");
+  await noteMrAssigned(rowId, "grp/proj", 301, { name: "Jana Beispiel" }, "https://git.example/grp/proj/-/merge_requests/301");
+  const schema = w.getDatabase(dbId)!.schema;
+  assert.ok(schema.properties.some((p) => p.id === "rowactions" && p.type === "text"), "the column is there");
+  assert.ok(schema.views.every((v) => v.hidden.includes("rowactions")), "hidden in every view");
+  const value = JSON.parse(String(w.getPage(rowId)?.props.rowactions)) as { ops: { type: string; to: string }[] };
+  assert.deepEqual(value.ops.map((o) => [o.type, o.to]), [["teams-message", "Jana Beispiel"]]);
+});

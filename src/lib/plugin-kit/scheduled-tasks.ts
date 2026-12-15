@@ -1,3 +1,4 @@
+import type { ChangeTopic } from "@/kernel/events";
 import { extensionPoint } from "./extension-point";
 
 /**
@@ -14,6 +15,12 @@ export type ScheduledTask = {
   safeModeOff?: boolean;
   /** True: every few seconds (from half a minute after the start), not once a minute — work kept close to live (the flows' watches). */
   fast?: boolean;
+  /**
+   * Also run soon after a change of these kinds (the change bus's topics: "work" — a worker's run or session, "todos" …): once it has
+   * been quiet for 3 s, at most 15 s after the first — in the account it was made in. What waits for a worker to finish is taken in
+   * then, not on the next minute. The minute's turn stays.
+   */
+  after?: ChangeTopic[];
   run: () => void | Promise<void>;
 };
 
@@ -29,35 +36,104 @@ export async function accountTag(): Promise<string> {
   return name ? ` ${name}` : "";
 }
 
+/** The tasks at work now, by account and task — with whether they were asked again meanwhile. */
+const running = ((globalThis as { __zeffTasksRunning?: Map<string, { done: Promise<boolean>; again: boolean }> }).__zeffTasksRunning ??= new Map());
+
 /**
- * One turn of the clock's tasks in the current account: each installed plugin's, in its own try. A task that fails is a problem of its
- * plugin (lib/problems, kind task: `<plugin>:<task>`), with its stack; one that runs well again ends it. Safe mode: the tasks marked
- * safeModeOff sit out. `fast`: the fast tasks' turn, else the minute's.
+ * One task's turn in the current account, in its own try: a task that fails is a problem of its plugin (lib/problems, kind task:
+ * `<plugin>:<task>`), with its stack; one that runs well again ends it. Never two turns of one task at once in an account: asked while it
+ * runs (the minute's turn and a change's), it runs once more after — and the one asking waits for that. True: it ran well.
  */
-export async function runScheduledTasks(opts: { safe?: boolean; fast?: boolean } = {}): Promise<{ ran: number; failed: number }> {
-  const { recordProblem, partWentWell } = await import("@/kernel/problems");
+export async function runScheduledTask(plugin: string, task: ScheduledTask, via = "the clock"): Promise<boolean> {
   const { currentAccountId } = await import("@/kernel/storage/accounts");
   const account = currentAccountId();
+  const ref = `${plugin}:${task.id}`;
+  const key = `${account} ${ref}`;
+  const busy = running.get(key);
+  if (busy) {
+    busy.again = true;
+    return busy.done;
+  }
+  const once = async (): Promise<boolean> => {
+    const { recordProblem, partWentWell } = await import("@/kernel/problems");
+    try {
+      await task.run();
+      // (ended once, the first time it runs well in this process or after it failed — not a write each turn: fast tasks turn every 5 s)
+      if (!wentWell.has(key)) partWentWell("task", ref);
+      wentWell.add(key);
+      return true;
+    } catch (e) {
+      wentWell.delete(key);
+      console.error(`[${task.id}]`, e);
+      recordProblem({ kind: "task", ref, title: `The job “${task.id}” of ${plugin} failed`, error: e instanceof Error ? e.message : String(e), detail: { via, ...(e instanceof Error && e.stack ? { stack: e.stack } : {}) }, owner: { layer: plugin === "workspace" || plugin === "core" || plugin.startsWith("core:") ? "os" : "app", plugin, part: `task ${task.id}` } });
+      return false;
+    }
+  };
+  const entry = { again: false, done: Promise.resolve(true) };
+  entry.done = (async () => {
+    let ok: boolean;
+    do {
+      entry.again = false;
+      ok = await once();
+    } while (entry.again);
+    return ok;
+  })().finally(() => running.delete(key));
+  running.set(key, entry);
+  return entry.done;
+}
+
+/**
+ * One turn of the clock's tasks in the current account: each installed plugin's, in its own try (runScheduledTask). Safe mode: the tasks
+ * marked safeModeOff sit out. `fast`: the fast tasks' turn, else the minute's.
+ */
+export async function runScheduledTasks(opts: { safe?: boolean; fast?: boolean } = {}): Promise<{ ran: number; failed: number }> {
   let ran = 0;
   let failed = 0;
   for (const { plugin, impl: tasks } of scheduledTasks.list()) {
     for (const task of tasks) {
       if (opts.safe && task.safeModeOff) continue;
       if (!!task.fast !== !!opts.fast) continue;
-      const ref = `${plugin}:${task.id}`;
       ran++;
-      try {
-        await task.run();
-        // (ended once, the first time it runs well in this process or after it failed — not a write each turn: fast tasks turn every 5 s)
-        if (!wentWell.has(`${account} ${ref}`)) partWentWell("task", ref);
-        wentWell.add(`${account} ${ref}`);
-      } catch (e) {
-        wentWell.delete(`${account} ${ref}`);
-        failed++;
-        console.error(`[${task.id}]`, e);
-        recordProblem({ kind: "task", ref, title: `The job “${task.id}” of ${plugin} failed`, error: e instanceof Error ? e.message : String(e), detail: { via: "the clock", ...(e instanceof Error && e.stack ? { stack: e.stack } : {}) }, owner: { layer: plugin === "workspace" || plugin === "core" || plugin.startsWith("core:") ? "os" : "app", plugin, part: `task ${task.id}` } });
-      }
+      if (!(await runScheduledTask(plugin, task))) failed++;
     }
   }
   return { ran, failed };
+}
+
+/**
+ * The tasks that follow a change (their `after`): each run soon after a change of its kind went quiet — 3 s without another, at most 15 s
+ * after the first — in the account it was made in (`run`: how the scheduler runs it there; it knows the accounts and safe mode). Returns
+ * how to stop. Only the process whose clock runs the tasks follows the changes.
+ */
+export function followChanges(onChange: (fn: (topic: ChangeTopic) => void) => () => void, account: () => string, run: (account: string, topic: ChangeTopic, tasks: { plugin: string; task: ScheduledTask }[]) => void, timing = { quietMs: 3000, mostMs: 15000 }): () => void {
+  const waiting = new Map<string, { timer: ReturnType<typeof setTimeout>; first: number }>();
+  // (which topics any task follows: looked up at most every 10 s — a change comes many times a second while a worker writes)
+  let followed: { at: number; topics: Set<ChangeTopic> } = { at: 0, topics: new Set() };
+  const topics = () => {
+    if (Date.now() - followed.at > 10000) followed = { at: Date.now(), topics: new Set(scheduledTasks.list().flatMap((c) => c.impl.flatMap((t) => t.after ?? []))) };
+    return followed.topics;
+  };
+  const off = onChange((topic) => {
+    if (!topics().has(topic)) return;
+    const who = account();
+    const key = `${who} ${topic}`;
+    const was = waiting.get(key);
+    if (was) clearTimeout(was.timer);
+    const first = was?.first ?? Date.now();
+    const timer = setTimeout(
+      () => {
+        waiting.delete(key);
+        const tasks = scheduledTasks.list().flatMap((c) => c.impl.filter((t) => t.after?.includes(topic)).map((task) => ({ plugin: c.plugin, task })));
+        if (tasks.length) run(who, topic, tasks);
+      },
+      Math.max(0, Math.min(timing.quietMs, first + timing.mostMs - Date.now())),
+    );
+    timer.unref?.();
+    waiting.set(key, { timer, first });
+  });
+  return () => {
+    off();
+    for (const w of waiting.values()) clearTimeout(w.timer);
+    waiting.clear();
+  };
 }

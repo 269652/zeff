@@ -60,7 +60,8 @@ export async function addRowActionSuggestion(rowId: number, raw: Record<string, 
   if (!database) throw new Error(t("This database is gone."));
   let property = database.schema.properties.find((p) => p.id === ROW_ACTIONS_PROP);
   if (!property) {
-    updateSchema(database.id, {
+    // (the row's database — getDatabase gives its page and schema, no id of its own)
+    updateSchema(row.dbId, {
       ...database.schema,
       properties: [...database.schema.properties, { id: ROW_ACTIONS_PROP, name: "Suggested actions", type: "text" }],
       views: database.schema.views.map((v) => ({ ...v, hidden: [...new Set([...v.hidden, ROW_ACTIONS_PROP])] })),

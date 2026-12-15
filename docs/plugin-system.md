@@ -32,7 +32,7 @@ added or removed by its folder alone; no other file names it.
 | **AI tasks** | `llm-tasks.ts` | the LLM settings, `llm()` |
 | **boards for Kanban** | `server.ts` → `boardProviders.contribute(id, …)` | Kanban overview and menu |
 | **tab dropdowns** | `server.ts` → `tabMenus.contribute(id, …)` | the header |
-| **scheduled tasks** (by the clock, once a minute, in every account — `fast: true`: every few seconds; `safeModeOff: true` sits out in safe mode) | `server.ts` → `scheduledTasks.contribute(id, […])` | the scheduler (`os/scheduler.ts`, on the kernel's clock) |
+| **scheduled tasks** (by the clock, once a minute, in every account — `fast: true`: every few seconds; `safeModeOff: true` sits out in safe mode; `after: ["work"]`: also soon after a change of that topic went quiet — 3 s, at most 15 s — in its account; never two turns of one task at once) | `server.ts` → `scheduledTasks.contribute(id, […])` | the scheduler (`os/scheduler.ts`, on the kernel's clock) |
 | **sync jobs** (the periodic syncs: due every N minutes since the last, while their step is available, not in the quiet hours) | `server.ts` → its `sync-job.ts` → `syncJobs.contribute(id, […])` | the scheduler (`os/scheduler.ts`) |
 | **desktop notification items** | `server.ts` → `notificationItems.contribute(id, …)` | the launcher (polls `/api/notifications`) |
 | rules, commands, panels, apps, MCP servers, hooks | external plugins' `zeff-plugin.json` | Work, the menu |

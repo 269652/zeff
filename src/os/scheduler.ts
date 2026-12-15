@@ -1,10 +1,11 @@
 import { clockAccounts, every } from "@/kernel/clock";
 import { partWentWell, recordProblem } from "@/kernel/problems";
 import { safeMode } from "@/kernel/safe-mode";
-import { reloadAccounts, withAccount } from "@/kernel/storage/accounts";
+import { currentAccountId, reloadAccounts, withAccount } from "@/kernel/storage/accounts";
 import { ABORTED } from "@/lib/abort";
 import { integrationServer, integrationServerIds } from "@/lib/integrations/server";
-import { runScheduledTasks, scheduledTasks } from "@/lib/plugin-kit/scheduled-tasks";
+import { followChanges, runScheduledTask, runScheduledTasks, scheduledTasks } from "@/lib/plugin-kit/scheduled-tasks";
+import { onChange } from "@/kernel/events";
 import { syncJobs, type SyncJob } from "@/lib/plugin-kit/sync-jobs";
 import { noteSyncResult } from "@/lib/sync/health";
 import { stepMinutes, type OwnIntervalKey } from "@/lib/sync/intervals";
@@ -88,6 +89,13 @@ export function startSyncScheduler(): void {
   every("os.tasks", { ms: 60000, firstAfterMs: 60000 }, async () => {
     reloadAccounts(); // an account made or changed by the web server
     for (const a of clockAccounts()) await withAccount(a.id, () => runScheduledTasks({ safe: safeMode() }));
+  });
+  // A task that follows a kind of change (its `after`: an agent board's jobs follow the workers) also runs soon after one, in its account.
+  followChanges(onChange, currentAccountId, (account, topic, tasks) => {
+    if (!clockAccounts().some((a) => a.id === account)) return;
+    void withAccount(account, async () => {
+      for (const { plugin, task } of tasks) if (!(safeMode() && task.safeModeOff) && !task.fast) await runScheduledTask(plugin, task, `a change (${topic})`);
+    });
   });
   // The syncs once a minute (each when it is due), from a minute after the start.
   every("os.minute", { ms: 60000, firstAfterMs: 60000 }, async () => {
