@@ -136,6 +136,27 @@ export function PlanBox({ rowId, panel, job }: { rowId: number; panel: JobPanelD
           </button>
         </div>
       )}
+      {/* (the agent is through with planning, but the board hasn't taken it in yet — its next turn: taken in at your click) */}
+      {planning && panel.worker?.busy === false && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-sky-800 dark:text-sky-300">{t("The agent has finished planning.")}</span>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={busy}
+            aria-busy={busy || undefined}
+            onClick={() =>
+              void act(async () => {
+                const r = await postJson(PLAN_ROUTE, { rowId, what: "take" }, unreached);
+                if (r.ok) toColumn("Plan prüfen");
+                return r.ok ? { ok: true as const } : r;
+              }, t("To the plan check."))
+            }
+          >
+            {t("Check the plan")}
+          </button>
+        </div>
+      )}
       {checking && approved ? (
         <div role="status" className="mt-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
           ✓ {t("Approved — to Ready.")}

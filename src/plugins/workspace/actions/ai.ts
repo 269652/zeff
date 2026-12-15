@@ -299,6 +299,11 @@ export async function approvePlanAction(rowId: number) {
   });
 }
 
+/** A plan the agent finished, taken in now (to "Plan prüfen") — before the board's next turn does it. */
+export async function takeInPlanAction(rowId: number) {
+  return run(async () => ({ state: await (await import("../jobs")).takeInPlan(Number(rowId)) }));
+}
+
 /** A ticket's workbench: where it stands, its job's panel (what to do next), its acceptance criteria and the timeline of everything. */
 export async function ticketWorkbenchAction(rowId: number) {
   return run(async () => {

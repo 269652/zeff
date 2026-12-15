@@ -1247,6 +1247,53 @@ export async function approvePlan(rowId: number, deps?: JobDeps): Promise<void> 
   if (dbId && getDatabase(dbId)?.schema.agents?.auto) setTimeout(() => void pumpJobs(dbId, deps).catch((e) => console.error("[jobs]", e)), 0);
 }
 
+/**
+ * A planner's work taken in, when it is done: its session waits with the plan in the row (the plan is made — the session is closed), or
+ * its run ended — a plan made waits for your check in "Plan prüfen" (the agent wrote it into the row, else its summary is the plan); one
+ * that ended otherwise failed. False: it is still at work. The clock's settleJobs and your click (takeInPlan) do it alike.
+ */
+async function planningSettled(rowId: number, cells: Record<string, unknown>, runId: number, run: NonNullable<ReturnType<JobDeps["run"]>>, live: boolean, d: JobDeps): Promise<boolean> {
+  if (live) {
+    if (!String(cells[JOB.plan] ?? "").trim() || !(await sessionWaits(runId))) return false;
+    setState(rowId, "Plan prüfen");
+    jobLog(rowId, `→ Plan prüfen (worker W-${runId} wrote its plan and waits)`);
+    try {
+      // (its result asked for: the run ends as done — Copilot's session too, which "close" doesn't end)
+      await (await import("@/lib/work/live-actions")).liveDo(runId, { do: "wrap-up" });
+    } catch (e) {
+      jobLog(rowId, "its session couldn't be closed", e);
+    }
+  } else if (run.status === "done") {
+    if (!String(cells[JOB.plan] ?? "").trim() && run.summary) setCell(rowId, JOB.plan, run.summary);
+    setState(rowId, "Plan prüfen");
+    jobLog(rowId, `→ Plan prüfen (worker W-${runId} planned)`);
+  } else {
+    setCell(rowId, JOB.result, run.error || `The worker ended: ${run.status}.`);
+    setState(rowId, "Fehlgeschlagen");
+    jobLog(rowId, `→ Fehlgeschlagen (planning, worker W-${runId} ${run.status})`);
+  }
+  d.closeTodo(run.todoId);
+  return true;
+}
+
+/**
+ * A plan the agent has finished, taken in at your click — before the clock's next turn does it (planningSettled): to "Plan prüfen", where
+ * you check and approve it. Its new state; an error while its planner is still at work.
+ */
+export async function takeInPlan(rowId: number, deps?: JobDeps): Promise<string> {
+  const row = getPage(rowId);
+  if (!row) throw new Error("There is no such row.");
+  // (taken in meanwhile — by the clock, or a click in another tab: nothing more to do)
+  if (stateOf(rowId) !== "Planung") return stateOf(rowId);
+  const d = deps ?? (await realDeps());
+  const runId = runOf(row.props[JOB.run]);
+  const run = runId ? d.run(runId) : undefined;
+  if (!run) throw new Error("No agent has planned it yet.");
+  const live = run.status === "queued" || run.status === "running";
+  if (!(await planningSettled(rowId, row.props, runId!, run, live, d))) throw new Error("The agent is still planning — the plan comes when it is done.");
+  return stateOf(rowId);
+}
+
 /** Every open job of a database started (each by your one click on "start all"). */
 export async function dispatchOpenJobs(dbId: number, deps?: JobDeps): Promise<{ started: number; failed: string[] }> {
   const out = { started: 0, failed: [] as string[] };
@@ -1368,18 +1415,9 @@ export async function settleJobs(deps?: JobDeps): Promise<number> {
         }
         continue;
       }
-      // A planner whose plan is in the row and whose live session waits for you (its turn over): the plan is made — the session is closed.
-      if (state === "Planung" && run && live && String(r.cells[JOB.plan] ?? "").trim() && (await sessionWaits(runId!))) {
-        setState(r.id, "Plan prüfen");
-        jobLog(r.id, `→ Plan prüfen (worker W-${runId} wrote its plan and waits)`);
-        try {
-          // (its result asked for: the run ends as done — Copilot's session too, which "close" doesn't end)
-          await (await import("@/lib/work/live-actions")).liveDo(runId!, { do: "wrap-up" });
-        } catch (e) {
-          jobLog(r.id, "its session couldn't be closed", e);
-        }
-        d.closeTodo(run.todoId);
-        n++;
+      // A planner's work: its plan made — its session waiting with the plan in the row, or its run ended — taken in (planningSettled).
+      if (state === "Planung" && run) {
+        if (await planningSettled(r.id, r.cells, runId!, run, live, d)) n++;
         continue;
       }
       // A checker whose verdict is in the row and whose live session waits: its work is done — the run is ended (a session doesn't end by itself).
@@ -1398,21 +1436,6 @@ export async function settleJobs(deps?: JobDeps): Promise<number> {
         // (the run the row names isn't this checker's yet — the implementer's, the checker's before: its checker is about to start)
         if (String(r.cells[JOB.stage] ?? "") !== gate.gate.name) continue;
         if (await settleStage(r.id, dbId, gate, run, d)) n++;
-        continue;
-      }
-      // A plan made: it waits for your check (the agent wrote it into the row — else its summary is the plan).
-      if (state === "Planung") {
-        if (run.status === "done") {
-          if (!String(r.cells[JOB.plan] ?? "").trim() && run.summary) setCell(r.id, JOB.plan, run.summary);
-          setState(r.id, "Plan prüfen");
-          jobLog(r.id, `→ Plan prüfen (worker W-${runId} planned)`);
-        } else {
-          setCell(r.id, JOB.result, run.error || `The worker ended: ${run.status}.`);
-          setState(r.id, "Fehlgeschlagen");
-          jobLog(r.id, `→ Fehlgeschlagen (planning, worker W-${runId} ${run.status})`);
-        }
-        d.closeTodo(run.todoId);
-        n++;
         continue;
       }
       // A checker's run that ended outside its column (you moved the card to "In Arbeit" while it finished): it implemented nothing —

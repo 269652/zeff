@@ -82,12 +82,17 @@ export function startSyncScheduler(): void {
   let lastHealthCheck = 0;
   // The accounts synced since this server started (the first turn of each notes it: its steps weren't due before — the stale check).
   const syncing = new Set<string>();
-  // Once a minute, from a minute after the start.
+  // The plugins' clock work, in each account, once a minute from a minute after the start (a task that fails is a problem of its plugin:
+  // runScheduledTasks records it) — on a turn of its own: a sync that takes long (the news, the knowledge) doesn't hold it back, so a job
+  // whose agent finished is taken in, a reminder told, an automation run on the minute, not when the syncs are through.
+  every("os.tasks", { ms: 60000, firstAfterMs: 60000 }, async () => {
+    reloadAccounts(); // an account made or changed by the web server
+    for (const a of clockAccounts()) await withAccount(a.id, () => runScheduledTasks({ safe: safeMode() }));
+  });
+  // The syncs once a minute (each when it is due), from a minute after the start.
   every("os.minute", { ms: 60000, firstAfterMs: 60000 }, async () => {
     reloadAccounts(); // an account made or changed by the web server
     const accounts = clockAccounts();
-    // The plugins' clock work, in each account (a task that fails is a problem of its plugin: runScheduledTasks records it).
-    for (const a of accounts) await withAccount(a.id, () => runScheduledTasks({ safe: safeMode() }));
     // The syncs: every account's, one after the other (each in its own database and its own automation Chrome).
     const health = Date.now() - lastHealthCheck >= 5 * 60000;
     if (health) lastHealthCheck = Date.now();

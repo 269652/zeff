@@ -1063,3 +1063,41 @@ test("a plan approved: the job in Ready at once, each step a todo on the ticket 
   assert.match(mine.find((x) => x.id === ids[0])!.text, /^1\. Burger-Menü einbauen/);
   await assert.rejects(() => j.approvePlan(job), /Only a plan that is being checked/, "approved once: not again");
 });
+
+test("a plan the agent finished goes to „Plan prüfen“ — on the board's turn, or at your click before it; not while it still plans", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const dbId = j.createJobsDatabase(null, "Planen");
+  const d0 = w.getDatabase(dbId)!;
+  w.updateSchema(dbId, { ...d0.schema, agents: { parallel: 1, perDay: 20, ...(d0.schema.agents ?? {}), planning: true } as never });
+  j.ensureJobStates(dbId);
+  const { deps, runs, calls } = fakeDeps();
+  const planning = (title: string) => {
+    const job = j.addJob(dbId, { title, instruction: "Plane es." });
+    const run = nextRun++;
+    runs.set(run, { status: "running", todoId: nextTodo++, summary: null, error: null, result: null });
+    j.setState(job, "Planung");
+    w.setCell(job, j.JOB.run, `W-${run}`);
+    return { job, run: runs.get(run)! };
+  };
+
+  // Your click: while it plans, not yet; done, its plan to check (its summary, when it wrote none into the row).
+  const a = planning("Footer");
+  await assert.rejects(() => j.takeInPlan(a.job, deps), /still planning/);
+  assert.equal(j.stateOf(a.job), "Planung");
+  Object.assign(a.run, { status: "done", summary: "1. Footer bauen\n2. Logos einsetzen" });
+  assert.equal(await j.takeInPlan(a.job, deps), "Plan prüfen");
+  assert.match(String(w.getPage(a.job)!.props[j.JOB.plan]), /Footer bauen/);
+  assert.ok(calls.closed.includes(a.run.todoId), "its planning todo closed");
+  assert.equal(await j.takeInPlan(a.job, deps), "Plan prüfen", "taken in already (by the board, another tab): nothing more");
+
+  // The board's turn: the same — a plan made to check, a planner that failed to failed.
+  const b = planning("Header");
+  const c = planning("Sidebar");
+  Object.assign(b.run, { status: "done", summary: "1. Header bauen" });
+  Object.assign(c.run, { status: "failed", error: "The session limit was hit." });
+  await j.settleJobs(deps);
+  assert.equal(j.stateOf(b.job), "Plan prüfen");
+  assert.equal(j.stateOf(c.job), "Fehlgeschlagen");
+  assert.match(String(w.getPage(c.job)!.props[j.JOB.result]), /session limit/);
+});
