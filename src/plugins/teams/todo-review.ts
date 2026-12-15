@@ -1,5 +1,6 @@
 import { getSqlite } from "@/db";
 import { errorMessage } from "@/lib/errors";
+import { lageByTicket } from "@/lib/runs/ticket-lage";
 
 /**
  * The Teams-Durchsicht: what new Teams messages (your 1:1 chats, group chats, where you were @mentioned) ask of you — read with their
@@ -43,7 +44,7 @@ async function myNames(): Promise<string[]> {
 
 export const INSTRUCTIONS = `Du gehst meine neuen Teams-Nachrichten durch und findest, was ICH zu tun habe. Unten stehen Unterhaltungen (1:1-Chats, Gruppenchats, Stellen, an denen ich erwähnt wurde) mit ihrem Verlauf, der Reihe nach — die neuen Nachrichten sind mit ★ markiert, jede mit ihrer Nummer in eckigen Klammern. Eine spätere Antwort von mir kann eine Bitte schon erledigt haben.
 
-Lege für jede Aufgabe, die die neuen Nachrichten an mich stellen oder die ich darin zugesagt habe, ein Todo an: ein Satz, Verb zuerst, prüfbar, mit Frist (due, JJJJ-MM-TT), wenn eine genannt ist. Unter refs die Nummern der Nachrichten, aus denen es folgt (die Bitte und meine Zusage). Gehört es zu einem der Tickets unten, gib dessen Schlüssel unter ticket an, sonst lass ticket leer. owner = other nur, wenn ich auf jemand anderen warte.
+Lege für jede Aufgabe, die die neuen Nachrichten an mich stellen oder die ich darin zugesagt habe, ein Todo an: ein Satz, Verb zuerst, prüfbar, mit Frist (due, JJJJ-MM-TT), wenn eine genannt ist. Unter refs die Nummern der Nachrichten, aus denen es folgt (die Bitte und meine Zusage). Gehört es zu einem der Tickets unten, gib dessen Schlüssel unter ticket an — auch wenn die Nachricht den Schlüssel nicht nennt: erkenne das Ticket am Inhalt (dieselbe Seite, dieselbe Funktion, dieselbe Technik, derselbe Merge Request, ein schon offenes Todo dazu; jede Zeile unten sagt, worum es im Ticket geht). Nur wenn keins passt, lass ticket leer. owner = other nur, wenn ich auf jemand anderen warte.
 
 Tickets anlegen: Bittet mich jemand, aus der Unterhaltung Tickets zu erstellen (oder sage ich zu, welche anzulegen — z. B. „Kannst du daraus Tickets erstellen lassen?“ – „Ja klar“), dann leite aus dem Verlauf und dem Kontext JEDES einzelne Ticket ab, das daraus entstehen soll: je Problem, Wunsch oder Änderung eins — nichts doppelt, nichts, was ein Ticket unten schon abdeckt. Für jedes ein eigenes Todo mit dem Text „Ticket anlegen: <Titel>“ und create:
 - ticket = das bestehende Ticket, aus dem es folgt (das neue wird damit verknüpft und kommt in dessen Projekt); gibt es keins, nur der Projektschlüssel aus „Projekte“ (z. B. „BMG“).
@@ -98,15 +99,32 @@ const TICKET = /\b[A-Z][A-Z0-9]+-\d+\b/g;
 
 type Ticket = { key: string; summary: string | null; status: string | null; description: string | null; mine: number | null };
 
+/** What a ticket is about in a line: how the Ticket-Lage sees it, and the start of its description. */
+function aboutLine(t: Ticket, lage: { lead: string; summary: string } | undefined): string {
+  const about = [lage ? `${lage.lead} ${lage.summary}` : "", t.description ?? ""].map((x) => x.trim()).filter(Boolean).join(" · ");
+  return about ? `\n  Worum es geht: ${oneLine(about, 300)}` : "";
+}
+
+/** Each ticket's Lage (none when the runs can't be read: the tickets' lines alone). */
+function lageOf(): Map<string, { lead: string; summary: string }> {
+  try {
+    return lageByTicket().byKey;
+  } catch {
+    return new Map();
+  }
+}
+
 /** The tickets you work on, and those the conversations name (with their description): what fits a todo, what a new one is not. */
 function ticketContext(named: string[]): { lines: string[]; projects: string[]; known: Set<string> } {
   const db = getSqlite();
+  const lage = lageOf();
   const mine = db.prepare("select key, summary, status, description, mine from jira_tickets where (mine = 1 or active = 1) and resolved_at is null order by updated_at desc limit 60").all() as Ticket[];
   const keys = [...new Set(named)].slice(0, 15);
   const shown = keys.length ? (db.prepare(`select key, summary, status, description, mine from jira_tickets where key in (${keys.map(() => "?").join(",")})`).all(...keys) as Ticket[]) : [];
   const lines = [
     ...shown.map((t) => `- ${t.key} — ${oneLine(t.summary ?? "", 160)} (${t.status ?? "?"})${t.description ? `\n  Beschreibung: ${oneLine(t.description, 1500)}` : ""}`),
-    ...mine.filter((t) => !keys.includes(t.key)).map((t) => `- ${t.key} — ${oneLine(t.summary ?? "", 160)} (${t.status ?? "?"})`),
+    // (not named: what it is about in a line — its title alone ("Suche …") doesn't say a message about the search's Solr is about it)
+    ...mine.filter((t) => !keys.includes(t.key)).map((t) => `- ${t.key} — ${oneLine(t.summary ?? "", 160)} (${t.status ?? "?"})${aboutLine(t, lage.get(t.key))}`),
   ];
   const all = [...shown, ...mine];
   const projects = [...new Set(all.map((t) => t.key.split("-")[0]))];

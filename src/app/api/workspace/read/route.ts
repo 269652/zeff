@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { foreignRequest, refused } from "@/lib/request-guard";
 
 /**
- * POST /api/workspace/read { what, rowId, … } — what a ticket's page reads again and again (the workbench and its job's panel, the tool
+ * POST /api/workspace/read { what, rowId, … } — what a ticket's page reads again and again (the workbench and its job's panel, the ticket's todos, the tool
  * lights, the test links; a database — `row`: only that row, for its own page) → the same answer the action gives. A route, not a server action: a page's server actions go through one line, and
  * a page that reads itself every few seconds would keep that line full — every click waited behind a read. Reads here run side by side.
  * Only the reads listed; only from Zeff's own page.
@@ -18,7 +18,7 @@ export async function POST(req: Request) {
   const pages = await import("@/plugins/workspace/actions/pages");
   const databases = await import("@/plugins/workspace/actions/databases");
   const read = () =>
-    b.what === "database" ? databases.loadDatabaseAction(dbId, b.row != null ? { row: Number(b.row) } : {}) : b.what === "workbench" ? ai.ticketWorkbenchAction(rowId) : b.what === "tools" ? pages.jobToolsAction(rowId, !!b.check) : b.what === "test-links" ? pages.checkTestLinksAction(rowId) : Promise.resolve({ ok: false as const, error: "Unknown read." });
+    b.what === "database" ? databases.loadDatabaseAction(dbId, b.row != null ? { row: Number(b.row) } : {}) : b.what === "workbench" ? ai.ticketWorkbenchAction(rowId) : b.what === "ticket-todos" ? ai.ticketTodosAction(rowId) : b.what === "tools" ? pages.jobToolsAction(rowId, !!b.check) : b.what === "test-links" ? pages.checkTestLinksAction(rowId) : Promise.resolve({ ok: false as const, error: "Unknown read." });
   // The same read asked for while it is on its way (two tabs, a board and its card's panel, each reading at every change): one answer
   // for all of them. (The test links look at the systems: each asked for, its own.)
   const { currentAccountId } = await import("@/kernel/storage/accounts");

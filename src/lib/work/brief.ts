@@ -26,30 +26,30 @@ const day = (iso: string | null | undefined) => {
 
 const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 
-/** A source of the todo, in full (as far as Zeff has it). */
-function sourceText(s: TodoSource): string {
+/** A source of the todo, in full (as far as Zeff has it) — its text cut at `max`. */
+function sourceText(s: TodoSource, max = 2500): string {
   if (s.source === "jira-comment") {
     const c = s.comment;
-    return `- [jira-comment:${c.id}] Jira-Kommentar auf ${c.ticket}${c.author ? ` von ${c.author}` : ""}${c.at ? `, ${day(c.at)}` : ""}${c.resolved ? " [erledigt]" : ""}:\n${c.text ? indent(cut(c.text, 2500)) : "  (Text nicht gelesen)"}`;
+    return `- [jira-comment:${c.id}] Jira-Kommentar auf ${c.ticket}${c.author ? ` von ${c.author}` : ""}${c.at ? `, ${day(c.at)}` : ""}${c.resolved ? " [erledigt]" : ""}:\n${c.text ? indent(cut(c.text, max)) : "  (Text nicht gelesen)"}`;
   }
   if (s.source === "teams") {
     const m = s.teams;
-    return `- [teams:${m.key}] Teams-Nachricht von ${m.senderName ?? "?"}${m.place ? ` in ${m.place}` : ""}, ${day(m.sentAt)}${m.resolvedAt ? " [erledigt]" : ""}:\n${indent(cut(m.text, 2500))}`;
+    return `- [teams:${m.key}] Teams-Nachricht von ${m.senderName ?? "?"}${m.place ? ` in ${m.place}` : ""}, ${day(m.sentAt)}${m.resolvedAt ? " [erledigt]" : ""}:\n${indent(cut(m.text, max))}`;
   }
   if (s.source === "mail") {
     const m = s.mail;
-    return `- [mail:${m.key}] Mail von ${mailSender(m)}${m.fromEmail ? ` <${m.fromEmail}>` : ""}, ${day(m.receivedAt)}${m.resolvedAt ? " [erledigt]" : ""} — „${m.subject}“ (nur die ersten Zeilen, wie Outlooks Liste sie zeigt):\n${indent(cut(m.preview, 2500))}`;
+    return `- [mail:${m.key}] Mail von ${mailSender(m)}${m.fromEmail ? ` <${m.fromEmail}>` : ""}, ${day(m.receivedAt)}${m.resolvedAt ? " [erledigt]" : ""} — „${m.subject}“ (nur die ersten Zeilen, wie Outlooks Liste sie zeigt):\n${indent(cut(m.preview, max))}`;
   }
   if (s.source === "keep") {
     const n = s.note;
-    return `- [${n.ref}] Notiz „${noteHeadline(n)}“ (${n.where}${n.labels.length ? `, Labels: ${n.labels.join(", ")}` : ""}), ${day(n.updatedAt)}${n.archived ? " [archiviert]" : ""}:\n${indent(cut(n.text, 2500))}`;
+    return `- [${n.ref}] Notiz „${noteHeadline(n)}“ (${n.where}${n.labels.length ? `, Labels: ${n.labels.join(", ")}` : ""}), ${day(n.updatedAt)}${n.archived ? " [archiviert]" : ""}:\n${indent(cut(n.text, max))}`;
   }
   if (s.source === "fact") return `- [${s.fact.ref}] Fakt: ${s.fact.subject}: ${s.fact.text}`;
   if (s.source === "calendar") return `- [${s.event.ref}] Termin${s.event.rule ? ` (Serie: ${s.event.rule})` : ""}: ${s.event.title}, ab ${s.event.start.slice(0, 10)}`;
   if (s.source === "document") return `- [${s.doc.ref}] Dokument „${s.doc.name}“ (${s.doc.kind}): ${s.doc.abstract}`;
-  if (s.source === "item") return `- [${s.item.ref}] ${s.item.site || "Connector"}: „${s.item.title}“${s.item.author ? ` von ${s.item.author}` : ""}${s.item.state ? ` (${s.item.state})` : ""}${s.item.excerpt ? `:\n${indent(cut(s.item.excerpt, 600))}` : ""}`;
+  if (s.source === "item") return `- [${s.item.ref}] ${s.item.site || "Connector"}: „${s.item.title}“${s.item.author ? ` von ${s.item.author}` : ""}${s.item.state ? ` (${s.item.state})` : ""}${s.item.excerpt ? `:\n${indent(cut(s.item.excerpt, Math.min(600, max)))}` : ""}`;
   const g = s.gitlab;
-  return `- [gitlab:${g.key}] GitLab-${g.kind === "comment" ? "Kommentar" : "Eintrag"} auf ${g.ref} „${g.title}“ von ${g.author ?? "?"}, ${day(g.createdAt)}${g.state ? ` (${g.state})` : ""}${g.resolvedAt ? " [erledigt]" : ""} — ${g.url}:\n${indent(cut(g.body, 2500))}`;
+  return `- [gitlab:${g.key}] GitLab-${g.kind === "comment" ? "Kommentar" : "Eintrag"} auf ${g.ref} „${g.title}“ von ${g.author ?? "?"}, ${day(g.createdAt)}${g.state ? ` (${g.state})` : ""}${g.resolvedAt ? " [erledigt]" : ""} — ${g.url}:\n${indent(cut(g.body, max))}`;
 }
 
 const indent = (t: string) =>
@@ -115,7 +115,15 @@ export function briefFor(todo: TodoView, opts: { others?: boolean } = {}): strin
   const sources = todoSources([todo], run?.tickets ?? []);
   // As the todo shows it: what the Ticket-Lage cited (an MR or Jira thread with its comments) and the mails related to it.
   const from = sourcesOf(todo.refs, sources).filter((s) => s.source !== "document");
-  if (from.length) out.push("", "## Woher das Todo kommt", ...from.map(sourceText));
+  const shown = new Set<string>();
+  const once = (s: TodoSource, max?: number) => {
+    const text = sourceText(s, max);
+    const ref = /^- \[([^\]]+)\]/.exec(text)?.[1] ?? text;
+    if (shown.has(ref)) return `- [${ref}] (steht schon oben)`;
+    shown.add(ref);
+    return text;
+  };
+  if (from.length) out.push("", "## Woher das Todo kommt", ...from.map((s) => once(s)));
   else if (todo.source) out.push("", `Quelle laut Ticket-Lage: ${todo.source}`);
 
   // What the user attached: pictures pasted into their notes, documents — their context, and what it shows (as read, or to look at).
@@ -129,11 +137,8 @@ export function briefFor(todo: TodoView, opts: { others?: boolean } = {}): strin
   const chat = ticketChat(todo.ticket);
   if (chat.length) out.push("", "## Fragen und Antworten zum Ticket (aus dem Ticket-Chat — Kontext des Nutzers)", ...chat.flatMap((c) => [`- Frage: ${c.q}`, indent(`Antwort: ${cut(c.a, 800)}`)]));
 
-  const others = opts.others === false ? [] : listTodos({ ticket: todo.ticket, status: "open" }).filter((t) => t.id !== todo.id);
-  if (others.length) {
-    out.push("", "## Weitere offene Todos zu diesem Ticket");
-    for (const t of others) out.push(`- [${t.id}] ${TODO_KIND_LABELS[t.kind]}${t.owner === "other" ? " (wartet auf andere)" : ""}: ${t.text}`);
-  }
+  const others = opts.others === false || !todo.ticket ? [] : listTodos({ ticket: todo.ticket, status: "open" }).filter((t) => t.id !== todo.id);
+  if (others.length) out.push("", ...ticketTodosText(others, run?.tickets ?? [], once));
 
   if (todo.parentId) {
     const parent = getTodo(todo.parentId);
@@ -142,6 +147,38 @@ export function briefFor(todo: TodoView, opts: { others?: boolean } = {}): strin
     if (before?.summary) out.push(`${before.ref} hat dazu berichtet:`, indent(cut(before.summary, 4000)));
   }
   return out.join("\n");
+}
+
+/** How much of the ticket's other todos (their notes and sources) a brief carries — past it, their lines only. */
+const OTHERS_BUDGET = 12_000;
+
+/**
+ * The ticket's other open todos with what they came from (the Teams message, the mail, the comment …) and your notes on them —
+ * what came in about the ticket is in them, and a worker on the ticket works with all of it. Within a budget: past it, their lines only.
+ */
+function ticketTodosText(todos: TodoView[], tickets: NonNullable<ReturnType<typeof lastGoodRun>>["tickets"], once: (s: TodoSource, max?: number) => string): string[] {
+  const sources = todoSources(todos, tickets);
+  const out = ["## Weitere offene Todos zu diesem Ticket — mit dem, woraus sie entstanden sind (Kontext für deine Arbeit)"];
+  let left = OTHERS_BUDGET;
+  let short = 0;
+  for (const t of todos) {
+    const head = `- [${t.id}] ${TODO_KIND_LABELS[t.kind]}${t.owner === "other" ? " (wartet auf andere)" : ""}: ${t.text}`;
+    if (left <= 0) {
+      out.push(head);
+      short++;
+      continue;
+    }
+    const lines = [head];
+    for (const n of t.userNotes.filter((x) => !x.by).slice(-3)) lines.push(indent(`Notiz des Nutzers (${day(n.at)}): ${cut(n.text.replace(/\n+/g, " ⏎ "), 600)}`));
+    const from = sourcesOf(t.refs, sources).filter((s) => s.source !== "document");
+    if (from.length) lines.push(indent("Woher:"), ...from.slice(0, 4).map((s) => indent(once(s, 800))));
+    else if (t.source) lines.push(indent(`Quelle: ${t.source}`));
+    const text = lines.join("\n");
+    left -= text.length;
+    out.push(text);
+  }
+  if (short) out.push("(Bei den letzten nur die Zeile — todo_context zeigt, woher sie kommen.)");
+  return out;
 }
 
 /** Every worker's ground rules ({{head}}: who it is — a session with you, or alone; {{live}}: a live session's note; {{end}}: how it ends) — a page of System → Prompts. */

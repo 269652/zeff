@@ -20,6 +20,7 @@ import { notifyChanged } from "./job/use-job-act";
 import { StageSteps } from "./stage-steps";
 import { AgentDocs, RepoBriefing, RepoEnvironments, TicketStyle } from "./repo-environments";
 import { useLiveJobs } from "./live-jobs";
+import { TicketTodos } from "./ticket-todos";
 
 /**
  * A ticket's workbench (ticket-workbench.ts): the way from Ready to done as one line of stages, the one thing to do next (its job's panel —
@@ -91,6 +92,8 @@ export function TicketWorkbench({ rowId }: { rowId: number }) {
         <div className="min-w-0 space-y-4 lg:col-span-8">
           <NextStep wb={wb} panel={panel} rowId={rowId} onChanged={notifyChanged} />
           {wb.job && <JobChat rowId={wb.job.rowId} />}
+          {/* (your todos on the ticket, each with where it came from — what its agents are given too) */}
+          {wb.key && <TicketTodos rowId={rowId} Box={Box} />}
           {wb.criteria.length > 0 && (
             <Box title={`✅ ${t("Acceptance criteria")}`} count={wb.criteria.length}>
               <AcList criteria={wb.criteria} checks={wb.checks} />

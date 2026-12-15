@@ -355,3 +355,26 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
     timeline: items.slice(0, 200),
   };
 }
+
+/** A ticket's todo on its page: the todo, and what it came from (the Teams message, the mail, the comment …). */
+export type TicketTodo = { todo: import("@/lib/todos/shared").TodoView; from: import("@/lib/todos/shared").TodoSource[] };
+
+/** How many closed todos a ticket's page shows (the newest). */
+const CLOSED_SHOWN = 40;
+
+/**
+ * Your todos on a ticket, all together, each with what it came from — open first, then the closed ones (the newest; `closed`: how many
+ * there are). What a worker on the ticket is given too (brief.ts): what you see here is what it works with.
+ */
+export async function ticketTodos(rowId: number): Promise<{ key: string | null; todos: TicketTodo[]; closed: number }> {
+  const { src, job } = rowsOf(rowId);
+  const key = (cellByName(src, "ticketkey", "Key") ?? cellByName(job, "ticketkey", "Key") ?? null)?.toUpperCase() ?? null;
+  if (!key) return { key: null, todos: [], closed: 0 };
+  const [{ listTodos }, { todoSources }, { sourcesOf }, { lastGoodRun }] = await Promise.all([import("@/lib/todos/store"), import("@/lib/todos/sources"), import("@/lib/todos/shared"), import("@/lib/runs/store")]);
+  const all = listTodos({ ticket: key, status: "all", byWorker: false }).filter((t) => !t.mergedInto);
+  const open = all.filter((t) => t.status === "open");
+  const closed = all.filter((t) => t.status !== "open").sort((a, b) => (b.doneAt ?? "").localeCompare(a.doneAt ?? ""));
+  const shown = [...open, ...closed.slice(0, CLOSED_SHOWN)];
+  const sources = todoSources(shown, lastGoodRun()?.tickets ?? []);
+  return { key, todos: shown.map((todo) => ({ todo, from: sourcesOf(todo.refs, sources) })), closed: closed.length };
+}

@@ -313,6 +313,11 @@ export async function ticketWorkbenchAction(rowId: number) {
   });
 }
 
+/** Your todos on a ticket (its row on the Jira board or its job), each with what it came from — its page shows them together. */
+export async function ticketTodosAction(rowId: number) {
+  return run(async () => (await import("../ticket-workbench")).ticketTodos(Number(rowId)));
+}
+
 /**
  * New requests on a job's ticket (comment-triage.ts): taken — its todo's actions run (the job back into implementation, the ticket back into
  * progress); the todo done, its comment with it — or not needed (dismissed: the comment marked done all the same).
