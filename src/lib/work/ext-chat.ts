@@ -12,6 +12,7 @@ import { getPref, setPref } from "@/lib/prefs";
 import { getPlugin, scanPlugins } from "@/lib/ext/registry";
 import { CHAT_ALLOWED_TOOLS, CHAT_DISALLOWED_TOOLS, chatSource, type ChatProfile } from "@/lib/chat";
 import { getTodo } from "@/lib/todos/store";
+import { getRun } from "./store";
 import type { Manifest } from "@/lib/ext/manifest";
 
 export type ChatDecl = Manifest["contributes"]["chats"][number];
@@ -98,5 +99,40 @@ export async function extProfile(todo: { id: number }, kind: string, preamble: s
   const link = keyOfTodo(todo.id);
   if (!c || !link) return { rules: `You are an agent in Zeff.\n\n${preamble}`, allowedTools: CHAT_ALLOWED_TOOLS, disallowedTools: CHAT_DISALLOWED_TOOLS };
   const rules = await extRules(c, link.key);
-  return { rules: [rules, preamble].filter((x) => x.trim()).join("\n\n"), allowedTools: [...CHAT_ALLOWED_TOOLS, ...c.tools.map((t) => `mcp__zeff__${t}`)], disallowedTools: CHAT_DISALLOWED_TOOLS };
+  const own = c.tools.map((t) => `mcp__zeff__${t}`);
+  if (c.only) {
+    // (only its own tools: the chat's usual ones and every tool that reads one of your sources are refused outright — Zeff's server refuses the rest, toolRefusal)
+    const { TOOL_SOURCES } = await import("@/lib/boundaries/shared");
+    const denied = [...new Set([...CHAT_ALLOWED_TOOLS, ...Object.keys(TOOL_SOURCES).map((t) => `mcp__zeff__${t}`)])].filter((t) => !own.includes(t));
+    return { rules: [rules, preamble].filter((x) => x.trim()).join("\n\n"), allowedTools: own, disallowedTools: [...CHAT_DISALLOWED_TOOLS, ...denied] };
+  }
+  return { rules: [rules, preamble].filter((x) => x.trim()).join("\n\n"), allowedTools: [...CHAT_ALLOWED_TOOLS, ...own], disallowedTools: CHAT_DISALLOWED_TOOLS };
+}
+
+/** The chat a Zeff run belongs to (its todo is one of a plugin's chats) — with its key. */
+export function chatOfRun(runId: number): { chat: ExtChat; key: string } | null {
+  try {
+    const run = getRun(runId);
+    const link = run ? keyOfTodo(run.todoId) : null;
+    const chat = link ? extChat(link.chat) : undefined;
+    return chat && link ? { chat, key: link.key } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Why a chat that has only its own tools (`only`) may not use this one — null: it may. Its listed tools only, and the plugin's functions
+ * only its own plugin's. Zeff's MCP server asks for every call of a run's (mcp/tool-guard.ts).
+ */
+export function toolRefusal(runId: number, name: string, input: unknown): string | null {
+  const of = chatOfRun(runId);
+  if (!of?.chat.only) return null;
+  const { chat } = of;
+  if (!chat.tools.includes(name)) return `This chat (${chat.plugin}.${chat.id}) may use only its own tools: ${chat.tools.join(", ") || "none"}.`;
+  if (name === "workspace_call_function") {
+    const plugin = input && typeof input === "object" ? (input as { plugin?: unknown }).plugin : undefined;
+    if (plugin !== chat.plugin) return `This chat may call only the functions of its own plugin (${chat.plugin}).`;
+  }
+  return null;
 }

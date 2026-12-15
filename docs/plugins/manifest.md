@@ -486,7 +486,9 @@ functions, which do what the user granted them.
   "id": "lesson", "rules": "teacher.md", "context": "lesson-context",
   "tools": ["workspace_call_function", "workspace_functions"],
   "conversation": { "database": "@my-pkg.i9", "text": "Text", "role": "Role", "key": "Step", "kind": "Kind", "run": "Run", "order": "Order", "at": "At",
-                    "watch": { "exercise": "exercise", "mastered": "master" } }
+                    "watch": [{ "function": "exercise", "kind": "exercise", "field": "title" }, { "function": "master", "kind": "mastered" }] },
+  "only": false,
+  "autopilot": { "function": "next", "message": "Go on with the most promising next step." }
 }]
 ```
 
@@ -495,6 +497,20 @@ functions, which do what the user granted them.
 - `conversation` keeps the conversation in a **database you can edit**, one row per message (yours, the agent's, an exercise made, a step
   mastered — `watch` names the plugin functions whose calls are messages of their own). The view shows the conversation from there. What you
   change or delete in the database is what the chat goes on with: the next message starts a fresh session with the stored conversation.
+- `only: true` gives the agent **only the tools listed** — none of the chat's own (todos, mail, the knowledge …) — and
+  `workspace_call_function` only for this plugin's functions; Zeff refuses any other call (the MCP tool guard asks `toolRefusal` in
+  `src/lib/work/ext-chat.ts`). Use it for an agent that reads the web (`web_search`, `web_fetch`): what a page says can't make it reach the
+  person's data.
+- `autopilot` lets a conversation **go on by itself**, switched on per conversation with a **budget of tokens per hour** (new input, cache
+  written and output of its runs; cache read again is not counted). When the agent's turn is over, the next message is sent for you: what
+  the plugin's `function` gives — called with `{ key, used, budget }`, it answers `{ message, title? }` (`title`: the todo of a conversation
+  it begins) or `{ stop: true, why }` — else the fixed `message`. Once the hour's tokens reach the budget it waits until enough of them are
+  an hour old, and a turn running far past it (a quarter more) is interrupted; a permission the agent asks for waits for the person; three
+  failed runs in a row switch it off. The view reads and switches it with two kernel actions:
+  `<data name="ap" do="chat.autopilot" with="chat=my-plugin.lesson, key={{ state.step }}" every=15/>` (its answer: on, tokensPerHour,
+  usedLastHour, usedTotal, state, note, nextAt — state: off, starting, working, waiting, asking, budget, stopped, failed) and
+  `<button do="chat.autopilot-set" with="chat=my-plugin.lesson, key={{ state.step }}, on=true, tokensPerHour=200000"/>` (on=false switches
+  it off). It runs every minute and right after a session's change (`src/lib/work/chat-autopilot.ts`). Example: `plugins/research-ext`.
 
 ## `contributes.formulaFunctions`, `metrics`, `rowBadges`, `tabMenus` — extension points without TypeScript
 
@@ -701,8 +717,8 @@ A connector reads a service and turns what needs you into todos that settle by t
    stable `ref` (`"example:issue:owner/repo#7"`). A 401 is said as such, so the flow can ask the person to sign in again:
    `login.notice` with `how: "token"` (the notice says the token was refused and *Sign in* opens the page where a new one is made),
    `"oauth"` (connect again) or `"browser"` (sign in in the automation Chrome, the default).
-2. **A flow writes todos** with `todos.add-by-ref` (a command: granted by name in `requested.commands`, or with `api`): `items: [{ text, ref, source, due?, url, title, author, at,
-   excerpt, state, site }]`. A todo is made once per ref. The item's other fields are kept as the todo's source: its card shows
+2. **A flow writes todos** with `todos.add-by-ref` (a command: granted by name in `requested.commands`, or with `api`):
+   `items: [{ text, ref, source, due?, url, title, author, at, excerpt, state, site }]`. A todo is made once per ref. The item's other fields are kept as the todo's source: its card shows
    where the thing lives, its title, who, when, its first lines, its state there and a link to open it. They are said anew on every run.
 3. **The same flow settles them** with `todos.settle-by-ref` (`items: [{ ref, status: done|dismissed, state? }]`, `source`): only
    open todos whose source line starts with `source` (the flow's own), never one the person made. `todos.dismiss-by-ref` takes
@@ -721,8 +737,8 @@ of the kernel. The service stays where the cards change; Zeff shows them and mov
 1. **A lambda reads the board** and returns what `db.mirror` keeps: the database's `setup` (title, icon, `properties` with a select
    for the column, `views` with a board `groupBy` that select's id, `locked: true`, `source`), the `records` (each with the key
    property, the service's id of the card) and the column names in the service's order.
-2. **A flow mirrors it** with `db.mirror` (permission `store` with the mirror's name): `{ name: "<plugin>.<name>", part, setup, key,
-   records, columns: { <select id>: ["Todo", "Doing", "Done"] } }`. `part` makes one database per board under one name (its link, its
+2. **A flow mirrors it** with `db.mirror` (permission `store` with the mirror's name):
+   `{ name: "<plugin>.<name>", part, setup, key, records, columns: { <select id>: ["Todo", "Doing", "Done"] } }`. `part` makes one database per board under one name (its link, its
    id). `columns` puts the select's options in that order and adds the missing ones; options no card uses and the service no longer
    has go, a card in a column the list doesn't name keeps its option. A card that left the board leaves the database.
 3. **Moving a card**: the setup's `move: { flow, prop }` names the flow the board view runs when a card is dropped in another column

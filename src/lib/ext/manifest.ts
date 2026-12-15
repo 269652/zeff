@@ -161,6 +161,19 @@ const chatDecl = z.object({
     })
     .optional()
     .describe("Keep the conversation in a database the person can edit: what is changed there is what the agent goes on with."),
+  only: z
+    .boolean()
+    .default(false)
+    .describe(
+      "The agent gets only the tools listed — none of the chat's own (todos, mail, the knowledge …), and workspace_call_function only for this plugin's functions; Zeff refuses any other. For an agent that reads pages from the web: what it reads can't make it reach your data.",
+    ),
+  autopilot: z
+    .object({
+      function: shortId.optional().describe("The plugin function that gives the next message, called with { key, used, budget } (tokens in the last hour, the hour's budget): { message, title? } (title: the todo of a conversation it begins) — or { stop: true, why } to end the autopilot."),
+      message: z.string().max(2000).default("").describe("The next message when there is no function (or it gives none)."),
+    })
+    .optional()
+    .describe("The chat may go on by itself (switched on per conversation, with a budget of tokens per hour — the flow actions chat.autopilot and chat.autopilot-set): when the agent's turn is over, the next message is sent for you."),
 });
 
 const scheduleDecl = z.object({
@@ -606,6 +619,7 @@ export const manifestSchema = z
     });
     m.contributes.chats.forEach((c, i) => {
       if (c.context && !hasFn(c.context)) ctx.addIssue({ code: "custom", path: ["contributes", "chats", i, "context"], message: `no function "${c.context}" in contributes.functions` });
+      if (c.autopilot?.function && !hasFn(c.autopilot.function)) ctx.addIssue({ code: "custom", path: ["contributes", "chats", i, "autopilot", "function"], message: `no function "${c.autopilot.function}" in contributes.functions` });
       (c.conversation?.watch ?? []).forEach((w, j) => {
         if (!hasFn(w.function)) ctx.addIssue({ code: "custom", path: ["contributes", "chats", i, "conversation", "watch", j, "function"], message: `no function "${w.function}" in contributes.functions` });
       });

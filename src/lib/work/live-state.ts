@@ -6,14 +6,14 @@
 import { delegates } from "@/lib/host/role";
 import { liveDriverOf } from "./live-driver";
 
-export type LiveState = { busy: boolean | null; followed: boolean };
+export type LiveState = { busy: boolean | null; followed: boolean; /** It waits for your answer (a permission, a question) — not busy, not free either. */ asking?: boolean };
 
-/** Here: the session as this server follows it (busy: working, or asking you; null: not followed here). */
+/** Here: the session as this server follows it (busy: working; asking: waiting for your answer; null: not followed here). */
 export function liveStateHere(runId: number): LiveState {
   const d = liveDriverOf(runId);
   const v = d?.view(runId);
   if (!v) return { busy: null, followed: false };
-  return { busy: !!v.live.busy && !v.live.permission, followed: true };
+  return { busy: !!v.live.busy && !v.live.permission, followed: true, asking: !!v.live.permission };
 }
 
 /** The session's state — here, or from Zeff's own server when this one hands it the work. */

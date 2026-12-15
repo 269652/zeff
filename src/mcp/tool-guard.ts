@@ -20,7 +20,8 @@ function chatRun(runId: number): boolean {
 
 /**
  * Wraps the server's tools: the worker of an agent routine may use a tool only when its permissions allow the tool's group
- * (see plugins/workspace/agent-tools.ts). Everyone else — you, other agents, a session of your own — is let through.
+ * (see plugins/workspace/agent-tools.ts); a plugin's chat that has only its own tools (manifest `only`) only those, and the functions of its
+ * own plugin only (lib/work/ext-chat.ts toolRefusal). Everyone else — you, other agents, a session of your own — is let through.
  *
  * And the data boundaries (lib/boundaries): every request runs with a clearance — personal for a caller with no Zeff run
  * (you, a session of your own), personal for an agent routine's worker whose permissions allow personal data, open for any
@@ -37,6 +38,9 @@ export function guardTools(server: McpServer): void {
       if (routine && routine.kind === "agent" && !toolsAllowed(routine.permissions, name)) {
         return { content: [{ type: "text", text: `This agent may not use ${name}: its permissions (the Permissions tab of its page) don't allow it.` }], isError: true };
       }
+      // (a plugin's chat that has only its own tools — an agent reading the web: nothing else, and only its own plugin's functions)
+      const refused = run ? (await import("@/lib/work/ext-chat")).toolRefusal(run, name, args[0]) : null;
+      if (refused) return { content: [{ type: "text", text: refused }], isError: true };
       // (A chat — /chat, src/lib/chat.ts — is you talking to Zeff: your clearance, like a session of your own.)
       const clearance: Clearance = !run || (routine?.kind === "agent" && routine.permissions.personal === true) || chatRun(run) ? "personal" : "open";
       const source = TOOL_SOURCES[name];
