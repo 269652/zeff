@@ -42,7 +42,11 @@ export type DatabaseData = {
   extras: { /** A jobs database: per row, the question it waits on and the delivery proposed under it. */ jobs?: Record<number, import("../jobs").JobPanel>; keys: Record<number, string>; subtasks: Record<number, { done: number; total: number }>; tickets: Record<string, TicketExtras>; todosOn: boolean; briefing: boolean; knowledge: boolean; /** How sensitive it is (lib/boundaries) — shown with a lock in its menu. */ sensitivity?: "open" | "personal" | "secret"; me: { names: string[]; ids: number[] }; /** A mirrored Jira board: the names Zeff knows you by in Jira ("Find tickets for me"). */ jiraMe?: string[]; /** A mirrored board elsewhere whose plugin moves its cards (flows/mirror-actions.ts): the column field a card is dropped by. */ mirrorMove?: string; source: string | null; /** The field types the databases can have (the Workspace's and the plugins'). */ fieldTypes?: import("../field-point").FieldTypeInfo[]; running?: boolean; /** The app views it can have (mail client, chat — their plugins installed). */ appViews?: { id: string; label: string; icon: string; /** Its sidebar can be in the Workspace tree. */ nav?: boolean; /** A plugin's: its view template (the view made a template view of it). */ template?: string }[]; /** The sources plugins bring (People …), for the pipeline editor. */ extSources?: { id: string; label: string; icon: string; hint?: string }[]; /** Mail or message channels can be named as sources (the View menu offers "Inbox"). */ inboxPossible?: boolean; /** What its sources let you do (reply where they send; read-only else). */ capabilities?: { reply: string[]; drafts: string[]; readOnly: boolean }; /** Its derived databases (an app shows them as folders), and the one it is derived from. */ derived?: { id: number; title: string; icon: string; count: number; unread: number }[]; derivedFrom?: number | null; previews: Record<number, PreviewLine[]>; /** Per row, the todos that refer to it (todo-marks.ts). */ todoMarks?: Record<number, import("../todo-marks").TodoMark>; /** Rows that are linked copies of a row in another database. */ links?: Record<number, { source: number; sourceTitle: string; sourceDb: string }>; /** The custom view its rows have (a plugin's): its id. */ rowView?: string | null; /** An app's settings page — the database "<its title> settings" (News settings, Documents settings …): the gear opens it in a lightbox. */ settingsPage?: { id: number; title: string } | null; /** Switches other plugins put on it (db-toggles.ts): "In Meine Lage" on a Jira board, say. */ toggles?: import("../db-toggles").DbToggleView[]; /** Buttons other plugins put on it that open a small form (db-toggles.ts): "Project" on a Jira board. */ forms?: import("../db-toggles").DbFormView[]; /** Rows sent to an agent board: their job there — state, worker, progress (the card shows it). */ agentJobs?: Record<number, import("../jobs").AgentJobChip> };
 };
 
-export async function loadDatabaseAction(dbId: number): Promise<Result<{ data: DatabaseData }>> {
+export async function loadDatabaseAction(
+  dbId: number,
+  /** A row's own page: that row only — its board's other rows, their job panels and extras, aren't worked out for it. */
+  opts: { row?: number } = {},
+): Promise<Result<{ data: DatabaseData }>> {
   return run(async () => {
     // A documents database: what waits to be read is read (the documents page and the server's start do the same) — also after a reset or a refused read.
     if (store.getDatabase(Number(dbId))?.schema.dataType === "documents") {
@@ -57,9 +61,12 @@ export async function loadDatabaseAction(dbId: number): Promise<Result<{ data: D
     if (store.getDatabase(Number(dbId))?.schema.receive) (await import("../links")).resyncInto(Number(dbId)); // (copies follow their originals, also those made before something travelled)
     // A list ticked through every day (day-log.ts): opened after 4:00, it starts the day unticked.
     (await import("../day-log")).startDayIfNew(Number(dbId));
-    const d = store.rowsOf(Number(dbId));
+    const all = store.rowsOf(Number(dbId));
     const page = store.getPage(Number(dbId));
-    if (!d || !page) throw new Error(t("This database is gone."));
+    if (!all || !page) throw new Error(t("This database is gone."));
+    // (a ticket's page read its whole board — every job's panel, git included — on opening and at every change while agents worked)
+    const one = opts.row !== undefined && Number.isInteger(Number(opts.row)) ? Number(opts.row) : null;
+    const d = one !== null ? { ...all, rows: all.rows.filter((r) => r.id === one) } : all;
     const labels = await store.labelsFor(d.schema, d.rows);
     const related: DatabaseData["related"] = {};
     for (const p of d.schema.properties) {
@@ -99,7 +106,8 @@ export async function loadDatabaseAction(dbId: number): Promise<Result<{ data: D
     const extras: DatabaseData["extras"] = {
       jobs,
       keys,
-      subtasks: subtaskCounts(d.schema, d.rows, page.id),
+      // (its subtasks are rows of the board: counted over all of them)
+      subtasks: subtaskCounts(d.schema, all.rows, page.id),
       tickets,
       todosOn: isInstalled("todos"),
       ...collectionSwitches(page.id),

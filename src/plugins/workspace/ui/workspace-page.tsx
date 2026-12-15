@@ -23,7 +23,8 @@ export async function WorkspacePageBody({ pageId }: { pageId: number }) {
   // A database's app views: their templates in the database (yours and the AI's to change), kept up with the app's while unchanged.
   if (page.kind === "database") (await import("@/plugins/workspace/app-templates")).ensureAppTemplates(page.id);
   const fresh = getPage(page.id) ?? page;
-  const row = isRow ? await loadDatabaseAction(page.dbId!) : null;
+  // (a row's page: its own row of the board, not every row's extras — a job's page read the whole agents board)
+  const row = isRow ? await loadDatabaseAction(page.dbId!, { row: page.id }) : null;
   const database = page.kind === "database" ? await loadDatabaseAction(page.id) : null;
   const form = page.kind === "form" ? (await import("@/plugins/workspace/forms")).getForm(page.id) : null;
   const ofTemplates = !isRow && inTemplates(page.id);

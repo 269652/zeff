@@ -13,8 +13,8 @@ import { useLiveJobs } from "../live-jobs";
 import { onLiveChange } from "@/lib/live-events";
 import { postJson } from "../job/post-json";
 
-/** The views' state and the changes to the database: shared by the page and the blocks. */
-export function useDatabase(initial: DatabaseData | null, dbId: number) {
+/** The views' state and the changes to the database: shared by the page and the blocks. `row`: a row's own page — that row only is read. */
+export function useDatabase(initial: DatabaseData | null, dbId: number, row?: number) {
   const t = useT();
   const [data, setData] = useState<DatabaseData | null>(initial);
   const [error, setError] = useState("");
@@ -40,7 +40,7 @@ export function useDatabase(initial: DatabaseData | null, dbId: number) {
     loading.current = true;
     try {
       const ticket = gate.begin();
-      const r = await postJson<{ data: DatabaseData }>("/api/workspace/read", { what: "database", dbId });
+      const r = await postJson<{ data: DatabaseData }>("/api/workspace/read", { what: "database", dbId, ...(row !== undefined ? { row } : {}) });
       if (r.ok && !gate.accept(ticket)) return;
       if (r.ok) {
         setData(r.data);
@@ -53,14 +53,14 @@ export function useDatabase(initial: DatabaseData | null, dbId: number) {
         void reloadRef.current();
       }
     }
-  }, [dbId, gate]);
+  }, [dbId, gate, row]);
   useEffect(() => {
     reloadRef.current = reload;
   }, [reload]);
   useEffect(() => {
     if (initial) return;
     let live = true;
-    void postJson<{ data: DatabaseData }>("/api/workspace/read", { what: "database", dbId }).then((r) => {
+    void postJson<{ data: DatabaseData }>("/api/workspace/read", { what: "database", dbId, ...(row !== undefined ? { row } : {}) }).then((r) => {
       if (!live) return;
       if (r.ok) {
         setData(r.data);
@@ -70,7 +70,7 @@ export function useDatabase(initial: DatabaseData | null, dbId: number) {
     return () => {
       live = false;
     };
-  }, [initial, dbId]);
+  }, [initial, dbId, row]);
 
   // The assistant (the chat in the sidebar) changed the workspace: the rows and the schema are read again.
   useEffect(() => {

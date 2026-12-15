@@ -834,7 +834,8 @@ export function DatabaseBlock({ dbId, viewId, onView, blockTitle = "" }: { dbId:
 /** The properties of a row at the top of its page: every property, editable in place. */
 export function RowProperties({ initial, dbId, rowId }: { initial: DatabaseData; dbId: number; rowId: number }) {
   const t = useT();
-  const api = useDatabase(initial, dbId);
+  // (its own row read again, not the whole board)
+  const api = useDatabase(initial, dbId, rowId);
   const data = api.data;
   const row = data?.rows.find((r) => r.id === rowId);
   if (!data || !row) return null;
@@ -857,7 +858,7 @@ export function RowProperties({ initial, dbId, rowId }: { initial: DatabaseData;
 /** One field of a row, edited in place (a field block of a layout): its name beside it — or without. */
 export function RowField({ initial, dbId, rowId, propId, showLabel = true }: { initial: DatabaseData; dbId: number; rowId: number; propId: string; showLabel?: boolean }) {
   const t = useT();
-  const api = useDatabase(initial, dbId);
+  const api = useDatabase(initial, dbId, rowId);
   const data = api.data;
   const row = data?.rows.find((r) => r.id === rowId);
   if (!data || !row) return null;

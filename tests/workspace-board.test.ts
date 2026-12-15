@@ -222,3 +222,24 @@ test("moveOptionTo: a column dragged into its place", async () => {
   assert.deepEqual(names(m.moveOptionTo(schema, status.id, a.id, null)), ["In progress", "Done", "Not started"], "to the end");
   assert.deepEqual(names(m.moveOptionTo(schema, status.id, b.id, b.id)), ["Not started", "In progress", "Done"], "onto itself: stays");
 });
+
+test("a row's own page reads its board with that row only (its extras, its job panel); its subtasks still counted over the board", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const a = await import("@/plugins/workspace/actions/databases");
+  const { newProperty } = await import("@/plugins/workspace/model");
+  const dbId = w.createPage({ kind: "database", title: "Eine Zeile", schema: { titleName: "Name", properties: [newProperty("Status", "status")], views: [] } });
+  const d0 = w.getDatabase(dbId)!;
+  w.updateSchema(dbId, { ...d0.schema, properties: [...d0.schema.properties, { ...newProperty("Parent", "relation"), id: "parent", relationDb: dbId }] });
+  const parent = w.addRow(dbId, { title: "Elternteil" });
+  const child = w.addRow(dbId, { title: "Kind", cells: { parent: [parent] } });
+  w.addRow(dbId, { title: "Noch eine" });
+  const whole = await a.loadDatabaseAction(dbId);
+  assert.ok(whole.ok);
+  assert.equal(whole.data.rows.length, 3);
+  const own = await a.loadDatabaseAction(dbId, { row: parent });
+  assert.ok(own.ok);
+  assert.deepEqual(own.data.rows.map((r) => r.id), [parent], "only its own row");
+  assert.deepEqual(Object.keys(own.data.extras?.previews ?? {}).map(Number), [parent], "the extras only for it");
+  assert.deepEqual(own.data.extras?.subtasks?.[parent], { done: 0, total: 1 }, "its subtask is another row of the board: counted");
+  assert.ok(!own.data.rows.some((r) => r.id === child));
+});
