@@ -100,3 +100,40 @@ test("the calendar app groups a connector's calendars as other calendars", async
   assert.deepEqual(groups.find((g) => g.source === "ext")?.label, "Other calendars");
   assert.equal(groups.find((g) => g.source === "ext")?.calendars.length, 3);
 });
+
+test("known: the calendars the source no longer has go — one not read this time stays, another source's too", async () => {
+  const a = (await import("@/plugins/workspace/flows/actions")).flowAction("events.save")!;
+  const ir = await import("@/lib/calendar/ir");
+  const two = [{ id: "f1", name: "Feed one" }, { id: "f2", name: "Feed two" }, { id: "f3", name: "Feed three" }];
+  const evs = two.map((c, n) => ({ calendar: c.id, id: `${c.id}-a`, title: c.name, start: `2026-12-1${4 + n}T10:00`, end: `2026-12-1${4 + n}T11:00` }));
+  await a.run({ source: "demo-two", calendars: two, events: evs, from: "2026-12-14", to: "2026-12-21" }, ctx(["demo-two"]));
+  const keys = () => ir.listCalendars().filter((c) => c.key.startsWith("ext:demo-two:")).map((c) => c.key);
+  assert.deepEqual(keys(), ["ext:demo-two:f1", "ext:demo-two:f2", "ext:demo-two:f3"]);
+
+  // Without known nothing goes (an older flow, a connector that can't tell).
+  await a.run({ source: "demo-two", calendars: [two[0]], events: [evs[0]], from: "2026-12-14", to: "2026-12-21" }, ctx(["demo-two"]));
+  assert.equal(keys().length, 3);
+  // f3 unsubscribed; f2 still there but not read this time: f3 goes with its appointments, f2 keeps them.
+  const dry = (await a.run({ source: "demo-two", calendars: [two[0]], events: [evs[0]], from: "2026-12-14", to: "2026-12-21", known: ["f1", "f2"] }, ctx(["demo-two"], true))) as { dropped: number };
+  assert.equal(dry.dropped, 0, "a dry run deletes nothing");
+  assert.equal(keys().length, 3);
+  const r = (await a.run({ source: "demo-two", calendars: [two[0]], events: [evs[0]], from: "2026-12-14", to: "2026-12-21", known: ["f1", "f2"] }, ctx(["demo-two"]))) as { dropped: number };
+  assert.equal(r.dropped, 1);
+  assert.deepEqual(keys(), ["ext:demo-two:f1", "ext:demo-two:f2"]);
+  const left = ir.eventsBetween("2026-12-14", "2026-12-21").filter((e) => e.calendar.key.startsWith("ext:demo-two:")).map((e) => e.key);
+  assert.deepEqual(left, ["f1-a", "f2-a"], "f2's appointments stay; f3's went with it");
+  assert.equal(ir.listCalendars().filter((c) => c.key.startsWith("ext:demo-cal:")).length, 3, "another source's calendars stay");
+
+  // The last one removed: nothing handed over, nothing known — the source's calendars all go.
+  await a.run({ source: "demo-two", calendars: [], events: [], from: "2026-12-14", to: "2026-12-21", known: [] }, ctx(["demo-two"]));
+  assert.deepEqual(keys(), []);
+});
+
+test("a connector's calendar can be deleted by hand; Google's and Outlook's can't", async () => {
+  const ir = await import("@/lib/calendar/ir");
+  const ext = ir.ensureCalendar("ext:demo-three:x", { source: "ext", name: "X" });
+  ir.deleteCalendar(ext.id);
+  assert.equal(ir.listCalendars().some((c) => c.id === ext.id), false);
+  const g = ir.listCalendars().find((c) => c.source === "google")!;
+  assert.throws(() => ir.deleteCalendar(g.id), /can't be deleted here/);
+});

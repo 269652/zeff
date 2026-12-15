@@ -321,8 +321,9 @@ once its port is 1:1 and the accounts are on it.
 - **Next:** the other built-ins leave one at a time. Most can't simply be deleted: their port still uses parts of them (the
   replies, settings pages, readers — `state.ts` PROVIDED_BY), which move into the kernel (generic) or the plugin first. Those no
   account uses go first (Outlook mail, IMAP mail, Keep, Revolut, Know, Knowledge).
-- **People's core** (contacts, claims, links, circles, the graph) into people-ext — so the People built-in can go — is a work of
-  its own: other plugins read it (Cases, Todos, auto-actions); it gets a plan of its own.
+- **People's core** (contacts, claims, links, circles, the graph) stays the kernel's (decided 2026-12-14): other plugins read it
+  (Cases, Todos, auto-actions). Its data and reads move into `src/lib/people`; people-ext keeps the screens and the AI steps, so the
+  People built-in can go ([what is left](plugins/what-is-left.md), step 5).
 
 ## Speed
 

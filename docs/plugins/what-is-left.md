@@ -46,15 +46,16 @@ first is not (checked 2026-12-14): it shrinks as each connector and app below ta
      - 7 layer exceptions.
    - **What already exists:** the Graph and Gmail API ways become plugin lambdas over `oauth.fetch`, and keeping the messages
      goes through `messages.save`.
-   - **Open decision:** IMAP, POP3 and SMTP need sockets, and a sandboxed lambda only has https. There are two ways:
-     - a generic mail transport in the kernel (accounts, fetch, send), with no provider in it;
-     - the IMAP client as a driver lambda, which needs `exec`, that is, full trust.
-
-     I recommend the transport: most todos come from mail, and `exec` is too much trust for that.
+   - **Decided 2026-12-14:** IMAP, POP3 and SMTP need sockets, and a sandboxed lambda only has https. They go through a generic
+     mail transport in the kernel (accounts, fetch, send), with no provider in it — not an IMAP client as a driver lambda, which
+     would need `exec`, that is, full trust. Most todos come from mail, and `exec` is too much trust for that.
 3. **Google Calendar** (and Outlook's calendar).
    - **In the kernel today:** `gcal.sync`, the calendar sync and write code in `lib/google`, and 5 layer exceptions.
    - **Done 2026-12-14:** `events.save`, the calendars' counterpart of `messages.save`. A connector hands over its events, and the
      kernel keeps them in Zeff's calendars ([manifest](manifest.md); `tests/events-save.test.ts`). Google's port keeps its calendars.
+     Its proof is a connector of its own: the calendar subscriptions (`plugins/ical-ext`, any private iCal link; `tests/ical-ext.test.ts`).
+     It brought three generic pieces: `known` (a calendar unsubscribed goes), a sync may name its plugin's own source (`…-ext`), and
+     a setting kept as a list from the plugin's page (`plugin.save-setting` `add` / `drop`).
    - Then the reader moves into the plugin (through `oauth.fetch`, or its driver).
 4. **GitLab.**
    - **In the kernel today:** the 14 `gitlab.*` actions, `lib/gitlab` (1.2k) and the built-in (1.4k).
@@ -67,11 +68,8 @@ first is not (checked 2026-12-14): it shrinks as each connector and app below ta
 ## 5–9. Apps that still need the kernel to change
 
 5. **People:** 19 layer exceptions, and the built-in has 8.7k lines.
-   - **Open decision:** two documents disagree.
-     - Below ("What stays the kernel") it says the entity graph stays the kernel's.
-     - [kernel-and-os.md](../kernel-and-os.md), phase 5, says to move People's core into people-ext.
-   - I recommend moving the graph's data and reads into `src/lib/people`, in the kernel. People-ext keeps the rest, which is done
-     already.
+   - **Decided 2026-12-14:** the entity graph stays the kernel's ("What stays the kernel", below). Its data and reads move into
+     `src/lib/people`, in the kernel; people-ext keeps the rest (the screens and the AI steps), which is done already.
 6. **Documents:** 16 layer exceptions. The document service is the kernel's (decided). It moves to `src/lib/documents`, and the
    built-in's id is retired.
 7. **Knowledge (Confluence):** the actions `knowledge.pages`, `knowledge.profile` and `knowledge.sync`, and 9 layer exceptions

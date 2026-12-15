@@ -89,15 +89,16 @@ CONNECTOR_ACTIONS.push(
     group: "connectors",
     label: "Keep appointments",
     summary:
-      "Appointments a connector read (a lambda's: CalDAV, an iCal feed, a calendar API) kept in Zeff's calendars — the calendar app, free times, the day's todos read them: source (whose — needs the flow's sync permission for it), calendars [{ id, name, color?, shown?, busy? }] (each one of Zeff's, made once, read only here), events [{ calendar (its id), id, title, start, end — local YYYY-MM-DDTHH:MM, or YYYY-MM-DD all day, the end not included —, allDay?, location?, description?, showAs?, cancelled?, response?, organizer?, attendees?, url? }], from, to (the days read, YYYY-MM-DD, to not included): what Zeff has of those days in these calendars is replaced, so moved and deleted ones go; a calendar shown false keeps what it had. Nothing is written back to the service.",
+      "Appointments a connector read (a lambda's: CalDAV, an iCal feed, a calendar API) kept in Zeff's calendars — the calendar app, free times, the day's todos read them: source (whose — needs the flow's sync permission for it), calendars [{ id, name, color?, shown?, busy? }] (each one of Zeff's, made once, read only here), events [{ calendar (its id), id, title, start, end — local YYYY-MM-DDTHH:MM, or YYYY-MM-DD all day, the end not included —, allDay?, location?, description?, showAs?, cancelled?, response?, organizer?, attendees?, url? }], from, to (the days read, YYYY-MM-DD, to not included): what Zeff has of those days in these calendars is replaced, so moved and deleted ones go; a calendar shown false keeps what it had. known (optional): the ids of all the calendars the source still has — those handed over and those it couldn't read this time; the source's other calendars in Zeff (gone at the service, or unsubscribed) are deleted with their appointments. Without known none is deleted. Nothing is written back to the service.",
     input: [
       f("source", "text", { required: true }),
       f("calendars", "json", { required: true }),
       f("events", "json", { required: true }),
       f("from", "text", { required: true, help: "The first day read, YYYY-MM-DD" }),
       f("to", "text", { required: true, help: "The day after the last one read" }),
+      f("known", "json", { help: "The ids of all the calendars the source still has (also those not read this time): its others in Zeff are deleted" }),
     ],
-    output: "{ calendars, events, skipped, what }",
+    output: "{ calendars, events, skipped, dropped, what }",
     writes: true,
     needs: ["sync"],
     run: async (i, ctx) => {
@@ -164,15 +165,27 @@ CONNECTOR_ACTIONS.push(
       }
       const { t } = await import("@/lib/i18n/server");
       const total = [...byCal.values()].reduce((n, c) => n + (c.shown ? c.events.length : 0), 0);
-      if (ctx.dryRun) return { calendars: byCal.size, events: total, skipped, what: "dry run" };
-      const { ensureCalendar, replaceEvents } = await import("@/lib/calendar/ir");
+      // (known: the calendars the source still has — its others in Zeff go; only a connector's own, never Google's port's)
+      const known = Array.isArray(i.known) && kind === "ext" ? new Set([...(i.known as unknown[]).map((x) => str(x, 200)).filter(Boolean), ...byCal.keys()]) : null;
+      if (known && known.size > 50) throw new Error("At most 50 calendars at a time.");
+      if (ctx.dryRun) return { calendars: byCal.size, events: total, skipped, dropped: 0, what: "dry run" };
+      const { deleteCalendar, ensureCalendar, listCalendars, replaceEvents } = await import("@/lib/calendar/ir");
       let events = 0;
       for (const [id, c] of byCal) {
         const cal = ensureCalendar(keyOf(id), { source: kind, name: c.name, color: c.color, visible: c.shown, busy: c.busy });
         // (a calendar hidden at its service shows nothing there: what Zeff has of it stays)
         if (c.shown) events += replaceEvents(cal.id, c.events, { from, to });
       }
-      return { calendars: byCal.size, events, skipped, what: t("{events} events in {calendars} calendars", { events, calendars: byCal.size }) };
+      let dropped = 0;
+      if (known) {
+        const mine = `ext:${source}:`;
+        for (const c of listCalendars())
+          if (c.source === "ext" && c.key.startsWith(mine) && !known.has(c.key.slice(mine.length))) {
+            deleteCalendar(c.id);
+            dropped++;
+          }
+      }
+      return { calendars: byCal.size, events, skipped, dropped, what: t("{events} events in {calendars} calendars", { events, calendars: byCal.size }) };
     },
   },
   {

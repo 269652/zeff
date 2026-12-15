@@ -13,8 +13,8 @@ import type { FlowPermissions } from "./types";
 export type PermissionShape =
   /** true or nothing. */
   | { kind: "flag"; /** What a flow without it is told it may not do ("use the AI"). */ mayNot: string }
-  /** A list of names, each matching `pattern` (lower-cased first with `lower`; only those of `known` when it is given; sorted with `sort`; at most `max`). */
-  | { kind: "names"; pattern: RegExp; lower?: boolean; known?: readonly string[]; sort?: boolean; max?: number }
+  /** A list of names, each matching `pattern` (lower-cased first with `lower`; only those of `known` — or matching `open` — when it is given; sorted with `sort`; at most `max`). */
+  | { kind: "names"; pattern: RegExp; lower?: boolean; known?: readonly string[]; open?: RegExp; sort?: boolean; max?: number }
   /** A whole number from 1 to `max`. */
   | { kind: "number"; max: number }
   /** Cleaned by a function of its own (a list of folders, "all" or ids …). */
@@ -145,7 +145,8 @@ export const PERMISSIONS = {
     order: 10,
   },
   // (any source's name: the step that keeps a source's items checks its own — the kernel names none)
-  sync: { shape: { kind: "names", pattern: DRIVER_NAME, known: SYNC_SOURCES }, note: "['gcalendar'] — the sources it may read into Zeff", label: t("Sources it reads into Zeff"), help: t("The sources a sync may keep in Zeff: their names, separated by commas."), placeholder: "gcalendar", section: "plugins", order: 4 },
+  // (besides the kernel's own sources, a connector plugin's own: its id — ical-ext keeps its calendars as ical-ext)
+  sync: { shape: { kind: "names", pattern: DRIVER_NAME, known: SYNC_SOURCES, open: /^[a-z][a-z0-9-]{0,35}-ext$/ }, note: "['gcalendar'] — the sources it may read into Zeff (Zeff's own, or a connector plugin's own: its id, e.g. ical-ext)", label: t("Sources it reads into Zeff"), help: t("The sources a sync may keep in Zeff: their names, separated by commas."), placeholder: "gcalendar", section: "plugins", order: 4 },
   store: { shape: { kind: "names", pattern: STORE_NAME }, note: "['<plugin>.<store>'] — the plugins' stores it may read and write", label: t("Plugins' stores"), help: t("The stores it may read and write: plugin.store, separated by commas."), placeholder: "my-plugin.items", section: "plugins", order: 1 },
   oauth: { shape: { kind: "names", pattern: STORE_NAME }, note: "['<plugin>.<id>'] — the sign-ins it may use", label: t("Sign-ins"), help: t("The sign-ins it may use — a call to the service as you: plugin.id, separated by commas."), placeholder: "google-drive-ext.drive", section: "plugins", order: 2 },
   driver: {
@@ -232,7 +233,7 @@ export function cleanPermission(k: PermissionKey, v: unknown): unknown {
     }
     case "names": {
       if (!Array.isArray(v)) return undefined;
-      let list = [...new Set(v.map(str).map((x) => (s.lower ? x.toLowerCase() : x)).filter((x) => s.pattern.test(x) && (!s.known || s.known.includes(x))))];
+      let list = [...new Set(v.map(str).map((x) => (s.lower ? x.toLowerCase() : x)).filter((x) => s.pattern.test(x) && (!s.known || s.known.includes(x) || !!s.open?.test(x))))];
       if (s.sort) list.sort();
       if (s.max) list = list.slice(0, s.max);
       return list.length ? list : undefined;

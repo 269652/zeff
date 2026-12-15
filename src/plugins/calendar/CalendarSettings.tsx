@@ -98,13 +98,15 @@ export function CalendarSettings({
                   <label className="flex items-center gap-1" title={t("Its appointments become todos on their day (today's and tomorrow's), due then")}>
                     <input type="checkbox" checked={c.todos} disabled={pending} onChange={(e) => save(c, { todos: e.target.checked })} /> {t("Todos")}
                   </label>
-                  {src === "zeff" && (
+                  {(src === "zeff" || src === "ext") && (
                     <button
                       type="button"
                       className="btn btn-sm text-red-600 dark:text-red-400"
                       disabled={pending} aria-busy={!!pending || undefined}
                       onClick={() => {
-                        if (confirmAction(t("Delete the calendar “{name}” with all its events?", { name: c.name }))) start(async () => void done(await deleteCalendarAction(c.id)));
+                        // (a plugin's calendar: it comes back while the plugin still reads it)
+                        const ask = src === "ext" ? t("Delete the calendar “{name}” with all its events? While its plugin still reads it, it comes back with the next sync.", { name: c.name }) : t("Delete the calendar “{name}” with all its events?", { name: c.name });
+                        if (confirmAction(ask)) start(async () => void done(await deleteCalendarAction(c.id)));
                       }}
                     >
                       {t("Delete")}

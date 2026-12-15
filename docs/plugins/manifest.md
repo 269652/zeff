@@ -611,6 +611,11 @@ The functions are the plugin's own (`contributes.functions`) and do only what yo
     as it would be from the card (a secret sealed); the answer never says the value back. With `<input type=password>` the pasted
     token is not shown either. GitHub's page (`plugins/github-ext`) is a wizard while no token is set and its dashboard once one
     is (it asks its own lambda, which also says who the token signs in as); its Disconnect is `plugin.save-setting` with `clear=true`.
+  - **A list kept one per line** (links, addresses): `plugin.save-setting` with `add=true` puts the value to it as one more line (once;
+    a line break in it becomes a space), with `drop=n` takes line n away (1 the first: the non-empty lines, as the plugin's lambda numbers
+    them). The last line taken away clears the setting. `plugin.settings-state` says how many lines each holds (`lines: { KEY: n }`),
+    never which, so the page needs no value back: its lambda lists the lines (a host, a name) for it. The calendar subscriptions
+    (`plugins/ical-ext`) keep their private iCal links so: *Add calendar* is `add=true`, each calendar's *Remove* `drop={{ n }}`.
 
 ## `contributes.oauth` — signing in to a service
 
@@ -734,7 +739,8 @@ Example: GitHub's project boards in [github-ext](../../../zeff-plugins/plugins/g
 
 A connector's appointments (CalDAV, an iCal feed, a calendar API) go into Zeff's calendars — the calendar app, the free-time search and
 the day's todos read them — with no code of the kernel: a lambda reads a range of days, and the sync flow hands it to `events.save`
-(the flow's `sync` permission names the source):
+(the flow's `sync` permission names the source: one of Zeff's, or a connector plugin's own id — `ical-ext` keeps its calendars as
+`ical-ext`; any name ending in `-ext` is accepted):
 
 ```json
 { "action": "events.save", "input": { "source": "my-cal", "from": "2026-12-14", "to": "2027-03-15",
@@ -751,7 +757,12 @@ the day's todos read them — with no code of the kernel: a lambda reads a range
   skipped and counted (`skipped`).
 - Fields kept besides: `allDay`, `location`, `description`, `showAs` (busy, free, tentative, oof, workingElsewhere), `cancelled`,
   `response`, `organizer`, `attendees`, `url` (where it opens). At most 50 calendars, 5000 appointments and 800 days a call.
-- Google Calendar's port uses it with the source `gcalendar` and keeps the calendars Zeff made of Google before.
+- **`known`** (optional): the ids of all the calendars the source still has, those handed over and those it couldn't read this
+  time. The source's other calendars in Zeff (gone at the service, or unsubscribed) are deleted with their appointments (`dropped`).
+  Without `known` none is deleted. A calendar that failed to read is left out of `calendars` but named in `known`: it keeps what it had.
+- A connector's calendar can also be deleted by hand in the calendar settings; while its plugin still reads it, it comes back.
+- Google Calendar's port uses it with the source `gcalendar` and keeps the calendars Zeff made of Google before. The calendar
+  subscriptions (`plugins/ical-ext`: any iCal link, read every 30 minutes) are the example of a connector of its own.
 
 ## `contributes.services` — filling a place of the kernel
 

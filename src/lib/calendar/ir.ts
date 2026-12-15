@@ -160,7 +160,8 @@ export function deleteCalendar(id: number): void {
   const db = getDb();
   const c = db.select().from(calendars).where(eq(calendars.id, id)).get();
   if (!c) return;
-  if (c.source !== "zeff") throw new Error(t("Only Zeff's own calendars can be deleted — hide the others."));
+  // (Zeff's own, and those a plugin keeps — events.save: Google's and Outlook's are their service's)
+  if (c.source !== "zeff" && c.source !== "ext") throw new Error(t("Google's and Outlook's calendars can't be deleted here — hide them."));
   db.transaction((tx) => {
     tx.delete(calendarEvents).where(eq(calendarEvents.calendarId, id)).run();
     tx.delete(calendars).where(eq(calendars.id, id)).run();
