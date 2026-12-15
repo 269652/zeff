@@ -93,3 +93,32 @@ test("a ticket on a Jira board goes to the agents board once; its card opens the
   assert.equal(card.actions, undefined, "nothing to send any more");
   assert.ok(card.facts?.some((f) => f.value === p.job!.state), "the job's state");
 });
+
+test("a ticket on no Workspace board (a sprint board's backlog: a collective ticket just made) becomes a job of its own, once", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const { upsertTickets } = await import("@/lib/jira/store");
+  upsertTickets([{ key: "PROJ-40", summary: "Migration: four pages in one pass", description: "Sub-tasks: PROJ-41 … PROJ-44.", status: "Offen", statusCategory: "todo", url: "https://jira.example/browse/PROJ-40" }]);
+  const { flowAction } = await import("@/plugins/workspace/flows/actions");
+  const send = flowAction("workspace.send-ticket")!;
+  const ctx = { flow: "test", runId: null, dryRun: false, perms: {}, web: () => undefined, canWrite: () => undefined, may: () => undefined, log: () => undefined } as unknown as Parameters<typeof send.run>[1];
+  const out = (i: Record<string, unknown>) => send.run(i, ctx) as Promise<{ ok: boolean; existing?: boolean; row?: number; error?: string; what?: string }>;
+  const { ticketPlaces } = await import("@/plugins/workspace/ticket-places");
+  const before = await ticketPlaces("PROJ-40");
+  assert.deepEqual([before.row, before.job], [null, null], "on no board");
+
+  const first = await out({ ticket: "PROJ-40" });
+  assert.equal(first.ok, true, first.error);
+  assert.equal(first.existing, false);
+  const job = w.getPage(first.row!)!;
+  const agents = (await import("@/plugins/workspace/agents-board")).agentsBoard()!;
+  assert.equal(job.dbId, agents.id, "a job on the agents board");
+  assert.deepEqual([job.title, job.props.ticketkey], ["Migration: four pages in one pass", "PROJ-40"], "its title, and its key for the agents");
+  assert.match(JSON.stringify(job.content), /PROJ-41/, "its description as its text");
+  const { stateOf } = await import("@/plugins/workspace/jobs");
+  assert.ok(stateOf(job.id), "waiting in the board's first column");
+
+  const p = await ticketPlaces("PROJ-40");
+  assert.equal(p.job?.id, first.row, "its card finds the job — no second send offered");
+  const again = await out({ ticket: "PROJ-40" });
+  assert.deepEqual([again.ok, again.existing, again.row], [true, true, first.row], "sent once");
+});

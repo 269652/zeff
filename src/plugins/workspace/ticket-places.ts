@@ -30,6 +30,12 @@ export async function ticketPlaces(ticket: string): Promise<TicketPlaces> {
   const on = rows.find((r) => databaseSource(r.db_id) === "jira");
   const row = on ? { id: on.id, db: on.db_id, board: getDatabase(on.db_id)?.page.title ?? "", href: pageHref(on.id) } : null;
   const chip = row ? (await (await import("./jobs")).agentJobsOf([row.id]))[row.id] : undefined;
-  const job = chip ? { id: chip.rowId, db: chip.dbId, board: chip.board, href: pageHref(chip.rowId), state: chip.state } : null;
+  let job = chip ? { id: chip.rowId, db: chip.dbId, board: chip.board, href: pageHref(chip.rowId), state: chip.state } : null;
+  // (a job made of the ticket itself — it was on no Workspace board: found by its key on a jobs board)
+  const own = job ? undefined : rows.find((r) => getDatabase(r.db_id)?.schema.jobs);
+  if (own) {
+    const state = (await import("./jobs")).stateOf(own.id);
+    if (state) job = { id: own.id, db: own.db_id, board: getDatabase(own.db_id)?.page.title ?? "", href: pageHref(own.id), state };
+  }
   return { row, job, agents };
 }

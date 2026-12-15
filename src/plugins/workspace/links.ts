@@ -1,6 +1,7 @@
 import { getSqlite } from "@/db";
 import { cellText, isComputed, type Property } from "./model";
 import { KEY_PROP } from "./collections";
+import type { Doc } from "./doc";
 import { addRow, coerceCell, getDatabase, getPage, setCell, updatePage, updateSchema } from "./store";
 
 /**
@@ -132,6 +133,26 @@ export function sendRow(sourceRow: number, targetDb: number): { row: number; exi
   copyFields(sourceRow, row);
   if (src.content.content?.length) updatePage(row, { content: src.content });
   table().prepare("insert into ws_row_links (target_row, source_row, target_db, content_hash, created_at) values (?, ?, ?, ?, ?)").run(row, sourceRow, targetDb, hashOf(getPage(row)!.content), new Date().toISOString());
+  return { row, existing: false };
+}
+
+/**
+ * A ticket on no board of the Workspace (a sprint board's backlog, a project with no board here) received as a row of its own: its
+ * key (the Key property, made when the database has none), its title and text — no link, as there is no row to follow. Once: a row
+ * of that database with that key already is the one.
+ */
+export function receiveTicket(targetDb: number, key: string, ticket: { title: string; doc?: Doc }): { row: number; existing: boolean } {
+  const td = getDatabase(targetDb);
+  const r = td?.schema.receive;
+  if (!td || !r) throw new Error("This database doesn't receive rows — switch “Receive tickets” on in its menu.");
+  const k = key.trim().toUpperCase();
+  const had = getSqlite()
+    .prepare("select id from ws_pages where db_id = ? and archived_at is null and upper(json_extract(props, '$.ticketkey')) = ? order by id limit 1")
+    .get(targetDb, k) as { id: number } | undefined;
+  if (had) return { row: had.id, existing: true };
+  if (!td.schema.properties.some((p) => p.id === KEY_PROP)) updateSchema(targetDb, { ...td.schema, properties: [...td.schema.properties, { id: KEY_PROP, name: "Key", type: "text" }] });
+  const row = addRow(targetDb, { title: ticket.title || k, cells: { [r.prop]: r.value, [KEY_PROP]: k } });
+  if (ticket.doc?.content?.length) updatePage(row, { content: ticket.doc });
   return { row, existing: false };
 }
 

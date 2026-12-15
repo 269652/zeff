@@ -111,7 +111,7 @@ export const SETUP_ACTIONS: FlowAction[] = [
     group: "workspace",
     label: "Send a Jira ticket to the agents board",
     summary:
-      "A Jira ticket (its key) sent to the agents board: its row on a Jira board of the Workspace goes there as a job, linked, as the ticket's workbench sends it — once (sent again: the job it has). A ticket on no Workspace board yet (one made a moment ago): Jira's sync runs first and brings it onto its board, then it is sent. { ok, what, existing, row, href, board, error }.",
+      "A Jira ticket (its key) sent to the agents board: its row on a Jira board of the Workspace goes there as a job, linked, as the ticket's workbench sends it — once (sent again: the job it has). A ticket on no Workspace board yet (one made a moment ago): Jira's sync runs first and brings it onto its board, then it is sent; one still on none (a sprint board's backlog — a collective ticket just made) becomes a job of its own, with its key, title and description as Zeff knows them. { ok, what, existing, row, href, board, error }.",
     input: [f("ticket", "text", { required: true, help: "PROJ-12" })],
     output: "{ ok, what, existing, row, href, board, error }",
     writes: true,
@@ -130,14 +130,17 @@ export const SETUP_ACTIONS: FlowAction[] = [
         const last = await (await import("@/lib/sync/registry")).syncAndWait("jira");
         p = await ticketPlaces(key);
         if (p.job) return already(p.job);
-        if (!p.row)
-          return {
-            ok: false,
-            error:
-              last.lastOk === false && last.lastMessage
-                ? t("Jira's sync didn't bring {ticket} onto a Workspace board: {why}", { ticket: key, why: last.lastMessage })
-                : t("{ticket} is on none of your Jira boards in the Workspace — put it on one in Jira (or switch its board on under Jira), then send it again.", { ticket: key }),
-          };
+        if (!p.row) {
+          // Still on none (a sprint board's backlog: a collective ticket just made): the ticket itself becomes the job — its key, and its
+          // title and text as Zeff knows them. Unknown to Zeff and Jira's sync failing: said, nothing made.
+          const known = (await import("@/lib/jira/store")).getJiraTicket(key);
+          if (!known && last.lastOk === false && last.lastMessage) return { ok: false, error: t("Jira's sync didn't bring {ticket} onto a Workspace board: {why}", { ticket: key, why: last.lastMessage }) };
+          const { markdownToDoc } = await import("../doc");
+          const text = known?.description?.trim() ?? "";
+          const r = (await import("../links")).receiveTicket(p.agents!.id, key, { title: known?.summary || key, ...(text ? { doc: markdownToDoc(text) } : {}) });
+          const { pageHref } = await import("../slugs");
+          return { ok: true, existing: r.existing, row: r.row, href: pageHref(r.row), board: p.agents!.title, what: r.existing ? t("{ticket} is on “{board}” already.", { ticket: key, board: p.agents!.title }) : t("{ticket} is on “{board}” — hand it to the agents there.", { ticket: key, board: p.agents!.title }) };
+        }
       }
       const r = (await import("../links")).sendRow(p.row.id, p.agents!.id);
       const { pageHref } = await import("../slugs");
