@@ -12,12 +12,21 @@ import { loadDatabaseAction } from "./databases";
  * One of Zeff's actions from a row (a draft opened, a message sent, something done in Zeff) — no todo needed. `mode`: a Gmail
  * mail sent or saved as a draft through Gmail's API (the reply's own buttons).
  */
-export async function rowActionAction(rowId: number, op: Record<string, unknown>, mode?: "send" | "draft") {
+export async function rowActionAction(rowId: number, op: Record<string, unknown>, mode?: "send" | "draft", /** The row's suggestion it came from, as kept (its text changed before sending). */ from?: Record<string, unknown>) {
   return run(async () => {
     const r = await (await import("@/lib/ops")).runRowOp(Number(rowId), op && typeof op === "object" ? op : {}, mode === "send" || mode === "draft" ? mode : undefined);
     // (done by Zeff — not a draft that only opens for you: one of the row's suggestions is used, and goes)
-    if (!r.href && op && typeof op === "object") (await import("../row-actions")).dropRowSuggestion(Number(rowId), op);
+    const used = from && typeof from === "object" ? from : op;
+    if (!r.href && used && typeof used === "object") (await import("../row-actions")).dropRowSuggestion(Number(rowId), used);
     return { href: r.href ?? null, what: r.what ?? null };
+  });
+}
+
+/** One of a row's suggestions thrown away (as kept) — not done. */
+export async function dismissRowSuggestionAction(rowId: number, op: Record<string, unknown>) {
+  return run(async () => {
+    if (!(await import("../row-actions")).dropRowSuggestion(Number(rowId), op && typeof op === "object" ? op : {})) throw new Error(t("This suggestion is gone already."));
+    return {};
   });
 }
 

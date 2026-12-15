@@ -77,4 +77,12 @@ test("a suggestion used goes from the row — the others stay; the last one gone
   assert.equal(dropRowSuggestion(rowId, teams), false, "not one any more");
   assert.equal(dropRowSuggestion(rowId, comment), true);
   assert.equal(w.getPage(rowId)?.props.rowactions ?? null, null, "none left: emptied");
+
+  // Thrown away from its draft box: gone the same way; one gone already says so.
+  w.setCell(rowId, "rowactions", JSON.stringify({ ops: [teams], titles: ["Teams message to Jana Beispiel"], sources: ["mr-assigned:grp/proj!301"] }));
+  const { dismissRowSuggestionAction } = await import("@/plugins/workspace/actions/rows");
+  assert.deepEqual(await dismissRowSuggestionAction(rowId, teams), { ok: true });
+  assert.equal(w.getPage(rowId)?.props.rowactions ?? null, null);
+  const again = await dismissRowSuggestionAction(rowId, teams);
+  assert.equal(again.ok, false);
 });

@@ -72,6 +72,10 @@ test("the row's suggested actions right below the merge request and its assignee
     const html = await draw({ state: "Zur Prüfung", ...mr, ...extra, suggested });
     assert.match(html, /Teams message to Jana Beispiel/);
     assert.match(html, /a Teams message draft is ready/);
+    // The message as a draft: its text in a box to change, sent by its button (no question first), or thrown away.
+    assert.match(html, /<textarea[^>]*aria-label="Teams message to Jana Beispiel"[^>]*>Hi Jana, !289 kann noch einmal angeschaut werden<\/textarea>/);
+    assert.match(html, />Send<\/button>/);
+    assert.match(html, /aria-label="Throw this draft away"/);
     assert.ok(html.indexOf("Assign MR") >= 0 && html.indexOf("Assign MR") < html.indexOf("Teams message to Jana"), "below the merge request's assignee");
   }
   // None kept: nothing more (an empty list: neither).
