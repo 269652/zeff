@@ -71,8 +71,8 @@ export function DetailModules({ modules, data, rowId, bare = false }: { modules:
   const row = data.rows.find((r) => r.id === rowId);
   return (
     <>
-      {/* What the pipeline suggests doing with it, first. */}
-      {!bare && !modules.includes("suggested") && <SuggestedActions rowId={rowId} value={row?.cells.rowactions} />}
+      {/* What the pipeline suggests doing with it, first — not on an agent board's job shown with its workbench: there they stand under its merge request. */}
+      {!bare && !modules.includes("suggested") && !(modules.includes("workbench") && data.schema.jobs) && <SuggestedActions rowId={rowId} value={row?.cells.rowactions} />}
       {shown.map((m) => (
         <div key={m}>{one(m)}</div>
       ))}

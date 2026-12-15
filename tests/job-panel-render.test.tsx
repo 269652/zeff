@@ -83,6 +83,16 @@ test("the row's suggested actions right below the merge request and its assignee
   assert.doesNotMatch(await draw({ state: "Zur Prüfung", ...mr, suggested: JSON.stringify({ ops: [], titles: [] }) }), /data-suggested/);
 });
 
+test("a row's details: its suggestions on top — not again for an agent board's job, whose workbench shows them under its merge request", async () => {
+  const { DetailModules } = await import("@/plugins/workspace/ui/detail-modules");
+  const rowactions = JSON.stringify({ ops: [{ type: "teams-message", to: "Jana Beispiel", body: "Hi Jana" }], titles: ["Teams message to Jana Beispiel"] });
+  const data = (jobs: boolean) => ({ id: 9, title: "Board", icon: "", schema: { titleName: "Name", properties: [], views: [], ...(jobs ? { jobs: {} } : {}) }, rows: [{ id: 1, title: "SHOP-1", icon: "", cells: { rowactions } }], labels: {} }) as never;
+  const top = (jobs: boolean, modules: string[]) => renderToString(<DetailModules modules={modules as never} data={data(jobs)} rowId={1} />);
+  assert.match(top(false, ["workbench"]), /data-suggested/, "a row of another board: on top");
+  assert.match(top(true, []), /data-suggested/, "a job without its workbench: on top");
+  assert.doesNotMatch(top(true, ["workbench"]), /data-suggested/, "a job with its workbench: not twice");
+});
+
 test("a team's reports and a stale Jira report", async () => {
   const html = await draw({
     state: "Zur Prüfung",
