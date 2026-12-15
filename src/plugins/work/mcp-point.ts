@@ -23,6 +23,12 @@ export type McpHost = {
   login?(name: string, folder: string | null): Promise<string>;
   logout?(name: string, folder: string | null): Promise<void>;
   setEnabled?(name: string, on: boolean, folder: string | null): Promise<void>;
+  /**
+   * The servers it keeps for exactly this folder, whole (Claude Code's for a project, kept by the folder's path): a worker working in a copy
+   * of the folder elsewhere (a worktree) is handed them in its run's config — the program itself wouldn't give them there. Run config's
+   * shape: name → { type, url | command, … }. Server only; never shown.
+   */
+  folderServers?(folder: string): Record<string, unknown>;
   /** How it signs in where it has no login of its own (shown in the popover). */
   signInNote?: string;
 };

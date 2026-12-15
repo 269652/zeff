@@ -578,8 +578,10 @@ async function startFrom(s: LiveStart): Promise<void> {
         ...(s.allowBypass ? ["--allow-dangerously-skip-permissions"] : []),
         // External plugins' MCP servers (src/lib/ext): added to the project's and user's own.
         // Zeff's own, of this run's account, with the run's id: start_todo in a session without a ticket moves this session under the todo's ticket.
+        // (and the ones Claude keeps for the project's folder, when it works in a worktree of it — from a file: they may carry keys)
         "--mcp-config",
         JSON.stringify(workerMcpServers(currentAccountId(), {}, s.runId)),
+        ...(s.mcpConfigFile ? [s.mcpConfigFile] : []),
         // An account that doesn't share this computer's setup: only these — not your settings' or the folder's servers.
         ...(sharesWorkerSetup(currentAccountId()) ? [] : ["--strict-mcp-config"]),
       ],

@@ -101,7 +101,7 @@ export async function zeffGivenServers(): Promise<McpEntry[]> {
 }
 
 async function viewOf(h: McpHost, folder: string | null, check: boolean, given: McpEntry[] = []): Promise<McpHostView> {
-  const base = { id: h.id, name: h.name, signInNote: h.signInNote ?? null };
+  const base = { id: h.id, name: h.name, signInNote: h.signInNote ?? null, canAdd: !!h.add };
   if (!h.available()) return { ...base, available: false, servers: [], error: null };
   try {
     const servers = await within(h.list(folder, check), check ? 150000 : 20000);
@@ -156,6 +156,20 @@ export async function mcpAdd(hostId: string, spec: import("./mcp-shared").McpSpe
   const folder = repoId == null ? null : (listRepos().find((r) => r.id === repoId)?.path ?? null);
   checked.delete(keyOf(h.id, folder));
   await h.add(spec, folder);
+}
+
+/**
+ * The servers a worker program (`provider`) keeps for a project's folder, for its worker in a copy of it elsewhere (a worktree) — none when
+ * the program keeps none by folder, or they can't be read (the worker then has what the program gives it there).
+ */
+export async function projectServersFor(provider: string, repo: string): Promise<Record<string, unknown>> {
+  const host = (await hosts()).find((h) => h.id === provider);
+  try {
+    return host?.folderServers?.(repo) ?? {};
+  } catch (e) {
+    console.error(`[mcp] ${provider}'s servers for ${repo}`, e);
+    return {};
+  }
 }
 
 /** The links on a ticket (its description and comments, from its tracker's plugin) matching a pattern — each once, where it was. */

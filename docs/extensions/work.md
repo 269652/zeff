@@ -253,6 +253,16 @@ servers. The tools workers and outside agents use live in [src/mcp/tools](../../
 `todo_progress`, `todo_needs_input`, `finish_todo`, `todo_note`, `add_todo`, `complete_todo`. Booking tools
 (`report_time` …) are kept from workers: Zeff books their runs. A send run also gets Zeff's Jira connection.
 
+A worker in a worktree of a project also gets the servers its program keeps for the project's folder (`McpHost.folderServers`
+— Claude Code's local ones for the folder and the folder's `.mcp.json` ones you approved, not those turned off): Claude keeps
+them by the folder's exact path, so it would not give them in the worktree. They go into the run's config file (readable by you
+alone, removed when the run ends); not for an account that doesn't share this computer's setup.
+
+**The MCP popover** (beside Sync) shows per program, below its own servers, the ones another program has and it lacks
+(not Zeff's, built-in ones or claude.ai connectors) — one the presets know is added there in one click; a server a project
+needs that a program lacks is added from its ✗. Added with a project chosen, it is kept for that project (its workers get it,
+in their worktrees too); without one, for all of yours.
+
 **The worker programs' own MCP servers, from a view** ([mcp-flow-actions.ts](../../src/plugins/work/mcp-flow-actions.ts) —
 flow actions a view may do; the Team setup plugin's *Agents' MCP* step is built from them):
 

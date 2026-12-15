@@ -38,6 +38,11 @@ export type LiveStart = {
   /** Going on in a conversation (resume it), or a new one's id (where the CLI takes one). */
   resumeSession: string | null;
   newSessionId: string | null;
+  /**
+   * A file of more MCP servers for the run ({ mcpServers }, written for it, readable by you alone): the ones its program keeps for the project's
+   * folder, when it works in a copy of it elsewhere (a worktree). A driver whose CLI takes such a file adds it.
+   */
+  mcpConfigFile?: string | null;
 };
 
 /** How a session ended, from what it left (its log): for the runner's finish. */

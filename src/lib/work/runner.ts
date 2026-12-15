@@ -59,8 +59,13 @@ const TODO_TOOLS = ["list_todos", "add_todo", "complete_todo", "todo_needs_input
 const JIRA_SEND_TOOLS = ["jira_add_comment", "jira_get_transitions", "jira_transition_issue", "jira_update_issue", "jira_get_issue"].map((tool) => `mcp__zeff-jira__${tool}`);
 
 const now = () => new Date().toISOString();
-/** The run's MCP config (Zeff's server, for a send run Jira too). */
+/** The run's MCP config (Zeff's server, for a send run Jira too, the ones its program keeps for the project's folder). */
 const jiraConfigPath = (id: number) => path.join(workDir(), `jira-mcp-${id}.json`);
+/** The same folder, however written (C:\… or c:/…, a slash at the end). */
+const samePath = (a: string, b: string) => {
+  const norm = (p: string) => path.resolve(p).replace(/[\\/]+$/, "");
+  return process.platform === "win32" ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b);
+};
 
 /**
  * Copilot's share of the same: Zeff's MCP server of this run's account (its config in a file —
@@ -73,6 +78,12 @@ function readOnlyDenials(id: number): string[] {
   if (!opts?.readOnly) return [];
   const setup = opts.setup ? [] : ["shell(git checkout)", "shell(git switch)", "shell(npm install)"];
   return ["write", "edit", "apply_patch", "str_replace_editor", "shell(git add)", "shell(git commit)", ...setup, "shell(rm)", "shell(del)", "shell(mv)"].flatMap((tool) => ["--deny-tool", tool]);
+}
+
+/** A run's MCP config file ({ mcpServers }), readable by you alone (its servers may carry keys); gone when the run ends. */
+function writeMcpConfig(id: number, mcpServers: Record<string, unknown>): string {
+  fs.writeFileSync(/*turbopackIgnore: true*/ jiraConfigPath(id), JSON.stringify({ mcpServers }), { mode: 0o600 });
+  return jiraConfigPath(id);
 }
 
 function copilotMcpArgs(id: number): string[] {
@@ -564,6 +575,13 @@ async function start(id: number): Promise<void> {
     const profile = chat ? await chatProfileFor(todo, llmPreamble()) : null;
     const prompt = resume && so ? r.prompt : chat ? r.prompt : `${r.prompt}\n\n${known ? `${known}\n\n` : ""}${tools ? `${tools}\n\n` : ""}${task}${sessionTodoNote(todo)}${so && !so.conversation ? tail : ""}`;
     updateRun(id, { cwd, branch, base, baseSha, prompt });
+    // The servers its program keeps for the project's folder (a Figma set up for the project, say) — kept by the folder's path, so a worker
+    // in a worktree of it gets them handed over (not an account that doesn't share this computer's setup: it gets only Zeff's). Zeff's own and
+    // the plugins' stay Zeff's: one of the same name kept for the folder is left out.
+    const zeffGiven = new Set([...Object.keys(workerMcpServers(currentAccountId()).mcpServers), "zeff-jira"]);
+    const folderServers = Object.fromEntries(
+      Object.entries(r.repo && !samePath(cwd, r.repo) && sharesWorkerSetup(currentAccountId()) ? await (await import("@/plugins/work/mcp-tools")).projectServersFor(r.provider, r.repo) : {}).filter(([name]) => !zeffGiven.has(name)),
+    );
 
     const driver = so ? liveDriverFor(r.provider) : undefined;
     if (so && driver) {
@@ -590,6 +608,7 @@ async function start(id: number): Promise<void> {
           allowedTools: profile ? [...profile.allowedTools, ...approvedToolsFor(id)] : [...TODO_TOOLS, ...approvedToolsFor(id)],
           resumeSession: resume ? sessionId : null,
           newSessionId: resume ? null : sessionId,
+          mcpConfigFile: Object.keys(folderServers).length ? writeMcpConfig(id, folderServers) : null,
         })
         .catch((e) => {
           fs.appendFileSync(/*turbopackIgnore: true*/ errPath(id), `${errorMessage(e)}\n`);
@@ -672,8 +691,7 @@ async function start(id: number): Promise<void> {
         // (only a token in Zeff Secrets: the agent gets mcp-atlassian with it — it reads the same JIRA_URL / JIRA_PERSONAL_TOKEN names)
         extra = { "zeff-jira": jira.command ? { type: "stdio", command: jira.command, args: jira.args, env: jira.env } : { type: "stdio", command: "uvx", args: ["mcp-atlassian"], env: jira.env } };
       }
-      fs.writeFileSync(/*turbopackIgnore: true*/ jiraConfigPath(id), JSON.stringify(workerMcpServers(currentAccountId(), extra)), { mode: 0o600 });
-      args.push("--mcp-config", jiraConfigPath(id));
+      args.push("--mcp-config", writeMcpConfig(id, { ...folderServers, ...workerMcpServers(currentAccountId(), extra).mcpServers }));
       // An account that doesn't share this computer's setup: only these servers — not your settings' or the folder's (work's Jira, say).
       if (!sharesWorkerSetup(currentAccountId())) args.push("--strict-mcp-config");
       // (A worker writes its steps as todos on the ticket and ticks them off: no permission prompt for that, there is nobody to answer it.)

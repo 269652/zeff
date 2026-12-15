@@ -37,6 +37,27 @@ function configured(folder: string | null): McpEntry[] {
   return out;
 }
 
+type ProjectConf = { mcpServers?: Record<string, unknown>; enabledMcpjsonServers?: string[]; disabledMcpjsonServers?: string[]; enableAllProjectMcpServers?: boolean; disabledMcpServers?: string[] };
+
+/**
+ * The servers Claude Code keeps for exactly this folder, whole: its local ones (~/.claude.json, by the folder's path — under each spelling of
+ * it), then the folder's .mcp.json ones you approved there. Not the ones you turned off for it. For a worker in a worktree of the folder:
+ * Claude keeps them by the path, so it wouldn't give them there (and would ask anew about the .mcp.json ones, which nobody answers).
+ */
+export function claudeFolderServers(folder: string, home = os.homedir()): Record<string, unknown> {
+  const projects = ((readJson(path.join(home, ".claude.json")) ?? {}).projects ?? {}) as Record<string, ProjectConf>;
+  const mine = Object.keys(projects)
+    .filter((k) => slash(k) === slash(folder))
+    .map((k) => projects[k] ?? {});
+  const off = new Set(mine.flatMap((p) => p.disabledMcpServers ?? []));
+  const out: Record<string, unknown> = {};
+  for (const p of mine) for (const [name, s] of Object.entries(p.mcpServers ?? {})) if (!(name in out) && !off.has(name)) out[name] = s;
+  const approved = (name: string) => mine.some((p) => p.enableAllProjectMcpServers === true || p.enabledMcpjsonServers?.includes(name)) && !mine.some((p) => p.disabledMcpjsonServers?.includes(name));
+  const shared = (readJson(path.join(folder, ".mcp.json"))?.mcpServers ?? {}) as Record<string, unknown>;
+  for (const [name, s] of Object.entries(shared)) if (!(name in out) && !off.has(name) && approved(name)) out[name] = s;
+  return out;
+}
+
 /** "✔ Connected", "! Needs authentication", "✗ Failed to connect", "⏸ Pending approval" → how it stands. */
 function statusOf(said: string): McpStatus {
   if (/connected/i.test(said) && !/fail|not/i.test(said)) return "connected";
@@ -98,4 +119,5 @@ export const CLAUDE_MCP_HOST: McpHost = {
   async logout(name, folder) {
     await runCli(cli(), ["mcp", "logout", name], cwdOf(folder));
   },
+  folderServers: (folder) => claudeFolderServers(folder),
 };

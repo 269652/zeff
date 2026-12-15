@@ -15,7 +15,7 @@ export type McpEntry = {
   can: { login?: boolean; logout?: boolean; remove?: boolean; enable?: boolean; disable?: boolean };
 };
 
-export type McpHostView = { id: string; name: string; available: boolean; signInNote: string | null; servers: McpEntry[]; error: string | null };
+export type McpHostView = { id: string; name: string; available: boolean; signInNote: string | null; servers: McpEntry[]; error: string | null; /** It can add a server from here. */ canAdd?: boolean };
 
 export type McpSpec = { name: string; transport: "http" | "sse" | "stdio"; url?: string; command?: string; args?: string[]; scope: "user" | "project" | "local" };
 

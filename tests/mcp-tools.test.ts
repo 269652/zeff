@@ -115,3 +115,49 @@ test("a worker is told the servers its project needs and the links on its ticket
   assert.throws(() => setMcpNeed(repo.id, "x", { hint: "", links: "figma(" }));
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("a worker in a worktree gets the servers Claude keeps for its project's folder: under any spelling of the path, the approved ones of its .mcp.json, not those turned off", async () => {
+  // (a home of the test's own: never your Claude settings)
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-claude-home-"));
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-mcp-project-"));
+  const design = { type: "http", url: "https://mcp.design.example/mcp" };
+  const shared = { command: "npx", args: ["-y", "shared-mcp"] };
+  fs.writeFileSync(
+    path.join(home, ".claude.json"),
+    JSON.stringify({
+      mcpServers: { yours: { type: "stdio", command: "yours-mcp" } },
+      projects: {
+        // (Claude writes a folder's key as it was spelled: forward slashes, another case)
+        [folder.replace(/\\/g, "/").toUpperCase()]: { mcpServers: { design, off: { type: "http", url: "https://off.example/mcp" } }, disabledMcpServers: ["off"], enabledMcpjsonServers: ["shared"] },
+        [path.join(folder, "sub")]: { mcpServers: { elsewhere: { type: "http", url: "https://elsewhere.example/mcp" } } },
+      },
+    }),
+  );
+  fs.writeFileSync(path.join(folder, ".mcp.json"), JSON.stringify({ mcpServers: { shared, unasked: { command: "npx", args: ["-y", "unasked"] }, design: { type: "http", url: "https://not-this.example/mcp" } } }));
+  const { claudeFolderServers } = await import("@/plugins/claude-cli/mcp");
+  // The project's own (its local one wins over its .mcp.json's of the same name), the approved shared one — not yours (Claude gives those
+  // anywhere), not a subfolder's, not one turned off, not one nobody approved.
+  assert.deepEqual(claudeFolderServers(folder, home), { design, shared });
+  assert.deepEqual(claudeFolderServers(path.join(os.tmpdir(), "zeff-nowhere"), home), {});
+
+  // As the runner asks: through the program's host (its provider id) — a program that keeps none by folder gives none.
+  const was = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  const { isInstalled, setInstalled } = await import("@/plugins/state");
+  const had = isInstalled("claude-cli");
+  try {
+    await import("@/plugins/contributions");
+    setInstalled("claude-cli", true);
+    const { projectServersFor } = await import("@/plugins/work/mcp-tools");
+    assert.deepEqual(await projectServersFor("claude", folder), { design, shared });
+    assert.deepEqual(await projectServersFor("copilot", folder), {});
+    assert.deepEqual(await projectServersFor("nobody", folder), {});
+  } finally {
+    if (!had) setInstalled("claude-cli", false);
+    for (const [k, v] of Object.entries(was)) if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+});

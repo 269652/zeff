@@ -5,7 +5,7 @@ import { Spinner } from "@/components/Spinner";
 import { useDismiss } from "@/components/useDismiss";
 import { useT } from "./I18nProvider";
 import { mcpAddAction, mcpDoAction, mcpNeedAction, mcpOverviewAction } from "@/plugins/work/mcp-actions";
-import { MCP_PRESETS, type McpEntry, type McpHostView, type McpOverview, type McpSpec, type McpStatus } from "@/plugins/work/mcp-shared";
+import { MCP_PRESETS, presetFor, type McpEntry, type McpHostView, type McpOverview, type McpSpec, type McpStatus } from "@/plugins/work/mcp-shared";
 
 /**
  * The MCP popover (beside Sync): the MCP servers each worker program has for a project, how each stands, the buttons to sign in, check
@@ -131,7 +131,7 @@ export function McpMenu() {
             )}
             {said && <p className={`rounded px-2 py-1 text-xs ${said.ok ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200" : "bg-rose-50 text-rose-800 dark:bg-rose-950 dark:text-rose-200"}`}>{said.text}</p>}
             {data && data.repo && <Needs data={data} busy={busy} act={act} />}
-            {data?.hosts.map((h) => <Host key={h.id} h={h} repo={repo} checking={checking} busy={busy} act={act} />)}
+            {data?.hosts.map((h) => <Host key={h.id} h={h} data={data} repo={repo} checking={checking} busy={busy} act={act} />)}
             {data && <Add data={data} busy={busy} act={act} />}
           </div>
         </div>
@@ -142,8 +142,32 @@ export function McpMenu() {
 
 type Act = (key: string, fn: () => Promise<{ ok: true; message?: string } | { ok: false; error: string }>, recheck?: boolean) => Promise<void>;
 
-function Host({ h, repo, checking, busy, act }: { h: McpHostView; repo: number | null; checking: boolean; busy: string | null; act: Act }) {
+/** A server added to a program in one click — one the presets know (its address with it); for the project (else yours) as the Add below does. */
+function addPreset(h: McpHostView, name: string, repo: number | null) {
+  const p = presetFor(name)!;
+  return mcpAddAction(h.id, { ...p.spec, scope: "local" }, repo);
+}
+
+/**
+ * The servers the other programs have and this one lacks (the ones you set up yourself — not Zeff's, a program's built-in ones or claude.ai's
+ * connectors): each with who has it, and added here in one click when the presets know its address.
+ */
+function elsewhere(h: McpHostView, data: McpOverview): { name: string; by: string[] }[] {
+  const out: { name: string; by: string[] }[] = [];
+  for (const o of data.hosts)
+    if (o.id !== h.id && o.available)
+      for (const s of o.servers) {
+        if (s.kind === "connector" || ["Zeff", "Zeff plugin", "builtin", "claude.ai"].includes(s.scope ?? "") || h.servers.some((x) => x.name === s.name)) continue;
+        const e = out.find((x) => x.name === s.name);
+        if (e) e.by.push(o.name);
+        else out.push({ name: s.name, by: [o.name] });
+      }
+  return out;
+}
+
+function Host({ h, data, repo, checking, busy, act }: { h: McpHostView; data: McpOverview; repo: number | null; checking: boolean; busy: string | null; act: Act }) {
   const t = useT();
+  const missing = h.available && !h.error ? elsewhere(h, data) : [];
   return (
     <section>
       <h3 className="mb-1 text-xs font-semibold tracking-wide text-zinc-500 uppercase">{h.name}</h3>
@@ -153,6 +177,22 @@ function Host({ h, repo, checking, busy, act }: { h: McpHostView; repo: number |
       <ul className="space-y-1">
         {h.servers.map((s) => (
           <Server key={s.name} s={s} h={h} repo={repo} checking={checking} busy={busy} act={act} />
+        ))}
+        {missing.map((m) => (
+          <li key={`missing:${m.name}`} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="size-2 shrink-0 rounded-full border border-dashed border-zinc-400" aria-hidden />
+            <span className="font-medium text-zinc-500">{m.name}</span>
+            <span className="text-[11px] text-zinc-500">{t("not here — {programs} has it", { programs: m.by.join(", ") })}</span>
+            <span className="ml-auto flex gap-1">
+              {h.canAdd && presetFor(m.name) ? (
+                <button type="button" className={btn} disabled={!!busy} onClick={() => void act(`${h.id}:${m.name}:add`, async () => { const r = await addPreset(h, m.name, repo); return r.ok ? { ok: true as const, message: t("{name} added to {program} — sign in if it asks you to.", { name: m.name, program: h.name }) } : r; })}>
+                  {busy === `${h.id}:${m.name}:add` ? "…" : t("Add to {program}", { program: h.name })}
+                </button>
+              ) : (
+                <span className="text-[11px] text-zinc-500">{t("add it below, with its address")}</span>
+              )}
+            </span>
+          </li>
         ))}
       </ul>
       {h.available && h.signInNote && <p className="mt-1 text-[11px] text-zinc-500">{h.signInNote}</p>}
@@ -223,6 +263,12 @@ function Needs({ data, busy, act }: { data: McpOverview; busy: string | null; ac
               {usable.map((h) => {
                 const s = h.servers.find((x) => x.name === n.name);
                 const ok = s?.status === "connected" || (s && s.status === "unchecked");
+                if (!s && h.canAdd && presetFor(n.name))
+                  return (
+                    <button key={h.id} type="button" className="cursor-pointer rounded bg-rose-50 px-1 text-rose-700 hover:bg-rose-100 disabled:cursor-default disabled:opacity-50 dark:bg-rose-950 dark:text-rose-300" disabled={!!busy} title={t("{program} doesn't have it — add it", { program: h.name })} onClick={() => void act(`${h.id}:${n.name}:add`, () => addPreset(h, n.name, repo.id))}>
+                      {h.id} ✗ · {busy === `${h.id}:${n.name}:add` ? "…" : t("add")}
+                    </button>
+                  );
                 return (
                   <span key={h.id} className={`rounded px-1 ${!s ? "bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300" : ok ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" : "bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300"}`} title={!s ? t("{program} doesn't have it — add it below", { program: h.name }) : undefined}>
                     {h.id} {!s ? "✗" : ok ? "✓" : "!"}
