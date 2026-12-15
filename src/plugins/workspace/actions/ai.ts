@@ -305,9 +305,11 @@ export async function ticketWorkbenchAction(rowId: number) {
     const wb = await (await import("../ticket-workbench")).ticketWorkbench(Number(rowId));
     const jobs = await import("../jobs");
     const { getPage } = await import("../store");
+    // (its worker still on the AI you switched away from: moved to the one set now — opened, the ticket shows it)
+    const moved = wb.job ? await jobs.switchJobAi(wb.job.rowId).catch((e) => (jobs.jobLog(wb.job!.rowId, "couldn't move to the AI set now", e), null)) : null;
     const jobRow = wb.job ? getPage(wb.job.rowId) : null;
     const panel = jobRow ? ((await jobs.jobPanels([{ id: jobRow.id, cells: jobRow.props }]))[jobRow.id] ?? null) : null;
-    return { wb, panel };
+    return { wb, panel, ...(moved ? { switched: { from: moved.from, to: moved.to } } : {}) };
   });
 }
 

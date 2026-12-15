@@ -862,6 +862,68 @@ test("a team: 'check again' stops the checker still at it and starts a new one i
   }
 });
 
+test("the AI switched while a job's worker is on the old one: opening the ticket moves it — the old one stopped, the job going on with the new AI", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const { JOB } = j;
+  const jobs = await autoJobs();
+  const f = fakeDeps();
+  const provider = new Map<number, string>();
+  let next = "copilot";
+  let waits: { said?: string } | null = null;
+  const cancelled: number[] = [];
+  const d = {
+    ...f.deps,
+    dispatch: (todoId: number, v: { instruction: string }) => {
+      const r = f.deps.dispatch(todoId, v);
+      provider.set(r.id, next);
+      return r;
+    },
+    previous: (id: number) => (f.runs.has(id) ? { todoId: f.runs.get(id)!.todoId, canContinue: false, provider: provider.get(id) } : undefined),
+    nextProvider: () => next,
+    cancel: (id: number) => (cancelled.push(id), void (f.runs.get(id)!.status = "cancelled")),
+    waiting: async () => waits,
+  };
+  const runNow = (id: number) => j.runOf(w.getPage(id)!.props[JOB.run])!;
+  const id = j.addJob(jobs, { title: "Wechsel", instruction: "Baue es." });
+  const first = await j.dispatchJob(id, d);
+  assert.equal(await j.switchJobAi(id, d), null, "on the AI set now: nothing to move");
+  // Its turn over (done, or asking): settleJobs takes that in — nothing redone.
+  next = "claude";
+  waits = { said: "Fertig." };
+  assert.equal(await j.switchJobAi(id, d), null, "its work written, only its session open: left");
+  waits = null;
+  const moved = await j.switchJobAi(id, d);
+  assert.deepEqual(moved && { from: moved.from, to: moved.to }, { from: "copilot", to: "claude" });
+  await moved!.started;
+  assert.deepEqual(cancelled, [first.run], "the old worker stopped");
+  assert.ok(f.calls.closed.includes(first.todo), "its todo closed");
+  assert.notEqual(runNow(id), first.run);
+  assert.equal(provider.get(runNow(id)), "claude", "the new one on the AI set now");
+  assert.equal(j.stateOf(id), "In Arbeit");
+  await j.settleJobs(d);
+  assert.equal(j.stateOf(id), "In Arbeit", "not marked failed for the one stopped");
+  assert.equal(await j.switchJobAi(id, d), null, "moved once");
+  // Asking you: the old session stopped, the question kept — your answer goes to the AI set now.
+  const asking = runNow(id);
+  w.setCell(id, JOB.question, "Welche Farbe?");
+  j.setState(id, "Rückfrage");
+  next = "copilot";
+  const starts = f.calls.instructions.length;
+  const again = await j.switchJobAi(id, d);
+  await again!.started;
+  assert.deepEqual(cancelled, [first.run, asking]);
+  assert.equal(f.calls.instructions.length, starts, "no worker started before your answer");
+  assert.equal(j.stateOf(id), "Rückfrage");
+  assert.equal(w.getPage(id)!.props[JOB.question], "Welche Farbe?");
+  // Zeff's own action on it: no AI to switch.
+  const z = j.addJob(jobs, { title: "Zeff", instruction: "x" });
+  const zr = await j.dispatchJob(z, d);
+  provider.set(zr.run, "zeff");
+  next = "claude";
+  assert.equal(await j.switchJobAi(z, d), null);
+});
+
 test("the ticket workbench: acceptance criteria from the description; the job's stages with where it is; one timeline of the agents' events, reports and verdicts", async () => {
   const { acceptanceCriteria, ticketWorkbench } = await import("@/plugins/workspace/ticket-workbench");
   assert.deepEqual(acceptanceCriteria("Intro\n\nh3. Akzeptanzkriterien\n* Tabs umbrechen mobil\n* Tastatur bedienbar\n\nh3. Notizen\n* nicht das"), ["Tabs umbrechen mobil", "Tastatur bedienbar"]);

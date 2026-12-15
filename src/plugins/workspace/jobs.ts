@@ -1,5 +1,5 @@
 import { chosenFor, jobAuto, jobModel } from "./job-model";
-import { copilotModelName, claudeModels, modelFits, modelFor } from "@/lib/ai/shared";
+import { copilotModelName, claudeModels, isAiProvider, modelFits, modelFor } from "@/lib/ai/shared";
 import fs from "node:fs";
 import { logPath } from "@/lib/work/log";
 import { splitOptions } from "@/lib/work/question-options";
@@ -7,7 +7,7 @@ import { skipsChecks } from "./job-chat";
 import { checkedBy, forgetChecked, givenToCheck, lastChecked, roundNote } from "./checker-rounds";
 import { newShotsDir, shotsInstruction } from "./job-shots";
 import { asBullet, CHECKER_RULES, CHECKER_TEST_GUIDE, JOB_PLAN, JOB_ROUND_RULES, JOB_RULES, rulesOf } from "./job-prompts";
-import { getSqlite } from "@/db";
+import { cachedStatement, getSqlite } from "@/db";
 import { addEarlierResult, earlierResults, packEarlierResults } from "./earlier-results";
 import { quietly } from "./events";
 import { cellText, newId, newView, type DbSchema, type Option, type Property } from "./model";
@@ -681,13 +681,26 @@ export class JobBusy extends Error {
  * minutes is a crashed taker's and is taken over.
  */
 function claim(rowId: number): boolean {
-  const d = getSqlite();
-  d.exec("create table if not exists ws_job_claims (row_id integer primary key, at integer not null)");
+  const d = claims();
   const now = Date.now();
   d.prepare("delete from ws_job_claims where row_id = ? and at < ?").run(rowId, now - 5 * 60_000);
   return d.prepare("insert or ignore into ws_job_claims (row_id, at) values (?, ?)").run(rowId, now).changes === 1;
 }
 const release = (rowId: number) => void getSqlite().prepare("delete from ws_job_claims where row_id = ?").run(rowId);
+const claimsMade = new WeakSet<object>();
+function claims() {
+  const d = getSqlite();
+  if (!claimsMade.has(d)) {
+    d.exec("create table if not exists ws_job_claims (row_id integer primary key, at integer not null)");
+    claimsMade.add(d);
+  }
+  return d;
+}
+/** A job someone is starting right now (its claim is held): its old worker may be stopped already, its new one not in its row yet. */
+function startingNow(rowId: number): boolean {
+  claims();
+  return !!cachedStatement("select 1 from ws_job_claims where row_id = ? and at >= ?").get(rowId, Date.now() - 5 * 60_000);
+}
 
 /** A job that couldn't be started: failed, with the reason in its result (and in the log). */
 function failJob(rowId: number, why: string, error?: unknown): void {
@@ -728,6 +741,8 @@ export type JobDeps = {
   previous?: (runId: number) => { todoId: number; canContinue: boolean; provider?: string } | undefined;
   /** The AI a new worker on this ticket gets. */
   nextProvider?: (ticket: string) => string;
+  /** Whether this AI can take a worker here (its CLI installed) — none: any can. */
+  available?: (provider: string) => boolean;
   /** What the worker on this todo asked (todo_needs_input) and still waits for — none: it isn't waiting. */
   asking?: (todoId: number) => string | null;
   /** A live session that waits for you: `permission` it asks first, or what it said when its turn ended (`said`). None: it works, or there is none. */
@@ -752,7 +767,7 @@ export function useJobDeps(deps: JobDeps | undefined): void {
 
 async function realDeps(): Promise<JobDeps> {
   if (override) return override;
-  const [{ addManualTodo, setTodoStatus, getTodo, setTodoNeedsInput, deliveryTodo }, runner, { getRun, runsForTodos }] = await Promise.all([import("@/lib/todos/store"), import("@/lib/work/runner"), import("@/lib/work/store")]);
+  const [{ addManualTodo, setTodoStatus, getTodo, setTodoNeedsInput, deliveryTodo }, runner, { getRun, runsForTodos }, { providerAvailable }] = await Promise.all([import("@/lib/todos/store"), import("@/lib/work/runner"), import("@/lib/work/store"), import("@/plugins/state")]);
   return {
     addTodo: (v) => addManualTodo(v),
     dispatch: (todoId, v) => runner.dispatchTodo(todoId, { instruction: v.instruction, ...(v.lean ? { lean: true } : {}), ...(v.continueRun ? { continueRun: v.continueRun } : {}), ...(v.folder ? { repoPath: v.folder, workspace: "checkout" as const } : {}), ...(v.provider ? { provider: v.provider } : {}),...(v.autopilot || v.readOnly || v.model ? { session: { ...(v.model ? { model: v.model } : {}), ...(v.autopilot ? { permissionMode: "autopilot" } : {}), ...(v.readOnly ? { readOnly: true } : {}), ...(v.setup ? { setup: true } : {}) } } : {}) }),
@@ -762,6 +777,7 @@ async function realDeps(): Promise<JobDeps> {
       return r ? { id: r.id, status: r.status } : undefined;
     },
     nextProvider: (ticket) => runner.nextWorkerProvider(ticket),
+    available: (provider) => providerAvailable(provider),
     previous: (runId) => {
       const r = getRun(runId);
       return r ? { todoId: r.todoId, provider: r.provider, canContinue: r.status === "done" && !!r.sessionId && !!r.cwd && fs.existsSync(r.cwd) } : undefined;
@@ -819,6 +835,14 @@ export async function linkedTicket(rowId: number): Promise<{ key: string; lines:
     key,
     lines: ["", "### Verknüpftes Ticket", `Aus „${l.sourceDb}“: **${src.title}**${key ? ` (${key})` : ""}`, ...fields.map(([k, v]) => `- ${k}: ${v}`), ...(text ? ["", text] : []), ...(key ? ["", `Mehr zum Ticket: todo_context und search_context mit dem Schlüssel ${key}.`] : [])],
   };
+}
+
+/** The key of the ticket a job was sent from ("": none) — linkedTicket without the ticket's text. */
+async function linkedTicketKey(rowId: number): Promise<string> {
+  const l = (await import("./links")).linkOf(rowId);
+  const src = l ? pageHeads([l.source]).get(l.source) : undefined;
+  if (!src?.dbId || !getDatabase(src.dbId)) return "";
+  return (await import("./collections")).rowKey({ id: src.id, cells: src.props } as never) ?? "";
 }
 
 /**
@@ -1275,6 +1299,8 @@ export async function settleJobs(deps?: JobDeps): Promise<number> {
   let n = 0;
   for (const { id: dbId } of dbs) {
     for (const r of rawRows(dbId)) {
+      // (being started: the one starting it writes its new worker into the row — taken in by the next pass, not marked failed for the old one it stopped)
+      if (startingNow(r.id)) continue;
       // (followed: its cells changed under this pass — the new run is looked at in the next one)
       if (followRun(r.id, dbId, d)) {
         n++;
@@ -1536,6 +1562,74 @@ export async function restartStage(rowId: number, deps?: JobDeps): Promise<{ run
     if (e instanceof JobBusy) return null; // (its column started it already)
     throw e;
   }
+}
+
+/**
+ * The AI was switched (Settings → AI, the ticket's code project, the board's team) while a job's worker is still on the old one — a session
+ * open, waiting for you, or still in the queue: opening the ticket moves the job over. The old worker is stopped and the job goes on with the
+ * AI it would get now: in the same folder and on the same branch, told what the old one did (dispatchJob's handover); a checker checks anew
+ * (restartStage). One that asks you waits for your answer, which then goes to the new AI. One whose work is written — a plan, a result, a
+ * verdict, its session only waiting to be wrapped up — is left to settleJobs. null: nothing to move. `started`: the new worker on its way,
+ * not waited for (the ticket opens at once).
+ */
+export async function switchJobAi(rowId: number, deps?: JobDeps): Promise<{ from: string; to: string; started: Promise<unknown> } | null> {
+  const row = getPage(rowId);
+  const db = row?.dbId ? getDatabase(row.dbId) : null;
+  if (!row || !db?.schema.jobs) return null;
+  const runId = runOf(row.props[JOB.run]);
+  if (!runId) return null;
+  const d = deps ?? (await realDeps());
+  const run = d.run(runId);
+  if (!run || (run.status !== "queued" && run.status !== "running")) return null;
+  const from = d.previous?.(runId)?.provider;
+  // (Zeff's own actions and an agent outside Zeff have no AI to switch)
+  if (!from || !isAiProvider(from)) return null;
+  const state = stateOf(rowId);
+  const asks = state === "Rückfrage";
+  const column = asks ? backColumn(row.dbId!, row.props) : state;
+  const g = column ? gateOf(row.dbId!, column) : undefined;
+  if (!g && column !== "Planung" && column !== "In Arbeit") return null;
+  // (with a team, "In Arbeit" is the implementer's: a checker's run still named there is no one to hand over)
+  const implId = runOf(row.props[JOB.implRun]);
+  if (!g && column === "In Arbeit" && teamOf(row.dbId!) && implId && implId !== runId) return null;
+  // (the ticket is read again and again while it is open: the AI it would get now first — most often the one at work, and that's all)
+  const to = (g ? g.gate.provider : column === "In Arbeit" ? teamOf(row.dbId!)?.[0]?.provider : undefined) || d.nextProvider?.(await linkedTicketKey(rowId));
+  if (!to || to === from || !isAiProvider(to) || (d.available && !d.available(to))) return null;
+  if (run.status === "running" && !asks) {
+    const p = row.props;
+    const written = g ? !!String(p[JOB.verdict] ?? "").trim() && String(p[JOB.stage] ?? "") === g.gate.name : column === "Planung" && !!String(p[JOB.plan] ?? "").trim();
+    if (written) return null;
+    // (an implementer whose turn is over: done, or asking — settleJobs takes that in)
+    if (column === "In Arbeit" && (await d.waiting?.(runId))?.said) return null;
+  }
+  const said = `the AI was switched (${from} → ${to}): W-${runId} stopped`;
+  if (g && !asks) {
+    const started = restartStage(rowId, d);
+    jobLog(rowId, `${said} — ${g.gate.name} checks anew with ${to}`);
+    return { from, to, started: started.catch((e) => jobLog(rowId, `${g.gate.name} couldn't start with ${to}`, e)) };
+  }
+  if (!claim(rowId)) return null;
+  try {
+    d.cancel?.(runId);
+    d.answered?.(run.todoId);
+    d.closeTodo(run.todoId);
+  } catch (e) {
+    jobLog(rowId, `W-${runId} couldn't be stopped for the switch to ${to}`, e);
+    return null;
+  } finally {
+    release(rowId);
+  }
+  if (asks) {
+    jobLog(rowId, `${said} — your answer goes to ${to}`);
+    return { from, to, started: Promise.resolve() };
+  }
+  jobLog(rowId, `${said} — the job goes on with ${to}`);
+  // (claimed again before anything is awaited: no settle pass sees the stopped worker in between)
+  const started = dispatchJob(rowId, d, column === "In Arbeit" ? { back: true } : {}).catch((e) => {
+    if (e instanceof JobBusy) return;
+    failJob(rowId, `It couldn't go on with ${to}: ${e instanceof Error ? e.message : String(e)}`, e);
+  });
+  return { from, to, started };
 }
 
 /** A job put into one of its board's columns by you (the workbench: "hand it to the agents", "done") — what follows a move follows (afterJobChange). */
