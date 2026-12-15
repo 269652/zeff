@@ -56,4 +56,8 @@ test("on a board without a Suggested actions column yet: the column is made (hid
   assert.ok(schema.views.every((v) => v.hidden.includes("rowactions")), "hidden in every view");
   const value = JSON.parse(String(w.getPage(rowId)?.props.rowactions)) as { ops: { type: string; to: string }[] };
   assert.deepEqual(value.ops.map((o) => [o.type, o.to]), [["teams-message", "Jana Beispiel"]]);
+  // The job's card gets it, to show under the merge request.
+  const { jobPanels } = await import("@/plugins/workspace/jobs");
+  const panels = await jobPanels([{ id: rowId, cells: w.getPage(rowId)!.props }]);
+  assert.match(String(panels[rowId]?.suggested), /Jana Beispiel/);
 });

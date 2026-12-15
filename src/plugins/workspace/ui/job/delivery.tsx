@@ -7,6 +7,7 @@ import { cleanupJobAction } from "../../actions/pages";
 import type { JobPanel as JobPanelData } from "../../jobs";
 import { AskAgain, Notice, NoticeTitle, BODY } from "./notice";
 import { postJson } from "./post-json";
+import { SuggestedActions } from "../suggested";
 import { notifyChanged } from "./use-job-act";
 import { useReach, type Reach } from "./use-reach";
 
@@ -232,15 +233,20 @@ export function Uncommitted({ rowId, files }: { rowId: number; files: string[] }
   );
 }
 
-/** Where the delivery stands, always said: the branch (pushed or not) and the merge request (its number, its state, its approvals). */
+/**
+ * Where the delivery stands, always said: the branch (pushed or not) and the merge request (its number, its state, its approvals) — and
+ * right below, the row's suggested actions (the Teams draft for the one the merge request was given to, the AI's): a click each.
+ */
 export function WhereItStands({ rowId, panel }: { rowId: number; panel: JobPanelData }) {
   const t = useT();
   const g = panel.git;
   const mr = panel.links?.mr;
-  if (!g && !mr) return null;
+  const suggested = panel.suggested ? <SuggestedActions rowId={rowId} value={panel.suggested} onDone={notifyChanged} /> : null;
+  if (!g && !mr) return suggested;
   const pushed = g ? g.onRemote && g.ahead === 0 : !!panel.links?.branch;
   const row = "flex min-w-0 items-center gap-1.5";
   return (
+    <>
     <div className="space-y-0.5 rounded bg-zinc-50 px-1.5 py-1 text-[11px] ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
       <div className={row}>
         <span aria-hidden>{pushed ? "✓" : g?.onRemote ? "⬆" : "○"}</span>
@@ -279,5 +285,7 @@ export function WhereItStands({ rowId, panel }: { rowId: number; panel: JobPanel
         )}
       </div>
     </div>
+    {suggested}
+    </>
   );
 }

@@ -302,6 +302,8 @@ export type JobPanel = {
   links?: JobLinks;
   /** The job's merge request and the pipeline carrying it on, shown live where it is merged (GitLab). */
   mrPipeline?: { host: "gitlab" | "github"; project: string; iid: number; merged: boolean };
+  /** The row's suggested actions as kept (its hidden Suggested actions cell: the Teams draft for the merge request's assignee, the AI's) — buttons under the merge request. */
+  suggested?: string;
   /** The report for the Jira ticket (job-shots.ts): the QA's screenshots, whether the merge request is merged (then it may go), and when it went. */
   jira?: { ticket: string; url: string | null; shots: string[]; merged: boolean; reported: { at: string; status: "waiting" | "sent" | "failed"; done: string; error: string | null; commentId?: string } | null; /** The comment the delivery's report step posts (its text as it stands; `edited`: yours — posted as you wrote it). */ draft?: { body: string; edited: boolean }; /** Screenshots you took out of the report. */ removed?: string[] };
   /** Changed files not committed where the job's branch is checked out — its push is held until they are (the agent can clean up). */
@@ -405,6 +407,8 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
     // dismissed it), the open todo of the ticket that now carries this branch's actions.
     const todo = named && named.status === "open" ? named : (run ? liveDeliveryTodo(openTodos, run.ticket, [run.branch, ...(named?.ops ?? []).flatMap((o) => (o.type === "git-push" ? [o.branch, o.remote] : o.type === "gitlab-open-mr" || o.type === "gitlab-merge" ? [o.source] : []))]) : undefined) ?? named;
     const panel: JobPanel = { ...(state ? { state } : {}) };
+    const suggested = r.cells.rowactions;
+    if (typeof suggested === "string" && suggested.trim()) panel.suggested = suggested;
     // (after your review: the stages' steps, and Jira where the board says it should be)
     const afterReview = !!state && (state === "Zur Prüfung" || state === "Fertig" || (!!board && !!board.schema.agents?.after?.some((x) => x.name === state)));
     if (rowDb && state) {
@@ -599,7 +603,7 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
     if (requests.length) panel.requests = requests;
     const rework = reworkOf(r.id);
     if (rework) panel.stale = { oldMr: rework.oldMr };
-    if (panel.stale || panel.after ||panel.jiraMove || panel.jiraAt || panel.requests || panel.uncommitted || panel.question || panel.delivery || panel.todos || panel.links || panel.plan !== undefined || panel.planSteps || panel.activity || panel.team || panel.recheck || panel.worker || panel.waiting || panel.permission || panel.said || panel.replyDrafts) out[r.id] = panel;
+    if (panel.stale || panel.after ||panel.jiraMove || panel.jiraAt || panel.requests || panel.uncommitted || panel.question || panel.delivery || panel.todos || panel.links || panel.plan !== undefined || panel.planSteps || panel.activity || panel.team || panel.recheck || panel.worker || panel.waiting || panel.permission || panel.said || panel.replyDrafts || panel.suggested) out[r.id] = panel;
   }
   await Promise.all(gitWork);
   return out;

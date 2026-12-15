@@ -65,6 +65,19 @@ test("a delivery in review: where it stands and the steps as buttons", async () 
   assert.match(html, /Merge/);
 });
 
+test("the row's suggested actions right below the merge request and its assignee — with a delivery box or without", async () => {
+  const suggested = JSON.stringify({ ops: [{ type: "teams-message", to: "Jana Beispiel", body: "Hi Jana, !289 kann noch einmal angeschaut werden" }], titles: ["Teams message to Jana Beispiel"], sources: ["mr-assigned:grp/proj!289"], why: "The merge request was assigned; a Teams message draft is ready." });
+  const mr = { links: { mr: { label: "!289", url: "https://git.example/mr", state: "opened" } }, mrPipeline: { host: "gitlab", project: "grp/proj", iid: 289, merged: false } };
+  for (const extra of [{}, { delivery: { todoId: 7, ref: "T-7", text: "Branch pushen", delivers: true, status: "open", note: null, ops: [{ at: 0, type: "gitlab-merge", label: "Merge !289", branch: "feature/x" }] } }]) {
+    const html = await draw({ state: "Zur Prüfung", ...mr, ...extra, suggested });
+    assert.match(html, /Teams message to Jana Beispiel/);
+    assert.match(html, /a Teams message draft is ready/);
+    assert.ok(html.indexOf("Assign MR") >= 0 && html.indexOf("Assign MR") < html.indexOf("Teams message to Jana"), "below the merge request's assignee");
+  }
+  // None kept: nothing more.
+  assert.doesNotMatch(await draw({ state: "Zur Prüfung", ...mr }), /data-suggested/);
+});
+
 test("a team's reports and a stale Jira report", async () => {
   const html = await draw({
     state: "Zur Prüfung",
