@@ -7,14 +7,14 @@ import { saveTeamsMessages, type TeamsMessageInput } from "@/lib/teams/store";
 import { runDriver } from "../drivers";
 import type { ActionResult } from "../actions/run-types";
 
-/** A 1:1 Teams message, through the Teams driver (src/plugins/teams/driver.mjs) in the automation Chrome. */
+/** A Teams message — 1:1, or into a group chat (`chat`: its id) — through the Teams driver (src/plugins/teams/driver.mjs) in the automation Chrome. */
 type SentTeams = { to: string; newChat: boolean; away: string | null; message: (TeamsMessageInput & { link: string; sentAt: number }) | null };
-async function sendTeamsMessage(to: string, body: string): Promise<SentTeams> {
+async function sendTeamsMessage(to: string, body: string, chat?: string): Promise<SentTeams> {
   return runDriver(
     "teams",
     "Teams",
     async (call) => {
-      const r = resultToPayload(await call("teams_send", { to, text: body }));
+      const r = resultToPayload(await call("teams_send", { to, text: body, ...(chat ? { chat } : {}) }));
       // (only its answer says it went: who it went to — anything else is no "sent")
       if (!r || typeof r !== "object" || !(r as SentTeams).to) throw new Error(typeof r === "string" ? r.replace(/^Error:\s*/, "") : t("Teams gave no answer — the message may not have gone out."));
       return r as SentTeams;
@@ -25,7 +25,8 @@ async function sendTeamsMessage(to: string, body: string): Promise<SentTeams> {
 
 /** Send it — kept (its link, a badge) and named on the todo, so it's known it went out. */
 export async function runTeamsMessage(op: Extract<TodoOp, { type: "teams-message" }>): Promise<ActionResult> {
-      const r = await sendTeamsMessage(await (await import("@/plugins/people/full-name")).fullNameOf(op.to), op.body);
+      // (a group chat by its id — its name is checked against the chat that opens; a person by their full name)
+      const r = op.chat ? await sendTeamsMessage(op.to, op.body, op.chat) : await sendTeamsMessage(await (await import("@/plugins/people/full-name")).fullNameOf(op.to), op.body);
       // The sent message kept (its link, a badge) and named on the todo — so it's known it went out.
       if (r.message) saveTeamsMessages([r.message]);
       const at = formatDateTime(r.message?.sentAt ?? Date.now());

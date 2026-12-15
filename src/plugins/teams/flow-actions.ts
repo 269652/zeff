@@ -2,7 +2,8 @@ import type { FlowAction } from "@/plugins/workspace/flows/actions";
 
 /**
  * What a Teams port's sync flow needs of Zeff around its scraper (the driver lambda teams.driver, kept in the plugin): how Teams is read
- * (Microsoft's API — the kernel's — or the automation Chrome), and what it brought kept, the sync noted for the Teams page. Server only.
+ * (Microsoft's API — the kernel's — or the automation Chrome), and what it brought kept, the sync noted for the Teams page. And a project's
+ * Teams chat for its merge requests (Code settings → a repo): the group chats to pick from, the one picked. Server only.
  */
 export const TEAMS_FLOW_ACTIONS: FlowAction[] = [
   {
@@ -43,6 +44,47 @@ export const TEAMS_FLOW_ACTIONS: FlowAction[] = [
       // What the new ones ask of you: todos (a ticket asked for: its draft on it) — in the background.
       if (added) void import("./todo-review").then((m) => m.reviewTeamsForTodos()).catch((e) => console.error("[teams-todos]", e));
       return note(true, t("{added} new · {total} in all", { added, total }));
+    },
+  },
+  {
+    name: "teams.mr-chats",
+    group: "teams",
+    label: "Teams chats for merge requests",
+    summary:
+      "The Teams group chats Zeff has read messages from (id, name — the latest first; not a team's channel, not a meeting's chat) and, per repo, the one an assigned merge request's message goes into (a repo not named: to the merge request's assignee).",
+    input: [],
+    output: "{ chats: [{ id, name }], repos: { <repo id>: { chat, name } } }",
+    run: async () => {
+      const { teamsGroupChats } = await import("@/lib/teams/store");
+      const { listRepos } = await import("@/lib/repos");
+      const { repoMrChat } = await import("./mr-chat");
+      const repos: Record<string, { chat: string; name: string }> = {};
+      for (const r of listRepos()) {
+        const c = repoMrChat(r.id);
+        if (c) repos[String(r.id)] = c;
+      }
+      return { chats: teamsGroupChats().map((c) => ({ id: c.id, name: c.name })), repos };
+    },
+  },
+  {
+    name: "teams.mr-chat-set",
+    group: "teams",
+    label: "Set a repo's Teams chat for merge requests",
+    summary:
+      "Where the message for an assigned merge request of this repo goes: into a group chat (its id, as teams.mr-chats lists it — it still greets the assignee) or, chat empty, to the assignee. Sent only after your click on the draft. Needs the “api” permission.",
+    input: [{ name: "repo", type: "number", required: true }, { name: "chat", type: "text" }],
+    output: "{ chat, name, message }",
+    writes: true,
+    needs: ["api"],
+    run: async (i, ctx) => {
+      ctx.may("api");
+      const { t } = await import("@/lib/i18n/server");
+      const { listRepos } = await import("@/lib/repos");
+      const repo = Number(i.repo);
+      if (!listRepos().some((r) => r.id === repo)) throw new Error(t("That repo isn't there any more."));
+      if (ctx.dryRun) return { dryRun: true };
+      const set = await (await import("./mr-chat")).setRepoMrChat(repo, String(i.chat ?? "").trim());
+      return { chat: set?.chat ?? "", name: set?.name ?? "", message: set ? t("Merge requests go to {name} now.", { name: set.name }) : t("Merge requests go to their assignee now.") };
     },
   },
 ];

@@ -1,13 +1,19 @@
-/** The Teams plugin's action: a 1:1 message, sent through Teams Web in the automation Chrome. Client-safe. */
+/** The Teams plugin's action: a message to a person (1:1) or into a group chat, sent through Teams Web in the automation Chrome. Client-safe. */
 import { action, EN, str } from "../actions/types";
 
 /** The operation types this plugin brings (an entry per `type`); the core's TodoOp is the union of all plugins'. */
 declare module "@/lib/todos/shared" {
   interface TodoOpMap {
-  /** A 1:1 Teams message to a colleague (by display name) — sent through the Teams tab of the automation Chrome. */
-  "teams-message": { to: string; body: string };
+  /**
+   * A Teams message to a colleague (by display name, 1:1) — or, with `chat`, into that group chat (its id, 19:…@thread.v2; `to` its name) —
+   * sent through the Teams tab of the automation Chrome.
+   */
+  "teams-message": { to: string; body: string; chat?: string };
   }
 }
+
+/** A Teams group chat's id (19:…@thread.v2) — a chat a message can go into besides a person. */
+export const TEAMS_CHAT_ID = /^19:[^\s/]+@thread\.v2$/;
 
 export const TEAMS_ACTIONS = [
   action({
@@ -28,7 +34,7 @@ export const TEAMS_ACTIONS = [
         body: "Hi Thomas, kurze Nachfrage zu PROJ-321: soll die Navigation-Story ohne das Refinement gebaut werden oder in ein eigenes Ticket? Dann kann ich weitermachen.",
       },
     },
-    clean: (o) => (str(o.to) && str(o.body) ? { type: "teams-message", to: str(o.to).slice(0, 120), body: str(o.body).slice(0, 4000) } : null),
+    clean: (o) => (str(o.to) && str(o.body) ? { type: "teams-message", to: str(o.to).slice(0, 120), body: str(o.body).slice(0, 4000), ...(TEAMS_CHAT_ID.test(str(o.chat)) ? { chat: str(o.chat) } : {}) } : null),
     title: (op, t = EN) => t("Teams message to {to}", { to: op.to }),
     note: (op, t = EN) => ({ heading: t("Teams message to {to}", { to: op.to }), detail: null, body: op.body }),
   }),

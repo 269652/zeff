@@ -1,6 +1,6 @@
 # Microsoft Teams
 
-> Reads where you were @mentioned and what colleagues wrote you in Teams, as context for the briefing, your todos and time entries; sends a 1:1 Teams message when you click. **Category:** connector · **On by default:** yes · **Beta:** no · **Needs:** Teams Web signed in in the automation Chrome, or a Microsoft sign-in (Settings → Connections); works with [Mail client](mail-client.md), [Jira briefing](jira-lage.md), [Todos](todos.md), [Auto actions](auto-actions.md)
+> Reads where you were @mentioned and what colleagues wrote you in Teams, as context for the briefing, your todos and time entries; sends a Teams message (1:1 or into a group chat) when you click. **Category:** connector · **On by default:** yes · **Beta:** no · **Needs:** Teams Web signed in in the automation Chrome, or a Microsoft sign-in (Settings → Connections); works with [Mail client](mail-client.md), [Jira briefing](jira-lage.md), [Todos](todos.md), [Auto actions](auto-actions.md)
 
 ![The inbox's Teams filter: mentions and private messages, each with Add as context and Open in Teams](img/teams-overview.png)
 
@@ -72,6 +72,17 @@ with the ticket key), click **Send**. Zeff then:
 5. notes on the todo "Teams message sent to … on …", with a link to the sent message. If the chat shows an
    out-of-office note, it is added.
 
+**Pick who gets it.** A suggested message is a draft in a box (a row's suggested actions, a job's card under its merge
+request). Above its text, **Recipient** lists the named group chats Zeff has read messages from (not a team's channel,
+not a meeting's chat) and the people who wrote you or named you, the latest first; the person it was drafted for is
+picked. Pick a group chat and **Send** posts it there: Zeff opens that chat by its id and checks the window's title is
+the chat's name before typing.
+
+**A project's chat for merge requests.** Under **Code settings → Repos**, each repo has *Teams chat for merge
+requests* (**✎ Change**, pick a group chat, **Save**). When one of its merge requests is assigned to a colleague, the
+Teams draft goes into that chat and still greets the assignee by name; with none set, it goes to the assignee. Nothing
+is sent before your click.
+
 ### Settings
 
 | Setting | Where | What it changes |
@@ -91,7 +102,8 @@ with the ticket key), click **Send**. Zeff then:
   wait and sync again). A background sync never starts the automation Chrome.
 - When Teams wants you to sign in again, Zeff asks you (a sign-in prompt) and never signs in for you.
 - Pictures in messages aren't shown; the message says how many there are and links to Teams.
-- Sending only works with the Chrome way and for 1:1 chats, to a person whose display name Teams knows uniquely.
+- Sending only works with the Chrome way: to a person whose display name Teams knows uniquely, or into a named group
+  chat Zeff has read messages from (never a team's channel).
 
 ## Technical reference
 
@@ -144,12 +156,14 @@ flowchart LR
 | --- | --- |
 | [plugin.ts](../../src/plugins/teams/plugin.ts) | The manifest. |
 | [driver.mjs](../../src/plugins/teams/driver.mjs) | Stdio MCP server: `teams_status`, `teams_messages`, `teams_send`; in-page readers `readTeams`, `findPerson`, `findSent`. |
-| [actions.ts](../../src/plugins/teams/actions.ts) | The `teams-message` action `{ to, body }` and its offer text for the AI. |
+| [actions.ts](../../src/plugins/teams/actions.ts) | The `teams-message` action `{ to, body, chat? }` and its offer text for the AI; `TEAMS_CHAT_ID` (a group chat's id). |
+| [mr-chat.ts](../../src/plugins/teams/mr-chat.ts) | A repo's chat for merge requests (pref `teams.mrChat:<repo id>`: `repoMrChat`, `setRepoMrChat` — only a chat Zeff has read); `teamsRecipients` (the draft's recipient list, through `RECIPIENTS` in [actions/recipients.ts](../../src/plugins/actions/recipients.ts)). |
+| [flow-actions.ts](../../src/plugins/teams/flow-actions.ts) | `teams.settings`, `teams.keep` (a sync flow's), `teams.mr-chats`, `teams.mr-chat-set` (Code settings). |
 | [run.ts](../../src/plugins/teams/run.ts) | Runs it on a click: `teams_send`, keeps the sent message, notes it on the todo. |
 | [server-actions.ts](../../src/plugins/teams/server-actions.ts) | `syncTeamsAction`, `findTeamsMessagesAction` (links → messages), `searchTeamsMessagesAction` (the context form's picker), `setTeamsResolvedAction`. |
 | [sync-settings.ts](../../src/plugins/teams/sync-settings.ts) | Its row in the sync settings (wording depends on the driver). |
 | [lib/teams/sync.ts](../../src/lib/teams/sync.ts) | `syncTeams`: 90 days of PMs, 3 days of chats, one sync at a time, sign-in prompts. |
-| [lib/teams/store.ts](../../src/lib/teams/store.ts) | Save, list, search, counts, `teamsChatsWaiting`. |
+| [lib/teams/store.ts](../../src/lib/teams/store.ts) | Save, list, search, counts, `teamsChatsWaiting`, `teamsGroupChats` (named group chats, newest first), `teamsPeople` (who wrote or named you). |
 | [lib/teams/shared.ts](../../src/lib/teams/shared.ts) | `TeamsKind`, `TeamsMessageView`, link keys (client-safe). |
 | [lib/microsoft/teams-api.ts](../../src/lib/microsoft/teams-api.ts) | The Graph reader. |
 | [TeamsMessageList.tsx](../../src/components/TeamsMessageList.tsx) | The message list in the inbox (Open in Teams, Add as context). |
@@ -195,10 +209,16 @@ flowchart LR
 | --- | --- |
 | `teams_status` | Chrome reachable, Teams open and signed in. |
 | `teams_messages {pmDays, chatDays, openIfMissing, launch}` | Mentions, 1:1 messages of the last `pmDays`, chat messages of the last `chatDays`; JSON `{ tenantId, userId, messages, unresolved }`. |
-| `teams_send {to, text, dryRun}` | A 1:1 message by display name; `dryRun` only opens and checks the chat. The only writing tool, called only on your click. |
+| `teams_send {to, text, chat, dryRun}` | A 1:1 message by display name — or, with `chat` (a group chat's id, `19:…@thread.v2`), into that group chat, its topic checked against the window (a channel is refused); `dryRun` only opens and checks the chat. The only writing tool, called only on your click. |
 
-**Action:** `teams-message` `{ to, body }` (*Send Teams message*, `comms: true`). It is also the write channel `teams`
-of Workspace message inboxes ([capabilities.ts](../../src/plugins/workspace/capabilities.ts)).
+**Action:** `teams-message` `{ to, body, chat? }` (*Send Teams message*, `comms: true`; `chat` kept only when it is a
+group chat's id). It is also the write channel `teams` of Workspace message inboxes
+([capabilities.ts](../../src/plugins/workspace/capabilities.ts)).
+
+**Flow actions:** `teams.mr-chats` (read: `{ chats: [{ id, name }], repos: { <repo id>: { chat, name } } }`) and
+`teams.mr-chat-set` (`repo`, `chat` — empty: none; writes, needs `api`), used by the Code settings' lambda
+`work.settings` and flow `work.repo-mr-chat` (work-ext plugin). An assigned merge request's draft
+([mr-assigned.ts](../../src/plugins/workspace/mr-assigned.ts)) reads `repoMrChat` of the repo whose GitLab project it is.
 
 Zeff's own MCP server has no Teams-specific tool; agents reach Teams messages through `search_context` and the other
 context tools (the context index includes `teams_messages`).
@@ -216,6 +236,7 @@ context tools (the context index includes `teams_messages`).
 | Test | Covers |
 | --- | --- |
 | [teams-waiting.test.ts](../../tests/teams-waiting.test.ts) | A Teams chat waits for you once, not per message, and not after your answer. |
+| [teams-recipients.test.ts](../../tests/teams-recipients.test.ts) | The group chats and people to pick, a chat id kept only when valid, the draft's recipient list, a project's chat for merge requests. |
 | [microsoft-api-driver.test.ts](../../tests/microsoft-api-driver.test.ts) | Teams via Graph saves the mention, the 1:1 message and the chat's own messages. |
 
 Run one: `node --import tsx --test tests/teams-waiting.test.ts`.

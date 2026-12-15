@@ -115,7 +115,9 @@ Settings → Code (`/settings/time#work`) has two parts.
 | House rules for every worker | Appended to Zeff's own rules in every worker's prompt (editable in the Workspace as the prompt `work-rules`). | empty |
 
 **Per repo** (Repos page): name, folder, GitLab project, Jira boards, single tickets, *What its workers should know*
-(added to the prompt), *When work is done* (merge request or straight into the default branch), ignored branches.
+(added to the prompt), *When work is done* (merge request or straight into the default branch), ignored branches. With the [Teams](teams.md)
+plugin, Code settings also has *Teams chat for merge requests* per repo: the group chat an assigned merge request's
+Teams draft goes into (still greeting the assignee); none: to the assignee.
 
 ### Tips & limits
 

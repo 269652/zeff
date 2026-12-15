@@ -22,6 +22,17 @@ export async function rowActionAction(rowId: number, op: Record<string, unknown>
   });
 }
 
+/** Where a suggested message of this type can go besides its own recipient (a Teams group chat, a colleague) — none for a type without a list, or its plugin off. */
+export async function actionRecipientsAction(type: string) {
+  return run(async () => {
+    const { RECIPIENTS } = await import("@/plugins/actions/recipients");
+    const { actionOf } = await import("@/plugins/actions/catalog");
+    const list = Object.hasOwn(RECIPIENTS, type) ? RECIPIENTS[type as keyof typeof RECIPIENTS] : undefined;
+    const plugin = actionOf(type as never)?.plugin;
+    return { recipients: list && (!plugin || isInstalled(plugin)) ? await list() : [] };
+  });
+}
+
 /** One of a row's suggestions thrown away (as kept) — not done. */
 export async function dismissRowSuggestionAction(rowId: number, op: Record<string, unknown>) {
   return run(async () => {

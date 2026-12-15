@@ -13,9 +13,10 @@
  *                                           mentions) and what colleagues wrote you in 1:1 chats
  *                                           over the last pmDays days, each with sender, time,
  *                                           place, content (HTML) and an "Open in Teams" link
- *   teams_send {to, text, dryRun}        -> sends a 1:1 chat message to a colleague (by display
- *                                           name): opens your chat with them in the Teams tab,
- *                                           checks it's theirs, types the text and sends it. The
+ *   teams_send {to, text, chat, dryRun}  -> sends a 1:1 chat message to a colleague (by display
+ *                                           name) — or, with chat (a group chat's id), into that
+ *                                           group chat: opens it in the Teams tab, checks it's
+ *                                           theirs / its name, types the text and sends it. The
  *                                           ONLY writing tool — run on your click in Zeff.
  */
 import { connectToChrome, ChromeConnectError, withTabLock } from "../../../scripts/chrome-cdp.mjs";
@@ -271,10 +272,32 @@ async function findPerson({ name }) {
 }
 
 /**
+ * Runs IN the Teams tab: a group chat by its id (19:…@thread.v2) — its name, to check the chat that opens is it. Not a team's channel (a
+ * post there is something else), not one without a name. Read-only.
+ */
+async function findChat({ chat }) {
+  const dbs = (await indexedDB.databases()).map((d) => d.name);
+  const open = (n) => new Promise((ok, no) => { const r = indexedDB.open(n); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+  const req = (r) => new Promise((ok) => { r.onsuccess = () => ok(r.result); r.onerror = () => ok(undefined); });
+  const cName = dbs.find((n) => n && n.split(":")[1] === "conversation-manager");
+  if (!cName) return { error: "Teams hasn't stored its data in this tab yet — let it finish loading." };
+  const cm = await open(cName);
+  const convs = (await req(cm.transaction("conversations", "readonly").objectStore("conversations").getAll())) || [];
+  cm.close();
+  const c = convs.find((x) => x && x.id === chat);
+  if (!c) return { error: `Teams doesn't know that chat (${chat}).` };
+  if (c.type === "Topic" || c.type === "Space") return { error: "That's a team's channel — Zeff writes into chats only." };
+  const topic = c.threadProperties && typeof c.threadProperties.topic === "string" ? c.threadProperties.topic.trim() : "";
+  if (!topic) return { error: "That chat has no name to check it by — nothing sent." };
+  return { displayName: topic, convId: c.id, group: true };
+}
+
+/**
  * Runs IN the Teams tab: the message you just sent in your chat with someone (the newest of
  * yours there containing `probe`) — as the sync gives messages: key, ids, link, text. Read-only.
+ * `place`: a group chat's name (else "Chat with <name>").
  */
-async function findSent({ name, convId, probe }) {
+async function findSent({ name, convId, probe, place }) {
   const dbs = (await indexedDB.databases()).map((d) => d.name);
   const open = (n) => new Promise((ok, no) => { const r = indexedDB.open(n); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
   const req = (r) => new Promise((ok) => { r.onsuccess = () => ok(r.result); r.onerror = () => ok(undefined); });
@@ -306,7 +329,7 @@ async function findSent({ name, convId, probe }) {
     conversationId: conv,
     replyChainId: chain || null,
     messageId: m.id,
-    place: `Chat with ${name}`,
+    place: place || `Chat with ${name}`,
     senderName: m.imDisplayName || null,
     senderId: m.creator || null,
     sentAt: m.originalArrivalTime,
@@ -332,15 +355,17 @@ const flat = (s) => String(s || "").replace(/\s+/g, " ").trim();
  * the text typed (lines with Shift+Enter) and sent with the send button, then checked to be in
  * the chat. `dryRun`: only opened and checked — nothing typed.
  */
-async function teamsSend({ to, text, dryRun = false }) {
+async function teamsSend({ to, text, chat, dryRun = false }) {
   const name = String(to || "").trim();
+  const group = String(chat || "").trim();
   const body = String(text || "").replace(/\r\n/g, "\n").trim();
-  if (!name) throw new Error("An wen? (to fehlt)");
+  if (!name && !group) throw new Error("An wen? (to fehlt)");
+  if (group && !/^19:[^\s/]+@thread\.v2$/.test(group)) throw new Error("That isn't a group chat's id.");
   if (!body && !dryRun) throw new Error("Kein Text.");
   const browser = await connect(false);
   try {
     const page = await teamsPage(browser);
-    const who = await page.evaluate(findPerson, { name });
+    const who = group ? await page.evaluate(findChat, { chat: group }) : await page.evaluate(findPerson, { name });
     if (who.error) throw new Error(who.error);
     const route = who.convId
       ? `https://teams.microsoft.com/_#/l/chat/${encodeURIComponent(who.convId)}/conversations`
@@ -401,7 +426,7 @@ async function teamsSend({ to, text, dryRun = false }) {
     // The message as Teams keeps it (its id, its link) — so what's sent can be found again.
     let message = null;
     for (let i = 0; i < 20 && !message; i++) {
-      message = await page.evaluate(findSent, { name: who.displayName, convId: who.convId, probe }).catch(() => null);
+      message = await page.evaluate(findSent, { name: who.displayName, convId: who.convId, probe, place: who.group ? who.displayName : null }).catch(() => null);
       if (!message) await sleep(1000);
     }
     return JSON.stringify({ ok: true, to: who.displayName, newChat: !who.convId, away, message });
@@ -437,11 +462,12 @@ const TOOLS = [
   {
     name: "teams_send",
     description:
-      "Send a 1:1 chat message to a colleague (by display name) through the Teams tab in the automation Chrome: opens your chat with them, checks it's theirs, types and sends. dryRun: only open and check. Returns JSON { ok, to, newChat, away }.",
+      "Send a 1:1 chat message to a colleague (by display name) — or, with chat (a group chat's id), into that group chat — through the Teams tab in the automation Chrome: opens the chat, checks it's theirs (a group chat: its name), types and sends. dryRun: only open and check. Returns JSON { ok, to, newChat, away }.",
     inputSchema: {
       type: "object",
       properties: {
-        to: { type: "string", description: "The colleague's display name, e.g. 'Thomas Becker'." },
+        to: { type: "string", description: "The colleague's display name, e.g. 'Thomas Becker' (with chat: the group chat's name)." },
+        chat: { type: "string", description: "A group chat's id (19:…@thread.v2): the message goes into that chat, checked by its name." },
         text: { type: "string", description: "The message (plain text; new lines are kept)." },
         dryRun: { type: "boolean", description: "Only open the chat and check it — nothing typed or sent." },
       },

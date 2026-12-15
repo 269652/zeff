@@ -135,7 +135,7 @@ test("a session's page: the conversation lines as the log reads them, the state,
 
 test("what changes something is a flow with the permission api: archive and delete a session, stop a queued run; the dry run touches nothing", { skip }, async () => {
   const { a, b, c, allowed } = await world();
-  assert.deepEqual([...allowed].sort(), ["work.admin", "work.archive", "work.attach", "work.attach-remove", "work.branch", "work.dangling-end", "work.delete", "work.git", "work.live", "work.repo-delete", "work.repo-delivery", "work.repo-env-delete", "work.repo-env-find-login", "work.repo-env-save", "work.repo-env-use-login", "work.repo-save", "work.repo-systems", "work.send", "work.setting", "work.start", "work.stop"]);
+  assert.deepEqual([...allowed].sort(), ["work.admin", "work.archive", "work.attach", "work.attach-remove", "work.branch", "work.dangling-end", "work.delete", "work.git", "work.live", "work.repo-delete", "work.repo-delivery", "work.repo-env-delete", "work.repo-env-find-login", "work.repo-env-save", "work.repo-env-use-login", "work.repo-mr-chat", "work.repo-save", "work.repo-systems", "work.send", "work.setting", "work.start", "work.stop"]);
   const engine = await import("@/plugins/workspace/flows/engine");
   const { sessionTickets } = await import("@/lib/work/sessions");
   const ids = () => sessionTickets().flatMap((t) => t.sessions.map((s) => s.id));
@@ -384,14 +384,37 @@ test("the settings: read as the Settings page reads them, one setting changed at
   assert.deepEqual(after.tickets, ["ABC-1", "ABC-2"], "only the delivery changed");
   const shown = await call<S>("work.settings", {});
   assert.equal(shown.repos.find((r) => r.id === mine.id)?.delivery, "direct");
+  // A repo's Teams chat for merge requests (with Teams): the group chats Zeff has read to pick from, one picked, an unknown one refused, none again.
+  (await import("@/plugins/state")).setInstalled("teams", true);
+  const { getDb, schema } = await import("@/db");
+  const at = new Date().toISOString();
+  getDb().insert(schema.teamsMessages).values({ key: "devs|1", kind: "chat", conversationId: "19:devs@thread.v2", messageId: "1", senderId: "8:ana", senderName: "Ana", place: "Team Devs", sentAt: at, html: "Hallo", text: "Hallo", link: "https://teams/1", syncedAt: at, resolvedAt: null }).run();
+  type R = { id: number; teams: boolean; mrChat: string; mrChatName: string; chatOptions: string[][] };
+  const repoOf = async () => (await call<{ repos: R[] }>("work.settings", {})).repos.find((r) => r.id === mine.id)!;
+  const noChat = await repoOf();
+  assert.equal(noChat.teams, true);
+  assert.equal(noChat.mrChat, "");
+  assert.deepEqual(noChat.chatOptions.map((o) => o[0]), ["", "19:devs@thread.v2"]);
+  assert.equal((await engine.runFlow("work.repo-mr-chat", { id: mine.id, chat: "19:nope@thread.v2" })).status, "failed", "a chat Zeff hasn't read: refused");
+  const picked = await engine.runFlow("work.repo-mr-chat", { id: mine.id, chat: "19:devs@thread.v2" });
+  assert.equal(picked.status, "done", picked.error ?? undefined);
+  assert.deepEqual([(await repoOf()).mrChat, (await repoOf()).mrChatName], ["19:devs@thread.v2", "Team Devs"]);
+  assert.equal((await engine.runFlow("work.repo-mr-chat", { id: mine.id, chat: "" })).status, "done");
+  assert.equal((await repoOf()).mrChat, "", "none again: the assignee");
   assert.equal((await engine.runFlow("work.repo-delete", { id: mine.id })).status, "done");
   assert.ok(!listRepos().some((r) => r.id === mine.id));
   // The settings template draws.
   const { renderView } = await import("@/plugins/workspace/view-template");
   const template = fs.readFileSync(path.join(repoPlugin("work-ext"), "views", "work-settings.html"), "utf8");
-  const withRepo = { ...shown, repos: [{ id: 1, name: "R", path: "C:/r", ok: true, where: "on main", gitlabProject: "", boardsText: "", boards: "no boards", tickets: "", instructions: "", systems: "", systemsNote: "Not read yet", delivery: "mr", mr: true, direct: false, envs: [] }], pools: [{ source: "learn", label: "Reserved for Learn", n: 1, more: 2, less: 0, hint: "x" }] };
-  for (const state of [{}, { instred: "1", instr: "x" }, { agented: "1" }, { repoedit: "1" }])
+  const withRepo = { ...shown, repos: [{ id: 1, ref: "1", name: "R", path: "C:/r", ok: true, where: "on main", gitlabProject: "", boardsText: "", boards: "no boards", tickets: "", instructions: "", systems: "", systemsNote: "Not read yet", delivery: "mr", mr: true, direct: false, envs: [], teams: true, mrChat: "19:devs@thread.v2", mrChatName: "Team Devs", chatOptions: [["", "None"], ["19:devs@thread.v2", "Team Devs"]] }], pools: [{ source: "learn", label: "Reserved for Learn", n: 1, more: 2, less: 0, hint: "x" }] };
+  for (const state of [{}, { instred: "1", instr: "x" }, { agented: "1" }, { repoedit: "1" }, { chatfor: "1", mrchat: "19:devs@thread.v2" }])
     assert.deepEqual(renderView(template, { rows: LIVE_ROWS, props: [], titleName: "Code settings", state: { ...state }, app: {}, data: { s: withRepo, result: { message: "Saved." } }, db: { id: 1, title: "Code settings" } } as never).errors, [], JSON.stringify(state));
+  // (a repo's Edit opened: its form — the state is text, the repo's id a number: its panels open by its ref)
+  const editing = JSON.stringify(renderView(template, { rows: LIVE_ROWS, props: [], titleName: "Code settings", state: { repoedit: "1" }, app: {}, data: { s: withRepo }, db: { id: 1, title: "Code settings" } } as never));
+  assert.match(editing, /"bind":"rname"/);
+  // (the chat's line opened: its dropdown with the chats, the one set picked)
+  const opened = JSON.stringify(renderView(template, { rows: LIVE_ROWS, props: [], titleName: "Code settings", state: { chatfor: "1", mrchat: "19:devs@thread.v2" }, app: {}, data: { s: withRepo }, db: { id: 1, title: "Code settings" } } as never));
+  assert.match(opened, /"t":"select".*19:devs@thread\.v2.*Team Devs/);
   assert.deepEqual(renderView(template, { rows: LIVE_ROWS, props: [], titleName: "Code settings", state: {}, app: {}, data: { s: null }, db: { id: 1, title: "Code settings" } } as never).errors, []);
 });
 

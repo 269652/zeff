@@ -236,3 +236,42 @@ export function teamsChatsWaiting(days = 3, now = Date.now()): TeamsChatWaiting[
   }
   return out.sort((a, b) => b.lastAt.localeCompare(a.lastAt));
 }
+
+/** A group chat Zeff has seen messages from: its id (19:…@thread.v2) and its name — where a message can go besides a person. */
+export type TeamsGroupChat = { id: string; name: string; lastAt: string };
+
+/**
+ * The named group chats in the synced messages, the latest first — not a team's channel (Zeff writes to chats only), not a meeting's chat,
+ * not one without a name (nothing to check it by when sending).
+ */
+export function teamsGroupChats(limit = 60): TeamsGroupChat[] {
+  return getDb()
+    .select({ id: teamsMessages.conversationId, name: teamsMessages.place, lastAt: sql<string>`max(${teamsMessages.sentAt})` })
+    .from(teamsMessages)
+    .where(
+      and(
+        like(teamsMessages.conversationId, "19:%@thread.v2"),
+        sql`${teamsMessages.conversationId} not like '19:meeting_%'`,
+        sql`${teamsMessages.place} is not null and ${teamsMessages.place} not in ('Group chat', 'Meeting chat') and ${teamsMessages.place} not like 'Chat with %' and ${teamsMessages.place} not like '% › %'`,
+      ),
+    )
+    .groupBy(teamsMessages.conversationId)
+    .orderBy(sql`max(${teamsMessages.sentAt}) desc`)
+    .limit(limit)
+    .all()
+    .filter((r): r is TeamsGroupChat => !!r.name?.trim())
+    .map((r) => ({ ...r, name: r.name.trim() }));
+}
+
+/** The people who wrote you in Teams (a chat with you, a mention), by their display name — the latest first. */
+export function teamsPeople(limit = 120): { name: string; lastAt: string }[] {
+  return getDb()
+    .select({ name: teamsMessages.senderName, lastAt: sql<string>`max(${teamsMessages.sentAt})` })
+    .from(teamsMessages)
+    .where(and(inArray(teamsMessages.kind, ["pm", "mention"]), sql`${teamsMessages.senderName} is not null and trim(${teamsMessages.senderName}) != ''`))
+    .groupBy(teamsMessages.senderName)
+    .orderBy(sql`max(${teamsMessages.sentAt}) desc`)
+    .limit(limit)
+    .all()
+    .map((r) => ({ name: String(r.name).trim(), lastAt: r.lastAt }));
+}
