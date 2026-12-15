@@ -15,6 +15,8 @@ import { loadDatabaseAction } from "./databases";
 export async function rowActionAction(rowId: number, op: Record<string, unknown>, mode?: "send" | "draft") {
   return run(async () => {
     const r = await (await import("@/lib/ops")).runRowOp(Number(rowId), op && typeof op === "object" ? op : {}, mode === "send" || mode === "draft" ? mode : undefined);
+    // (done by Zeff — not a draft that only opens for you: one of the row's suggestions is used, and goes)
+    if (!r.href && op && typeof op === "object") (await import("../row-actions")).dropRowSuggestion(Number(rowId), op);
     return { href: r.href ?? null, what: r.what ?? null };
   });
 }

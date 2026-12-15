@@ -74,8 +74,9 @@ test("the row's suggested actions right below the merge request and its assignee
     assert.match(html, /a Teams message draft is ready/);
     assert.ok(html.indexOf("Assign MR") >= 0 && html.indexOf("Assign MR") < html.indexOf("Teams message to Jana"), "below the merge request's assignee");
   }
-  // None kept: nothing more.
+  // None kept: nothing more (an empty list: neither).
   assert.doesNotMatch(await draw({ state: "Zur Prüfung", ...mr }), /data-suggested/);
+  assert.doesNotMatch(await draw({ state: "Zur Prüfung", ...mr, suggested: JSON.stringify({ ops: [], titles: [] }) }), /data-suggested/);
 });
 
 test("a team's reports and a stale Jira report", async () => {

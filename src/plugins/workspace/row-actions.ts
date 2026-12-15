@@ -104,6 +104,28 @@ export async function addRowActionSuggestion(rowId: number, raw: Record<string, 
   }));
 }
 
+/**
+ * A row's suggestion used — Zeff did it (a message sent, a mail sent or saved, something done): it goes from the row's suggestions, so it
+ * isn't done twice. `op` as the row keeps it (the button hands it back as it was). The last one gone: the cell is emptied. True: it was one.
+ */
+export function dropRowSuggestion(rowId: number, op: Record<string, unknown>): boolean {
+  const raw = getPage(rowId)?.props[ROW_ACTIONS_PROP];
+  if (typeof raw !== "string" || !raw.trim()) return false;
+  let kept: { ops: Record<string, unknown>[]; titles: string[]; sources?: string[]; why?: string };
+  try {
+    kept = JSON.parse(raw) as typeof kept;
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(kept.ops)) return false;
+  const i = kept.ops.findIndex((o) => JSON.stringify(o) === JSON.stringify(op));
+  if (i < 0) return false;
+  const left = (xs: unknown[] | undefined) => (Array.isArray(xs) ? xs.filter((_, j) => j !== i) : xs);
+  const ops = left(kept.ops) as Record<string, unknown>[];
+  setCell(rowId, ROW_ACTIONS_PROP, ops.length ? JSON.stringify({ ...kept, ops, titles: left(kept.titles), ...(kept.sources ? { sources: left(kept.sources) } : {}) }) : null);
+  return true;
+}
+
 /** Who a row's reply goes to, and on what: its sender's address and its subject (a mail), its chat (a message). */
 function replyTarget(row: NonNullable<ReturnType<typeof getPage>>): { channel: string; to: string; subject: string; conv: string } {
   const p = row.props;

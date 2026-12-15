@@ -61,3 +61,20 @@ test("on a board without a Suggested actions column yet: the column is made (hid
   const panels = await jobPanels([{ id: rowId, cells: w.getPage(rowId)!.props }]);
   assert.match(String(panels[rowId]?.suggested), /Jana Beispiel/);
 });
+
+test("a suggestion used goes from the row — the others stay; the last one gone empties it", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const { dropRowSuggestion } = await import("@/plugins/workspace/row-actions");
+  const dbId = w.createPage({ kind: "database", title: "Jobs", schema: { titleName: "Name", properties: [{ id: "rowactions", name: "Suggested actions", type: "text" }], views: [{ id: "table", name: "Table", type: "table", filter: { op: "and", rules: [] }, sorts: [], hidden: [] }] } });
+  const rowId = w.addRow(dbId, { title: "SHOP-571" });
+  const teams = { type: "teams-message", to: "Jana Beispiel", body: "Hi Jana" };
+  const comment = { type: "jira-comment", ticket: "SHOP-571", body: "Done" };
+  w.setCell(rowId, "rowactions", JSON.stringify({ ops: [comment, teams], titles: ["Comment", "Teams message to Jana Beispiel"], sources: ["", "mr-assigned:grp/proj!301"], why: "Two." }));
+  // (as the button hands it back: the op as kept, whatever order its keys came in from the client)
+  assert.equal(dropRowSuggestion(rowId, JSON.parse(JSON.stringify(teams))), true);
+  const left = JSON.parse(String(w.getPage(rowId)?.props.rowactions)) as { ops: unknown[]; titles: string[]; sources: string[]; why: string };
+  assert.deepEqual(left, { ops: [comment], titles: ["Comment"], sources: [""], why: "Two." });
+  assert.equal(dropRowSuggestion(rowId, teams), false, "not one any more");
+  assert.equal(dropRowSuggestion(rowId, comment), true);
+  assert.equal(w.getPage(rowId)?.props.rowactions ?? null, null, "none left: emptied");
+});

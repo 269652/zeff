@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { confirmAction } from "@/components/confirm";
 import { toast } from "@/components/Toaster";
 import { useT } from "@/components/I18nProvider";
@@ -19,12 +20,17 @@ const parse = (v: unknown): Kept | null => {
 
 /**
  * A row's suggested actions (the pipeline's "suggest actions" step): each a button — a draft opens for you (Outlook,
- * Gmail), a message is sent after you've read it, something is done in Zeff. Nothing kept: nothing shown.
+ * Gmail), a message is sent after you've read it, something is done in Zeff. One done goes (a draft that only opened stays). Nothing kept:
+ * nothing shown.
  */
 export function SuggestedActions({ rowId, value, onDone }: { rowId: number; value: unknown; onDone?: () => void }) {
   const t = useT();
-  const kept = parse(value);
-  if (!kept) return null;
+  // (the ones done here: gone at once — the row lost them too, its next load shows it)
+  const [used, setUsed] = useState<string[]>([]);
+  const all = parse(value);
+  const shown = all ? all.ops.map((op, i) => ({ op, title: all.titles[i] ?? String(op.type) })).filter((x) => !used.includes(JSON.stringify(x.op))) : [];
+  if (!all || !shown.length) return null;
+  const kept = all;
   const run = async (op: Record<string, unknown>, title: string) => {
     const body = typeof op.body === "string" ? op.body : "";
     const draft = op.type === "mail-compose" || op.type === "gmail-compose" || op.type === "calendar-event";
@@ -32,7 +38,10 @@ export function SuggestedActions({ rowId, value, onDone }: { rowId: number; valu
     const r = await rowActionAction(rowId, op);
     if (!r.ok) return void toast(r.error, { tone: "error" });
     if (r.href) window.open(r.href, "_blank");
-    else toast(r.what ?? t("Done."), { tone: "ok" });
+    else {
+      setUsed((u) => [...u, JSON.stringify(op)]);
+      toast(r.what ?? t("Done."), { tone: "ok" });
+    }
     onDone?.();
   };
   return (
@@ -42,9 +51,9 @@ export function SuggestedActions({ rowId, value, onDone }: { rowId: number; valu
         {kept.why ? ` — ${kept.why}` : ""}
       </p>
       <div className="flex flex-wrap gap-1.5">
-        {kept.ops.map((op, i) => (
-          <button key={i} type="button" className="btn btn-sm" title={typeof op.body === "string" ? op.body : undefined} onClick={() => void run(op, kept.titles[i] ?? String(op.type))}>
-            {kept.titles[i] ?? String(op.type)}
+        {shown.map(({ op, title }) => (
+          <button key={JSON.stringify(op)} type="button" className="btn btn-sm" title={typeof op.body === "string" ? op.body : undefined} onClick={() => void run(op, title)}>
+            {title}
           </button>
         ))}
       </div>
