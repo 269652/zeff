@@ -100,8 +100,10 @@ export async function loadDatabaseAction(
     }
     const jobs = d.schema.jobs ? await (async () => {
       const j = await import("../jobs");
-      await j.upgradeDeliveries(d.rows).catch((e) => console.error("[jobs] upgrading deliveries failed", e));
-      return j.jobPanels(d.rows);
+      // (the open todos read once for both — read again only when a delivery changed)
+      const open = (await import("@/lib/todos/store")).listTodos({ status: "open" });
+      const changed = await j.upgradeDeliveries(d.rows, { open }).catch((e) => (console.error("[jobs] upgrading deliveries failed", e), true));
+      return j.jobPanels(d.rows, changed ? {} : { open });
     })() : undefined;
     const extras: DatabaseData["extras"] = {
       jobs,

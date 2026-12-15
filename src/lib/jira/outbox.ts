@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { getSqlite } from "@/db";
+import { cachedStatement, getSqlite } from "@/db";
 import { errorMessage } from "@/lib/errors";
 
 /**
@@ -14,12 +14,17 @@ export type OutboxEntry = { id: number; ticket: string; body: string; files: str
 
 const MAX_TRIES = 5;
 
+const made = new WeakSet<object>();
 function db() {
   const d = getSqlite();
+  if (made.has(d)) return d;
   d.exec(`create table if not exists jira_outbox (
     id integer primary key autoincrement, ticket text not null, body text not null, files text not null default '[]', to_status text,
     origin text, status text not null default 'waiting', tries integer not null default 0, error text, done text, comment_id text,
     created_at text not null, sent_at text)`);
+  // (the newest entry of a ticket — asked for each finished job of a board)
+  d.exec("create index if not exists jira_outbox_origin on jira_outbox (origin, id)");
+  made.add(d);
   return d;
 }
 
@@ -55,7 +60,7 @@ export function queueJiraComment(v: { ticket: string; body: string; files?: stri
 
 /** The newest write of this origin ("job:55389") — null: none. */
 export function latestOutbox(origin: string): OutboxEntry | null {
-  const r = db().prepare("select * from jira_outbox where origin = ? order by id desc limit 1").get(origin) as Row | undefined;
+  const r = (db(), cachedStatement("select * from jira_outbox where origin = ? order by id desc limit 1")).get(origin) as Row | undefined;
   return r ? view(r) : null;
 }
 

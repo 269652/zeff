@@ -201,6 +201,20 @@ export function cachedStatement(sql: string): Database.Statement {
   return s;
 }
 
+/**
+ * A query built with drizzle, built and prepared once per open database (the same rule): `key` names it, `build` makes it from the database
+ * (with sql.placeholder for what changes). Its rows come as drizzle maps them — what the query built anew each time gave.
+ */
+const queries = new WeakMap<object, Map<string, unknown>>();
+export function cachedQuery<T>(key: string, build: (db: Db) => T): T {
+  const d = getDb();
+  let m = queries.get(d);
+  if (!m) queries.set(d, (m = new Map()));
+  let q = m.get(key) as T | undefined;
+  if (q === undefined) m.set(key, (q = build(d)));
+  return q;
+}
+
 /** The data folder of the account this runs for (beside its database: work logs, context files). */
 export const dataDir = () => accountDir(currentAccountId());
 

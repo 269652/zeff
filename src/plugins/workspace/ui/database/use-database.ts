@@ -32,12 +32,15 @@ export function useDatabase(initial: DatabaseData | null, dbId: number, row?: nu
   // pile of reads (a slow board takes seconds; the page's server calls go one after another, and your click would wait behind them all).
   const loading = useRef(false);
   const wanted = useRef(false);
+  // (how long the last read took: the next one asked for by a change waits at least twice that — a busy server isn't kept busy by one tab)
+  const took = useRef(0);
   const reloadRef = useRef<() => Promise<void>>(async () => {});
   const reload = useCallback(async () => {
     if (loading.current) return void (wanted.current = true);
     // (Saves are open: the read waits for the last answer — then one read follows.)
     if (!gate.request()) return;
     loading.current = true;
+    const started = performance.now();
     try {
       const ticket = gate.begin();
       const r = await postJson<{ data: DatabaseData }>("/api/workspace/read", { what: "database", dbId, ...(row !== undefined ? { row } : {}) });
@@ -47,10 +50,11 @@ export function useDatabase(initial: DatabaseData | null, dbId: number, row?: nu
         setError("");
       } else setError(r.error);
     } finally {
+      took.current = performance.now() - started;
       loading.current = false;
       if (wanted.current) {
         wanted.current = false;
-        void reloadRef.current();
+        setTimeout(() => void reloadRef.current(), Math.max(1000, 2 * took.current));
       }
     }
   }, [dbId, gate, row]);
@@ -93,7 +97,7 @@ export function useDatabase(initial: DatabaseData | null, dbId: number, row?: nu
       void reload();
     };
     const onChange = (topic: string) => {
-      if (topics.has(topic) && !timer) timer = setTimeout(read, 1500);
+      if (topics.has(topic) && !timer) timer = setTimeout(read, Math.max(1500, 2 * took.current));
     };
     const shown = () => document.visibilityState === "visible" && stale && read();
     const off = onLiveChange(onChange);

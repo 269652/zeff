@@ -9,7 +9,8 @@ import { signInForms, signInFormOf } from "@/lib/sign-in-forms";
 import { getRepoSystems } from "@/plugins/knowledge/repo-systems-store";
 import { findLogins, lastLoginSearch, type LoginSearch } from "@/plugins/knowledge/env-logins";
 import { getPref, setPref } from "@/lib/prefs";
-import { getDatabase, getPage, setCell, updateSchema } from "./store";
+import { getDatabase, getPage, setCell, updateSchema, type PageHead } from "./store";
+import { dbMemo } from "@/kernel/storage/memo";
 import * as jobs from "./jobs";
 import { CMS_TEST_CONTENT, CMS_TEST_FLOW, JIRA_DRAFT, JIRA_DRAFT_RULES, rulesOf, STAGE_STEP_RULES } from "./job-prompts";
 
@@ -87,7 +88,8 @@ const PIPELINE_RECHECK_MS = 30_000;
 const ROLLOUT_RECHECK_MS = 5 * 60_000;
 const RUNNING_PIPELINE = /^(created|waiting_for_resource|preparing|pending|running|scheduled)$/;
 
-export const afterStages = (dbId: number): AfterStage[] => getDatabase(dbId)?.schema.agents?.after ?? [];
+// (kept until the database changes — asked for each job of a board; shared: don't change it)
+export const afterStages = (dbId: number): AfterStage[] => dbMemo(`workspace.afterStages:${dbId}`, () => getDatabase(dbId)?.schema.agents?.after ?? []);
 
 /** The stage after review a job is in (none: it is in no such column). */
 export function afterStageOf(dbId: number, state: string | null | undefined): { stage: AfterStage; at: number; stages: AfterStage[] } | null {
@@ -1291,7 +1293,7 @@ export async function stepAction(rowId: number, key: string, what: StepWhat, v: 
  * (or of the last one before it that has one); Jira's status is a column before that, or none of the mapped ones. Null: nothing to offer.
  */
 /** A job's Jira key: its Key (not Zeff's own WS-<id>), else its source row's. "": none. */
-function jobKey(rowId: number, row: NonNullable<ReturnType<typeof getPage>>): string {
+function jobKey(rowId: number, row: PageHead): string {
   const own = String(row.props.ticketkey ?? "").trim().toUpperCase();
   return (own && !/^WS-\d+$/.test(own) ? own : "") || linkedKey(rowId);
 }
@@ -1324,7 +1326,7 @@ export function notInJira(e: unknown, key: string): boolean {
 }
 
 /** The job's Jira ticket as Zeff last read it: its column (status), and whether it is yours. Null: no ticket, not read yet, or Jira said it isn't there. */
-export function jiraOfJob(rowId: number, page?: ReturnType<typeof getPage>): { ticket: string; status: string | null; mine: boolean; url: string | null } | null {
+export function jiraOfJob(rowId: number, page?: PageHead | null): { ticket: string; status: string | null; mine: boolean; url: string | null } | null {
   const row = page ?? getPage(rowId);
   if (!row) return null;
   const key = jobKey(rowId, row);
@@ -1360,7 +1362,7 @@ const WORKING = ["Planung", "Plan prüfen", "In Arbeit", "Rückfrage"];
 export function jiraMoveOffer(
   rowId: number,
   /** What the caller read already (a board's rows: each read once). */
-  known: { row?: ReturnType<typeof getPage>; db?: ReturnType<typeof getDatabase>; state?: string; jira?: ReturnType<typeof jiraOfJob> } = {},
+  known: { row?: PageHead | null; db?: ReturnType<typeof getDatabase>; state?: string; jira?: ReturnType<typeof jiraOfJob> } = {},
 ): JiraOffer | null {
   const row = known.row !== undefined ? known.row : getPage(rowId);
   const db = known.db !== undefined ? known.db : row?.dbId ? getDatabase(row.dbId) : null;

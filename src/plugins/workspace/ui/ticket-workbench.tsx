@@ -8,8 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fullScreen } from "@/lib/full-screen";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { moveJobAction, recheckCommentsAction, setCommentDoneAction } from "../actions/ai";
-import { sendRowAction } from "../actions/rows";
+import { recheckCommentsAction, setCommentDoneAction } from "../actions/ai";
 import { FixIt } from "./fix-it";
 import { Markdown } from "@/components/Markdown";
 import type { JobPanel as JobPanelData } from "../jobs";
@@ -33,10 +32,12 @@ export function useWorkbench(rowId: number) {
   const [error, setError] = useState("");
   const loading = useRef(false);
   const again = useRef(false);
+  const took = useRef(0);
   const load = useCallback(async () => {
-    // (one read at a time — asked again meanwhile: one more after it)
+    // (one read at a time — asked again meanwhile: one more after it, at least twice as long after as the read took)
     if (loading.current) return void (again.current = true);
     loading.current = true;
+    const started = performance.now();
     try {
       const r = await postJson<{ wb: Workbench; panel: JobPanelData | null }>("/api/workspace/read", { what: "workbench", rowId });
       if (r.ok) {
@@ -45,10 +46,11 @@ export function useWorkbench(rowId: number) {
         setError("");
       } else setError(r.error);
     } finally {
+      took.current = performance.now() - started;
       loading.current = false;
       if (again.current) {
         again.current = false;
-        void load();
+        setTimeout(() => void load(), Math.max(1000, 2 * took.current));
       }
     }
   }, [rowId]);
@@ -61,6 +63,19 @@ export function useWorkbench(rowId: number) {
   useLiveJobs(load);
   return { wb, panel, error };
 }
+
+// A ticket's next step: through a route, not a server action — the panel reads its parts through the page's one line of server actions, and
+// the click waited behind them. A move shows on the board at once (its card goes to the column), before Zeff has answered.
+const JOB_MOVE = "/api/workspace/job-move";
+const toColumn = (rowId: number, name: string) => window.dispatchEvent(new CustomEvent("ws-preview-status", { detail: { rowId, propId: "job_status", name } }));
+/** (`from`: where it was — the card goes back there when the move didn't work) */
+const moveJob = async (rowId: number, column: string, from?: string) => {
+  toColumn(rowId, column);
+  const r = await postJson(JOB_MOVE, { rowId, what: "move", column });
+  if (!r.ok && from) toColumn(rowId, from);
+  return r;
+};
+const sendRow = (rowId: number, to: number) => postJson(JOB_MOVE, { rowId, what: "send", to });
 
 export function TicketWorkbench({ rowId }: { rowId: number }) {
   const t = useT();
@@ -160,7 +175,7 @@ export function Header({ wb, rowId }: { wb: Workbench; rowId: number }) {
           {t("Open in Jira")} ↗
         </a>
       )}
-      <Link href={focusHref(rowId)} className="btn btn-primary btn-sm" title={t("Work on this ticket full screen, with nothing else around it")}>
+      <Link href={focusHref(rowId)} prefetch={false} className="btn btn-primary btn-sm" title={t("Work on this ticket full screen, with nothing else around it")}>
         ⤢ {t("Focus")}
       </Link>
     </div>
@@ -354,7 +369,7 @@ export function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel
                   ))}
                 </select>
               )}
-              <button type="button" className="btn btn-primary btn-sm" disabled={busy || !board} aria-busy={busy || undefined} onClick={() => void go(() => sendRowAction(rowId, board!), t("Sent to the agents."))}>
+              <button type="button" className="btn btn-primary btn-sm" disabled={busy || !board} aria-busy={busy || undefined} onClick={() => void go(() => sendRow(rowId, board!), t("Sent to the agents."))}>
                 🤖 {t("Send to the agents")}
               </button>
             </div>
@@ -363,11 +378,11 @@ export function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel
           ))}
         {wb.job && (state === "Eingang" || state === "Offen" || state === "Fehlgeschlagen") && (
           <div className="flex flex-wrap gap-1.5">
-            <button type="button" className="btn btn-primary btn-sm" disabled={busy} aria-busy={busy || undefined} onClick={() => void go(() => moveJobAction(wb.job!.rowId, "Ready"), t("Ready — the agents take it."))}>
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy} aria-busy={busy || undefined} onClick={() => void go(() => moveJob(wb.job!.rowId, "Ready", state), t("Ready — the agents take it."))}>
               ▶ {state === "Fehlgeschlagen" ? t("Try again") : t("Hand it to the agents")}
             </button>
             {wb.stages.some((s) => s.name === "Planung") && state !== "Fehlgeschlagen" && (
-              <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void go(() => moveJobAction(wb.job!.rowId, "Planung"), t("The agent plans first."))}>
+              <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void go(() => moveJob(wb.job!.rowId, "Planung", state), t("The agent plans first."))}>
                 📝 {t("Plan it first")}
               </button>
             )}
@@ -392,15 +407,15 @@ export function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel
               const at = state === "Zur Prüfung" ? -1 : wb.job!.after.indexOf(state!);
               const next = wb.job!.after[at + 1];
               return next ? (
-                <button type="button" className="btn btn-primary btn-sm" disabled={busy || !!doing?.done} aria-busy={doing?.key === "next" || undefined} title={state === "Zur Prüfung" ? t("Zeff moves it there by itself once its merge request is merged") : t("Zeff moves it there by itself once every step is done")} onClick={() => void go(() => moveJobAction(wb.job!.rowId, next), t("On to {stage}.", { stage: next }), "next")}>
+                <button type="button" className="btn btn-primary btn-sm" disabled={busy || !!doing?.done} aria-busy={doing?.key === "next" || undefined} title={state === "Zur Prüfung" ? t("Zeff moves it there by itself once its merge request is merged") : t("Zeff moves it there by itself once every step is done")} onClick={() => void go(() => moveJob(wb.job!.rowId, next, state), t("On to {stage}.", { stage: next }), "next")}>
                   {moving("next", `→ ${next}`, t("Moving on …"), `→ ${t("{stage} — updating …", { stage: next })}`)}
                 </button>
               ) : null;
             })()}
-            <button type="button" className={`btn btn-sm ${wb.job.after.length && state === "Zur Prüfung" ? "" : "btn-primary"}`} disabled={busy || !!doing?.done} aria-busy={doing?.key === "done" || undefined} onClick={() => void go(() => moveJobAction(wb.job!.rowId, "Fertig"), t("Done."), "done")}>
+            <button type="button" className={`btn btn-sm ${wb.job.after.length && state === "Zur Prüfung" ? "" : "btn-primary"}`} disabled={busy || !!doing?.done} aria-busy={doing?.key === "done" || undefined} onClick={() => void go(() => moveJob(wb.job!.rowId, "Fertig", state), t("Done."), "done")}>
               {moving("done", `✓ ${t("Mark as done")}`, t("Marking as done …"), `✓ ${t("Done — updating …")}`)}
             </button>
-            <button type="button" className="btn btn-sm" disabled={busy || !!doing?.done} aria-busy={doing?.key === "again" || undefined} onClick={() => void go(() => moveJobAction(wb.job!.rowId, "Ready"), t("Back to the agents."), "again")}>
+            <button type="button" className="btn btn-sm" disabled={busy || !!doing?.done} aria-busy={doing?.key === "again" || undefined} onClick={() => void go(() => moveJob(wb.job!.rowId, "Ready", state), t("Back to the agents."), "again")}>
               {moving("again", `↺ ${t("Another round")}`, t("Handing it back …"), `↺ ${t("Back to the agents — updating …")}`)}
             </button>
           </div>

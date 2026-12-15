@@ -17,7 +17,21 @@ export async function POST(req: Request) {
   const ai = await import("@/plugins/workspace/actions/ai");
   const pages = await import("@/plugins/workspace/actions/pages");
   const databases = await import("@/plugins/workspace/actions/databases");
-  const r =
-    b.what === "database" ? await databases.loadDatabaseAction(dbId, b.row != null ? { row: Number(b.row) } : {}) : b.what === "workbench" ? await ai.ticketWorkbenchAction(rowId) : b.what === "tools" ? await pages.jobToolsAction(rowId, !!b.check) : b.what === "test-links" ? await pages.checkTestLinksAction(rowId) : { ok: false as const, error: "Unknown read." };
-  return Response.json(r, { status: r.ok ? 200 : 400 });
+  const read = () =>
+    b.what === "database" ? databases.loadDatabaseAction(dbId, b.row != null ? { row: Number(b.row) } : {}) : b.what === "workbench" ? ai.ticketWorkbenchAction(rowId) : b.what === "tools" ? pages.jobToolsAction(rowId, !!b.check) : b.what === "test-links" ? pages.checkTestLinksAction(rowId) : Promise.resolve({ ok: false as const, error: "Unknown read." });
+  // The same read asked for while it is on its way (two tabs, a board and its card's panel, each reading at every change): one answer
+  // for all of them. (The test links look at the systems: each asked for, its own.)
+  const { currentAccountId } = await import("@/kernel/storage/accounts");
+  const key = b.what === "test-links" ? null : `${currentAccountId()}\0${b.what}\0${dbId}\0${rowId}\0${b.row ?? ""}\0${!!b.check}`;
+  let r = key ? onTheirWay.get(key) : undefined;
+  if (!r) {
+    r = read();
+    if (key) {
+      onTheirWay.set(key, r);
+      void r.finally(() => onTheirWay.delete(key)).catch(() => undefined);
+    }
+  }
+  const res = await r;
+  return Response.json(res, { status: res.ok ? 200 : 400 });
 }
+const onTheirWay = new Map<string, Promise<{ ok: boolean }>>();

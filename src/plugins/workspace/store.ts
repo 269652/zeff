@@ -105,6 +105,32 @@ export function getPage(id: number): Page | null {
   return r ? toPage(r) : null;
 }
 
+/** A page without its content (its text not read). */
+export type PageHead = Omit<Page, "content">;
+
+/**
+ * These pages without their content, in one read: what a list of rows needs of each (its database, its cells, its title) — getPage
+ * for each read and parsed every row's whole page, 150 times for a board of 150 jobs.
+ */
+export function pageHeads(ids: number[]): Map<number, PageHead> {
+  db();
+  const out = new Map<number, PageHead>();
+  const want = [...new Set(ids.filter((x) => Number.isInteger(x)))];
+  for (let i = 0; i < want.length; i += 500) {
+    const part = want.slice(i, i + 500);
+    const rows = db()
+      .prepare(`select ${PAGE_HEAD_COLUMNS} from ws_pages where id in (${part.map(() => "?").join(",")})`)
+      .all(...part) as Omit<PRow, "content">[];
+    for (const r of rows) {
+      const head: Partial<Page> = toPage({ ...r, content: null } as PRow);
+      delete head.content;
+      out.set(r.id, head as PageHead);
+    }
+  }
+  return out;
+}
+const PAGE_HEAD_COLUMNS = "id, parent_id, db_id, kind, title, icon, cover, props, schema, position, favorite, full_width, small_text, locked, template, archived_at, rev, created_at, updated_at";
+
 // ---------------------------------------------------------------------------
 // The tree
 // ---------------------------------------------------------------------------

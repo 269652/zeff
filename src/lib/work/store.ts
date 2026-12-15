@@ -1,7 +1,7 @@
 import { AGENT_INSTRUCTION_DEFAULTS } from "@/lib/todos/shared";
 import { promptText } from "@/lib/prompts";
-import { asc, desc, eq, inArray } from "drizzle-orm";
-import { getDb, schema } from "@/db";
+import { asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { cachedQuery, getDb, schema } from "@/db";
 import { emitChange } from "@/lib/events";
 import { liveView } from "@/plugins/copilot-cli/live-state";
 import { delegates } from "@/lib/host/role";
@@ -180,7 +180,8 @@ export function markRunErrorSeen(id: number): void {
 }
 
 export function getRun(id: number): WorkRun | undefined {
-  return getDb().select().from(workRuns).where(eq(workRuns.id, id)).get();
+  // (prepared once: a board asks for each job's run)
+  return cachedQuery("work.getRun", (d) => d.select().from(workRuns).where(eq(workRuns.id, sql.placeholder("id"))).prepare()).get({ id });
 }
 
 /** Runs in these states, oldest first (the queue's order). */

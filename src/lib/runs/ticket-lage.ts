@@ -14,8 +14,37 @@ const { boardRuns } = schema;
 
 export type Lage = BoardResult["tickets"][number];
 
+type LageNow = { byKey: Map<string, Lage>; tickets: BoardTicket[]; lede: string | null; at: string | null };
+
+// (kept while the runs and the Board-Lage stay as they are — ten seconds at most: every card of a board, every job's panel and every
+// ticket's page asked for it, and each read parsed the last twelve runs' results whole. Don't change what it gives — it is shared.)
+const keptLage = new WeakMap<object, { sig: string; at: number; v: LageNow }>();
+const LAGE_KEEP_MS = 10_000;
+
 /** Each ticket's latest Lage — from the newest runs that analyzed it — and the latest run's lede and time. */
-export function lageByTicket(): { byKey: Map<string, Lage>; tickets: BoardTicket[]; lede: string | null; at: string | null } {
+export function lageByTicket(): LageNow {
+  const d = getSqlite();
+  let sig = "";
+  try {
+    sig = JSON.stringify([d.prepare("select count(*) n, max(id) m, max(finished_at) f from board_runs where status = 'ok'").get(), lageTableSig(d)]);
+  } catch {
+    return readLage();
+  }
+  const had = keptLage.get(d);
+  if (had && had.sig === sig && Date.now() - had.at < LAGE_KEEP_MS) return had.v;
+  const v = readLage();
+  keptLage.set(d, { sig, at: Date.now(), v });
+  return v;
+}
+function lageTableSig(d: ReturnType<typeof getSqlite>): unknown {
+  try {
+    return d.prepare("select count(*) n, max(rowid) m from ticket_lage").get();
+  } catch {
+    return null; // (no Board-Lage)
+  }
+}
+
+function readLage(): LageNow {
   const runs = getDb().select().from(boardRuns).where(eq(boardRuns.status, "ok")).orderBy(desc(boardRuns.id)).limit(12).all();
   const byKey = new Map<string, Lage>();
   for (const r of runs) {

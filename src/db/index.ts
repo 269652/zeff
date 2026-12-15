@@ -7,6 +7,7 @@ import "@/plugins/workspace/ddl";
 // `import { getDb } from "@/db"` failed ("does not provide an export named 'getDb'").
 export {
   cachedStatement,
+  cachedQuery,
   closeAccountDb,
   dataDir,
   emptyDatabase,

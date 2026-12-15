@@ -30,8 +30,11 @@ export type CodeProject = {
   createdAt: string;
 };
 
+const made = new WeakSet<object>();
 function db() {
   const d = getSqlite();
+  // (made once per open database — asked for each ticket of a board: the add column failing every time cost more than the read)
+  if (made.has(d)) return d;
   d.exec(
     "create table if not exists code_projects (id integer primary key autoincrement, name text not null, path text not null, base_branch text not null default '', branch_pattern text not null default '', integrate text not null default 'merge', boards text not null default '[]', created_at text not null)",
   );
@@ -40,6 +43,7 @@ function db() {
   } catch {
     // (there already)
   }
+  made.add(d);
   return d;
 }
 

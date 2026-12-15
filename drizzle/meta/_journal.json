@@ -806,6 +806,13 @@
       "when": 1793800000000,
       "tag": "0114_entry_suggestions_period",
       "breakpoints": true
+    },
+    {
+      "idx": 115,
+      "version": "6",
+      "when": 1793800000001,
+      "tag": "0115_board_read_indexes",
+      "breakpoints": true
     }
   ]
 }

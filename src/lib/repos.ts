@@ -3,14 +3,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { asc, eq, isNotNull, like, or, sql } from "drizzle-orm";
-import { getDb, getSqlite, schema } from "@/db";
+import { cachedStatement, getDb, getSqlite, schema } from "@/db";
 import type { Repo } from "@/db/schema";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/server";
 import { toHostPath, toLocalPath } from "@/lib/hostpath";
 import { listJiraBoards } from "@/lib/jira/store";
 
-const { repos, gitlabItems, jiraTickets } = schema;
+const { repos, gitlabItems } = schema;
 
 /** A repo as the pages show it — and whether its folder is a git repo here, on which branch. */
 export type RepoView = {
@@ -69,8 +69,19 @@ function toView(r: Repo): RepoView {
   };
 }
 
+// (kept a moment, per database: a board asks for each of its jobs which repo and AI it goes to — each asked read every repo folder again;
+// the same list for a while also lets repoForTicket answer each ticket once. Changed here: forgotten at once.)
+const kept = new WeakMap<object, { at: number; list: RepoView[] }>();
+const KEEP_MS = 1500;
+const forgetRepos = () => void kept.delete(getDb());
+
 export function listRepos(): RepoView[] {
-  return getDb().select().from(repos).orderBy(asc(repos.name)).all().map(toView);
+  const d = getDb();
+  const had = kept.get(d);
+  if (had && Date.now() - had.at < KEEP_MS) return had.list;
+  const list = d.select().from(repos).orderBy(asc(repos.name)).all().map(toView);
+  kept.set(d, { at: Date.now(), list });
+  return list;
 }
 
 export type RepoInput = { name: string; path: string; gitlabProject: string | null; boards: number[]; tickets: string[]; instructions: string; delivery: "mr" | "direct"; /** The SSH key to push with ("": git's default; not given: as it is). */ sshKey?: string | null };
@@ -100,6 +111,7 @@ function clean(input: RepoInput): RepoInput {
 /** A new repo, or the one with this id changed. */
 export function saveRepo(input: RepoInput, id?: number): RepoView {
   const { sshKey, ...v } = clean(input);
+  forgetRepos();
   if (sshKey !== undefined) setRepoSshKey(toLocalPath(v.path), sshKey || null);
   const values = { ...v, boards: JSON.stringify(v.boards), tickets: JSON.stringify(v.tickets) };
   const db = getDb();
@@ -112,6 +124,7 @@ export function saveRepo(input: RepoInput, id?: number): RepoView {
 }
 
 export function deleteRepo(id: number): void {
+  forgetRepos();
   getDb().delete(repos).where(eq(repos.id, id)).run();
 }
 
@@ -137,22 +150,54 @@ export function repoForTicket(ticket: string, all: RepoView[] = listRepos()): Re
 
 const matches = new WeakMap<RepoView[], Map<string, RepoMatch | null>>();
 
+// The GitLab projects each ticket key is named in (a merge request's or a comment's title, a branch): all items read once, kept while
+// there are as many as before (and half a minute at most) — each ticket looked up read the whole table with like '%KEY%', on a board of
+// 150 jobs 150 times. A key counts where it stands whole (PROJ-1 isn't named in PROJ-12), in any case (a branch feature/proj-1).
+const keyProjects = new WeakMap<object, { sig: string; at: number; checked: number; map: Map<string, string[]> }>();
+function projectsNaming(key: string): string[] {
+  const d = getSqlite();
+  try {
+    let had = keyProjects.get(d);
+    // (looked at again at most once a second — a board asks for each of its tickets in one go)
+    if (had && Date.now() - had.checked < 1000) return had.map.get(key.toUpperCase()) ?? [];
+    const sig = JSON.stringify(d.prepare("select count(*) n, max(rowid) m from gitlab_items").get());
+    if (had && had.sig === sig && Date.now() - had.at <= 30_000) had.checked = Date.now();
+    else {
+      const sets = new Map<string, Set<string>>();
+      for (const r of d.prepare("select project, title, branch from gitlab_items").iterate() as Iterable<{ project: string | null; title: string | null; branch: string | null }>) {
+        if (!r.project) continue;
+        for (const m of `${r.title ?? ""} ${r.branch ?? ""}`.matchAll(/(?<![A-Za-z0-9])[A-Za-z][A-Za-z0-9]*-\d+(?!\d)/g)) {
+          const k = m[0].toUpperCase();
+          if (!sets.has(k)) sets.set(k, new Set());
+          sets.get(k)!.add(r.project);
+        }
+      }
+      had = { sig, at: Date.now(), checked: Date.now(), map: new Map([...sets].map(([k, v]) => [k, [...v]])) };
+      keyProjects.set(d, had);
+    }
+    return had!.map.get(key.toUpperCase()) ?? [];
+  } catch {
+    return getDb()
+      .selectDistinct({ project: gitlabItems.project })
+      .from(gitlabItems)
+      .where(or(like(gitlabItems.title, `%${key}%`), like(gitlabItems.branch, `%${key}%`)))
+      .all()
+      .map((r) => r.project);
+  }
+}
+
 function lookupRepo(key: string, all: RepoView[]): RepoMatch | null {
   const usable = all.filter((r) => r.ok);
   const named = usable.find((r) => r.tickets.includes(key));
   if (named) return { repo: named, via: "ticket" };
-  const projects = getDb()
-    .selectDistinct({ project: gitlabItems.project })
-    .from(gitlabItems)
-    .where(or(like(gitlabItems.title, `%${key}%`), like(gitlabItems.branch, `%${key}%`)))
-    .all()
-    .map((r) => r.project);
+  const projects = projectsNaming(key);
   const hasMrs = (r: RepoView) => !!r.gitlabProject && projects.includes(r.gitlabProject);
   // Every board the ticket is on (the sprint board and the project board alike — jira_board_tickets), its first board when they aren't known.
-  const first = getDb().select({ boardId: jiraTickets.boardId }).from(jiraTickets).where(sql`upper(${jiraTickets.key}) = ${key}`).get()?.boardId;
+  // (keys are kept as Jira writes them — upper case: the key's own index; the expression index on upper(key) for any other)
+  const first = ((cachedStatement("select board_id from jira_tickets where key = ?").get(key) ?? cachedStatement("select board_id from jira_tickets where upper(key) = ?").get(key)) as { board_id: number | null } | undefined)?.board_id;
   let boards: number[] = first != null ? [first] : [];
   try {
-    const rows = getSqlite().prepare("select board_id from jira_board_tickets where key = ?").all(key) as { board_id: number }[];
+    const rows = cachedStatement("select board_id from jira_board_tickets where key = ?").all(key) as { board_id: number }[];
     if (rows.length) boards = [...new Set([...rows.map((r) => r.board_id), ...boards])];
   } catch {
     // (no memberships read yet)
@@ -215,6 +260,7 @@ export function repoSshKey(dir: string): string | null {
 
 /** The repo's SSH key set (the private key's path) — or, null, git's default again. */
 export function setRepoSshKey(dir: string, key: string | null): void {
+  forgetRepos();
   const git = (args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "ignore", windowsHide: true });
   if (!key) {
     try {

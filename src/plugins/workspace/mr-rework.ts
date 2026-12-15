@@ -1,4 +1,4 @@
-import { getSqlite } from "@/db";
+import { cachedStatement, getSqlite } from "@/db";
 import { errorMessage } from "@/lib/errors";
 
 /**
@@ -65,7 +65,7 @@ export type Rework = { oldMr: string | null; notes: string[]; at: string };
 
 /** What a job sent back after its merge remembers: the merge request it had, the threads it answers. */
 export function reworkOf(rowId: number): Rework | null {
-  const r = table().prepare("select old_mr, notes, at from ws_mr_rework where row_id = ?").get(rowId) as { old_mr: string | null; notes: string; at: string } | undefined;
+  const r = (table(), cachedStatement("select old_mr, notes, at from ws_mr_rework where row_id = ?")).get(rowId) as { old_mr: string | null; notes: string; at: string } | undefined;
   if (!r) return null;
   let notes: string[] = [];
   try {

@@ -1,4 +1,4 @@
-import { getSqlite } from "@/db";
+import { cachedStatement, getSqlite } from "@/db";
 import { errorMessage } from "@/lib/errors";
 import { JOB, linkedTicket, stateOf } from "./jobs";
 import { getDatabase, getPage } from "./store";
@@ -22,6 +22,8 @@ function table() {
   const db = getSqlite();
   if (!ready.has(db)) {
     db.exec("create table if not exists ws_comment_triage (ref text primary key, row_id integer not null, changes integer not null, summary text, instruction text, todo_id integer, error text, at text not null)");
+    // (asked for each job of a board: what was asked for on its ticket)
+    db.exec("create index if not exists ws_comment_triage_row on ws_comment_triage (row_id)");
     ready.add(db);
   }
   return db;
@@ -239,7 +241,7 @@ export function requestRefs(todoId: number): string[] {
 
 /** The open offers of new requests on a job: the todos its comments became that would still send it back into implementation. */
 export async function jobRequests(rowId: number): Promise<{ todoId: number; text: string; by: string | null; instruction: string }[]> {
-  const ids = (table().prepare("select distinct todo_id from ws_comment_triage where row_id = ? and todo_id is not null").all(rowId) as { todo_id: number }[]).map((r) => r.todo_id);
+  const ids = ((table(), cachedStatement("select distinct todo_id from ws_comment_triage where row_id = ? and todo_id is not null")).all(rowId) as { todo_id: number }[]).map((r) => r.todo_id);
   if (!ids.length) return [];
   const { getTodo } = await import("@/lib/todos/store");
   const { todoOpsRunning } = await import("@/lib/ops");

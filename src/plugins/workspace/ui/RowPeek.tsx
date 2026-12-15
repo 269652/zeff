@@ -36,7 +36,8 @@ export function RowPeek({ data, rowId, onClose }: { data: DatabaseData; rowId: n
       <div className="flex items-center gap-2 border-b border-zinc-200 px-4 py-2 text-sm dark:border-zinc-800">
         <CardKey k={x.key} />
         <span className="flex-1" />
-        <Link href={`/workspace/${rowId}`} className="text-zinc-500 hover:underline">
+        {/* (not fetched ahead: that rendered the whole page on the server each time a card was opened — it loads when clicked) */}
+        <Link href={`/workspace/${rowId}`} prefetch={false} className="text-zinc-500 hover:underline">
           {t("Open as a page")} ↗
         </Link>
         <button type="button" className="btn btn-sm" onClick={onClose}>

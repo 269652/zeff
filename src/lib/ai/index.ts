@@ -1,4 +1,5 @@
-import { getDb, schema } from "@/db";
+import { cachedQuery, getDb, schema } from "@/db";
+import { dbMemo } from "@/kernel/storage/memo";
 import type { AppSettings } from "@/db/schema";
 import { findClaudeCli } from "@/plugins/claude-cli/cli";
 import { findCodexCli } from "@/plugins/codex-cli/cli";
@@ -12,9 +13,14 @@ export type { AiAnswer };
 
 const { appSettings } = schema;
 
+/** The app's settings (kept until the database changes — asked for each job of a board, several times: which AI works next). Shared: don't change it. */
 export function getAppSettings(): AppSettings {
+  return dbMemo("ai.appSettings", readAppSettings);
+}
+
+function readAppSettings(): AppSettings {
   const db = getDb();
-  const row = db.select().from(appSettings).limit(1).get();
+  const row = cachedQuery("ai.appSettings", (d) => d.select().from(appSettings).limit(1).prepare()).get();
   if (row) return row;
   // Several processes may get here at once on a fresh database (next build's workers): one insert wins.
   db.insert(appSettings).values({ id: 1, claudeModel: "sonnet", codexModel: "gpt-6-luna" }).onConflictDoNothing().run();

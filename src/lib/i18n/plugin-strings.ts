@@ -24,6 +24,8 @@ const FRESH_MS = 2000;
 
 const root = (): string => (process.env.ZEFF_PLUGINS_DIR ? path.resolve(/*turbopackIgnore: true*/ process.env.ZEFF_PLUGINS_DIR) : path.join(/*turbopackIgnore: true*/ BASE_DIR, "plugins"));
 
+const manifests = new Map<string, { stamp: string; found: Found[] }>();
+
 /** The plugins with texts of their own: their folder, their locales (paths inside it) and the language a pack makes Zeff speak. */
 function scan(): Found[] {
   let names: string[] = [];
@@ -35,11 +37,19 @@ function scan(): Found[] {
   return names.flatMap((name) => {
     const dir = path.join(root(), name);
     try {
-      const m = JSON.parse(fs.readFileSync(path.join(dir, "zeff-plugin.json"), "utf8")) as { id?: string; contributes?: { locales?: Record<string, unknown>; language?: Partial<Lang2> } };
+      // (a manifest read again only when it changed — looked at every few seconds, there are a hundred of them)
+      const file = path.join(dir, "zeff-plugin.json");
+      const st = fs.statSync(file);
+      const stamp = `${st.size}:${st.mtimeMs}`;
+      const had = manifests.get(file);
+      if (had?.stamp === stamp) return had.found;
+      const m = JSON.parse(fs.readFileSync(file, "utf8")) as { id?: string; contributes?: { locales?: Record<string, unknown>; language?: Partial<Lang2> } };
       const locales = Object.fromEntries(Object.entries(m.contributes?.locales ?? {}).filter(([k, v]) => /^[a-z]{2}$/.test(k) && typeof v === "string" && !v.split("/").includes(".."))) as Record<string, string>;
       const l = m.contributes?.language;
       const language = l && typeof l.code === "string" && /^[a-z]{2}$/.test(l.code) && locales[l.code] ? { code: l.code, name: String(l.name ?? l.code), native: String(l.native ?? l.code), locale: String(l.locale ?? "") } : undefined;
-      return Object.keys(locales).length ? [{ id: String(m.id ?? name), dir, locales, ...(language ? { language } : {}) }] : [];
+      const found: Found[] = Object.keys(locales).length ? [{ id: String(m.id ?? name), dir, locales, ...(language ? { language } : {}) }] : [];
+      manifests.set(file, { stamp, found });
+      return found;
     } catch {
       return [];
     }

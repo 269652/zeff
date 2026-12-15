@@ -17,7 +17,9 @@ function table() {
   if (!ready.has(d)) {
     d.exec(
       "create table if not exists ws_row_links (target_row integer primary key, source_row integer not null, target_db integer not null, content_hash text, created_at text not null);" +
-        "create index if not exists ws_row_links_source on ws_row_links (source_row)",
+        "create index if not exists ws_row_links_source on ws_row_links (source_row);" +
+        // (a database's copies — what an agents board received — asked for at every read of it)
+        "create index if not exists ws_row_links_target_db on ws_row_links (target_db)",
     );
     ready.add(d);
   }

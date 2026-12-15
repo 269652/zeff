@@ -287,6 +287,16 @@ export function todoBriefs(): { id: number; ticket: string | null; alsoTickets: 
     }));
 }
 
+/** These todos' text and state, in one read (a plan's steps on a board of jobs: getTodo built each whole todo, links and all). */
+export function todoStates(ids: number[]): Map<number, { text: string; status: TodoStatus }> {
+  const want = [...new Set(ids.filter((x) => Number.isInteger(x)))];
+  const out = new Map<number, { text: string; status: TodoStatus }>();
+  for (let i = 0; i < want.length; i += 500)
+    for (const r of getDb().select({ id: todos.id, text: todos.text, status: todos.status }).from(todos).where(inArray(todos.id, want.slice(i, i + 500))).all())
+      out.set(r.id, { text: r.text, status: r.status === "done" || r.status === "dismissed" ? r.status : "open" });
+  return out;
+}
+
 /** Open todos hidden from the normal list, excluding worker-owned and merged rows. */
 export function countHiddenTodos(): number {
   return getDb()

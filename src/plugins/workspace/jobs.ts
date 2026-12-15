@@ -12,7 +12,7 @@ import { addEarlierResult, earlierResults, packEarlierResults } from "./earlier-
 import { quietly } from "./events";
 import { cellText, newId, newView, type DbSchema, type Option, type Property } from "./model";
 import type { TeamAgent } from "./model/schema";
-import { addRow, createPage, getDatabase, getPage, rawRows, setCell, updatePage, updateSchema } from "./store";
+import { addRow, createPage, getDatabase, getPage, pageHeads, rawRows, setCell, updatePage, updateSchema } from "./store";
 
 /**
  * Jobs for agents: a database whose rows are jobs — an instruction (what to do, in words), a status (waiting → at work →
@@ -206,15 +206,24 @@ export function jobLinks(v: { baseUrl: string; project: string; local: string; r
  * merge of that one: the "open merge request" action of the job's delivery todo is replaced by "merge !n". Called when a jobs
  * database is opened; what is not a job's delivery is left alone.
  */
-export async function upgradeDeliveries(rows: { id: number; cells: Record<string, unknown> }[]): Promise<void> {
+export async function upgradeDeliveries(rows: { id: number; cells: Record<string, unknown> }[], known: { open?: import("@/lib/todos/shared").TodoView[] } = {}): Promise<boolean> {
   const { getTodo, listTodos, setTodoOps } = await import("@/lib/todos/store");
   const { getRun } = await import("@/lib/work/store");
   const { listGitlabItems } = await import("@/lib/gitlab/store");
-  const open = listTodos({ status: "open" });
+  // (only the jobs that wait on their delivery — their states from the rows in hand; the open todos read once one does, or handed in)
+  const heads = pageHeads(rows.map((r) => r.id));
+  const schemas = new Map<number, DbSchema | undefined>();
+  const schemaOf = (id: number) => (schemas.has(id) ? schemas.get(id) : (schemas.set(id, getDatabase(id)?.schema), schemas.get(id)));
+  const waiting = rows.filter((r) => {
+    const h = heads.get(r.id);
+    const state = h?.dbId ? stateIn(h.props, schemaOf(h.dbId)) : undefined;
+    return state === "Zur Prüfung" || state === "In Arbeit" || state === "Rückfrage";
+  });
+  if (!waiting.length) return false;
+  const open = known.open ?? listTodos({ status: "open" });
   let mrs: ReturnType<typeof listGitlabItems> | null = null;
-  for (const r of rows) {
-    const state = stateOf(r.id);
-    if (state !== "Zur Prüfung" && state !== "In Arbeit" && state !== "Rückfrage") continue;
+  let any = false;
+  for (const r of waiting) {
     const todoId = /^T-(\d+)$/.exec(String(r.cells[JOB.delivery] ?? "").trim())?.[1];
     const named = todoId ? getTodo(Number(todoId)) : undefined;
     const run = runOf(r.cells[JOB.run]) ? getRun(runOf(r.cells[JOB.run])!) : undefined;
@@ -231,9 +240,11 @@ export async function upgradeDeliveries(rows: { id: number; cells: Record<string
     });
     if (changed) {
       setTodoOps(todo.id, ops);
+      any = true;
       jobLog(r.id, `delivery T-${todo.id}: the merge request is open already — “open” became “merge”`);
     }
   }
+  return any;
 }
 
 /** The open todo of a ticket that carries actions (push, merge request, merge) for one of these branch names — the delivery as it stands now. */
@@ -334,10 +345,10 @@ function logActive(runId: number): boolean {
   }
 }
 
-export async function jobPanels(rows: { id: number; cells: Record<string, unknown> }[]): Promise<Record<number, JobPanel>> {
+export async function jobPanels(rows: { id: number; cells: Record<string, unknown> }[], known: { open?: import("@/lib/todos/shared").TodoView[] } = {}): Promise<Record<number, JobPanel>> {
   const out: Record<number, JobPanel> = {};
   const { getTodo, listTodos } = await import("@/lib/todos/store");
-  const openTodos = listTodos({ status: "open" });
+  const openTodos = known.open ?? listTodos({ status: "open" });
   const { opLabel } = await import("@/lib/todos/shared");
   const { getRun } = await import("@/lib/work/store");
   const { ticketExtras } = await import("@/lib/items/tickets");
@@ -349,19 +360,47 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
   const { jobRequests } = await import("./comment-triage");
   const { reworkOf } = await import("./mr-rework");
   const gitReads = await import("@/lib/work/git");
+  const runner = await import("@/lib/work/runner");
+  const { llmChoice } = await import("@/plugins/llm/run");
+  const { t } = await import("@/lib/i18n/server");
+  const { todoStates, REPLY_DRAFTS_SOURCE } = await import("@/lib/todos/store");
+  const shots = await import("./job-shots");
+  const nodePath = await import("node:path");
+  const { getJiraTicket } = await import("@/lib/jira/store");
+  let gitlabBase: string | null = null;
+  const folders = new Map<string, boolean>();
+  const folderThere = (p: string) => folders.get(p) ?? (folders.set(p, fs.existsSync(/*turbopackIgnore: true*/ p)), folders.get(p)!);
   // (the worktrees' git state: read for all jobs together, a few at a time, without blocking — filled in before the panels go out)
   const gitWork: Promise<void>[] = [];
   const boards = new Map<number, ReturnType<typeof getDatabase>>();
   const boardOf = (id: number) => (boards.has(id) ? boards.get(id)! : (boards.set(id, getDatabase(id)), boards.get(id)!));
+  // (what every row asks for, read once for all of them: the open todos by id, the runs, the tickets' briefings and todos, who works next —
+  // each asked per row, a board of 150 jobs read the whole Lage and every todo 150 times: seconds on every reload)
+  const openById = new Map(openTodos.map((x) => [x.id, x]));
+  const runs = new Map(rows.map((r) => [r.id, runOf(r.cells[JOB.run]) ? getRun(runOf(r.cells[JOB.run])!) : undefined]));
+  const implRuns = new Map(rows.map((r) => [r.id, runOf(r.cells[JOB.implRun]) ? getRun(runOf(r.cells[JOB.implRun])!) : undefined]));
+  const tickets = new Set([...runs.values(), ...implRuns.values()].flatMap((x) => (x?.ticket?.trim() ? [x.ticket.trim().toUpperCase()] : [])));
+  const extrasOf = tickets.size ? ticketExtras([...tickets]) : {};
+  const planned = todoStates(rows.flatMap((r) => planTodoIds(r.cells[JOB.planTodos])));
+  const nextProvider = new Map<string, ReturnType<typeof runner.nextWorkerProvider>>();
+  const nextOf = (ticket: string) => nextProvider.get(ticket) ?? (nextProvider.set(ticket, runner.nextWorkerProvider(ticket)), nextProvider.get(ticket)!);
+  let workerChoice: ReturnType<typeof llmChoice> | null = null;
+  const pages = pageHeads(rows.map((r) => r.id));
   for (const r of rows) {
-    const page = getPage(r.id);
+    const page = pages.get(r.id) ?? null;
     const rowDb = page?.dbId ?? null;
     const board = rowDb ? boardOf(rowDb) : null;
+    const team = board?.schema.agents?.team?.length ? board.schema.agents.team : null;
+    const gates = (team ?? []).slice(1);
+    const gateIn = (s: string | undefined) => {
+      const at = s ? gates.findIndex((g) => g.name === s) : -1;
+      return at < 0 ? null : { gate: gates[at], at, gates };
+    };
     const state = page ? stateIn(page.props, board?.schema) : undefined;
     const question = String(r.cells[JOB.question] ?? "").trim();
     const todoId = /^T-(\d+)$/.exec(String(r.cells[JOB.delivery] ?? "").trim())?.[1];
-    const named = todoId ? getTodo(Number(todoId)) : undefined;
-    const run = runOf(r.cells[JOB.run]) ? getRun(runOf(r.cells[JOB.run])!) : undefined;
+    const named = todoId ? (openById.get(Number(todoId)) ?? getTodo(Number(todoId))) : undefined;
+    const run = runs.get(r.id);
     // The delivery todo the row names — or, when that one is closed (its push is done and the next step lives on another todo, or you
     // dismissed it), the open todo of the ticket that now carries this branch's actions.
     const todo = named && named.status === "open" ? named : (run ? liveDeliveryTodo(openTodos, run.ticket, [run.branch, ...(named?.ops ?? []).flatMap((o) => (o.type === "git-push" ? [o.branch, o.remote] : o.type === "gitlab-open-mr" || o.type === "gitlab-merge" ? [o.source] : []))]) : undefined) ?? named;
@@ -391,7 +430,7 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
       const ids = planTodoIds(r.cells[JOB.planTodos]);
       if (ids.length) {
         const steps = ids.flatMap((id) => {
-          const td = getTodo(id);
+          const td = planned.get(id);
           return td ? [{ text: td.text, done: td.status === "done", todoId: id }] : [];
         });
         if (steps.length) panel.planSteps = steps;
@@ -403,19 +442,17 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
     if (run && run.provider !== "zeff") panel.worker = { provider: run.provider, model: run.model ?? null, status: run.status, run: run.id, busy: await runBusy(run) };
     // Nobody at it: the badge names who takes it next (your settings now), not the AI of the run before.
     if (run && panel.worker && run.status !== "running" && run.status !== "queued" && state !== "Fertig") {
-      const gate = rowDb ? (gateOf(rowDb, state)?.gate.provider ?? teamOf(rowDb)?.[0]?.provider) : undefined;
-      const next = gate || (await import("@/lib/work/runner")).nextWorkerProvider(run.ticket);
-      const { llmChoice } = await import("@/plugins/llm/run");
-      const own = llmChoice("worker");
+      const gate = rowDb ? (gateIn(state)?.gate.provider ?? team?.[0]?.provider) : undefined;
+      const next = gate || nextOf(run.ticket);
+      const own = (workerChoice ??= llmChoice("worker"));
       const model = [jobModel(r.id) ?? "", own.provider === next ? own.model : ""].map((m) => modelFor(next, m)).find((m) => !!m && modelFits(next, m));
       panel.worker = { ...panel.worker, provider: next, model: model ?? null };
     }
-    if (run && (run.status === "running" || run.status === "queued") && (state === "Planung" || state === "In Arbeit" || (!!rowDb && !!gateOf(rowDb, state)))) panel.activity = await recentActivity(run.id);
+    if (run && (run.status === "running" || run.status === "queued") && (state === "Planung" || state === "In Arbeit" || !!gateIn(state))) panel.activity = await recentActivity(run.id);
     // (a live session that asks: a permission it waits on, a question — the card says so, the session answers it)
     if (run && (run.status === "running" || run.status === "queued")) {
       try {
         const live = await import("@/lib/work/live-driver");
-        const { t } = await import("@/lib/i18n/server");
         const asks = live.liveSessionView(run.id)?.session.asks ?? [];
         if (asks.length) panel.waiting = asks.slice(0, 3).map((a) => live.askTitle(a, t));
         // (Copilot's interactive session: its permission prompt and what it said when its turn ended)
@@ -458,18 +495,16 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
       }
     }
     if (panel.worker?.provider === "claude") {
-      const { t } = await import("@/lib/i18n/server");
       const chosen = modelFor("claude", jobModel(r.id) ?? "");
       panel.worker = { ...panel.worker, models: claudeModels(t).filter((m) => m.value).map((m) => ({ value: m.value, label: m.label.split(" — ")[0] })), chosen: modelFits("claude", chosen) ? chosen : "" };
     }
     if (panel.worker?.provider === "copilot") {
       const models = panel.worker.models ?? (await (await import("@/plugins/copilot-cli/cli")).copilotModels()).map((m) => ({ value: m, label: copilotModelName(m) }));
-      if (models.length) panel.worker = { ...panel.worker, models, chosen: jobModel(r.id) ?? "", auto: panel.worker.auto ?? jobAuto(r.id) ?? (!!rowDb && !!getDatabase(rowDb)?.schema.agents?.autopilot) };
+      if (models.length) panel.worker = { ...panel.worker, models, chosen: jobModel(r.id) ?? "", auto: panel.worker.auto ?? jobAuto(r.id) ?? !!board?.schema.agents?.autopilot };
     }
     // A team: the checkers' reports (each as it stands — the one at it now marked), the test guide, the rounds.
-    const gates = rowDb ? gatesOf(rowDb) : [];
     if (gates.length && rowDb) {
-      const g = gateOf(rowDb, state) ?? (state === "Rückfrage" ? gateOf(rowDb, backColumn(rowDb, r.cells)) : null);
+      const g = gateIn(state) ?? (state === "Rückfrage" ? gateIn(backColumn(rowDb, r.cells)) : null);
       if (g) panel.recheck = g.gate.name;
     }
     if (gates.length) {
@@ -492,7 +527,7 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
     if (todo) panel.delivery = { todoId: todo.id, ref: todo.ref, text: todo.text, delivers: todo.ops.some((o) => o.type === "git-push" || o.type === "git-merge-main" || o.type === "gitlab-open-mr" || o.type === "gitlab-merge"), ops: todo.ops.map((o, at) => ({ at, type: o.type, label: opLabel(o) })), status: todo.status as "open" | "done" | "dismissed", note: todo.note ?? null };
     // (with a team the branch is the implementer's — a checker only looks at it)
     const implId = gates.length ? runOf(r.cells[JOB.implRun]) : null;
-    const workRun = (implId ? getRun(implId) : undefined) ?? run;
+    const workRun = (implId ? implRuns.get(r.id) : undefined) ?? run;
     // (a delivery todo may carry the steps of several branches — an earlier one, and the one the work went on on: each step says its branch,
     // and which is the job's branch now)
     if (panel.delivery) {
@@ -502,17 +537,16 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
       };
       panel.delivery = { ...panel.delivery, ops: panel.delivery.ops.map((o) => ({ ...o, branch: branchOf(o.at) ?? undefined })), ...(workRun?.branch ? { current: workRun.branch } : {}) };
     }
-    if (workRun && state && (SHOWS_WORK.includes(state) || afterReview || (rowDb && gateOf(rowDb, state)))) {
+    if (workRun && state && (SHOWS_WORK.includes(state) || afterReview || gateIn(state))) {
       const run = workRun;
       const ticket = run.ticket?.trim().toUpperCase();
-      const list = ticket ? (ticketExtras([ticket])[ticket]?.todos ?? []) : [];
+      const list = ticket ? (extrasOf[ticket]?.todos ?? []) : [];
       if (ticket && (list.length || afterReview)) {
         panel.ticket = ticket;
         panel.todos = list;
       }
       if (ticket) {
-        const ts = await import("@/lib/todos/store");
-        const drafts = ts.listTodos({ status: "open", ticket }).find((x) => x.source === ts.REPLY_DRAFTS_SOURCE);
+        const drafts = openTodos.find((x) => x.source === REPLY_DRAFTS_SOURCE && (x.ticket === ticket || x.alsoTickets.includes(ticket)));
         const items = (drafts?.ops ?? []).flatMap((o, at) => (o.type === "gitlab-reply" ? [{ at, note: o.note, ref: o.note, body: o.body }] : []));
         if (drafts && items.length) panel.replyDrafts = { todoId: drafts.id, items };
       }
@@ -521,7 +555,7 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
       const project = (mrOp && mrOp.type === "gitlab-open-mr" ? mrOp.project : "") || listRepos().find((x) => x.path === run.repo)?.gitlabProject || "";
       mrs ??= listGitlabItems({ kind: "mr", limit: 500 });
       const links = jobLinks({
-        baseUrl: getGitlabSettings().baseUrl ?? "",
+        baseUrl: (gitlabBase ??= getGitlabSettings().baseUrl ?? ""),
         project,
         local: run.branch ?? "",
         remote: push && push.type === "git-push" ? push.remote : mrOp && mrOp.type === "gitlab-open-mr" ? mrOp.source : "",
@@ -535,14 +569,11 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
       if (project && mrIid && !/closed/i.test(links.mr?.state ?? "")) panel.mrPipeline = { host: "gitlab", project, iid: mrIid, merged: /merged/i.test(links.mr?.state ?? "") };
       // (to the Jira ticket: once the work is checked — its screenshots, and whether the merge request is merged)
       if (ticket && afterReview) {
-        const { latestShots, jiraReportState } = await import("./job-shots");
-        const path = await import("node:path");
-        const { getJiraTicket } = await import("@/lib/jira/store");
         const report = todo?.status === "open" ? todo.ops.find((o): o is Extract<typeof o, { type: "jira-report" }> => o.type === "jira-report") : undefined;
-        panel.jira = { ticket, url: getJiraTicket(ticket)?.url ?? null, shots: latestShots(r.id).map((p) => path.basename(p)), merged: /merged/i.test(links.mr?.state ?? ""), reported: await jiraReportState(ticket), ...(report ? { draft: { body: report.body, edited: !!report.edited }, removed: report.removed ?? [] } : {}) };
+        panel.jira = { ticket, url: getJiraTicket(ticket)?.url ?? null, shots: shots.latestShots(r.id).map((p) => nodePath.basename(p)), merged: /merged/i.test(links.mr?.state ?? ""), reported: await shots.jiraReportState(ticket), ...(report ? { draft: { body: report.body, edited: !!report.edited }, removed: report.removed ?? [] } : {}) };
       }
       // (what isn't committed where its branch is: not delivered — the push waits, the card says so)
-      const cwd = afterReview && run.cwd && fs.existsSync(/*turbopackIgnore: true*/ run.cwd) ? run.cwd : null;
+      const cwd = afterReview && run.cwd && folderThere(run.cwd) ? run.cwd : null;
       if (cwd && todo?.status === "open")
         gitWork.push(
           gitReads.uncommittedFilesAsync(cwd).then((dirty) => {
@@ -1809,6 +1840,7 @@ const usedToday = (dbId: number): number => ((startsTable().prepare("select n fr
 const countStart = (dbId: number) => void startsTable().prepare("insert into ws_job_starts (day, db_id, n) values (?, ?, 1) on conflict(day, db_id) do update set n = n + 1").run(today(), dbId);
 
 const pumping = new Set<number>();
+const pumpAgain = new Set<number>();
 
 /**
  * The agents of a jobs database at work: when "auto" is on, the cards in "Ready" are given to workers — in the board's order,
@@ -1818,13 +1850,15 @@ const pumping = new Set<number>();
 /** Cards in "In Arbeit" with no worker, since when pumpJobs saw them. */
 const orphanSince = new Map<number, number>();
 
-export async function pumpJobs(dbId: number, deps?: JobDeps): Promise<{ started: number; limited: boolean }> {
+export async function pumpJobs(dbId: number, deps?: JobDeps, opts: { /** Settle the ended jobs first (the scheduler's turn); a card just moved to Ready doesn't wait for that. */ settle?: boolean } = {}): Promise<{ started: number; limited: boolean }> {
   const cfg = getDatabase(dbId)?.schema.agents;
   const out = { started: 0, limited: false };
-  if (!cfg?.auto || pumping.has(dbId)) return out;
+  if (!cfg?.auto) return out;
+  // (a pass on its way — the scheduler's: one more right after it, so a card moved to Ready meanwhile isn't left for the next turn)
+  if (pumping.has(dbId)) return (pumpAgain.add(dbId), out);
   pumping.add(dbId);
   try {
-    await settleJobs(deps);
+    if (opts.settle !== false) await settleJobs(deps);
     const rows = rawRows(dbId);
     const getRun = (deps ?? override)?.run ?? (await import("@/lib/work/store")).getRun;
     const running = rows.filter((r) => stateOf(r.id) === "In Arbeit" || ((stateOf(r.id) === "Planung" || !!gateOf(dbId, stateOf(r.id))) && liveRun(r.cells[JOB.run], getRun))).length;
@@ -1895,6 +1929,7 @@ export async function pumpJobs(dbId: number, deps?: JobDeps): Promise<{ started:
     }
   } finally {
     pumping.delete(dbId);
+    if (pumpAgain.delete(dbId)) setTimeout(() => void pumpJobs(dbId, deps, { settle: false }).catch((e) => console.error("[jobs]", e)), 0);
   }
   return out;
 }
@@ -1960,7 +1995,8 @@ export function afterJobChange(rowId: number, propId: string): void {
     return;
   }
   if (!db.schema.agents?.auto || state !== "Ready") return;
-  setTimeout(() => void pumpJobs(row.dbId!).catch((e) => console.error("[jobs]", e)), 0);
+  // (taken at once — the ended jobs are settled by the scheduler's next turn, not before this one starts)
+  setTimeout(() => void pumpJobs(row.dbId!, undefined, { settle: false }).catch((e) => console.error("[jobs]", e)), 0);
 }
 
 /** Every jobs database with its agents on — the scheduler's turn (settles the ended jobs, takes what is Ready). */
@@ -1990,16 +2026,24 @@ export async function agentJobsOf(rowIds: number[]): Promise<Record<number, Agen
   }
   const { getRun } = await import("@/lib/work/store");
   const { ticketExtras } = await import("@/lib/items/tickets");
+  // (each job, board, run and ticket read once for all the rows — per row, a Jira board of 150 cards read the whole Lage 150 times)
+  const jobsOf = pageHeads(links.map((l) => l.target_row));
+  const dbs = new Map<number, ReturnType<typeof getDatabase>>();
+  const dbOf = (id: number) => (dbs.has(id) ? dbs.get(id)! : (dbs.set(id, getDatabase(id)), dbs.get(id)!));
+  const runIds = new Map(links.map((l) => [l.target_row, runOf(jobsOf.get(l.target_row)?.props[JOB.run])]));
+  const runs = new Map([...new Set([...runIds.values()].filter((x): x is number => !!x))].map((id) => [id, getRun(id)]));
+  const tickets = [...new Set([...runs.values()].flatMap((r) => (r?.ticket?.trim() ? [r.ticket.trim().toUpperCase()] : [])))];
+  const extras = tickets.length ? ticketExtras(tickets) : {};
   for (const l of links) {
-    const db = getDatabase(l.target_db);
-    const job = getPage(l.target_row);
+    const db = dbOf(l.target_db);
+    const job = jobsOf.get(l.target_row);
     if (!db?.schema.jobs || !job || job.archivedAt) continue;
-    const state = stateOf(l.target_row);
+    const state = job.dbId ? stateIn(job.props, dbOf(job.dbId)?.schema) : undefined;
     if (!state) continue;
-    const runId = runOf(job.props[JOB.run]);
-    const run = runId ? getRun(runId) : undefined;
+    const runId = runIds.get(l.target_row);
+    const run = runId ? runs.get(runId) : undefined;
     const ticket = run?.ticket?.trim().toUpperCase();
-    const todos = ticket ? (ticketExtras([ticket])[ticket]?.todos ?? []) : [];
+    const todos = ticket ? (extras[ticket]?.todos ?? []) : [];
     out[l.source_row] = {
       dbId: l.target_db,
       rowId: l.target_row,

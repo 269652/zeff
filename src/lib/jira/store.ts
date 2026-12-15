@@ -1,7 +1,7 @@
 import { isOwnKey } from "@/lib/ticket-keys";
 import { ownTicketCards } from "@/lib/jira/ticket-card-shared";
 import { and, asc, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
-import { getDb, schema, getSqlite } from "@/db";
+import { cachedQuery, getDb, schema, getSqlite } from "@/db";
 import type { JiraBoard, JiraStatusCategory, JiraTicket } from "@/db/schema";
 import type { NormalizedTicket } from "./normalize";
 import type { TicketCard } from "./ticket-card-shared";
@@ -30,11 +30,8 @@ export function listJiraTickets(opts: { activeOnly?: boolean; category?: JiraSta
 }
 
 export function getJiraTicket(key: string): JiraTicket | undefined {
-  return getDb()
-    .select()
-    .from(jiraTickets)
-    .where(sql`lower(${jiraTickets.key}) = lower(${key})`)
-    .get();
+  // (by the index on upper(key) — asked for each job of a board; prepared once)
+  return cachedQuery("jira.ticketByKey", (d) => d.select().from(jiraTickets).where(sql`upper(${jiraTickets.key}) = upper(${sql.placeholder("key")})`).prepare()).get({ key });
 }
 
 /** You, as Jira names you (the assignee of the tickets synced as yours), if known. */
@@ -437,6 +434,8 @@ export function assignTicketBoards(considered: string[], assignments: { key: str
   // Every board a ticket is on, with its sprint there — the boards read now replace what was known of them.
   const raw = getSqlite();
   raw.exec("create table if not exists jira_board_tickets (board_id integer not null, key text not null, sprint text not null default '', sprint_state text not null default '', primary key (board_id, key))");
+  // (asked by key — which boards a ticket is on: the primary key starts with the board)
+  raw.exec("create index if not exists jira_board_tickets_key on jira_board_tickets (key)");
   const boards = [...new Set(assignments.map((m) => m.boardId))];
   raw.transaction(() => {
     for (const b of boards) raw.prepare("delete from jira_board_tickets where board_id = ?").run(b);
