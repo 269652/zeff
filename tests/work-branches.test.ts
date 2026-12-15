@@ -135,3 +135,26 @@ test("the worktree made without blocking the server: the same names as the block
     fs.rmSync(base, { recursive: true, force: true });
   }
 });
+
+test("a board's git reads are kept a few seconds, and forgotten when Zeff's own git changes something", async () => {
+  const { base, repo } = makeRepo();
+  try {
+    const w = await import("@/lib/work/git");
+    const first = await w.headCommitAsync(repo);
+    assert.match(first!.sha, /^[0-9a-f]{40}$/);
+    assert.deepEqual(await w.uncommittedFilesAsync(repo), []);
+    fs.writeFileSync(path.join(repo, "a.txt"), "changed");
+    git(repo, "commit", "-q", "-am", "outside Zeff");
+    assert.equal((await w.headCommitAsync(repo))!.sha, first!.sha, "kept: a commit made outside Zeff shows after a few seconds");
+    fs.writeFileSync(path.join(repo, "a.txt"), "changed again");
+    w.git(repo, ["-c", "core.hooksPath=", "commit", "-q", "-am", "through Zeff"]); // an option before the command still counts as a write
+    const now = git(repo, "rev-parse", "HEAD");
+    assert.equal((await w.headCommitAsync(repo))!.sha, now, "forgotten: Zeff's own commit shows at once");
+    assert.deepEqual(await w.pushStateAsync(repo, "main"), { onRemote: false, ahead: 0 });
+    fs.writeFileSync(path.join(repo, "a.txt"), "uncommitted");
+    w.git(repo, ["branch", "-q", "scratch"]);
+    assert.deepEqual(await w.uncommittedFilesAsync(repo), ["M a.txt"]);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});

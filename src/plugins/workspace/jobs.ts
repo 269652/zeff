@@ -10,7 +10,7 @@ import { asBullet, CHECKER_RULES, CHECKER_TEST_GUIDE, JOB_PLAN, JOB_ROUND_RULES,
 import { getSqlite } from "@/db";
 import { addEarlierResult, earlierResults, packEarlierResults } from "./earlier-results";
 import { quietly } from "./events";
-import { cellText, newId, newView, type Option, type Property } from "./model";
+import { cellText, newId, newView, type DbSchema, type Option, type Property } from "./model";
 import type { TeamAgent } from "./model/schema";
 import { addRow, createPage, getDatabase, getPage, rawRows, setCell, updatePage, updateSchema } from "./store";
 
@@ -344,9 +344,20 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
   const { getGitlabSettings, listGitlabItems } = await import("@/lib/gitlab/store");
   const { listRepos } = await import("@/lib/repos");
   let mrs: ReturnType<typeof listGitlabItems> | null = null;
+  // (each row read once, each board once, the module once — not again by every helper, for every row: a board of 150 jobs took seconds)
+  const st = await import("./after-stages");
+  const { jobRequests } = await import("./comment-triage");
+  const { reworkOf } = await import("./mr-rework");
+  const gitReads = await import("@/lib/work/git");
+  // (the worktrees' git state: read for all jobs together, a few at a time, without blocking — filled in before the panels go out)
+  const gitWork: Promise<void>[] = [];
+  const boards = new Map<number, ReturnType<typeof getDatabase>>();
+  const boardOf = (id: number) => (boards.has(id) ? boards.get(id)! : (boards.set(id, getDatabase(id)), boards.get(id)!));
   for (const r of rows) {
-    const state = stateOf(r.id);
-    const rowDb = getPage(r.id)?.dbId ?? null;
+    const page = getPage(r.id);
+    const rowDb = page?.dbId ?? null;
+    const board = rowDb ? boardOf(rowDb) : null;
+    const state = page ? stateIn(page.props, board?.schema) : undefined;
     const question = String(r.cells[JOB.question] ?? "").trim();
     const todoId = /^T-(\d+)$/.exec(String(r.cells[JOB.delivery] ?? "").trim())?.[1];
     const named = todoId ? getTodo(Number(todoId)) : undefined;
@@ -356,18 +367,17 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
     const todo = named && named.status === "open" ? named : (run ? liveDeliveryTodo(openTodos, run.ticket, [run.branch, ...(named?.ops ?? []).flatMap((o) => (o.type === "git-push" ? [o.branch, o.remote] : o.type === "gitlab-open-mr" || o.type === "gitlab-merge" ? [o.source] : []))]) : undefined) ?? named;
     const panel: JobPanel = { ...(state ? { state } : {}) };
     // (after your review: the stages' steps, and Jira where the board says it should be)
-    const afterReview = !!state && (state === "Zur Prüfung" || state === "Fertig" || (!!rowDb && !!getDatabase(rowDb)?.schema.agents?.after?.some((x) => x.name === state)));
+    const afterReview = !!state && (state === "Zur Prüfung" || state === "Fertig" || (!!board && !!board.schema.agents?.after?.some((x) => x.name === state)));
     if (rowDb && state) {
-      const st = await import("./after-stages");
       const view = st.stageView(r.id, rowDb, state);
       if (view) {
         // (an agent's step at work: what it does, from its log — as the worker's own activity shows)
         for (const s of view.steps) if (s.run && s.s === "running") s.activity = await recentActivity(s.run);
         panel.after = view;
       }
-      const move = st.jiraMoveOffer(r.id);
+      const jira = st.jiraOfJob(r.id, page);
+      const move = st.jiraMoveOffer(r.id, { row: page, db: board, state, jira });
       if (move) panel.jiraMove = move;
-      const jira = st.jiraOfJob(r.id);
       if (jira?.status) panel.jiraAt = { ticket: jira.ticket, status: jira.status, url: jira.url };
     }
     if (question && state === "Rückfrage") {
@@ -532,26 +542,35 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
         panel.jira = { ticket, url: getJiraTicket(ticket)?.url ?? null, shots: latestShots(r.id).map((p) => path.basename(p)), merged: /merged/i.test(links.mr?.state ?? ""), reported: await jiraReportState(ticket), ...(report ? { draft: { body: report.body, edited: !!report.edited }, removed: report.removed ?? [] } : {}) };
       }
       // (what isn't committed where its branch is: not delivered — the push waits, the card says so)
-      if (afterReview && run.cwd && fs.existsSync(/*turbopackIgnore: true*/ run.cwd) && todo?.status === "open") {
-        const dirty = (await import("@/lib/work/git")).uncommittedFiles(run.cwd);
-        if (dirty.length) panel.uncommitted = dirty.slice(0, 20);
-      }
-      if (afterReview && run.cwd && fs.existsSync(/*turbopackIgnore: true*/ run.cwd)) {
+      const cwd = afterReview && run.cwd && fs.existsSync(/*turbopackIgnore: true*/ run.cwd) ? run.cwd : null;
+      if (cwd && todo?.status === "open")
+        gitWork.push(
+          gitReads.uncommittedFilesAsync(cwd).then((dirty) => {
+            if (dirty.length) (panel.uncommitted = dirty.slice(0, 20)), (out[r.id] = panel);
+          }),
+        );
+      if (cwd) {
         // (the branch the delivery is for — the run's own may be an older one: the delivery's steps and the merge request say which)
         const ofTodo = todo?.ops.flatMap((o) => (o.type === "git-push" ? [o.remote] : o.type === "gitlab-open-mr" || o.type === "gitlab-merge" ? [o.source] : []))[0];
         const branch = (ofTodo ?? workRun?.branch ?? run.branch ?? "").replace(/^origin\//, "");
-        const head = (await import("@/lib/work/git")).headCommit(run.cwd, branch);
-        if (head) panel.head = head;
-        if (branch) panel.git = { branch, ...(await import("@/lib/work/git")).pushState(run.cwd, branch) };
+        gitWork.push(
+          (async () => {
+            const [head, push] = await Promise.all([gitReads.headCommitAsync(cwd, branch), branch ? gitReads.pushStateAsync(cwd, branch) : Promise.resolve(null)]);
+            if (head) panel.head = head;
+            if (branch && push) panel.git = { branch, ...push };
+            if (head || push) out[r.id] = panel;
+          })(),
+        );
       }
     }
     // (a comment on its ticket asking for more: offered — the job back into implementation)
-    const requests = await (await import("./comment-triage")).jobRequests(r.id);
+    const requests = await jobRequests(r.id);
     if (requests.length) panel.requests = requests;
-    const rework = (await import("./mr-rework")).reworkOf(r.id);
+    const rework = reworkOf(r.id);
     if (rework) panel.stale = { oldMr: rework.oldMr };
     if (panel.stale || panel.after ||panel.jiraMove || panel.jiraAt || panel.requests || panel.uncommitted || panel.question || panel.delivery || panel.todos || panel.links || panel.plan !== undefined || panel.planSteps || panel.activity || panel.team || panel.recheck || panel.worker || panel.waiting || panel.permission || panel.said || panel.replyDrafts) out[r.id] = panel;
   }
+  await Promise.all(gitWork);
   return out;
 }
 
@@ -577,8 +596,12 @@ export function jobsNeedingYou(): { dbId: number; rowId: number; title: string; 
 export function stateOf(rowId: number): JobState | undefined {
   const row = getPage(rowId);
   if (!row?.dbId) return undefined;
-  const id = row.props[JOB.status];
-  return getDatabase(row.dbId)?.schema.properties.find((p) => p.id === JOB.status)?.options?.find((o) => o.id === id)?.name as JobState | undefined;
+  return stateIn(row.props, getDatabase(row.dbId)?.schema);
+}
+/** A job's state from its cells and its board's schema, both in hand (a board's rows: read once, not again per row). */
+export function stateIn(cells: Record<string, unknown>, schema: DbSchema | null | undefined): JobState | undefined {
+  const id = cells[JOB.status];
+  return schema?.properties.find((p) => p.id === JOB.status)?.options?.find((o) => o.id === id)?.name as JobState | undefined;
 }
 
 /**

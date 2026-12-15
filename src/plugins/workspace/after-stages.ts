@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { getSqlite } from "@/db";
+import { cachedStatement, getSqlite } from "@/db";
 import { t } from "@/lib/i18n/server";
 import type { AfterStage, StageStep } from "./model/schema";
 import { listEnvironments, urlWithLogin } from "@/lib/repo-environments";
@@ -1290,13 +1290,13 @@ export async function stepAction(rowId: number, key: string, what: StepWhat, v: 
  * (or of the last one before it that has one); Jira's status is a column before that, or none of the mapped ones. Null: nothing to offer.
  */
 /** The job's Jira ticket as Zeff last read it: its column (status), and whether it is yours. Null: no ticket, or not read yet. */
-export function jiraOfJob(rowId: number): { ticket: string; status: string | null; mine: boolean; url: string | null } | null {
-  const row = getPage(rowId);
+export function jiraOfJob(rowId: number, page?: ReturnType<typeof getPage>): { ticket: string; status: string | null; mine: boolean; url: string | null } | null {
+  const row = page ?? getPage(rowId);
   if (!row) return null;
   const key = String(row.props.ticketkey ?? "").trim().toUpperCase() || linkedKey(rowId);
   if (!key) return null;
   try {
-    const t = getSqlite().prepare("select status, mine, url from jira_tickets where key = ?").get(key) as { status: string | null; mine: number; url: string | null } | undefined;
+    const t = cachedStatement("select status, mine, url from jira_tickets where key = ?").get(key) as { status: string | null; mine: number; url: string | null } | undefined;
     return t ? { ticket: key, status: t.status, mine: !!t.mine, url: t.url ?? null } : null;
   } catch {
     // (a store without all of the columns: its status is enough)
@@ -1312,13 +1312,17 @@ const WORKING = ["Planung", "Plan prüfen", "In Arbeit", "Rückfrage"];
  * What to do in Jira so it follows the board: the move (Jira stands behind the column the board maps the job's column to) and/or taking
  * the ticket over (the job is being worked on and the ticket isn't yours). Null: Jira is where it should be — nothing to offer.
  */
-export function jiraMoveOffer(rowId: number): { to: string | null; from: string | null; ticket: string; assign: boolean } | null {
-  const row = getPage(rowId);
-  const db = row?.dbId ? getDatabase(row.dbId) : null;
+export function jiraMoveOffer(
+  rowId: number,
+  /** What the caller read already (a board's rows: each read once). */
+  known: { row?: ReturnType<typeof getPage>; db?: ReturnType<typeof getDatabase>; state?: string; jira?: ReturnType<typeof jiraOfJob> } = {},
+): { to: string | null; from: string | null; ticket: string; assign: boolean } | null {
+  const row = known.row !== undefined ? known.row : getPage(rowId);
+  const db = known.db !== undefined ? known.db : row?.dbId ? getDatabase(row.dbId) : null;
   if (!row || !db) return null;
   const map = db.schema.agents?.jira ?? {};
-  const state = jobs.stateOf(rowId);
-  const jira = jiraOfJob(rowId);
+  const state = "state" in known ? known.state : jobs.stateOf(rowId);
+  const jira = "jira" in known ? known.jira : jiraOfJob(rowId, row);
   if (!jira || !state) return null;
   const assign = WORKING.includes(state) && !jira.mine;
   let to: string | null = null;
@@ -1339,7 +1343,7 @@ export function jiraMoveOffer(rowId: number): { to: string | null; from: string 
 /** The ticket key of a job's source row (its link), read without the worker's lines. */
 function linkedKey(rowId: number): string {
   try {
-    const src = (getSqlite().prepare("select source_row from ws_row_links where target_row = ?").get(rowId) as { source_row: number } | undefined)?.source_row;
+    const src = (cachedStatement("select source_row from ws_row_links where target_row = ?").get(rowId) as { source_row: number } | undefined)?.source_row;
     const p = src ? getPage(src) : null;
     return String(p?.props.ticketkey ?? "").trim().toUpperCase();
   } catch {

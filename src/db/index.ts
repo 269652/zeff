@@ -6,6 +6,7 @@ import "@/plugins/workspace/ddl";
 // --input-type=module) sees only the names it can find in the compiled file — not a star re-export — and its
 // `import { getDb } from "@/db"` failed ("does not provide an export named 'getDb'").
 export {
+  cachedStatement,
   closeAccountDb,
   dataDir,
   emptyDatabase,

@@ -6,7 +6,7 @@
  */
 import { afterJobChange } from "./jobs";
 import { syncLinkedFrom } from "./links";
-import { getSqlite } from "@/db";
+import { cachedStatement, getSqlite } from "@/db";
 import { dbMemo } from "@/kernel/storage/memo";
 import { getPref, setPref } from "@/lib/prefs";
 import { isInstalled } from "@/plugins/state";
@@ -100,7 +100,8 @@ const toPage = (r: PRow): Page => ({
 });
 
 export function getPage(id: number): Page | null {
-  const r = db().prepare("select * from ws_pages where id = ?").get(id) as PRow | undefined;
+  db();
+  const r = cachedStatement("select * from ws_pages where id = ?").get(id) as PRow | undefined;
   return r ? toPage(r) : null;
 }
 

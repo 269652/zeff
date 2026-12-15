@@ -208,6 +208,22 @@ export function linkedSource(targetRow: number): { sourceId: number; sourceTitle
 
 /** The copies in a database brought up to date with their originals (a copy made before the key or a field travelled). */
 export function resyncInto(dbId: number): void {
-  const rows = table().prepare("select source_row from ws_row_links where target_db = ?").all(dbId) as { source_row: number }[];
+  // All of them once per server and database (what travels may have grown with a new version), and again when the database changed
+  // (a field added may now be filled); else only those whose original changed since — a change follows at once anyway (syncLinkedFrom),
+  // this is the net under it. Every copy on every open made an agents board of 150 jobs wait a third of a second.
+  const d = table();
+  const stamp = (d.prepare("select updated_at from ws_pages where id = ?").get(dbId) as { updated_at: string } | undefined)?.updated_at ?? "";
+  const per = swept.get(d) ?? new Map<number, { stamp: string; at: string }>();
+  swept.set(d, per);
+  const last = per.get(dbId);
+  const at = new Date().toISOString();
+  const rows = (
+    last && last.stamp === stamp
+      ? d.prepare("select l.source_row from ws_row_links l join ws_pages p on p.id = l.source_row where l.target_db = ? and p.updated_at >= ?").all(dbId, last.at)
+      : d.prepare("select source_row from ws_row_links where target_db = ?").all(dbId)
+  ) as { source_row: number }[];
   for (const r of rows) syncLinkedFrom(r.source_row);
+  // (the database's own stamp after the sweep: a copy's new field made by it isn't a change of yours)
+  per.set(dbId, { stamp: (d.prepare("select updated_at from ws_pages where id = ?").get(dbId) as { updated_at: string } | undefined)?.updated_at ?? "", at });
 }
+const swept = new WeakMap<object, Map<number, { stamp: string; at: string }>>();

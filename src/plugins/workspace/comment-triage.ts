@@ -16,9 +16,14 @@ const RESTING = ["Zur Prüfung", "Fertig", "Rückfrage", "Fehlgeschlagen"];
 const EVERY_MS = 90_000;
 const PER_PASS = 4;
 
+// (made once per connection, not checked again on every read — a board's every job read it)
+const ready = new WeakSet<object>();
 function table() {
   const db = getSqlite();
-  db.exec("create table if not exists ws_comment_triage (ref text primary key, row_id integer not null, changes integer not null, summary text, instruction text, todo_id integer, error text, at text not null)");
+  if (!ready.has(db)) {
+    db.exec("create table if not exists ws_comment_triage (ref text primary key, row_id integer not null, changes integer not null, summary text, instruction text, todo_id integer, error text, at text not null)");
+    ready.add(db);
+  }
   return db;
 }
 

@@ -50,9 +50,14 @@ export async function mrNotesSince(ticket: string, since: string, me: string[]):
   }
 }
 
+// (made once per connection, not checked again on every read — a board's every job read it)
+const ready = new WeakSet<object>();
 function table() {
   const db = getSqlite();
-  db.exec("create table if not exists ws_mr_rework (row_id integer primary key, old_mr text, notes text not null, at text not null)");
+  if (!ready.has(db)) {
+    db.exec("create table if not exists ws_mr_rework (row_id integer primary key, old_mr text, notes text not null, at text not null)");
+    ready.add(db);
+  }
   return db;
 }
 

@@ -6,6 +6,7 @@ import { t } from "@/lib/i18n/server";
 
 /** git in a folder: its output (trimmed), or throws with what git said. */
 export function git(cwd: string, args: string[], timeoutMs = 60000): string {
+  forgetReadsOnWrite(args);
   try {
     return execFileSync("git", args, { cwd, encoding: "utf8", timeout: timeoutMs, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }).trim();
   } catch (e) {
@@ -89,11 +90,67 @@ export function addWorktree(repo: string, ticket: string, runId: number, base: s
 
 /** git in a folder, asynchronously: its output (trimmed), or throws with what git said. */
 function gitA(cwd: string, args: string[], timeoutMs = 60000): Promise<string> {
+  forgetReadsOnWrite(args);
   return new Promise((resolve, reject) =>
     execFile("git", args, { cwd, encoding: "utf8", timeout: timeoutMs, windowsHide: true, maxBuffer: 64 * 1024 * 1024 }, (err, out) => (err ? reject(gitFailure(err)) : resolve(String(out).trim()))),
   );
 }
 const tryGitA = (cwd: string, args: string[]) => gitA(cwd, args).catch(() => "");
+
+// What a page shows of many worktrees at once (an agents board: each job's head, push state, uncommitted files): read without blocking,
+// a few at a time, each answer kept a few seconds — a board of finished jobs ran several git processes per job, one after the other,
+// in the server's own thread, on every open. Any git that changes something (through git / gitA here) forgets all that was kept: worktrees
+// share their repository's branches, so a push or fetch in one folder changes what another shows.
+const READ_TTL_MS = 15000;
+const reads = new Map<string, { at: number; v: Promise<string> }>();
+let reading = 0;
+const waiting: (() => void)[] = [];
+async function oneAtATime<T>(f: () => Promise<T>): Promise<T> {
+  if (reading >= 6) await new Promise<void>((r) => waiting.push(r));
+  reading++;
+  try {
+    return await f();
+  } finally {
+    reading--;
+    waiting.shift()?.();
+  }
+}
+const WRITES = new Set(["push", "commit", "fetch", "pull", "merge", "rebase", "reset", "checkout", "switch", "branch", "worktree", "add", "rm", "mv", "stash", "cherry-pick", "revert", "tag", "am", "apply", "clean", "restore"]);
+function forgetReadsOnWrite(args: string[]): void {
+  if (!reads.size) return;
+  let i = 0;
+  while (args[i] === "-c" || args[i] === "-C") i += 2; // git -c key=value worktree add …
+  if (WRITES.has(args[i] ?? "")) reads.clear();
+}
+function keptRead(cwd: string, args: string[]): Promise<string> {
+  const key = `${path.resolve(cwd)}\0${args.join("\0")}`;
+  const had = reads.get(key);
+  if (had && Date.now() - had.at < READ_TTL_MS) return had.v;
+  if (reads.size > 2000) for (const [k, r] of reads) if (Date.now() - r.at >= READ_TTL_MS) reads.delete(k);
+  const v = oneAtATime(() => tryGitA(cwd, args));
+  reads.set(key, { at: Date.now(), v });
+  return v;
+}
+
+/** headCommit, without blocking (kept a few seconds). */
+export async function headCommitAsync(folder: string, branch?: string): Promise<{ sha: string; at: string } | null> {
+  const [sha, at] = (await keptRead(folder, ["log", "-1", "--format=%H %cI", ...(branch ? [`refs/heads/${branch}`] : [])])).trim().split(" ");
+  return sha && at ? { sha, at } : null;
+}
+/** pushState, without blocking (kept a few seconds). */
+export async function pushStateAsync(folder: string, branch: string): Promise<{ onRemote: boolean; ahead: number; sha?: string; at?: string }> {
+  if (!branch) return { onRemote: false, ahead: 0 };
+  const [sha, at] = (await keptRead(folder, ["log", "-1", "--format=%h %cI", `refs/remotes/origin/${branch}`])).trim().split(" ");
+  if (!sha) return { onRemote: false, ahead: 0 };
+  return { onRemote: true, ahead: Number((await keptRead(folder, ["rev-list", "--count", `origin/${branch}..HEAD`])).trim()) || 0, sha, ...(at ? { at } : {}) };
+}
+/** uncommittedFiles, without blocking (kept a few seconds). */
+export async function uncommittedFilesAsync(folder: string): Promise<string[]> {
+  return (await keptRead(folder, ["status", "--porcelain", "--untracked-files=no"]))
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+}
 
 /** baseFor, without blocking. */
 export async function baseForAsync(repo: string, ticket: string): Promise<string> {

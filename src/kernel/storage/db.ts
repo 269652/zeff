@@ -186,6 +186,21 @@ export const getDb = (): Db => connection().db;
 /** The same, as SQLite itself (for SQL over whole tables: the config export). */
 export const getSqlite = (): Database.Database => connection().sqlite;
 
+/**
+ * A statement prepared once per open database and kept (a connection opened anew — an account restored — prepares it again): for the
+ * reads done for every row of a page, where building the query each time cost more than the read. Only for get / all / run, not iterate
+ * (a statement iterating is busy until done).
+ */
+const statements = new WeakMap<object, Map<string, Database.Statement>>();
+export function cachedStatement(sql: string): Database.Statement {
+  const d = getSqlite();
+  let m = statements.get(d);
+  if (!m) statements.set(d, (m = new Map()));
+  let s = m.get(sql);
+  if (!s) m.set(sql, (s = d.prepare(sql)));
+  return s;
+}
+
 /** The data folder of the account this runs for (beside its database: work logs, context files). */
 export const dataDir = () => accountDir(currentAccountId());
 
