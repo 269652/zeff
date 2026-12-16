@@ -3,7 +3,7 @@ import { driverOf } from "@/lib/connectors/store";
 import { clearAttention, needsSignIn, raiseLogin } from "@/lib/attention";
 import { errorMessage } from "@/lib/errors";
 import { t } from "@/lib/i18n/server";
-import { getGitlabSettings, pruneTeamItems, saveGitlabItems, updateGitlabSettings, type GitlabItemInput } from "./store";
+import { getGitlabSettings, listGitlabItems, pruneTeamItems, saveGitlabItems, updateGitlabSettings, type GitlabItemInput } from "./store";
 import { accountFlag, setAccountFlag } from "@/lib/sync/account-flags";
 
 /** How far back a full sync (and branches on every sync) goes. */
@@ -71,11 +71,33 @@ export async function syncGitlab({ background = false } = {}): Promise<{ ok: boo
 export { record as recordGitlabSync };
 
 /**
- * The projects whose open merge requests are your team's (the "Team" tab): those of the repos you set up in Zeff — the projects you work in.
+ * The projects whose open merge requests are your team's (the "Team" tab) — the projects you work in: those of the repos in Zeff (its
+ * GitLab project, else the project its origin is on your GitLab — a repo added by hand), then those of your own merge requests (yours,
+ * assigned to you, for your review), the newest first. At most 30.
  */
 export async function teamProjectsOf(): Promise<string[]> {
   const { listRepos } = await import("@/lib/repos");
-  return [...new Set(listRepos().flatMap((r) => (r.gitlabProject?.trim() ? [r.gitlabProject.trim()] : [])))].slice(0, 30);
+  const { gitA } = await import("@/lib/work/git");
+  const { originPath } = await import("@/plugins/workspace/job-review");
+  const { hostOfClone } = await import("@/plugins/gitlab/setup");
+  let host = "";
+  try {
+    host = new URL(getGitlabSettings().baseUrl).hostname.toLowerCase();
+  } catch {
+    // (no address: only the repos' own projects)
+  }
+  const ofRepos = await Promise.all(
+    listRepos().map(async (r) => {
+      if (r.gitlabProject?.trim()) return r.gitlabProject.trim();
+      const origin = host ? await gitA(r.path, ["remote", "get-url", "origin"], 10000).catch(() => "") : "";
+      return origin && hostOfClone(origin) === host ? (originPath(origin) ?? "") : "";
+    }),
+  );
+  const ofMrs = listGitlabItems({ kind: "mr", limit: 200 })
+    .sort((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")))
+    .map((i) => i.project);
+  const seen = new Set<string>();
+  return [...ofRepos, ...ofMrs].filter((p) => p && !seen.has(p.toLowerCase()) && seen.add(p.toLowerCase())).slice(0, 30);
 }
 
 /**

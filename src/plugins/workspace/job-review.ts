@@ -147,7 +147,17 @@ async function repoFor(r: ReviewTarget): Promise<string | null> {
  * on each check. Kept in the job (its review cell).
  */
 export async function prepareReviewFolder(rowId: number, r: ReviewTarget): Promise<{ folder: string; sha: string; base: string | null; repo: string }> {
-  const repo = await repoFor(r);
+  let repo = await repoFor(r);
+  // (a colleague's project Zeff has no repo of: cloned next to the others and added to Repos — GitLab's; a host without its own way: you add it)
+  if (!repo && r.host === "gitlab") {
+    jobLog(rowId, `${r.project}: no repo of it here yet — cloning it …`);
+    try {
+      repo = await (await import("@/plugins/gitlab/setup")).cloneForReview(r.project);
+      jobLog(rowId, `${r.project} cloned into ${repo} (in Repos now)`);
+    } catch (e) {
+      throw new Error(`Zeff knows no repo of ${r.project} and couldn't clone it (${(e instanceof Error ? e.message : String(e)).slice(0, 300)}) — add it under Code → Repos, then move the card into its column again.`);
+    }
+  }
   if (!repo) throw new Error(`Zeff knows no repo of ${r.project} — add it under Code → Repos, then move the card into its column again.`);
   const { gitA, noHooksFor } = await import("@/lib/work/git");
   const head = r.host === "github" ? `refs/pull/${r.iid}/head` : `refs/merge-requests/${r.iid}/head`;

@@ -285,6 +285,23 @@ export async function addProject(v: { project: string; ssh?: string; http?: stri
   return { name: saved.name, path: saved.path, reused: !via, via };
 }
 
+/**
+ * A project's clone for a review — a colleague's merge request in a project Zeff has no repo of: cloned where the setup clones to and
+ * added to Repos, as the setup does (addProject). From GitLab's own addresses for it (found by its name), else its HTTPS address on
+ * your GitLab. The clone's folder.
+ */
+export async function cloneForReview(project: string): Promise<string> {
+  const { getGitlabSettings } = await import("@/lib/gitlab/store");
+  const base = tidy(getGitlabSettings().baseUrl);
+  const want = project.trim().toLowerCase();
+  const found = await searchProjects(project.split("/").pop() ?? project).then(
+    (list) => list.find((p) => p.path.toLowerCase() === want),
+    () => undefined,
+  );
+  const folder = getPref<string>("setup.gitlabFolder", "") || path.dirname(process.cwd());
+  return (await addProject({ project: found?.path ?? project.trim(), ssh: found?.ssh, http: found?.http || `${base}/${project.trim()}.git`, folder })).path;
+}
+
 /** A project waiting to be cloned, being cloned, or done — what the setup shows beside it. */
 export type CloneItem = { project: string; state: "queued" | "cloning" | "ok" | "failed"; text: string };
 type CloneJob = { items: (CloneItem & { v: Parameters<typeof addProject>[0] })[]; running: boolean };
