@@ -42,4 +42,14 @@ test("no recorded origin: a newer version in Zeff's own repository (a clone of i
   const fromOurs = src.addSource(ours);
   assert.deepEqual(await src.updatesOffered(), [{ id: "hello", sourceId: fromOurs.id }], "Zeff's own repository's, not someone else's 9.0.0");
   assert.notEqual(fromOther.id, fromOurs.id);
+
+  // The 🔔 asks without a check of its own: no check yet — one is made behind the answer, and the note is there the next time.
+  const { pluginUpdatesAction } = await import("@/lib/ext/source-actions");
+  const sync = await import("@/lib/ext/packages-sync");
+  assert.equal(sync.storedUpdates().at, null, "no check made yet");
+  await pluginUpdatesAction(false);
+  for (let i = 0; i < 100 && !sync.storedUpdates().at; i++) await new Promise((r) => setTimeout(r, 100));
+  const r = await pluginUpdatesAction(false);
+  assert.ok(r.ok);
+  assert.deepEqual(r.ok ? r.updates.map((u) => [u.id, u.from, u.to]) : [], [["hello", "1.0.0", "1.1.0"]], "the update is in the 🔔 without anyone opening Plugins");
 });

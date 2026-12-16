@@ -132,12 +132,21 @@ export async function installJobsAction(): Promise<Res<{ jobs: InstallJobView[] 
 
 export type UpdatesView = { updates: import("./packages-sync").UpdateNote[]; packages: import("./packages-sync").PackagesState | null };
 
-/** The notes found at the last check (cheap: read from a file) — the app asks every few minutes. `fresh`: the sources checked now. */
+/** How old the last check may be before the app's asking starts a new one in the background. */
+const CHECK_EVERY_MS = 30 * 60_000;
+
+/**
+ * The notes found at the last check (cheap: read from a file) — the app asks every few minutes. `fresh`: the sources checked now. A check
+ * older than half an hour (or none yet — Zeff just started) is made again behind the answer, so a plugin's new version reaches the 🔔 by
+ * itself, not only when someone opens Plugins.
+ */
 export async function pluginUpdatesAction(fresh = false): Promise<Res<UpdatesView>> {
   try {
     const sync = await import("./packages-sync");
     if (fresh) await sync.checkForUpdates();
-    return { ok: true, updates: sync.storedUpdates().updates, packages: sync.packagesState() };
+    const stored = sync.storedUpdates();
+    if (!fresh && (!stored.at || Date.now() - Date.parse(stored.at) > CHECK_EVERY_MS)) sync.checkForUpdatesSoon();
+    return { ok: true, updates: stored.updates, packages: sync.packagesState() };
   } catch (e) {
     return { ok: false, error: errorMessage(e) };
   }
