@@ -106,6 +106,9 @@ test("a merge request reviewed: Code Review at its newest commit → its 'change
   const jr = await import("@/plugins/workspace/job-review");
   const { JOB, reportProp } = j;
   const repo = repoWithMr(7);
+  // (the ticket its branch names is a row of a board of the Workspace)
+  const board = w.createPage({ kind: "database", title: "Tickets", schema: { titleName: "Summary", properties: [{ id: "ticketkey", name: "Key", type: "text" }], views: [] } });
+  const ticketRow = w.addRow(board, { title: "Tabs für die Übersicht", cells: { ticketkey: "ABC-12" } });
   const { deps, runs, calls } = await fakeDeps();
   j.useJobDeps(deps);
   try {
@@ -115,6 +118,8 @@ test("a merge request reviewed: Code Review at its newest commit → its 'change
     assert.equal(sent.state, "Code Review", "a review starts in the Code Review column — not In Arbeit");
     const id = sent.row;
     assert.equal(w.getPage(id)!.props.ticketkey, "ABC-12", "its Key is the ticket its branch names — its detail view is that ticket's");
+    assert.equal((await import("@/plugins/workspace/links")).linkOf(id)?.source, ticketRow, "linked to the ticket's own row, as a job sent from the board is");
+    assert.match(w.getPage(id)!.title, /^Review !7:/, "and keeps its own title");
     const names = w.getDatabase(w.getPage(id)!.dbId!)!.schema.properties.find((p) => p.id === JOB.status)!.options!.map((o) => o.name);
     assert.ok(names.includes("Code Review") && names.includes("QA"), "its checkers' columns are there");
     await tick(() => calls.instructions.length === 1);

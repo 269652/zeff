@@ -132,6 +132,16 @@ export async function keyReviewRow(rowId: number, r: ReviewTarget): Promise<void
   if (!db) return;
   if (!db.schema.properties.some((p) => p.id === KEY_PROP)) updateSchema(row.dbId, { ...db.schema, properties: [...db.schema.properties, { id: KEY_PROP, name: "Key", type: "text" }] });
   if (row.props[KEY_PROP] !== key) setCell(rowId, KEY_PROP, key);
+  // (and linked to the ticket's own row — on a Jira board of the Workspace, as a job sent from there is — so its detail view has the ticket)
+  const { rowsByKeys } = await import("./collections");
+  const { linkRow } = await import("./links");
+  for (const id of rowsByKeys([key])) {
+    const p = getPage(id);
+    const d = p?.dbId ? getDatabase(p.dbId) : null;
+    if (!p || p.dbId === row.dbId || !d || d.schema.jobs || d.schema.receive) continue;
+    if (linkRow(rowId, id)) jobLog(rowId, `linked to ${key} on “${d.page.title}”`);
+    break;
+  }
 }
 
 /** The project path of a remote's address (git@host:group/project.git, https://host/group/project.git, ssh://git@host:22/…) — lower case. */

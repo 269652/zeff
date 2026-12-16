@@ -432,6 +432,14 @@ export function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel
             )}
           </div>
         )}
+        {/* (a merge request in Code Review: skip it — a colleague looked at the code already — and QA tests it at once; Code Review's worker is stopped) */}
+        {wb.job && panel?.review && state === "Code Review" && (
+          <div className="flex flex-wrap gap-1.5" data-skip-review>
+            <button type="button" className="btn btn-sm" disabled={busy || !!doing?.done} aria-busy={doing?.key === "skip" || undefined} title={t("Code Review is skipped — only QA tests it")} onClick={() => void go(() => moveJob(wb.job!.rowId, "QA", state), t("On to QA — Code Review skipped."), "skip")}>
+              {moving("skip", `⏭ ${t("Skip Code Review → QA")}`, t("Moving on …"), `⏭ ${t("QA — updating …")}`)}
+            </button>
+          </div>
+        )}
         {wb.job && panel && (panel.after ? (
           <>
             {/* (a stage after review: its own steps first — the implementation's work folded away below) */}

@@ -139,6 +139,18 @@ export function sendRow(sourceRow: number, targetDb: number): { row: number; exi
 }
 
 /**
+ * A row taken as the copy of another that exists already (a review job and its Jira ticket's row): linked as a sent copy is — its Key, its
+ * ticket status and same-named fields follow the original, its detail view is the ticket's. False: it is linked already, or there is no row.
+ */
+export function linkRow(targetRow: number, sourceRow: number): boolean {
+  const t = getPage(targetRow);
+  if (!t?.dbId || !getPage(sourceRow) || targetRow === sourceRow || linkOf(targetRow)) return false;
+  table().prepare("insert into ws_row_links (target_row, source_row, target_db, content_hash, created_at) values (?, ?, ?, ?, ?)").run(targetRow, sourceRow, t.dbId, hashOf(t.content), new Date().toISOString());
+  copyFields(sourceRow, targetRow);
+  return true;
+}
+
+/**
  * A ticket on no board of the Workspace (a sprint board's backlog, a project with no board here) received as a row of its own: its
  * key (the Key property, made when the database has none), its title and text — no link, as there is no row to follow. Once: a row
  * of that database with that key already is the one.
@@ -181,7 +193,8 @@ export function syncLinkedFrom(sourceRow: number): void {
     for (const l of links) {
       const t = getPage(l.target_row);
       if (!t || t.archivedAt) continue;
-      if (t.title !== src.title) updatePage(t.id, { title: src.title });
+      // (a review job keeps its own title — "Review !12: …" — beside the ticket it is linked to)
+      if (t.title !== src.title && !t.props.job_review) updatePage(t.id, { title: src.title });
       copyFields(sourceRow, t.id);
       // The text: only while the copy hasn't been written in since the last sync (then it isn't the copy's own).
       if (hashOf(t.content) === l.content_hash && hashOf(src.content) !== l.content_hash) {
