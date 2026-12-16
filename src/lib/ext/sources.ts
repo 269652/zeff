@@ -564,7 +564,44 @@ function localFiles(dest: string): Map<string, Buffer> {
  * here stay; with conflicts the update waits (pendingMerge) and nothing changes until they are settled (finishMerge). Then its app (a
  * package it brings), when installed and the plugin is on, is updated in place (what you changed there stays).
  */
-export async function installFromSource(sourceId: string, pluginId: string): Promise<InstallReport> {
+/**
+ * Updates side by side: one plugin's update at a time (a second click on it waits for the first), and what they write — a plugin's folder,
+ * its origin, the list of plugins, its app — one after another, while their downloads run at once.
+ */
+type Turns = { byId: Map<string, Promise<unknown>>; write: Promise<unknown> };
+const turns = (): Turns => ((globalThis as { __zeffPluginTurns?: Turns }).__zeffPluginTurns ??= { byId: new Map(), write: Promise.resolve() });
+function inTurn<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const tr = turns();
+  const before = key === "write" ? tr.write : (tr.byId.get(key) ?? Promise.resolve());
+  // (after the one before, whatever became of it)
+  const mine = before.catch(() => {}).then(fn);
+  const settled = mine.catch(() => {});
+  if (key === "write") tr.write = settled;
+  else tr.byId.set(key, settled);
+  return mine;
+}
+/** fn over every item, at most `n` at a time; the answers in the items' order. */
+async function pooled<A, B>(items: A[], n: number, fn: (a: A) => Promise<B>): Promise<B[]> {
+  const out = new Array<B>(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(n, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i]);
+      }
+    }),
+  );
+  return out;
+}
+/** At most this many files of a plugin read at once (a git process or a download each). */
+const READ_AT_ONCE = 8;
+
+export function installFromSource(sourceId: string, pluginId: string): Promise<InstallReport> {
+  return inTurn(`plugin:${pluginId}`, () => installNow(sourceId, pluginId));
+}
+
+async function installNow(sourceId: string, pluginId: string): Promise<InstallReport> {
   const s = sourceById(sourceId);
   const b = backendFor(s);
   const state = await checkSource(sourceId, { fresh: true });
@@ -580,9 +617,9 @@ export async function installFromSource(sourceId: string, pluginId: string): Pro
   const had = scanPlugins(true).plugins.find((p) => p.id === pluginId);
   const before = origin(pluginId);
 
-  // Theirs: fetched first, all of them — a folder half written is worse than none.
-  const theirs = new Map<string, Buffer>();
-  for (const f of files) theirs.set(f.path.slice(prefix.length), (await b.file(tree.sha, f.path)) ?? Buffer.from(""));
+  // Theirs: fetched first, all of them — a folder half written is worse than none. (several at once: one by one, an update took minutes)
+  const got = await pooled(files, READ_AT_ONCE, (f) => b.file(tree.sha, f.path));
+  const theirs = new Map<string, Buffer>(files.map((f, i) => [f.path.slice(prefix.length), got[i] ?? Buffer.from("")]));
   const man = theirs.get("zeff-plugin.json");
   const parsed = man ? parseManifest(man.toString("utf8")) : null;
   if (!parsed?.ok) throw new Error(`Its zeff-plugin.json doesn't hold: ${parsed && !parsed.ok ? parsed.error : "missing"}`);
@@ -606,12 +643,10 @@ export async function installFromSource(sourceId: string, pluginId: string): Pro
   const mine = localFiles(dest);
   const rels = new Set<string>([...theirs.keys(), ...(before?.files ?? [])]);
   const plans: FilePlan[] = [];
-  for (const rel of [...rels].sort()) {
-    if (!safeRel(rel)) continue;
-    const base = baseBackend && before?.sha ? await baseBackend.file(before.sha, `${basePrefix}${rel}`).catch(() => null) : null;
-    // (a file made here that the plugin never had and the update doesn't bring: not part of the merge — it stays)
-    plans.push(await planFile(rel, base, mine.get(rel) ?? null, theirs.get(rel) ?? null));
-  }
+  const relList = [...rels].sort().filter((rel) => safeRel(rel));
+  const bases = await pooled(relList, READ_AT_ONCE, (rel) => (baseBackend && before?.sha ? baseBackend.file(before.sha, `${basePrefix}${rel}`).catch(() => null) : Promise.resolve(null)));
+  // (a file made here that the plugin never had and the update doesn't bring: not part of the merge — it stays)
+  for (const [i, rel] of relList.entries()) plans.push(await planFile(rel, bases[i], mine.get(rel) ?? null, theirs.get(rel) ?? null));
   const to: PendingMerge["to"] = { url: s.url, path: remote.path, branch: tree.branch, sha: tree.sha, version: parsed.manifest.version, files: [...theirs.keys()], ...(release.status === "signed" ? { signed: release.key } : {}) };
   const conflicts = plans.filter((p) => p.outcome === "conflict");
   const report: InstallReport = {
@@ -624,15 +659,17 @@ export async function installFromSource(sourceId: string, pluginId: string): Pro
     conflicts: conflicts.map((p) => p.rel),
     verified: { hash, catalog: remote.listing.hash ? remote.listing.hash === hash : null, signed: release.status === "signed" ? release.key : null, files: theirs.size, bytes: [...theirs.values()].reduce((a, x) => a + x.length, 0) },
   };
-  if (conflicts.length) {
-    savePending(pluginsRoot(), { pluginId, to, from: { version: had?.manifest.version ?? null, sha: before?.sha ?? null }, files: plans, at: new Date().toISOString() });
+  return inTurn("write", async () => {
+    if (conflicts.length) {
+      savePending(pluginsRoot(), { pluginId, to, from: { version: had?.manifest.version ?? null, sha: before?.sha ?? null }, files: plans, at: new Date().toISOString() });
+      return report;
+    }
+    dropPending(pluginsRoot(), pluginId);
+    // (new here: on at once — its app set up with it; an update leaves it as you had it)
+    report.app = await finish(pluginId, dest, plans, to, sourceId, { enable: !had });
+    if (!had) report.enabled = true;
     return report;
-  }
-  dropPending(pluginsRoot(), pluginId);
-  // (new here: on at once — its app set up with it; an update leaves it as you had it)
-  report.app = await finish(pluginId, dest, plans, to, sourceId, { enable: !had });
-  if (!had) report.enabled = true;
-  return report;
+  });
 }
 
 /** The plan written, the origin kept, its app and the screens made from it updated. */
@@ -642,8 +679,9 @@ async function finish(pluginId: string, dest: string, plans: FilePlan[], to: Pen
   applyPlan(dest, plans);
   setOrigin(pluginId, { url: to.url, path: to.path, branch: to.branch, sha: to.sha, version: to.version, at: new Date().toISOString(), files: to.files, ...(to.signed ? { signed: to.signed } : {}) });
   scanPlugins(true);
-  if (sourceId) cache().delete(sourceId);
-  else cache().clear();
+  // (its source was checked right before: its listing stays — what is installed is read anew with every answer, withInstalled — so the
+  // marketplace shows the update done at once, without asking the network again)
+  if (!sourceId) cache().clear();
   if (opts.enable) setEnabled(pluginId, true);
   // Database views that are still its screen as it was: they become the new one (screens-follow.ts).
   await followScreens(screens, screensIn(dest)).catch((e) => console.error(`[plugins] the screens of ${pluginId} didn't follow`, e));
@@ -689,7 +727,7 @@ export async function finishMerge(pluginId: string): Promise<InstallReport> {
   if (!m) throw new Error("No update is waiting for this plugin.");
   const open = openConflicts(m);
   if (open.length) throw new Error(`Still open: ${open.map((f) => f.rel).join(", ")}.`);
-  const app = await finish(pluginId, path.join(pluginsRoot(), pluginId), m.files, m.to);
+  const app = await inTurn(`plugin:${pluginId}`, () => inTurn("write", () => finish(pluginId, path.join(pluginsRoot(), pluginId), m.files, m.to)));
   dropPending(pluginsRoot(), pluginId);
   return { id: pluginId, from: m.from.version, to: m.to.version, files: m.files.filter((f) => f.result !== undefined && f.outcome !== "keep").length, kept: [], merged: m.files.filter((f) => f.outcome === "merged" || f.resolved).map((f) => f.rel), conflicts: [], app };
 }
@@ -697,9 +735,8 @@ export async function finishMerge(pluginId: string): Promise<InstallReport> {
 /** The waiting update dropped: the plugin stays as it is. */
 export const cancelMerge = (pluginId: string): void => dropPending(pluginsRoot(), pluginId);
 
-/** Every plugin of every source that has a newer version, updated (installed ones only; one with conflicts waits). */
-export async function updateAll(): Promise<InstallReport[]> {
-  const out: InstallReport[] = [];
+/** What "Update all" updates: every installed plugin with a newer version in its repository — of two addresses of one, the newer. */
+export async function updatesOffered(): Promise<{ id: string; sourceId: string }[]> {
   // (one repository under two addresses offers a plugin twice: the newer one)
   const best = new Map<string, { sourceId: string; version: string; url: string }>();
   for (const st of await checkAll({ fresh: true }))
@@ -707,8 +744,12 @@ export async function updateAll(): Promise<InstallReport[]> {
       const offer = { sourceId: st.source.id, version: p.version, url: st.source.url };
       if (p.updateAvailable && p.fromHere && (!best.has(p.id) || betterOffer(p.id, offer, best.get(p.id)!))) best.set(p.id, offer);
     }
-  for (const [id, b] of best) out.push(await installFromSource(b.sourceId, id));
-  return out;
+  return [...best].map(([id, b]) => ({ id, sourceId: b.sourceId }));
+}
+
+/** Every plugin of every source that has a newer version, updated (installed ones only; one with conflicts waits) — side by side: their downloads at once, what they write one after another (installFromSource). */
+export async function updateAll(): Promise<InstallReport[]> {
+  return Promise.all((await updatesOffered()).map((o) => installFromSource(o.sourceId, o.id)));
 }
 
 // ---------------------------------------------------------------------------

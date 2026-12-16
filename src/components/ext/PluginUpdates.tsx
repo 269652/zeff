@@ -4,15 +4,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { toast } from "@/components/Toaster";
 import { useT } from "@/components/I18nProvider";
-import { installFromSourceAction, pluginUpdatesAction, putOffUpdateAction, type UpdatesView } from "@/lib/ext/source-actions";
+import { pluginUpdatesAction, putOffUpdateAction, type InstallJobView, type UpdatesView } from "@/lib/ext/source-actions";
 import { MergeResolver } from "./MergeResolver";
+import { useInstallJobs } from "./use-install-jobs";
 
 /**
  * The update notes, in the header's 🔔 with everything else that needs you (NotificationsMenu): a newer version of a plugin was published
  * in its repository (found by the half-hourly check, or when packages.json changed) — what it brings (the commits since your version),
  * Update on a click (merged with what you changed here), or Later (this version isn't offered again). An update waiting for its conflicts
  * says so and opens the merge. Asked every five minutes, when the tab comes back and on another page; a note goes as soon as its update is
- * made (several at once, each "Working …" on its own).
+ * made (several at once, each "Working …" on its own — in the background on the server, use-install-jobs.ts: the menu closed or another
+ * page, it goes on and still shows).
  */
 const EVERY = 5 * 60_000;
 
@@ -23,7 +25,6 @@ export function usePluginUpdates() {
   const router = useRouter();
   const pathname = usePathname();
   const [view, setView] = useState<UpdatesView | null>(null);
-  const [busy, setBusy] = useState<Set<string>>(() => new Set());
   const [merging, setMerging] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -49,18 +50,24 @@ export function usePluginUpdates() {
     moved.current = true;
   }, [pathname, load]);
 
+  const ended = useCallback(
+    (j: InstallJobView) => {
+      if (!j.ok) toast(j.message, { tone: "error", ms: 12000 });
+      else {
+        toast(j.message, { tone: "ok", ms: 12000 });
+        if (j.conflicts.length) setMerging(j.pluginId);
+        // (made: its note goes now, not after the next look)
+        else setView((v) => v && { ...v, updates: v.updates.filter((x) => x.id !== j.pluginId) });
+      }
+      void load();
+      router.refresh();
+    },
+    [load, router],
+  );
+  const { start, runningIds: busy } = useInstallJobs(ended);
   const update = async (u: Update) => {
     if (u.conflicts.length || !u.sourceId) return setMerging(u.id);
-    setBusy((b) => new Set(b).add(u.id));
-    const r = await installFromSourceAction(u.sourceId, u.id);
-    setBusy((b) => new Set([...b].filter((id) => id !== u.id)));
-    if (!r.ok) return void toast(r.error, { tone: "error", ms: 12000 });
-    toast(r.message, { tone: "ok", ms: 12000 });
-    if (r.conflicts.length) setMerging(u.id);
-    // (made: its note goes now, not after the next look)
-    else setView((v) => v && { ...v, updates: v.updates.filter((x) => x.id !== u.id) });
-    await load();
-    router.refresh();
+    await start(u.sourceId, u.id);
   };
   const later = async (u: Update) => {
     await putOffUpdateAction(u.id, u.to);

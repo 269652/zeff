@@ -10,7 +10,8 @@ import { setExtPluginEnabledAction } from "@/lib/ext/actions";
 import { addsSummary, type CatalogEntry } from "@/lib/ext/catalog";
 import type { MarketItem, MarketView } from "@/lib/ext/marketplace";
 import { PLUGIN_CATEGORIES, type PluginCategoryId } from "@/lib/ext/categories";
-import { addSourceAction, installFromSourceAction, marketplaceAction, pluginDetailAction, removePluginAction, setSourceTokenAction, switchOnPluginAction } from "@/lib/ext/source-actions";
+import { addSourceAction, marketplaceAction, pluginDetailAction, removePluginAction, setSourceTokenAction, switchOnPluginAction, type InstallJobView } from "@/lib/ext/source-actions";
+import { useInstallJobs } from "./use-install-jobs";
 import type { PluginDetail } from "@/lib/ext/sources";
 import type { T } from "@/lib/i18n/shared";
 
@@ -124,6 +125,17 @@ export function Marketplace({ initialPlugin }: { initialPlugin?: string }) {
     setView(r.view);
     setWords(r.permissions);
   }, []);
+  // Installs and updates in the background (use-install-jobs.ts): several at once, each "Working …" on its own, the page going on
+  // meanwhile; how one went said when it ends — its card then from what is known (no source asked again).
+  const ended = useCallback(
+    (j: InstallJobView) => {
+      toast(j.message || t("Didn't work."), { tone: j.ok ? "ok" : "error", ms: 12000 });
+      void load("cached");
+      router.refresh();
+    },
+    [load, router, t],
+  );
+  const jobs = useInstallJobs(ended);
 
   // The last check at once, then the sources asked (cached ten minutes on the server).
   useEffect(() => {
@@ -203,7 +215,7 @@ export function Marketplace({ initialPlugin }: { initialPlugin?: string }) {
   const permissionList = (e: CatalogEntry) => (e.permissions.length ? e.permissions.map((p) => `• ${p} — ${words[p] ?? p}`).join("\n") : t("(nothing special)"));
   const install = (it: MarketItem) => {
     if (!it.installed && !confirmAction(`${t("Install “{name}” {v} from {repo}?", { name: it.listing.name, v: it.listing.version, repo: it.source })}\n\n${t("Its folder is downloaded and checked; it comes in switched off. It will ask for:")}\n${permissionList(it.listing)}`)) return;
-    void run(`i:${it.key}`, () => installFromSourceAction(it.sourceId, it.listing.id));
+    void jobs.start(it.sourceId, it.listing.id);
   };
   const switchOn = (it: MarketItem) => {
     const head = it.port ? t("Switch Zeff's built-in to the plugin “{name}”? Your settings come along; the built-in is switched off.", { name: it.listing.name }) : t("Turn on “{name}”? It may:", { name: it.listing.name });
@@ -218,30 +230,32 @@ export function Marketplace({ initialPlugin }: { initialPlugin?: string }) {
   const actions = (it: MarketItem, big = false) => {
     const sm = big ? "btn" : "btn btn-sm";
     const b = (k: string) => busy === `${k}:${it.key}`;
+    // (its install or update running: its buttons wait — the others' don't)
+    const going = jobs.running(it.listing.id);
     return (
       <div className="flex flex-wrap gap-1.5">
         {!it.installed && (
-          <button type="button" className={`${sm} btn-primary`} disabled={!!busy} onClick={() => install(it)}>
-            {b("i") ? t("Installing …") : `＋ ${t("Install")}`}
+          <button type="button" className={`${sm} btn-primary`} disabled={!!busy || going} aria-busy={going || undefined} onClick={() => install(it)}>
+            {going ? t("Installing …") : `＋ ${t("Install")}`}
           </button>
         )}
         {it.installed && (it.updateAvailable || it.conflicts > 0) && (
-          <button type="button" className={`${sm} btn-primary`} disabled={!!busy} onClick={() => void run(`i:${it.key}`, () => installFromSourceAction(it.sourceId, it.listing.id))}>
-            {b("i") ? t("Working …") : `⬆ ${t("Update to {v}", { v: it.listing.version })}`}
+          <button type="button" className={`${sm} btn-primary`} disabled={!!busy || going} aria-busy={going || undefined} onClick={() => void jobs.start(it.sourceId, it.listing.id)}>
+            {going ? t("Working …") : `⬆ ${t("Update to {v}", { v: it.listing.version })}`}
           </button>
         )}
         {it.installed && !it.enabled && (
-          <button type="button" className={`${sm} ${it.updateAvailable ? "" : "btn-primary"}`} disabled={!!busy} onClick={() => switchOn(it)}>
+          <button type="button" className={`${sm} ${it.updateAvailable ? "" : "btn-primary"}`} disabled={!!busy || going} onClick={() => switchOn(it)}>
             {b("o") ? "…" : it.port ? t("Switch to the plugin") : t("Switch on")}
           </button>
         )}
         {it.installed && it.enabled && big && (
-          <button type="button" className={sm} disabled={!!busy} onClick={() => void run(`f:${it.key}`, () => setExtPluginEnabledAction(it.listing.id, false))}>
+          <button type="button" className={sm} disabled={!!busy || going} onClick={() => void run(`f:${it.key}`, () => setExtPluginEnabledAction(it.listing.id, false))}>
             {t("Turn off")}
           </button>
         )}
         {it.installed && big && (
-          <button type="button" className={`${sm} text-red-700 dark:text-red-300`} disabled={!!busy} onClick={() => remove(it)}>
+          <button type="button" className={`${sm} text-red-700 dark:text-red-300`} disabled={!!busy || going} onClick={() => remove(it)}>
             {b("r") ? "…" : t("Remove")}
           </button>
         )}
@@ -374,7 +388,7 @@ export function Marketplace({ initialPlugin }: { initialPlugin?: string }) {
             onClose={() => setOpen(null)}
             installFrom={(sourceId) => {
               if (!confirmAction(t("Install “{name}” from {repo}?", { name: current.listing.name, repo: current.others.find((o) => o.sourceId === sourceId)?.source ?? "" }))) return;
-              void run(`i:${current.key}`, () => installFromSourceAction(sourceId, current.listing.id));
+              void jobs.start(sourceId, current.listing.id);
             }}
           />
         )}

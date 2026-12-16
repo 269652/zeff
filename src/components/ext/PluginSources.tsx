@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import { confirmAction } from "@/components/confirm";
 import { toast } from "@/components/Toaster";
 import { useT } from "@/components/I18nProvider";
-import { addSourceAction, checkSourcesAction, installFromSourceAction, removeSourceAction, updateAllFromSourcesAction } from "@/lib/ext/source-actions";
+import { addSourceAction, checkSourcesAction, removeSourceAction, updateAllFromSourcesAction, type InstallJobView } from "@/lib/ext/source-actions";
 import type { SourceState } from "@/lib/ext/sources";
+import { useInstallJobs } from "./use-install-jobs";
 
 /**
  * Plugins → Sources: GitHub repositories with plugins and apps in them (each folder with a zeff-plugin.json, its own version). What each
@@ -47,6 +48,25 @@ export function PluginSources() {
     await load();
     router.refresh();
   };
+  // Installs and updates in the background (use-install-jobs.ts): several at once, each "Working …" on its own; how one went said when
+  // it ends (the sources' list then as kept on the server — no source asked again).
+  const ended = useCallback(
+    (j: InstallJobView) => {
+      toast(j.message || t("Didn't work."), { tone: j.ok ? "ok" : "error", ms: 12000 });
+      void load();
+      router.refresh();
+    },
+    [load, router, t],
+  );
+  const jobs = useInstallJobs(ended);
+  const updateAll = async () => {
+    setBusy("all");
+    const r = await updateAllFromSourcesAction();
+    setBusy(null);
+    if (!r.ok) return void toast(r.error ?? t("Didn't work."), { tone: "error", ms: 12000 });
+    toast(r.message, { tone: "ok" });
+    jobs.follow(r.jobs);
+  };
   const updates = (states ?? []).flatMap((s) => s.plugins.filter((p) => p.updateAvailable));
   return (
     <section className="space-y-2" aria-labelledby="plugin-sources">
@@ -56,7 +76,7 @@ export function PluginSources() {
         </h2>
         <span className="flex-1" />
         {updates.length > 0 && (
-          <button type="button" className="btn btn-sm btn-primary" disabled={!!busy} onClick={() => void run("all", updateAllFromSourcesAction)}>
+          <button type="button" className="btn btn-sm btn-primary" disabled={!!busy || jobs.runningIds.size > 0} onClick={() => void updateAll()}>
             ⬆ {t("Update all ({n})", { n: updates.length })}
           </button>
         )}
@@ -115,7 +135,6 @@ export function PluginSources() {
               {s.plugins.length > 0 && (
                 <ul className="divide-y divide-zinc-100 text-sm dark:divide-zinc-800">
                   {s.plugins.map((p) => {
-                    const key = `${s.source.id}:${p.id}`;
                     return (
                       <li key={p.id} className="flex flex-wrap items-center gap-2 py-1.5">
                         <span className="min-w-0 flex-1">
@@ -130,13 +149,14 @@ export function PluginSources() {
                           <button
                             type="button"
                             className={`btn btn-sm ${p.updateAvailable ? "btn-primary" : ""}`}
-                            disabled={!!busy}
+                            disabled={jobs.running(p.id)}
+                            aria-busy={jobs.running(p.id) || undefined}
                             onClick={() => {
                               if (!p.installed && !confirmAction(t("Install “{name}” {v} from {repo}? It starts switched off — look at what it asks for before you switch it on.", { name: p.name, v: p.version, repo: s.source.url.replace("https://github.com/", "") }))) return;
-                              void run(key, () => installFromSourceAction(s.source.id, p.id));
+                              void jobs.start(s.source.id, p.id);
                             }}
                           >
-                            {busy === key ? t("Working …") : p.updateAvailable ? `⬆ ${t("Update to {v}", { v: p.version })}` : `＋ ${t("Install")}`}
+                            {jobs.running(p.id) ? t("Working …") : p.updateAvailable ? `⬆ ${t("Update to {v}", { v: p.version })}` : `＋ ${t("Install")}`}
                           </button>
                         )}
                       </li>

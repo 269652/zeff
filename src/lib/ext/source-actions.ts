@@ -80,14 +80,47 @@ export async function installFromSourceAction(sourceId: string, pluginId: string
   }
 }
 
-export async function updateAllFromSourcesAction(): Promise<Res<{ message: string }>> {
+export async function updateAllFromSourcesAction(): Promise<Res<{ message: string; jobs: InstallJobView[] }>> {
   try {
-    const r = await (await import("./sources")).updateAll();
-    const sync = await import("./packages-sync");
-    for (const x of r) if (!x.conflicts.length) sync.rememberInPackages(x.id);
-    await sync.checkForUpdates().catch(() => {});
-    done();
-    return { ok: true, message: r.length ? r.map(told).join(" · ") : t("Everything is up to date.") };
+    // (each in the background, side by side — installJobsAction says how they go)
+    const { startInstall } = await import("./install-jobs");
+    const jobs = (await (await import("./sources")).updatesOffered()).map((o) => startInstall(o.sourceId, o.id));
+    return { ok: true, message: jobs.length ? t("{n} updates started", { n: jobs.length }) : t("Everything is up to date."), jobs: jobs.map(jobView) };
+  } catch (e) {
+    return { ok: false, error: errorMessage(e) };
+  }
+}
+
+/** An install or update as a page shows it: running, or how it went (in words). */
+export type InstallJobView = { pluginId: string; sourceId: string; startedAt: number; running: boolean; ok: boolean; message: string; conflicts: string[] };
+function jobView(j: import("./install-jobs").InstallJob): InstallJobView {
+  const m = j.mod;
+  const message = j.error ?? (m ? `${m.id} ${m.from ? `${m.from} → ` : ""}${m.to}${m.problems.length ? ` — it didn't build: ${m.problems[0]}` : ""}` : j.report ? told(j.report) : "");
+  return { pluginId: j.pluginId, sourceId: j.sourceId, startedAt: j.startedAt, running: !j.endedAt, ok: !!j.endedAt && !j.error, message, conflicts: j.report?.conflicts ?? [] };
+}
+
+/**
+ * A plugin installed or updated in the background (install-jobs.ts): answered at once — several side by side, and every other button of
+ * the page goes on working meanwhile. installJobsAction says how it goes.
+ */
+export async function startInstallAction(sourceId: string, pluginId: string): Promise<Res<{ job: InstallJobView }>> {
+  try {
+    return { ok: true, job: jobView((await import("./install-jobs")).startInstall(String(sourceId), String(pluginId))) };
+  } catch (e) {
+    return { ok: false, error: errorMessage(e) };
+  }
+}
+
+/** The installs and updates running, and those ended in the last minutes — what they did. */
+export async function installJobsAction(): Promise<Res<{ jobs: InstallJobView[] }>> {
+  try {
+    const jobs = (await import("./install-jobs")).installJobs();
+    // (one just ended: the pages follow — the plugins' list, and the menu when its app is new)
+    const ended = jobs.filter((j) => j.endedAt && !j.told);
+    for (const j of ended) j.told = true;
+    if (ended.length) done();
+    if (ended.some((j) => j.appChanged)) revalidatePath("/", "layout");
+    return { ok: true, jobs: jobs.map(jobView) };
   } catch (e) {
     return { ok: false, error: errorMessage(e) };
   }

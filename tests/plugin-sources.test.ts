@@ -154,3 +154,50 @@ test("an update brings the plugin's screens along: a view that still is the old 
   assert.match(templateOf(mine)!, /Old[\s\S]*my line/, "the changed one stays");
   assert.equal(store.getDatabase(copy)!.schema.views.length, 2, "its other views stay");
 });
+
+test("updates side by side: each started and answered at once, their downloads together, each its own report; a second click on one joins it; the list then shows them done without asking the network", async () => {
+  const src = await import("@/lib/ext/sources");
+  const jobs = await import("@/lib/ext/install-jobs");
+  const reg = await import("@/lib/ext/registry");
+  const base = serve();
+  let inFlight = 0;
+  let most = 0;
+  let asked = 0;
+  src.setSourceFetcher((async (url: string) => {
+    asked++;
+    if (!url.startsWith("https://raw.githubusercontent.com/")) return base(url);
+    inFlight++;
+    most = Math.max(most, inFlight);
+    await new Promise((r) => setTimeout(r, 15));
+    inFlight--;
+    return base(url);
+  }) as never);
+  const files = (id: string, v: string) => Object.fromEntries([[`par/${id}/zeff-plugin.json`, manifest(id, v)], ...Array.from({ length: 6 }, (_, i) => [`par/${id}/f${i}.txt`, `${id} ${v} ${i}`])]);
+  publish("p1", { ...files("alpha", "1.0.0"), ...files("beta", "1.0.0") });
+  const source = src.listSources().find((s) => s.url === "https://github.com/me/zeff-apps") ?? src.addSource("https://github.com/me/zeff-apps");
+  await src.installFromSource(source.id, "alpha");
+  await src.installFromSource(source.id, "beta");
+  publish("p2", { ...files("alpha", "1.1.0"), ...files("beta", "1.2.0") });
+  const st = await src.checkSource(source.id, { fresh: true });
+  assert.deepEqual(st.plugins.filter((p) => p.updateAvailable).map((p) => p.id).sort(), ["alpha", "beta"]);
+
+  most = 0;
+  const a = jobs.startInstall(source.id, "alpha");
+  const b = jobs.startInstall(source.id, "beta");
+  assert.ok(!a.endedAt && !b.endedAt, "answered at once, running");
+  assert.equal(jobs.startInstall(source.id, "alpha"), a, "a second click joins the one running");
+  const until = Date.now() + 10_000;
+  while ((!a.endedAt || !b.endedAt) && Date.now() < until) await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual([a.error, b.error], [undefined, undefined]);
+  assert.deepEqual([a.report?.to, b.report?.to], ["1.1.0", "1.2.0"]);
+  assert.ok(most > 2, `files read several at once (at most ${most} at a time)`);
+  assert.equal(fs.readFileSync(path.join(reg.pluginsRoot(), "beta", "f5.txt"), "utf8"), "beta 1.2.0 5");
+  assert.ok(jobs.installJobs().some((j) => j.pluginId === "alpha" && j.endedAt), "an ended one is still told");
+
+  // The list right after: the updates done, from what the check before kept — nothing asked of the network.
+  asked = 0;
+  const after = await src.checkSource(source.id);
+  assert.deepEqual(after.plugins.filter((p) => ["alpha", "beta"].includes(p.id)).map((p) => [p.id, p.installed, p.updateAvailable]).sort(), [["alpha", "1.1.0", false], ["beta", "1.2.0", false]]);
+  assert.equal(asked, 0);
+  src.setSourceFetcher(undefined);
+});
