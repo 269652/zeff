@@ -21,7 +21,7 @@ import { addRow, createPage, getDatabase, getPage, pageHeads, rawRows, setCell, 
  * itself; what comes back waits for your check. The fixed property ids let the code, the AI over the MCP and the views meet.
  */
 
-export const JOB = { instruction: "job_instruction", status: "job_status", result: "job_result", run: "job_run", by: "job_by", question: "job_question", delivery: "job_delivery", plan: "job_plan", planTodos: "job_plan_todos", verdict: "job_verdict", verdicts: "job_verdicts", implRun: "job_impl_run", stage: "job_stage", rounds: "job_rounds", howto: "job_howto", steps: "job_steps", checks: "job_checks", review: "job_review" } as const;
+export const JOB = { instruction: "job_instruction", status: "job_status", result: "job_result", run: "job_run", by: "job_by", question: "job_question", delivery: "job_delivery", plan: "job_plan", planTodos: "job_plan_todos", verdict: "job_verdict", verdicts: "job_verdicts", implRun: "job_impl_run", stage: "job_stage", rounds: "job_rounds", howto: "job_howto", steps: "job_steps", checks: "job_checks", review: "job_review", notes: "job_notes" } as const;
 /** The field a team's checker writes its report into ("Bericht: Code Review"). */
 export const reportProp = (agentId: string) => `job_report_${agentId}`;
 /** The field the agent of a stage's step after review writes into ("Testing – Testanleitung"). */
@@ -204,6 +204,7 @@ export function ensureJobStates(dbId: number, opts: { /** A merge request is sen
         { id: JOB.verdicts, name: "Urteile", type: "text" as const },
         { id: JOB.checks, name: "Prüfverlauf", type: "text" as const },
         { id: JOB.howto, name: "Testanleitung", type: "markdown" as const },
+        { id: JOB.notes, name: "Hinweise für die Prüfer", type: "markdown" as const },
         { id: JOB.implRun, name: "Umsetzung (Worker)", type: "text" as const },
         { id: JOB.stage, name: "Stufe", type: "text" as const },
         { id: JOB.rounds, name: "Runden", type: "text" as const },
@@ -342,6 +343,8 @@ export type JobPanel = {
       /** From an earlier round: a new one is being written, or still to come. */ stale?: boolean;
     }[];
     howto?: string;
+    /** Your notes for the checkers (set on the card): in the task of each of their next rounds. */
+    notes?: string;
     rounds?: number;
     /** The last checker's column (QA): where another round of only the checks goes. */
     lastGate?: string;
@@ -609,9 +612,10 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
         return text || state === g.name ? [{ name: g.name, text, ...(verdicts[g.id] ? { verdict: verdicts[g.id] } : {}), ...(was ? { was } : {}), now: state === g.name, ...(text && oldReport(state, gates.map((x) => x.name), g.name) ? { stale: true } : {}) }] : [];
       });
       const howto = String(r.cells[JOB.howto] ?? "").trim();
+      const notes = String(r.cells[JOB.notes] ?? "").trim();
       const rounds = Number(r.cells[JOB.rounds]) || 0;
       const v = String(r.cells[JOB.verdict] ?? "").trim();
-      if (reports.length || howto || checks.length) panel.team = { reports, ...(gates.length ? { lastGate: gates[gates.length - 1].name } : {}), ...(checks.length ? { checks } : {}), ...(howto ? { howto } : {}), ...(rounds ? { rounds } : {}), ...(v.startsWith("⚠") ? { note: v.replace(/^⚠\s*/, "") } : {}) };
+      if (reports.length || howto || checks.length) panel.team = { reports, ...(gates.length ? { lastGate: gates[gates.length - 1].name } : {}), ...(checks.length ? { checks } : {}), ...(howto ? { howto } : {}), ...(notes ? { notes } : {}), ...(rounds ? { rounds } : {}), ...(v.startsWith("⚠") ? { note: v.replace(/^⚠\s*/, "") } : {}) };
     }
     if (todo) panel.delivery = { todoId: todo.id, ref: todo.ref, text: todo.text, delivers: todo.ops.some((o) => o.type === "git-push" || o.type === "git-merge-main" || o.type === "gitlab-open-mr" || o.type === "gitlab-merge"), ops: todo.ops.map((o, at) => ({ at, type: o.type, label: opLabel(o) })), status: todo.status as "open" | "done" | "dismissed", note: todo.note ?? null };
     // (with a team the branch is the implementer's — a checker only looks at it)
@@ -1157,6 +1161,7 @@ async function stageInstruction(rowId: number, gate: TeamAgent, gates: TeamAgent
   // Its own report of the round before and the test guide as it stands: what it found out then, it needn't find out again.
   const mine = String(row.props[reportProp(gate.id)] ?? "").trim();
   const guide = last ? String(row.props[JOB.howto] ?? "").trim() : "";
+  const notes = String(row.props[JOB.notes] ?? "").trim();
   return [
     `## ${gate.name} — Auftrag aus dem Workspace „${db.page.title}“, Zeile ${rowId}`,
     `**${row.title}**`,
@@ -1166,6 +1171,7 @@ async function stageInstruction(rowId: number, gate: TeamAgent, gates: TeamAgent
     ...(plan ? ["", "### Der freigegebene Plan", plan] : []),
     ...(result ? ["", "### Was der Umsetzer berichtet", result] : []),
     ...(before.length ? ["", "### Berichte der Prüfer vor dir", ...before] : []),
+    ...(notes ? ["", "### Hinweise vom Nutzer für deine Prüfung", "Der Nutzer hat sie auf der Karte hinterlassen (zum Beispiel wie die Umgebung aufgebaut wird, was ein früherer Lauf schon herausfand). Nimm sie als Ausgangspunkt und folge ihnen, wo sie nicht im Widerspruch zum Code stehen:", "", notes.slice(0, 6000)] : []),
     ...(mine ? ["", "### Dein eigener Bericht aus der letzten Runde", "Dein Ausgangspunkt: Gilt ein Punkt für den jetzigen Stand nachweislich noch (derselbe Code, dieselbe Umgebung), übernimm ihn und sag das; sonst prüf ihn neu — vor allem, was offen oder nicht erfüllt war.", "", mine] : []),
     ...(guide ? ["", "### Die Testanleitung bisher", "Prüf ihre Links und Schritte und schreib sie fort, statt sie neu zu erarbeiten.", "", guide] : []),
     "",

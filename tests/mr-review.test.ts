@@ -170,7 +170,12 @@ test("a merge request reviewed: Code Review at its newest commit → its 'change
     await j.settleJobs(deps);
     assert.equal(j.stateOf(id), "Zur Prüfung");
 
+    // your notes for the checkers (the card's field): kept in the job, shown back — and removed again with an empty text
+    assert.deepEqual(jr.saveJobNotes(id, "  Umgebung: ddev start, dann ddev database-apply  "), { ok: true });
+    assert.equal(w.getPage(id)!.props[JOB.notes], "Umgebung: ddev start, dann ddev database-apply");
+    assert.equal(jr.saveJobNotes(999999, "x").ok, false);
     const panel = (await j.jobPanels([{ id, cells: w.getPage(id)!.props }]))[id];
+    assert.equal(panel.team?.notes, "Umgebung: ddev start, dann ddev database-apply");
     assert.equal(panel.review?.ref, "!7");
     assert.equal(panel.review?.ticket, "ABC-12");
     assert.ok(panel.review?.draft, "the comment is drafted, waiting for your click");

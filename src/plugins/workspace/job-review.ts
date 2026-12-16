@@ -164,6 +164,17 @@ export async function keyReviewRow(rowId: number, r: ReviewTarget): Promise<void
 }
 
 
+/** The notes for the checkers (the card's field): kept in the job, in the task of each next round of every checker; empty: none. */
+export function saveJobNotes(rowId: number, text: unknown): { ok: true } | { ok: false; error: string } {
+  const row = getPage(rowId);
+  const db = row?.dbId ? getDatabase(row.dbId) : null;
+  if (!row || !db?.schema.jobs) return { ok: false, error: "This isn't a job." };
+  const body = String(text ?? "").trim().slice(0, 6000);
+  setCell(rowId, JOB.notes, body || null);
+  jobLog(rowId, body ? "notes for the checkers saved (by you)" : "notes for the checkers removed (by you)");
+  return { ok: true };
+}
+
 /** The project path of a remote's address (git@host:group/project.git, https://host/group/project.git, ssh://git@host:22/…) — lower case. */
 export function originPath(url: string): string | null {
   const u = url.trim();

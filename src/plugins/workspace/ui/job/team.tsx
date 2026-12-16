@@ -11,6 +11,7 @@ import { ActivityList } from "../activity-list";
 import { FixIt } from "../fix-it";
 import { BODY, Notice } from "./notice";
 import { postJson } from "./post-json";
+import { notifyChanged } from "./use-job-act";
 
 /**
  * A report to read and use: its Markdown (links to click), its text to select — the board's card around it isn't dragged while the
@@ -105,6 +106,52 @@ function TestLinks({ rowId, text }: { rowId: number; text: string }) {
 }
 
 /** A team's reports on the card: each checker's (its verdict; the one at work now), why it came to you as it is, and how you test it yourself. */
+/** Your notes for the checkers (how to build the environment, what an earlier run found out): in the task of each of their next rounds. */
+function Notes({ rowId, saved }: { rowId: number; saved: string }) {
+  const t = useT();
+  const [text, setText] = useState(saved);
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [kept, setKept] = useState(saved);
+  useEffect(() => {
+    if (!open) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the server's notes taken over while you don't edit them
+      setText(saved);
+      setKept(saved);
+    }
+  }, [saved, open]);
+  const save = async () => {
+    setSaving(true);
+    const r = await postJson("/api/workspace/job-move", { rowId, what: "notes", text });
+    setSaving(false);
+    if (!r.ok) return toast(r.error, { tone: "error" });
+    setKept(text.trim());
+    setOpen(false);
+    toast(text.trim() ? t("Notes saved — the checkers read them in their next round.") : t("Notes removed."), { tone: "ok" });
+    notifyChanged();
+  };
+  return (
+    <div className="text-[11px]">
+      <button type="button" className="cursor-pointer text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        {open ? "▾" : "▸"} ✎ {t("Notes for the checkers")}{kept ? ` · ${t("saved")}` : ""}
+      </button>
+      {open && (
+        <div className="mt-1 space-y-1">
+          <textarea className="input min-h-24 w-full font-mono text-[11px]" value={text} onChange={(e) => setText(e.target.value)} placeholder={t("How to build the environment, what an earlier run found out, what to look at …")} />
+          <div className="flex gap-1.5">
+            <button type="button" className="btn btn-primary btn-sm" disabled={saving} aria-busy={saving || undefined} onClick={() => void save()}>
+              {saving ? t("Saving …") : t("Save")}
+            </button>
+            <button type="button" className="btn btn-sm" disabled={saving} onClick={() => { setText(kept); setOpen(false); }}>
+              {t("Cancel")}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function TeamReports({ rowId, team, activity, waiting }: { rowId: number; team: NonNullable<JobPanelData["team"]>; /** What the checker at work does right now, and whether it only waits. */ activity?: JobPanelData["activity"]; waiting?: string }) {
   const t = useT();
   const [open, setOpen] = useState<string | null>(null);
@@ -161,6 +208,7 @@ ${r.text}` : r.text,
           ),
         )}
       </ul>
+      <Notes rowId={rowId} saved={team.notes ?? ""} />
       {!!team.rounds && <div className="text-[11px] text-zinc-500">{t("{n} round(s) sent back", { n: team.rounds })}</div>}
       {!!team.checks?.length && (
         <details className="text-[11px] text-zinc-600 dark:text-zinc-400">
