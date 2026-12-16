@@ -33,9 +33,13 @@ type Mr = {
   draft?: boolean;
   work_in_progress?: boolean;
   source_branch: string;
+  target_branch?: string;
+  sha?: string;
   web_url: string;
   references?: { full?: string };
-  author?: { name?: string };
+  author?: { id?: number; name?: string };
+  assignees?: { id?: number }[];
+  reviewers?: { id?: number }[];
   created_at: string;
   updated_at: string;
 };
@@ -97,7 +101,7 @@ export function parseNoteUrl(noteUrl: string): { project: string; iid: number; n
 }
 
 /** Merge requests you wrote, are assigned to or review, their comments and your recent branches — the driver's `gitlab_items`. */
-export async function readItems(o: { sinceIso?: string; days?: number; branches?: { project: string; branch: string }[] }): Promise<{ user: { username: string; name: string }; items: GitlabItemInput[] }> {
+export async function readItems(o: { sinceIso?: string; days?: number; branches?: { project: string; branch: string }[]; /** The projects whose open merge requests are your team's (read whole each time). */ teamProjects?: string[] }): Promise<{ user: { username: string; name: string }; items: GitlabItemInput[]; /** The projects whose team list was read. */ team: string[] }> {
   const days = Math.max(1, Math.min(3650, Number(o.days) || 90));
   const fallback = new Date(Date.now() - days * 864e5).toISOString();
   const sinceIso = o.sinceIso && !Number.isNaN(Date.parse(o.sinceIso)) ? new Date(o.sinceIso).toISOString() : fallback;
@@ -229,7 +233,72 @@ export async function readItems(o: { sinceIso?: string; days?: number; branches?
       // not on GitLab (404) or not readable: it stays as it is
     }
   }
-  return { user: { username: me.username, name: me.name }, items };
+  // Your team's: the open merge requests of the projects you work in that aren't yours, assigned to you or for your review — read whole
+  // each time (no "since": one merged or closed drops out of the list), each with who approved it already.
+  const team: string[] = [];
+  for (const project of o.teamProjects ?? []) {
+    try {
+      for (const mr of await list<Mr>(`/projects/${encodeURIComponent(project)}/merge_requests?state=opened&order_by=updated_at`, 1)) {
+        if (mrs.has(mr.id) || involves(mr, me.id)) continue;
+        const p = projectOf(mr);
+        const by = await approvers(mr.project_id, mr.iid);
+        items.push({
+          key: `mr:${p.project}!${mr.iid}`,
+          kind: "team",
+          ...p,
+          ref: `!${mr.iid}`,
+          title: mr.title,
+          body: mr.description || "",
+          author: mr.author?.name ?? null,
+          state: `${mr.draft || mr.work_in_progress ? "draft · " : ""}${mr.state}${by.length ? ` · approved (${by.join(", ")})` : ""}`,
+          createdAt: mr.created_at,
+          updatedAt: mr.updated_at,
+          url: mr.web_url,
+          branch: mr.source_branch,
+          parent: null,
+        } as GitlabItemInput);
+      }
+      team.push(project);
+    } catch {
+      // not readable (no access, renamed): its team list stays as it was
+    }
+  }
+  return { user: { username: me.username, name: me.name }, items, team };
+}
+
+/** You wrote it, have it, or review it. */
+const involves = (mr: Mr, me: number) => mr.author?.id === me || (mr.assignees ?? []).some((a) => a.id === me) || (mr.reviewers ?? []).some((r) => r.id === me);
+
+/** Who approved a merge request (their names; none: not approved, or not readable). */
+async function approvers(projectId: number | string, iid: number): Promise<string[]> {
+  try {
+    const a = ((await get(`/projects/${encodeURIComponent(String(projectId))}/merge_requests/${iid}/approvals`)) as { approved_by?: { user?: { name?: string } }[] } | null) ?? {};
+    return (a.approved_by ?? []).map((x) => x.user?.name?.trim() ?? "").filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/** One merge request as a review needs it: its branches, the commit it is at, who wrote and who approved it. */
+export async function mrDetails(project: string, iid: number): Promise<import("./reply").MrDetails> {
+  const mr = (await get(mrBase(project, iid))) as Mr;
+  return {
+    project: String(mr.references?.full ?? "").replace(/!\d+$/, "") || project,
+    projectUrl: String(mr.web_url).split("/-/")[0],
+    iid: mr.iid,
+    title: mr.title,
+    description: mr.description ?? "",
+    author: mr.author?.name ?? null,
+    source: mr.source_branch,
+    target: mr.target_branch ?? null,
+    sha: mr.sha ?? null,
+    url: mr.web_url,
+    state: mr.state,
+    draft: !!(mr.draft || mr.work_in_progress),
+    approvedBy: await approvers(project, iid),
+    createdAt: mr.created_at,
+    updatedAt: mr.updated_at,
+  };
 }
 
 /** The thread a comment is in (on its merge request). */
@@ -252,11 +321,21 @@ export async function replyTo(noteUrl: string, body: string, dryRun: boolean): P
   return { via: "api", url: noteUrl };
 }
 
-/** A new comment on a merge request. */
-export async function commentOn(project: string, iid: number, body: string, dryRun: boolean): Promise<{ url: string }> {
+/** A new comment on a merge request — `files` (pictures) uploaded to its project first, the comment's `](name.png)` pointing at them. */
+export async function commentOn(project: string, iid: number, body: string, dryRun: boolean, files: { name: string; data: Buffer; type: string }[] = []): Promise<{ url: string }> {
   const mr = (await get(mrBase(project, iid))) as Mr;
   if (dryRun) return { url: mr.web_url };
-  const note = must(await request(`${mrBase(project, iid)}/notes`, { method: "POST", body: { body } }), t("GitLab refused the comment")) as Note;
+  const uploads: { name: string; url: string }[] = [];
+  for (const f of files) {
+    const form = new FormData();
+    form.append("file", new Blob([new Uint8Array(f.data)], { type: f.type }), f.name);
+    const res = await fetch(`${baseUrl()}/api/v4/projects/${encodeURIComponent(project)}/uploads`, { method: "POST", headers: { authorization: `Bearer ${await bearer()}` }, body: form, signal: AbortSignal.timeout(60000) });
+    if (!res.ok) throw new Error(t("GitLab refused the picture {name} ({status})", { name: f.name, status: res.status }));
+    const up = (await res.json()) as { url?: string; full_path?: string };
+    if (up.url) uploads.push({ name: f.name, url: up.url });
+  }
+  const { withUploads } = await import("./shared");
+  const note = must(await request(`${mrBase(project, iid)}/notes`, { method: "POST", body: { body: withUploads(body, uploads) } }), t("GitLab refused the comment")) as Note;
   return { url: `${mr.web_url}#note_${note.id}` };
 }
 

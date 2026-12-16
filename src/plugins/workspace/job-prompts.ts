@@ -67,6 +67,13 @@ export const CHECKER_RULES = [
 export const CHECKER_TEST_GUIDE =
   "Du bist der Letzte vor dem Nutzer: Schreib außerdem ins Feld „Testanleitung“, wie er es lokal selbst testen kann. Beginne mit „## Hier testen“: je Zeile ein Link zu genau der Seite, die er prüfen soll, als „- [sprechender Name](vollständige URL) — was er dort prüft“. Darunter — Befehle zum Starten, die Deeplinks direkt zur Stelle (vollständige URLs als Markdown-Links, aus dem Bericht des Umsetzers übernommen und geprüft), die Schritte je Akzeptanzkriterium (was er sieht, wenn es stimmt), jeden Befehl in Backticks, und ist die Änderung auch in der Anwendung selbst zu sehen (etwa TYPO3: Backend und Seite), die Links dorthin samt dem, was dafür vorher nötig ist (Branch auschecken, Setup, Testdatensatz) — oder warum es sie nicht gibt. Bei Inhalten (CMS wie TYPO3): leg lokal eine Testseite mit dem Element und Beispielinhalt an (oder nimm die vorhandene) und verlinke die Seite selbst und den Datensatz im Backend, nicht nur Storybook, Testdaten und Zugänge (nur wo sie liegen, nie Passwörter).";
 
+/** A checker of a merge request's review (no implementer — job-review.ts): what differs from the rules above. */
+export const REVIEW_RULES = [
+  "- Das ist das Review eines Merge Requests aus dem Team, kein Auftrag zum Umsetzen: Es gibt hier keinen Umsetzer. Was du findest, geht als Kommentar an den Autor in den Merge Request — Zeff entwirft ihn aus deinem Bericht, der Nutzer liest ihn und postet ihn. Das gilt statt „Befunde gehen an den Umsetzer zurück“.",
+  "- Schreib den Bericht in „{{report}}“ so, dass der Autor ihn ohne Zeff versteht: jeder Befund mit Datei und Zeile, was nicht stimmt, warum, und ein konkreter Vorschlag. Keine lokalen Pfade, keine localhost-Links und keine Zugangsdaten im Bericht — die gehören in die Testanleitung.",
+  "- „ÄNDERUNGEN NÖTIG“, wenn der Autor etwas ändern sollte; „FREIGEGEBEN“, wenn nur Kleinigkeiten bleiben (nenn sie trotzdem).",
+].join("\n");
+
 /** A step after the merge (on the test system): its rules besides the report's contract (in the code). */
 export const STAGE_STEP_RULES = [
   "- Du änderst keinen Code, committest nichts und pushst nicht.",

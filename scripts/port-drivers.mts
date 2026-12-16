@@ -86,9 +86,10 @@ async function read(event, context) {
     description: "Reads your GitLab merge requests, their comments and your branches into Zeff — through GitLab in the account's automation Chrome. Replies, merges, opened merge requests and resolved threads go through the same scraper. Its scraper is a lambda you (or the AI) can mend when GitLab changes. (Connected through GitLab's API with a token or sign-in? That reading is still Zeff's — switch only when it is the automation Chrome.)",
     read: `const DAYS = 90;
 
-/** Merge requests, comments and branches: all after a first sync, else what changed since (a day's overlap). */
+/** Merge requests, comments and branches: all after a first sync, else what changed since (a day's overlap) — and the team's open merge requests in teamProjects. */
 async function read(event, context) {
-  const r = await context.mcp.call("gitlab_items", { baseUrl: String(event.baseUrl ?? "").replace(/\\/+$/, ""), sinceIso: event.sinceIso || undefined, days: DAYS, openIfMissing: true, launch: event.launch === true || event.launch === "true" });
+  const teamProjects = Array.isArray(event.teamProjects) ? event.teamProjects.map(String).slice(0, 30) : [];
+  const r = await context.mcp.call("gitlab_items", { baseUrl: String(event.baseUrl ?? "").replace(/\\/+$/, ""), sinceIso: event.sinceIso || undefined, days: DAYS, openIfMissing: true, launch: event.launch === true || event.launch === "true", teamProjects });
   if (!r || !Array.isArray(r.items)) throw new Error(String(typeof r === "string" ? r : "GitLab returned nothing readable.").slice(0, 300));
   return r;
 }`,
@@ -202,13 +203,13 @@ export async function handler(event, context) {
     {
       id: "reading",
       kind: "try",
-      nodes: [{ id: "read", kind: "action", action: "driver.call", input: { name: "gitlab.driver", event: { tool: "read", baseUrl: "{{ steps.cfg.baseUrl }}", sinceIso: "{{ steps.cfg.sinceIso }}", launch: c.launch } } }],
+      nodes: [{ id: "read", kind: "action", action: "driver.call", input: { name: "gitlab.driver", event: { tool: "read", baseUrl: "{{ steps.cfg.baseUrl }}", sinceIso: "{{ steps.cfg.sinceIso }}", teamProjects: "{{ steps.cfg.teamProjects }}", launch: c.launch } } }],
       catch: [
         { id: "failed", kind: "action", action: "gitlab.keep", input: { items: [], ok: false, message: "{{ error.message }}" } },
         { id: "stop", kind: "return", value: { ok: false, message: "{{ error.message | truncate(300) }}" } },
       ],
     },
-    { id: "keep", kind: "action", action: "gitlab.keep", input: { items: "{{ steps.read.items }}" } },
+    { id: "keep", kind: "action", action: "gitlab.keep", input: { items: "{{ steps.read.items }}", team: "{{ steps.read.team }}" } },
     { id: "done", kind: "return", value: "{{ steps.keep }}" },
   ];
   // (Teams: how it is read first — through Microsoft's API is still Zeff's —, what it brought kept by the kernel's teams.keep)

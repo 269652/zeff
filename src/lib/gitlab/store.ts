@@ -54,18 +54,40 @@ export function updateGitlabSettings(patch: Partial<Omit<GitlabSettings, "id">>)
   return { ...row, baseUrl: gitlabAddress(row).base };
 }
 
+const KINDS: string[] = ["mr", "team", "comment", "branch"];
+
+/**
+ * The team's merge requests of these projects that weren't read again (merged, closed — or yours now): gone from the list. Only the
+ * projects whose list was read — one that couldn't be read keeps what it had.
+ */
+export function pruneTeamItems(projects: string[], keep: Set<string>): number {
+  if (!projects.length) return 0;
+  const db = getDb();
+  const gone = db
+    .select({ key: gitlabItems.key })
+    .from(gitlabItems)
+    .where(and(eq(gitlabItems.kind, "team"), inArray(gitlabItems.project, projects)))
+    .all()
+    .filter((r) => !keep.has(r.key))
+    .map((r) => r.key);
+  for (let i = 0; i < gone.length; i += 500) db.delete(gitlabItems).where(inArray(gitlabItems.key, gone.slice(i, i + 500))).run();
+  return gone.length;
+}
+
 /** Keep what was read (each item replacing its last copy). Returns how many are new and how many there are in all. */
 export function saveGitlabItems(list: GitlabItemInput[]): { added: number; total: number } {
   const db = getDb();
   const syncedAt = new Date().toISOString();
   const keys = list.map((i) => i.key).filter(Boolean);
-  const known = new Set<string>();
+  const known = new Map<string, string>();
   for (let i = 0; i < keys.length; i += 500) {
-    for (const r of db.select({ key: gitlabItems.key }).from(gitlabItems).where(inArray(gitlabItems.key, keys.slice(i, i + 500))).all()) known.add(r.key);
+    for (const r of db.select({ key: gitlabItems.key, kind: gitlabItems.kind }).from(gitlabItems).where(inArray(gitlabItems.key, keys.slice(i, i + 500))).all()) known.set(r.key, r.kind);
   }
   db.transaction((tx) => {
     for (const i of list) {
-      if (!i?.key || !i.url || !["mr", "comment", "branch"].includes(i.kind)) continue;
+      if (!i?.key || !i.url || !KINDS.includes(i.kind)) continue;
+      // (a merge request of yours read again as one of the team's — its list doesn't say you are in it: it stays yours)
+      if (i.kind === "team" && known.get(i.key) === "mr") continue;
       const row = {
         kind: i.kind,
         project: String(i.project ?? ""),
@@ -123,7 +145,7 @@ export function recordOpenedMr(v: { project: string; iid: number; url: string; t
 function toView(r: typeof gitlabItems.$inferSelect, inContext = false): GitlabItemView {
   return {
     key: r.key,
-    kind: (["mr", "comment", "branch"].includes(r.kind) ? r.kind : "mr") as GitlabKind,
+    kind: (KINDS.includes(r.kind) ? r.kind : "mr") as GitlabKind,
     project: r.project,
     projectUrl: r.projectUrl,
     ref: r.ref,
@@ -286,5 +308,5 @@ export function gitlabCommentsByTicket(tickets: string[], perTicket = 10, kind: 
 export function gitlabItemCounts(): Record<GitlabKind | "all", number> {
   const rows = getDb().select({ kind: gitlabItems.kind, n: sql<number>`count(*)` }).from(gitlabItems).groupBy(gitlabItems.kind).all();
   const by = Object.fromEntries(rows.map((r) => [r.kind, Number(r.n)]));
-  return { all: (by.mr ?? 0) + (by.comment ?? 0) + (by.branch ?? 0), mr: by.mr ?? 0, comment: by.comment ?? 0, branch: by.branch ?? 0 };
+  return { all: (by.mr ?? 0) + (by.team ?? 0) + (by.comment ?? 0) + (by.branch ?? 0), mr: by.mr ?? 0, team: by.team ?? 0, comment: by.comment ?? 0, branch: by.branch ?? 0 };
 }

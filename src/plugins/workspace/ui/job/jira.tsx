@@ -58,9 +58,9 @@ export function JiraDraft({ rowId, panel }: { rowId: number; panel: JobPanelData
 
 /**
  * The report for the Jira ticket before it goes: QA's screenshots (a click opens one big) and the comment — edit it here; your text is
- * posted as you wrote it ("Zeff's draft" writes it anew).
+ * posted as you wrote it ("Zeff's draft" writes it anew). `place`: where it goes when that isn't Jira (a merge request's review: GitLab, GitHub).
  */
-export function JiraShots({ rowId, jira }: { rowId: number; jira: NonNullable<JobPanelData["jira"]> }) {
+export function JiraShots({ rowId, jira, place }: { rowId: number; jira: NonNullable<JobPanelData["jira"]>; place?: string }) {
   const t = useT();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(jira.draft?.body ?? "");
@@ -109,7 +109,7 @@ export function JiraShots({ rowId, jira }: { rowId: number; jira: NonNullable<Jo
       {jira.shots.length > 0 && (
         <div>
           <div className="mb-1 font-medium text-zinc-600 dark:text-zinc-300">
-            📷 {t("Screenshots of the test run")} · {kept === jira.shots.length ? jira.shots.length : t("{n} of {all} go to Jira", { n: kept, all: jira.shots.length })}
+            📷 {t("Screenshots of the test run")} · {kept === jira.shots.length ? jira.shots.length : place ? t("{n} of {all} go to {place}", { n: kept, all: jira.shots.length, place }) : t("{n} of {all} go to Jira", { n: kept, all: jira.shots.length })}
           </div>
           <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
             {jira.shots.map((s) => {
@@ -165,11 +165,11 @@ export function JiraShots({ rowId, jira }: { rowId: number; jira: NonNullable<Jo
                   {t("Cancel")}
                 </button>
                 {draft.edited && (
-                  <button type="button" className="btn btn-sm" onClick={() => void save(null)} title={t("Written anew from the merge request, QA's report and the newest screenshots")}>
+                  <button type="button" className="btn btn-sm" onClick={() => void save(null)} title={place ? t("Written anew from the checkers' reports and the newest screenshots") : t("Written anew from the merge request, QA's report and the newest screenshots")}>
                     ↺ {t("Zeff's draft")}
                   </button>
                 )}
-                <span className="text-[11px] text-zinc-500">{t("A screenshot shows where its line ![](name.png) is.")} {t("@Name mentions someone in Jira.")}</span>
+                <span className="text-[11px] text-zinc-500">{t("A screenshot shows where its line ![](name.png) is.")} {place ? "" : t("@Name mentions someone in Jira.")}</span>
               </div>
             </div>
           ) : (
@@ -177,7 +177,7 @@ export function JiraShots({ rowId, jira }: { rowId: number; jira: NonNullable<Jo
               <Markdown text={draft.body.replace(/!\[[^\]]*\]\(([^)\s]+)\)/g, "📷 $1")} className="!text-xs" />
             </div>
           )}
-          {!draft.edited && <div className="mt-0.5 text-[11px] text-zinc-500">{t("Zeff writes it anew when it is posted (with the merge request then).")}</div>}
+          {!draft.edited && <div className="mt-0.5 text-[11px] text-zinc-500">{place ? t("Zeff writes it anew from the newest reports when it is posted.") : t("Zeff writes it anew when it is posted (with the merge request then).")}</div>}
         </div>
       )}
     </div>

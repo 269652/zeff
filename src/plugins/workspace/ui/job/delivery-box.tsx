@@ -11,8 +11,8 @@ import { Notice } from "./notice";
 import { postJson } from "./post-json";
 import { notifyChanged, type JobAct } from "./use-job-act";
 
-/** Whether the delivery shows at all: one to run, or one that still has its Jira report to give. */
-export const deliveryShown = (panel: JobPanelData): boolean => !!panel.delivery && (panel.delivery.delivers || panel.delivery.ops.length > 0);
+/** Whether the delivery shows at all: one to run, or one that still has its Jira report to give. (A merge request's review has its own box — ReviewBox.) */
+export const deliveryShown = (panel: JobPanelData): boolean => !panel.review && !!panel.delivery && (panel.delivery.delivers || panel.delivery.ops.length > 0);
 
 /**
  * The delivery Zeff proposes under a job in review: where the branch and the merge request stand, the steps as buttons (push, open the

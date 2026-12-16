@@ -107,6 +107,52 @@ export const SETUP_ACTIONS: FlowAction[] = [
     },
   },
   {
+    name: "workspace.review-mr", view: "click",
+    group: "workspace",
+    label: "Send a merge request to review on the agents board",
+    summary:
+      "A merge request (GitLab) or pull request (GitHub) of your team onto the agents board as a review: no implementer — its job starts in the first checker's column (Code Review; start=qa: in the last one's, QA, when a colleague reviewed the code already), the checkers work in a worktree at its newest commit (fetched from the host into the repo of its project, as Code → Repos knows it), QA makes screenshots and a test guide with local links, and once all are through the comment for it is drafted on the card — posted only on your click (GitLab by Zeff with its pictures; another host through the flow its plugin names in post: { flow, input }, run with { …input, body, files }). Sent before: a job resting is checked again at the newest commit; one at work stays. { ok, what, row, href, board, existing, state, error }.",
+    input: [
+      f("host", "text", { required: true, help: "gitlab | github" }),
+      f("url", "text", { required: true, help: "The merge request's link" }),
+      f("project", "text", { required: true, help: "group/project (GitLab) or owner/repo (GitHub)" }),
+      f("iid", "number", { required: true, help: "Its number (!167, #12)" }),
+      f("title", "text"),
+      f("author", "text"),
+      f("source", "text", { help: "Its branch" }),
+      f("target", "text", { help: "The branch it goes into" }),
+      f("sha", "text", { help: "Its newest commit" }),
+      f("description", "text"),
+      f("approvedBy", "json", { help: "Who approved it already: names" }),
+      f("repo", "text", { help: "The local repo's folder (found by the project when not given)" }),
+      f("post", "json", { help: "{ flow, input }: how the review is posted when the host isn't GitLab" }),
+      f("start", "text", { help: "review (default) | qa — Code Review skipped" }),
+    ],
+    output: "{ ok, what, row, href, board, existing, state, error }",
+    writes: true,
+    needs: ["api"],
+    run: async (i) => {
+      const { t } = await import("@/lib/i18n/server");
+      const jr = await import("../job-review");
+      const target = jr.cleanReview(i);
+      if (!target) return { ok: false, error: t("That isn't a merge request to review (host, link, project and number are needed).") };
+      return reviewSent(target, i.start === "qa" ? "qa" : "review");
+    },
+  },
+  {
+    name: "workspace.review-jobs", view: "auto",
+    group: "workspace",
+    label: "Where the merge requests sent to review stand",
+    summary:
+      "The merge requests and pull requests sent to review on the agents board (workspace.review-mr), by their link: the column each job is in and its card — for a plugin's list to show beside each one (<data name=\"jobs\" do=\"workspace.review-jobs\"/>, then {{ data.jobs.state | get(url) }} and {{ data.jobs.href | get(url) }}). Reads only. { state: { <link>: column }, href: { <link>: card } }.",
+    input: [],
+    output: "{ state: { <link>: column }, href: { <link>: card } }",
+    run: async () => {
+      const jobs = await (await import("../job-review")).reviewJobs();
+      return { state: Object.fromEntries([...jobs].map(([url, j]) => [url, j.state])), href: Object.fromEntries([...jobs].map(([url, j]) => [url, j.href])) };
+    },
+  },
+  {
     name: "workspace.send-ticket", view: "click",
     group: "workspace",
     label: "Send a Jira ticket to the agents board",
@@ -148,6 +194,21 @@ export const SETUP_ACTIONS: FlowAction[] = [
     },
   },
 ];
+
+/** A merge request onto the agents board (job-review.ts), and what is said about it — for the review actions of any host. */
+export async function reviewSent(target: import("../jobs").ReviewTarget, start: "review" | "qa"): Promise<{ ok: boolean; what: string; row: number; href: string; board: string; existing: boolean; state: string }> {
+  const { t } = await import("@/lib/i18n/server");
+  const { addReviewJob, reviewRef } = await import("../job-review");
+  const { pageHref } = await import("../slugs");
+  const r = await addReviewJob(target, { start });
+  const ref = reviewRef(target);
+  const what = !r.existing
+    ? t("{ref} is on “{board}” — {state} starts.", { ref, board: r.board, state: r.state })
+    : r.again
+      ? t("{ref} is checked again on “{board}” — {state} starts.", { ref, board: r.board, state: r.state })
+      : t("{ref} is on “{board}” already ({state}).", { ref, board: r.board, state: r.state });
+  return { ok: true, what, row: r.row, href: pageHref(r.row), board: r.board, existing: r.existing, state: r.state };
+}
 
 // The kernel's own: always there (read with the other flow actions — flows/actions.ts flowActions()).
 extensionPoint<FlowAction[]>("workspace.flowActions").contribute("core:setup", SETUP_ACTIONS);

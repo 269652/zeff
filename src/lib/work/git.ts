@@ -89,7 +89,7 @@ export function addWorktree(repo: string, ticket: string, runId: number, base: s
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** git in a folder, asynchronously: its output (trimmed), or throws with what git said. */
-function gitA(cwd: string, args: string[], timeoutMs = 60000): Promise<string> {
+export function gitA(cwd: string, args: string[], timeoutMs = 60000): Promise<string> {
   forgetReadsOnWrite(args);
   return new Promise((resolve, reject) =>
     execFile("git", args, { cwd, encoding: "utf8", timeout: timeoutMs, windowsHide: true, maxBuffer: 64 * 1024 * 1024 }, (err, out) => (err ? reject(gitFailure(err)) : resolve(String(out).trim()))),
@@ -258,7 +258,7 @@ export function listBranches(folder: string): { current: string | null; branches
 }
 
 /** Where git's hooks are switched off for what Zeff does in a fresh folder (see addWorktree). */
-function noHooksFor(dir: string): string {
+export function noHooksFor(dir: string): string {
   const d = path.join(path.dirname(dir), ".no-hooks");
   fs.mkdirSync(/*turbopackIgnore: true*/ d, { recursive: true });
   return d;

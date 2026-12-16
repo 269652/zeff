@@ -1,0 +1,306 @@
+import fs from "node:fs";
+import path from "node:path";
+import { ensureJobStates, gatesFor, jobLog, JOB, reportProp, reviewOf, setState, stateId, stateOf, type ReviewTarget } from "./jobs";
+import { addRow, getPage, rawRows, setCell } from "./store";
+
+/**
+ * Someone else's merge request (GitLab) or pull request (GitHub) reviewed on the agents board: a job without an implementer. It starts in
+ * the board's first checker's column ("Code Review" — with "QA only" the last one's, when a colleague reviewed the code already), its
+ * checkers work in a worktree at the merge request's newest commit (read only, as they check an implementer's work), and what they found
+ * goes back to the merge request as one comment — drafted on the card with QA's screenshots, posted only on your click. A host (a plugin)
+ * that isn't GitLab says how its comment is posted: a flow of its own, run on that click (`post`). Server only.
+ */
+
+/** "!167" (GitLab) or "#12" (GitHub). */
+export const reviewRef = (r: Pick<ReviewTarget, "host" | "iid">) => (r.host === "github" ? `#${r.iid}` : `!${r.iid}`);
+const hostName = (r: Pick<ReviewTarget, "host">) => (r.host === "github" ? "GitHub" : "GitLab");
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+
+/** The Jira key a merge request names (its branch, else its title) — its ticket's acceptance criteria are what QA checks. "": none. */
+export function reviewTicket(r: Pick<ReviewTarget, "source" | "title">): string {
+  for (const s of [r.source, r.title]) {
+    const m = /(?:^|[^A-Z0-9])([A-Z][A-Z0-9]+-\d+)(?![0-9])/.exec(String(s ?? "").toUpperCase());
+    if (m) return m[1];
+  }
+  return "";
+}
+
+/** A merge request as a plugin's flow (or a view's button) hands it in — null: not one (no host, link, project or number). */
+export function cleanReview(o: Record<string, unknown>): ReviewTarget | null {
+  const host = o.host === "github" || o.host === "gitlab" ? o.host : null;
+  const iid = Number(o.iid);
+  const url = str(o.url);
+  const project = str(o.project);
+  if (!host || !Number.isInteger(iid) || iid <= 0 || !/^https?:\/\/\S+$/.test(url) || !/^[\w.@/-]{1,200}$/.test(project)) return null;
+  const list = (v: unknown) => (Array.isArray(v) ? v : typeof v === "string" && v.trim() ? v.split(",") : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 20);
+  const post = o.post && typeof o.post === "object" ? (o.post as Record<string, unknown>) : null;
+  const flow = post ? str(post.flow) : "";
+  return {
+    host,
+    url,
+    project,
+    iid,
+    title: str(o.title).slice(0, 300) || `${host === "github" ? "#" : "!"}${iid}`,
+    author: str(o.author) || null,
+    source: str(o.source) || null,
+    target: str(o.target) || null,
+    sha: str(o.sha) || null,
+    description: str(o.description).slice(0, 6000) || null,
+    approvedBy: list(o.approvedBy),
+    repo: str(o.repo) || null,
+    ...(flow && /^[\w.-]{1,80}$/.test(flow) ? { post: { flow, input: post?.input && typeof post.input === "object" && !Array.isArray(post.input) ? (post.input as Record<string, unknown>) : {} } } : {}),
+  };
+}
+
+/** The job of a merge request on a board (sent before): its row — none: not there. */
+export function reviewJobOf(dbId: number, url: string): number | null {
+  return rawRows(dbId).find((r) => reviewOf(r.cells)?.url === url)?.id ?? null;
+}
+
+/** The merge requests on the agents board, by their link: where each job stands and its card — for the lists they were sent from. */
+export async function reviewJobs(): Promise<Map<string, { row: number; state: string; href: string }>> {
+  const { agentsBoard } = await import("./agents-board");
+  const { pageHref } = await import("./slugs");
+  const board = agentsBoard();
+  const out = new Map<string, { row: number; state: string; href: string }>();
+  if (!board) return out;
+  for (const r of rawRows(board.id)) {
+    const rv = reviewOf(r.cells);
+    if (rv) out.set(rv.url, { row: r.id, state: stateOf(r.id) ?? "", href: pageHref(r.id) });
+  }
+  return out;
+}
+
+/** What the job says it is about (its instruction): the merge request, and that nothing is built — the findings go back to it. */
+function reviewTask(r: ReviewTarget): string {
+  return [
+    `Code Review und QA für den ${r.host === "github" ? "Pull Request" : "Merge Request"} ${reviewRef(r)}${r.author ? ` von ${r.author}` : ""} (${hostName(r)}): ${r.title}`,
+    r.url,
+    "Nichts umsetzen: Was ihr findet, geht als Kommentar in den Merge Request — Zeff entwirft ihn aus euren Berichten, der Nutzer liest ihn und postet ihn.",
+  ].join("\n");
+}
+
+/**
+ * A merge request onto the agents board — its job in the first checker's column, which starts it (`start: "qa"`: in the last one's, the
+ * checkers before it skipped). Sent before: a job resting (to you, done, failed) is checked again at the merge request's newest commit; one
+ * at work stays as it is.
+ */
+export async function addReviewJob(target: ReviewTarget, opts: { start?: "review" | "qa" } = {}): Promise<{ row: number; board: string; existing: boolean; again?: boolean; state: string }> {
+  const { agentsBoard, ensureAgentsBoard } = await import("./agents-board");
+  const board = agentsBoard() ?? ensureAgentsBoard();
+  const dbId = board.id;
+  ensureJobStates(dbId, { review: true });
+  const gates = gatesFor(dbId, { [JOB.review]: "{}" });
+  if (!gates.length) throw new Error("The agents board has no checkers.");
+  const start = opts.start === "qa" ? gates[gates.length - 1] : gates[0];
+  const skipped = opts.start === "qa" ? gates.slice(0, -1).map((g) => g.id) : [];
+  const had = reviewJobOf(dbId, target.url);
+  if (had) {
+    const state = stateOf(had) ?? "";
+    if (!["Zur Prüfung", "Fertig", "Fehlgeschlagen", "Eingang", "Ready", "Offen"].includes(state)) return { row: had, board: board.title, existing: true, state };
+    const was = reviewOf(getPage(had)?.props ?? {});
+    setCell(had, JOB.review, JSON.stringify({ ...target, skipped, ...(was?.folder ? { folder: was.folder } : {}), ...(was?.repo && !target.repo ? { repo: was.repo } : {}) }));
+    setCell(had, JOB.verdicts, null);
+    setCell(had, JOB.verdict, null);
+    setCell(had, JOB.instruction, reviewTask(target));
+    setState(had, start.name);
+    jobLog(had, `→ ${start.name} (${reviewRef(target)} checked again${skipped.length ? `, ${skipped.length} checker(s) skipped` : ""})`);
+    return { row: had, board: board.title, existing: true, again: true, state: start.name };
+  }
+  const inbox = stateId(dbId, "Eingang");
+  const row = addRow(dbId, {
+    title: `Review ${reviewRef(target)}: ${target.title}`.slice(0, 300),
+    cells: { [JOB.instruction]: reviewTask(target), [JOB.by]: hostName(target), [JOB.review]: JSON.stringify({ ...target, skipped }), ...(inbox ? { [JOB.status]: inbox } : {}) },
+  });
+  // (its column starts its checker — afterJobChange)
+  setState(row, start.name);
+  jobLog(row, `→ ${start.name} (${hostName(target)} ${reviewRef(target)} sent to review${skipped.length ? `; ${skipped.length} checker(s) skipped` : ""})`);
+  return { row, board: board.title, existing: false, state: start.name };
+}
+
+/** The project path of a remote's address (git@host:group/project.git, https://host/group/project.git, ssh://git@host:22/…) — lower case. */
+export function originPath(url: string): string | null {
+  const u = url.trim();
+  const m = /^[a-z+]+:\/\/[^/]+\/(.+)$/i.exec(u) ?? /^[^@\s/]+@[^:/]+:(.+)$/.exec(u);
+  return m ? m[1].replace(/\.git$/i, "").replace(/\/+$/, "").toLowerCase() : null;
+}
+
+/** The repo of the merge request's project, as Zeff knows it (Code → Repos): GitLab's project of a repo, else its origin's address. */
+async function repoFor(r: ReviewTarget): Promise<string | null> {
+  if (r.repo && fs.existsSync(/*turbopackIgnore: true*/ path.join(r.repo, ".git"))) return r.repo;
+  const { listRepos } = await import("@/lib/repos");
+  const { gitA } = await import("@/lib/work/git");
+  const want = r.project.toLowerCase().replace(/\.git$/, "");
+  const repos = listRepos();
+  const byProject = r.host === "gitlab" ? repos.find((x) => x.gitlabProject?.trim().toLowerCase() === want) : undefined;
+  if (byProject) return byProject.path;
+  for (const x of repos) {
+    const p = originPath(await gitA(x.path, ["remote", "get-url", "origin"], 10000).catch(() => ""));
+    if (p && (p === want || p.endsWith(`/${want}`) || want.endsWith(`/${p}`))) return x.path;
+  }
+  return null;
+}
+
+/**
+ * The folder the checkers look at: a worktree of the repo at the merge request's newest commit (fetched from the host — its own ref, so
+ * a branch of a fork works too), and its target branch fetched to diff against. Made once per merge request, moved to the newest commit
+ * on each check. Kept in the job (its review cell).
+ */
+export async function prepareReviewFolder(rowId: number, r: ReviewTarget): Promise<{ folder: string; sha: string; base: string | null; repo: string }> {
+  const repo = await repoFor(r);
+  if (!repo) throw new Error(`Zeff knows no repo of ${r.project} — add it under Code → Repos, then move the card into its column again.`);
+  const { gitA, noHooksFor } = await import("@/lib/work/git");
+  const head = r.host === "github" ? `refs/pull/${r.iid}/head` : `refs/merge-requests/${r.iid}/head`;
+  const local = `refs/zeff-review/${r.host}-${r.iid}`;
+  await gitA(repo, ["fetch", "--quiet", "--no-tags", "origin", `+${head}:${local}`], 300000);
+  let base: string | null = null;
+  if (r.target && /^[\w./-]{1,200}$/.test(r.target)) {
+    try {
+      await gitA(repo, ["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${r.target}:refs/remotes/origin/${r.target}`], 300000);
+      base = `origin/${r.target}`;
+    } catch {
+      // (no target to diff against: the checker finds the base itself)
+    }
+  }
+  const folder = r.folder && fs.existsSync(/*turbopackIgnore: true*/ r.folder) ? r.folder : path.join(path.dirname(repo), ".zeff-worktrees", `${path.basename(repo)}-review-${r.host}-${r.iid}`);
+  const hooks = ["-c", `core.hooksPath=${noHooksFor(folder)}`];
+  if (!fs.existsSync(/*turbopackIgnore: true*/ folder)) await gitA(repo, [...hooks, "worktree", "add", "--quiet", "--detach", folder, local], 300000);
+  else await gitA(folder, [...hooks, "checkout", "--quiet", "--detach", "--force", local], 300000);
+  const sha = await gitA(folder, ["rev-parse", "HEAD"]);
+  setCell(rowId, JOB.review, JSON.stringify({ ...reviewOf(getPage(rowId)?.props ?? {}), repo, folder, sha }));
+  return { folder, sha, base, repo };
+}
+
+/** What a checker of a review is told about the merge request: where it is, what changed, who wrote it, what its description says. */
+export function reviewBrief(r: ReviewTarget, at: { folder: string; sha: string; base: string | null }): string[] {
+  const ticket = reviewTicket(r);
+  const diff = at.base ? `\`git diff ${at.base}...HEAD\`, seine Commits: \`git log --oneline ${at.base}..HEAD\`` : "gegen seinen Ziel-Branch (`git log` zeigt, wo er abzweigt)";
+  return [
+    "",
+    `### Der ${r.host === "github" ? "Pull Request" : "Merge Request"} — ${hostName(r)} ${reviewRef(r)}${r.author ? ` von ${r.author}` : ""}`,
+    `[${r.title}](${r.url})`,
+    `- Branch \`${r.source ?? "?"}\`${r.target ? ` → \`${r.target}\`` : ""}; geprüft wird Commit \`${at.sha.slice(0, 12)}\`, der neueste des ${r.host === "github" ? "PR" : "MR"}.`,
+    `- Du bist im Ordner \`${at.folder}\`, genau auf diesem Stand (ohne Branch — nichts committen). Die Änderung: ${diff}.`,
+    ...(r.approvedBy?.length ? [`- Im ${r.host === "github" ? "PR" : "MR"} schon freigegeben von: ${r.approvedBy.join(", ")}.`] : []),
+    ...(ticket ? [`- Das Ticket dazu: ${ticket} — seine Akzeptanzkriterien mit todo_context oder search_context und dem Schlüssel ${ticket}.`] : []),
+    ...(r.description?.trim() ? ["", `#### Beschreibung des ${r.host === "github" ? "PR" : "MR"}`, r.description.trim().slice(0, 4000)] : []),
+  ];
+}
+
+/** The captions QA gave its screenshots (its report's "## Screenshots": "01-x.png — what it shows"). */
+function captionsOf(report: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const m of (/##\s*Screenshots[^\n]*\n([\s\S]*?)(?=\n##\s|$)/i.exec(report)?.[1] ?? "").matchAll(/^\s*[-*\d.]*\s*`?([\w.-]+\.(?:png|jpe?g|webp))`?\s*[—:–-]+\s*(.+)$/gim)) out.set(m[1].toLowerCase(), m[2].trim());
+  return out;
+}
+
+/** A report without its screenshot list (the pictures follow under the comment). */
+const withoutShotList = (report: string) => report.replace(/\n?##\s*Screenshots[^\n]*\n[\s\S]*?(?=\n##\s|$)/i, "").trim();
+
+/**
+ * The comment for the merge request, from what the checkers reported: each checker's verdict and report (one skipped said so — with who
+ * approved the merge request already), then QA's screenshots (GitLab: as pictures, uploaded when it is posted; GitHub can't take
+ * pictures in a comment — their names and captions). `removed`: screenshots you left out.
+ */
+export async function reviewDraft(rowId: number, removed: string[] = []): Promise<{ body: string; files: string[] } | null> {
+  const row = getPage(rowId);
+  const r = row ? reviewOf(row.props) : null;
+  if (!row?.dbId || !r) return null;
+  const { latestShots } = await import("./job-shots");
+  const gates = gatesFor(row.dbId, row.props);
+  let verdicts: Record<string, string> = {};
+  try {
+    verdicts = JSON.parse(String(row.props[JOB.verdicts] ?? "{}")) as Record<string, string>;
+  } catch {
+    // none
+  }
+  const files = latestShots(rowId).filter((p) => !removed.includes(path.basename(p)));
+  const qa = gates[gates.length - 1];
+  const captions = captionsOf(qa ? String(row.props[reportProp(qa.id)] ?? "") : "");
+  const parts: string[] = [`## 🤖 Code Review & QA${r.sha ? ` — Stand \`${r.sha.slice(0, 12)}\`` : ""}`, ""];
+  for (const g of gates) {
+    const text = String(row.props[reportProp(g.id)] ?? "").trim();
+    const v = verdicts[g.id];
+    const skipped = (r.skipped ?? []).includes(g.id) || (!text && !v);
+    const verdict = v === "pass" ? "✅ freigegeben" : v === "changes" ? "⚠️ Änderungen nötig" : skipped ? `⏭ übersprungen${r.approvedBy?.length ? ` — schon freigegeben von ${r.approvedBy.join(", ")}` : ""}` : "— ohne Urteil";
+    parts.push(`### ${g.name}: ${verdict}`, ...(text && !(r.skipped ?? []).includes(g.id) ? ["", withoutShotList(text)] : []), "");
+  }
+  if (files.length) {
+    parts.push("### Screenshots vom Testlauf", "");
+    for (const f of files) {
+      const name = path.basename(f);
+      const caption = captions.get(name.toLowerCase());
+      if (r.host === "gitlab") parts.push(...(caption ? [`${caption}:`] : []), `![${name}](${name})`, "");
+      else parts.push(`- \`${name}\`${caption ? ` — ${caption}` : ""}`);
+    }
+  }
+  return { body: parts.join("\n").replace(/\n{3,}/g, "\n\n").trim(), files };
+}
+
+/** The step that posts the review (on the job's delivery todo): the comment as it stands, its pictures, where it goes. */
+export async function reviewReportOp(rowId: number, removed: string[] = []): Promise<Extract<import("@/lib/todos/shared").TodoOp, { type: "mr-report" }> | null> {
+  const row = getPage(rowId);
+  const r = row ? reviewOf(row.props) : null;
+  const draft = await reviewDraft(rowId, removed);
+  if (!r || !draft) return null;
+  return {
+    type: "mr-report",
+    row: rowId,
+    host: r.host,
+    ref: reviewRef(r),
+    url: r.url,
+    project: r.project,
+    iid: r.iid,
+    body: draft.body,
+    files: r.host === "gitlab" ? draft.files : [],
+    ...(r.post ? { flow: r.post.flow, input: r.post.input ?? {} } : {}),
+    ...(removed.length ? { removed } : {}),
+  };
+}
+
+/** Every checker is through: the comment drafted on the job's delivery todo — to read, change and post on your click. Its todo's id. */
+export async function offerReviewPost(rowId: number, d: { addTodo: (v: { ticket: string; text: string }) => { id: number } }): Promise<number | null> {
+  const row = getPage(rowId);
+  const r = row ? reviewOf(row.props) : null;
+  const op = await reviewReportOp(rowId);
+  if (!r || !op) return null;
+  const store = await import("@/lib/todos/store");
+  const held = /^T-(\d+)$/.exec(String(row?.props[JOB.delivery] ?? ""))?.[1];
+  const had = held ? store.getTodo(Number(held)) : undefined;
+  const todoId = had?.status === "open" ? had.id : d.addTodo({ ticket: reviewTicket(r), text: `Review in ${reviewRef(r)} posten: ${r.title}`.slice(0, 300) }).id;
+  store.setTodoOps(todoId, [op], undefined, true);
+  setCell(rowId, JOB.delivery, `T-${todoId}`);
+  return todoId;
+}
+
+/**
+ * The review posted to the merge request — your click on its step. Your text as you wrote it, else Zeff's draft written anew (the newest
+ * reports and screenshots). GitLab: Zeff posts it (pictures uploaded); a host with a flow of its own: that flow, with { …its input, body,
+ * files }. The job is done then ("Fertig"), the comment's link kept on it.
+ */
+export async function postReview(op: Extract<import("@/lib/todos/shared").TodoOp, { type: "mr-report" }>, note: (s: string) => void = () => {}): Promise<{ what: string; url: string | null }> {
+  const fresh = op.edited ? null : await reviewReportOp(op.row, op.removed ?? []);
+  const body = (fresh?.body ?? op.body).trim();
+  if (!body) throw new Error("The comment is empty.");
+  const files = (fresh?.files ?? op.files).filter((f) => fs.existsSync(/*turbopackIgnore: true*/ f));
+  let url: string | null = null;
+  if (op.flow) {
+    note(`Posting through the flow ${op.flow} …`);
+    const { runFlow } = await import("./flows/engine");
+    const res = await runFlow(op.flow, { ...(op.input ?? {}), body, files }, { trigger: { kind: "button" }, row: op.row });
+    if (res.status !== "done") throw new Error(res.error ?? `The flow ${op.flow} didn't post it.`);
+    const out = res.output && typeof res.output === "object" ? (res.output as Record<string, unknown>) : {};
+    url = typeof out.url === "string" ? out.url : null;
+  } else if (op.host === "gitlab") {
+    note(`Posting to ${op.ref} in ${op.project}${files.length ? ` with ${files.length} picture(s)` : ""} …`);
+    url = (await (await import("@/lib/gitlab/reply")).commentOnMr(op.project, op.iid, body, { files })).url;
+  } else throw new Error(`Zeff can't post to ${op.host} by itself — its plugin names no flow for it.`);
+  const row = getPage(op.row);
+  const r = row ? reviewOf(row.props) : null;
+  if (row && r) {
+    setCell(op.row, JOB.review, JSON.stringify({ ...r, posted: { at: new Date().toISOString(), url } }));
+    setState(op.row, "Fertig");
+    jobLog(op.row, `review posted in ${op.ref}${url ? `: ${url}` : ""} → Fertig`);
+  }
+  return { what: `Review posted in ${op.ref}${url ? `: ${url}` : ""}`, url };
+}

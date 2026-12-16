@@ -118,8 +118,16 @@ export async function setJobReportDraftAction(rowId: number, body: string | null
     const todoId = panel?.delivery?.todoId;
     const { getTodo, setTodoOps } = await import("@/lib/todos/store");
     const todo = todoId ? getTodo(todoId) : undefined;
-    const at = todo?.status === "open" ? todo.ops.findIndex((o) => o.type === "jira-report") : -1;
+    const at = todo?.status === "open" ? todo.ops.findIndex((o) => o.type === "jira-report" || o.type === "mr-report") : -1;
     if (!todo || at < 0) throw new Error(t("This job has no report for its ticket waiting."));
+    // (a merge request's review: its comment — Zeff's draft written anew from the checkers' reports)
+    if (todo.ops[at].type === "mr-report") {
+      const was = todo.ops[at] as Extract<(typeof todo.ops)[number], { type: "mr-report" }>;
+      const text = typeof body === "string" ? body.trim().slice(0, 60000) : "";
+      const next = text ? { ...was, body: text, edited: true } : ((await (await import("../job-review")).reviewReportOp(row.id, was.removed ?? [])) ?? was);
+      setTodoOps(todo.id, todo.ops.map((o, i) => (i === at ? next : o)), undefined, true);
+      return { body: next.body, edited: !!(next as { edited?: boolean }).edited };
+    }
     const old = todo.ops[at] as Extract<(typeof todo.ops)[number], { type: "jira-report" }>;
     const text = typeof body === "string" ? body.trim().slice(0, 12000) : "";
     const next = text ? { ...old, body: text, edited: true } : { ...((await (await import("../job-shots")).jobReportOp(row.id, old.ticket, old.removed ?? [])) ?? old), to: old.to };
@@ -167,11 +175,23 @@ export async function setJobReportShotAction(rowId: number, name: string, keep: 
     const todoId = panel?.delivery?.todoId;
     const { getTodo, setTodoOps } = await import("@/lib/todos/store");
     const todo = todoId ? getTodo(todoId) : undefined;
-    const at = todo?.status === "open" ? todo.ops.findIndex((o) => o.type === "jira-report") : -1;
+    const at = todo?.status === "open" ? todo.ops.findIndex((o) => o.type === "jira-report" || o.type === "mr-report") : -1;
     if (!todo || at < 0) throw new Error(t("This job has no report for its ticket waiting."));
-    const old = todo.ops[at] as Extract<(typeof todo.ops)[number], { type: "jira-report" }>;
     const file = String(name);
     if (!shots.shotFile(row.id, file)) throw new Error(t("No such screenshot."));
+    // (a merge request's review: its comment names the picture as it is — ](name.png))
+    if (todo.ops[at].type === "mr-report") {
+      const was = todo.ops[at] as Extract<(typeof todo.ops)[number], { type: "mr-report" }>;
+      const removed = keep ? (was.removed ?? []).filter((x) => x !== file) : [...new Set([...(was.removed ?? []), file])];
+      const fresh = await (await import("../job-review")).reviewReportOp(row.id, removed);
+      if (!fresh) throw new Error(t("This job has no report for its ticket waiting."));
+      const body = !was.edited ? fresh.body : keep ? (was.body.includes(`](${file})`) ? was.body : `${was.body}\n\n![${file}](${file})`) : shots.withoutShot(was.body, file, `](${file})`);
+      const next = { ...fresh, body, ...(was.edited ? { edited: true } : {}) };
+      if (!removed.length) delete (next as { removed?: string[] }).removed;
+      setTodoOps(todo.id, todo.ops.map((o, i) => (i === at ? next : o)), undefined, true);
+      return { removed, body: next.body, edited: !!was.edited };
+    }
+    const old = todo.ops[at] as Extract<(typeof todo.ops)[number], { type: "jira-report" }>;
     const removed = keep ? (old.removed ?? []).filter((x) => x !== file) : [...new Set([...(old.removed ?? []), file])];
     const fresh = await shots.jobReportOp(row.id, old.ticket, removed);
     if (!fresh) throw new Error(t("This job has no report for its ticket waiting."));
@@ -237,6 +257,7 @@ export async function runJobDeliveryAction(rowId: number, only?: number[], /** W
     // button's name (a second "Push" opened the merge request): only what the button said is run.
     if (expect && ((expect.todoId && expect.todoId !== Number(todoId)) || (picked ?? []).some((i) => todo?.ops[i]?.type !== expect.type)))
       throw new Error(t("This step is already done or has changed — nothing was run. Reload the page."));
+    // (a merge request's review isn't written anew here: postReview does that as it posts)
     const at = todo?.ops.findIndex((o, i) => o.type === "jira-report" && (!picked || picked.includes(i))) ?? -1;
     // (your own text is posted as you wrote it)
     if (todo && at >= 0 && !(todo.ops[at] as { edited?: boolean }).edited) {

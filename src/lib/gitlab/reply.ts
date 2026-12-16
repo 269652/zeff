@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { runDriver } from "@/plugins/drivers";
 import { driverOf } from "@/lib/connectors/store";
 import { t } from "@/lib/i18n/server";
@@ -31,14 +33,43 @@ export async function postGitlabReply(noteUrl: string, body: string, opts: { dry
   return { via: r.via, url: r.url ?? noteUrl, apiFailed: r.apiFailed };
 }
 
-/** A new comment on a merge request (project, !iid) — through GitLab's API in the automation Chrome (gitlab_comment). */
-export async function commentOnMr(project: string, iid: number, body: string, opts: { dryRun?: boolean } = {}): Promise<{ url: string }> {
-  if (driverOf("gitlab") === "api") return (await import("./api")).commentOn(project, iid, body, !!opts.dryRun);
+/** A merge request as a review needs it (gitlab_mr; with a token: the API). */
+export type MrDetails = { project: string; projectUrl: string; iid: number; title: string; description: string; author: string | null; source: string; target: string | null; sha: string | null; url: string; state: string; draft: boolean; approvedBy: string[]; createdAt: string | null; updatedAt: string | null };
+
+/** One merge request read from GitLab (project, !iid): its branches, its commit, who wrote and who approved it. */
+export async function gitlabMr(project: string, iid: number): Promise<MrDetails> {
+  if (driverOf("gitlab") === "api") return (await import("./api")).mrDetails(project, iid);
+  const base = getGitlabSettings().baseUrl.replace(/\/+$/, "");
+  const { resultToPayload } = await import("@/lib/mcp/stdio");
+  const out = await runDriver("gitlab", "GitLab", async (call) => resultToPayload(await call("gitlab_mr", { baseUrl: base, project, iid })), 120000);
+  const r = answerOf(out) as Partial<MrDetails>;
+  if (!r?.url || !r.iid) throw new Error(typeof out === "string" ? out.slice(0, 300) : t("GitLab gave no answer."));
+  return { project: r.project || project, projectUrl: r.projectUrl ?? "", iid: Number(r.iid), title: r.title ?? "", description: r.description ?? "", author: r.author ?? null, source: r.source ?? "", target: r.target ?? null, sha: r.sha ?? null, url: r.url, state: r.state ?? "", draft: !!r.draft, approvedBy: Array.isArray(r.approvedBy) ? r.approvedBy.map(String) : [], createdAt: r.createdAt ?? null, updatedAt: r.updatedAt ?? null };
+}
+
+/** The pictures of a comment, read for their upload (png, jpg, webp — at most 12, each up to 10 MB). */
+function picturesOf(paths: string[]): { name: string; data: Buffer; type: string }[] {
+  const out: { name: string; data: Buffer; type: string }[] = [];
+  for (const p of paths.slice(0, 12)) {
+    const name = path.basename(p);
+    const ext = /\.(png|jpe?g|webp)$/i.exec(name)?.[1]?.toLowerCase();
+    if (!ext) continue;
+    const data = fs.readFileSync(/*turbopackIgnore: true*/ p);
+    if (data.length > 10 * 1024 * 1024) continue;
+    out.push({ name, data, type: ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg" });
+  }
+  return out;
+}
+
+/** A new comment on a merge request (project, !iid) — through GitLab's API in the automation Chrome (gitlab_comment). `files`: pictures uploaded with it. */
+export async function commentOnMr(project: string, iid: number, body: string, opts: { dryRun?: boolean; files?: string[] } = {}): Promise<{ url: string }> {
+  const files = picturesOf(opts.files ?? []);
+  if (driverOf("gitlab") === "api") return (await import("./api")).commentOn(project, iid, body, !!opts.dryRun, files);
   const base = getGitlabSettings().baseUrl.replace(/\/+$/, "");
   const { resultToPayload } = await import("@/lib/mcp/stdio");
   const out = await runDriver("gitlab", "GitLab",
-    async (call) => resultToPayload(await call("gitlab_comment", { baseUrl: base, project, iid, body, dryRun: !!opts.dryRun })),
-    120000,
+    async (call) => resultToPayload(await call("gitlab_comment", { baseUrl: base, project, iid, body, dryRun: !!opts.dryRun, ...(files.length ? { files: files.map((f) => ({ name: f.name, type: f.type, data: f.data.toString("base64") })) } : {}) })),
+    180000,
   );
   const r = answerOf(out) as { url?: string };
   if (!r?.url) throw new Error(typeof out === "string" ? out.slice(0, 300) : t("GitLab gave no answer."));

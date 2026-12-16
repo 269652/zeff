@@ -6,7 +6,8 @@ import { splitOptions } from "@/lib/work/question-options";
 import { skipsChecks } from "./job-chat";
 import { checkedBy, forgetChecked, givenToCheck, lastChecked, roundNote } from "./checker-rounds";
 import { newShotsDir, shotsInstruction } from "./job-shots";
-import { asBullet, CHECKER_RULES, CHECKER_TEST_GUIDE, JOB_PLAN, JOB_ROUND_RULES, JOB_RULES, rulesOf } from "./job-prompts";
+import { asBullet, CHECKER_RULES, CHECKER_TEST_GUIDE, JOB_PLAN, JOB_ROUND_RULES, JOB_RULES, REVIEW_RULES, rulesOf } from "./job-prompts";
+import { DEFAULT_TEAM as TEAM_OF_TWO_CHECKERS } from "./team-presets";
 import { cachedStatement, getSqlite } from "@/db";
 import { addEarlierResult, earlierResults, packEarlierResults } from "./earlier-results";
 import { quietly } from "./events";
@@ -20,7 +21,7 @@ import { addRow, createPage, getDatabase, getPage, pageHeads, rawRows, setCell, 
  * itself; what comes back waits for your check. The fixed property ids let the code, the AI over the MCP and the views meet.
  */
 
-export const JOB = { instruction: "job_instruction", status: "job_status", result: "job_result", run: "job_run", by: "job_by", question: "job_question", delivery: "job_delivery", plan: "job_plan", planTodos: "job_plan_todos", verdict: "job_verdict", verdicts: "job_verdicts", implRun: "job_impl_run", stage: "job_stage", rounds: "job_rounds", howto: "job_howto", steps: "job_steps", checks: "job_checks" } as const;
+export const JOB = { instruction: "job_instruction", status: "job_status", result: "job_result", run: "job_run", by: "job_by", question: "job_question", delivery: "job_delivery", plan: "job_plan", planTodos: "job_plan_todos", verdict: "job_verdict", verdicts: "job_verdicts", implRun: "job_impl_run", stage: "job_stage", rounds: "job_rounds", howto: "job_howto", steps: "job_steps", checks: "job_checks", review: "job_review" } as const;
 /** The field a team's checker writes its report into ("Bericht: Code Review"). */
 export const reportProp = (agentId: string) => `job_report_${agentId}`;
 /** The field the agent of a stage's step after review writes into ("Testing – Testanleitung"). */
@@ -57,9 +58,60 @@ export function teamOf(dbId: number): TeamAgent[] | null {
 }
 /** The checkers of a team: every agent after the first, each with its column. */
 export const gatesOf = (dbId: number): TeamAgent[] => (teamOf(dbId) ?? []).slice(1);
-/** The checker whose column a job is in (none: it isn't in one). */
-function gateOf(dbId: number, state: string | undefined): { gate: TeamAgent; at: number; gates: TeamAgent[] } | null {
+
+/**
+ * A merge request (GitLab) or pull request (GitHub) sent to review (job-review.ts): there is no implementer — its job goes through the
+ * checkers only, their findings go back to it as a comment. `folder`, `sha`, `skipped` and `posted` are filled in as it goes.
+ */
+export type ReviewTarget = {
+  host: "gitlab" | "github";
+  url: string;
+  /** GitLab: group/sub/project; GitHub: owner/repo. */
+  project: string;
+  iid: number;
+  title: string;
+  author?: string | null;
+  /** Its branch, and the one it goes into. */
+  source?: string | null;
+  target?: string | null;
+  sha?: string | null;
+  description?: string | null;
+  /** Who approved it already (on GitLab or GitHub). */
+  approvedBy?: string[];
+  /** The repo it is checked out from (found by its project when not given). */
+  repo?: string | null;
+  /** How the review is posted when Zeff can't post to its host itself: a flow of its plugin, run on your click with { …input, body, files }. */
+  post?: { flow: string; input?: Record<string, unknown> } | null;
+  folder?: string | null;
+  /** The checkers it was sent past ("QA only": a colleague reviewed the code already). */
+  skipped?: string[];
+  posted?: { at: string; url: string | null };
+};
+
+/** The merge request a job reviews — null: it is no review (an implementer's job). */
+export function reviewOf(cells: Record<string, unknown> | null | undefined): ReviewTarget | null {
+  const raw = cells?.[JOB.review];
+  if (!raw) return null;
+  try {
+    const o = (typeof raw === "string" ? JSON.parse(raw) : raw) as ReviewTarget;
+    return o && (o.host === "gitlab" || o.host === "github") && typeof o.url === "string" && Number(o.iid) > 0 ? o : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The checkers a job goes through: the team's — a review on a board without a team's checkers goes through Code Review and QA (their
+ * columns are made with its first job: ensureJobStates). `cells`: the job's (a review or not); none: the team's.
+ */
+export function gatesFor(dbId: number, cells?: Record<string, unknown> | null): TeamAgent[] {
   const gates = gatesOf(dbId);
+  return gates.length || !cells?.[JOB.review] ? gates : TEAM_OF_TWO_CHECKERS.slice(1);
+}
+
+/** The checker whose column a job is in (none: it isn't in one). `cells`: the job's — a review has its checkers on any board. */
+function gateOf(dbId: number, state: string | undefined, cells?: Record<string, unknown> | null): { gate: TeamAgent; at: number; gates: TeamAgent[] } | null {
+  const gates = gatesFor(dbId, cells);
   const at = state ? gates.findIndex((g) => g.name === state) : -1;
   return at < 0 ? null : { gate: gates[at], at, gates };
 }
@@ -97,7 +149,7 @@ export function stateId(dbId: number, name: JobState): string | undefined {
  * An older jobs database brought up to date: "Offen" is "Eingang" (the same option: its cards stay), "Ready" comes after it, and
  * it receives tickets in Eingang. Nothing to do when it is as it should be.
  */
-export function ensureJobStates(dbId: number): void {
+export function ensureJobStates(dbId: number, opts: { /** A merge request is sent to review: its checkers' columns (Code Review, QA on a board without a team) and its field. */ review?: boolean } = {}): void {
   const d = getDatabase(dbId);
   if (!d?.schema.jobs) return;
   const status = d.schema.properties.find((p) => p.id === JOB.status);
@@ -120,7 +172,9 @@ export function ensureJobStates(dbId: number): void {
       options = [...options.slice(0, at), { id: newId("o"), name: ps.name, color: ps.color, group: ps.group }, ...options.slice(at)];
     }
   // A team: each checker's column, in its order, before "Zur Prüfung" (a column of a checker no longer there stays — cards may be in it).
-  const gates = (d.schema.agents?.team ?? []).slice(1);
+  const teamGates = (d.schema.agents?.team ?? []).slice(1);
+  const reviews = !!opts.review || d.schema.properties.some((p) => p.id === JOB.review);
+  const gates = teamGates.length || !reviews ? teamGates : TEAM_OF_TWO_CHECKERS.slice(1);
   for (const g of gates) {
     if (options.some((o) => o.name === g.name)) continue;
     const before = options.findIndex((o) => o.name === "Zur Prüfung");
@@ -168,6 +222,7 @@ export function ensureJobStates(dbId: number): void {
     ...(have.has(JOB.delivery) ? [] : [{ id: JOB.delivery, name: "Auslieferung", type: "text" as const }]),
     ...(d.schema.agents?.planning && !have.has(JOB.plan) ? [{ id: JOB.plan, name: "Plan", type: "markdown" as const }] : []),
     ...(d.schema.agents?.planning && !have.has(JOB.planTodos) ? [{ id: JOB.planTodos, name: "Plan-Schritte", type: "text" as const }] : []),
+    ...(opts.review && !have.has(JOB.review) ? [{ id: JOB.review, name: "Merge Request", type: "text" as const }] : []),
     ...teamFields.filter((f) => !have.has(f.id)),
     ...stepFields.filter((f) => !have.has(f.id) && !teamFields.some((x) => x.id === f.id)),
   ];
@@ -322,6 +377,27 @@ export type JobPanel = {
   jiraAt?: { ticket: string; status: string; url: string | null };
   /** Sent back after its merge (mr-rework.ts): what was delivered before is stale — the round needs a follow-up merge request of its own. */
   stale?: { oldMr: string | null };
+  /**
+   * A merge request's review (job-review.ts): the merge request, the checkers it was sent past, and — once all are through — the comment
+   * for it (to read, change, its screenshots, posted on your click: its step `at` on todo `todoId`), or where it was posted.
+   */
+  review?: {
+    host: "gitlab" | "github";
+    ref: string;
+    url: string;
+    title: string;
+    author: string | null;
+    source: string | null;
+    target: string | null;
+    sha: string | null;
+    approvedBy: string[];
+    /** The checkers' columns it was sent past. */
+    skipped: string[];
+    folder: string | null;
+    ticket: string;
+    posted?: { at: string; url: string | null };
+    draft?: { body: string; edited: boolean; at: number; todoId: number; shots: string[]; removed: string[] };
+  };
   delivery?: { todoId: number; ref: string; text: string; /** It carries a push / merge (not just any todo of the ticket). */ delivers: boolean; /** Its actions in order (`at`: their place on the todo — the one to run). */ ops: { at: number; type: string; label: string; /** The branch the step is for. */ branch?: string }[]; status: "open" | "done" | "dismissed"; note: string | null; /** The branch the job's work is on now. */ current?: string };
 };
 
@@ -393,7 +469,10 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
     const rowDb = page?.dbId ?? null;
     const board = rowDb ? boardOf(rowDb) : null;
     const team = board?.schema.agents?.team?.length ? board.schema.agents.team : null;
-    const gates = (team ?? []).slice(1);
+    // (a merge request's review goes through the team's checkers — on a board without them through Code Review and QA)
+    const review = reviewOf(r.cells);
+    const teamGates = (team ?? []).slice(1);
+    const gates = teamGates.length || !review ? teamGates : TEAM_OF_TWO_CHECKERS.slice(1);
     const gateIn = (s: string | undefined) => {
       const at = s ? gates.findIndex((g) => g.name === s) : -1;
       return at < 0 ? null : { gate: gates[at], at, gates };
@@ -541,7 +620,28 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
       };
       panel.delivery = { ...panel.delivery, ops: panel.delivery.ops.map((o) => ({ ...o, branch: branchOf(o.at) ?? undefined })), ...(workRun?.branch ? { current: workRun.branch } : {}) };
     }
-    if (workRun && state && (SHOWS_WORK.includes(state) || afterReview || gateIn(state))) {
+    if (review) {
+      const jr = await import("./job-review");
+      const at = todo?.status === "open" ? todo.ops.findIndex((o) => o.type === "mr-report") : -1;
+      const op = at >= 0 ? (todo!.ops[at] as Extract<(typeof todo.ops)[number], { type: "mr-report" }>) : undefined;
+      panel.review = {
+        host: review.host,
+        ref: jr.reviewRef(review),
+        url: review.url,
+        title: review.title,
+        author: review.author ?? null,
+        source: review.source ?? null,
+        target: review.target ?? null,
+        sha: review.sha ?? null,
+        approvedBy: review.approvedBy ?? [],
+        skipped: gates.filter((g) => (review.skipped ?? []).includes(g.id)).map((g) => g.name),
+        folder: review.folder ?? null,
+        ticket: jr.reviewTicket(review),
+        ...(review.posted ? { posted: review.posted } : {}),
+        ...(op && todo ? { draft: { body: op.body, edited: !!op.edited, at, todoId: todo.id, shots: shots.latestShots(r.id).map((p) => nodePath.basename(p)), removed: op.removed ?? [] } } : {}),
+      };
+    }
+    if (workRun && state && !review && (SHOWS_WORK.includes(state) || afterReview || gateIn(state))) {
       const run = workRun;
       const ticket = run.ticket?.trim().toUpperCase();
       const list = ticket ? (extrasOf[ticket]?.todos ?? []) : [];
@@ -603,7 +703,7 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
     if (requests.length) panel.requests = requests;
     const rework = reworkOf(r.id);
     if (rework) panel.stale = { oldMr: rework.oldMr };
-    if (panel.stale || panel.after ||panel.jiraMove || panel.jiraAt || panel.requests || panel.uncommitted || panel.question || panel.delivery || panel.todos || panel.links || panel.plan !== undefined || panel.planSteps || panel.activity || panel.team || panel.recheck || panel.worker || panel.waiting || panel.permission || panel.said || panel.replyDrafts || panel.suggested) out[r.id] = panel;
+    if (panel.review || panel.stale || panel.after ||panel.jiraMove || panel.jiraAt || panel.requests || panel.uncommitted || panel.question || panel.delivery || panel.todos || panel.links || panel.plan !== undefined || panel.planSteps || panel.activity || panel.team || panel.recheck || panel.worker || panel.waiting || panel.permission || panel.said || panel.replyDrafts || panel.suggested) out[r.id] = panel;
   }
   await Promise.all(gitWork);
   return out;
@@ -932,7 +1032,7 @@ export async function dispatchJob(rowId: number, deps?: JobDeps, opts: { extra?:
     const state = stateOf(rowId);
     const unplanned = state === "Planung" && !liveRun(row.props[JOB.run], (deps ?? override)?.run ?? (await import("@/lib/work/store")).getRun);
     // (or moved into "In Arbeit" by you after a checker's findings, no one at work: the implementer takes them — findingsToImplementer)
-    const sentBack = !!opts.back && (!!gateOf(row.dbId!, state) || state === "Rückfrage" || (state === "In Arbeit" && !liveRun(row.props[JOB.run], (deps ?? override)?.run ?? (await import("@/lib/work/store")).getRun)));
+    const sentBack = !!opts.back && (!!gateOf(row.dbId!, state, row.props) || state === "Rückfrage" || (state === "In Arbeit" && !liveRun(row.props[JOB.run], (deps ?? override)?.run ?? (await import("@/lib/work/store")).getRun)));
     if (state && !STARTABLE.includes(state) && !unplanned && !sentBack && !(opts.answering && state === "Rückfrage") && !(opts.chat && !liveRun(row.props[JOB.run], (deps ?? override)?.run ?? (await import("@/lib/work/store")).getRun))) throw new Error(`The job is “${state}” — only waiting or failed jobs are started.`);
     const d = deps ?? (await realDeps());
     await keepEarlierResult(rowId);
@@ -1031,7 +1131,7 @@ const verdictsOf = (v: unknown): Record<string, "pass" | "changes"> => {
 };
 
 /** What a team's checker is told: the job, what the implementer and the checkers before it reported, its role, and how to report back. */
-async function stageInstruction(rowId: number, gate: TeamAgent, gates: TeamAgent[], branch: string | null): Promise<string> {
+async function stageInstruction(rowId: number, gate: TeamAgent, gates: TeamAgent[], branch: string | null, review?: { brief: string[] } | null): Promise<string> {
   const row = getPage(rowId)!;
   const db = getDatabase(row.dbId!)!;
   const task = String(row.props[JOB.instruction] ?? "").trim() || db.schema.agents?.defaultInstruction || "";
@@ -1053,6 +1153,7 @@ async function stageInstruction(rowId: number, gate: TeamAgent, gates: TeamAgent
     `**${row.title}**`,
     task,
     ...ticket.lines,
+    ...(review?.brief ?? []),
     ...(plan ? ["", "### Der freigegebene Plan", plan] : []),
     ...(result ? ["", "### Was der Umsetzer berichtet", result] : []),
     ...(before.length ? ["", "### Berichte der Prüfer vor dir", ...before] : []),
@@ -1066,6 +1167,7 @@ async function stageInstruction(rowId: number, gate: TeamAgent, gates: TeamAgent
     // (what the code reads back — the verdict's exact words — stays here; the rest: System → Prompts → Agents board — job-prompts.ts)
     "- Setz im selben Aufruf wie deinen Bericht das Feld „Urteil“ auf genau „FREIGEGEBEN“ (es kann weiter), „ÄNDERUNGEN NÖTIG“ oder „BLOCKIERT“.",
     rulesOf("checker-rules", CHECKER_RULES, { row: String(rowId), branch: branch ? ` (Branch ${branch})` : "", report: reportName }),
+    ...(review ? [rulesOf("review-rules", REVIEW_RULES, { row: String(rowId), report: reportName })] : []),
     ...(last ? [asBullet(rulesOf("checker-test-guide", CHECKER_TEST_GUIDE))] : []),
   ]
     .join("\n")
@@ -1082,30 +1184,34 @@ export async function dispatchStage(rowId: number, deps?: JobDeps, opts: { extra
   if (!row || !db?.schema.jobs) throw new Error("This isn't a job of a jobs database.");
   if (!claim(rowId)) throw new JobBusy(rowId);
   try {
-    const g = gateOf(row.dbId!, stateOf(rowId));
+    const g = gateOf(row.dbId!, stateOf(rowId), row.props);
     if (!g) throw new Error(`The job is “${stateOf(rowId) ?? "?"}” — not in a checker's column.`);
     const d = deps ?? (await realDeps());
     if (liveRun(row.props[JOB.run], d.run)) throw new JobBusy(rowId);
+    // A merge request's review: no implementer — its checkers look at the merge request's newest commit, in a worktree of its own.
+    const review = reviewOf(row.props);
+    const jr = review ? await import("./job-review") : null;
+    const at = review && jr ? await jr.prepareReviewFolder(rowId, review) : null;
     // (a job done before its board had a team: the run it names is the implementer's — unless a checker's)
-    const implId = runOf(row.props[JOB.implRun]) ?? (gateOf(row.dbId!, String(row.props[JOB.stage] ?? "")) ? null : runOf(row.props[JOB.run]));
+    const implId = review ? null : (runOf(row.props[JOB.implRun]) ?? (gateOf(row.dbId!, String(row.props[JOB.stage] ?? ""), row.props) ? null : runOf(row.props[JOB.run])));
     if (implId && !runOf(row.props[JOB.implRun])) setCell(rowId, JOB.implRun, `W-${implId}`);
     const impl = implId ? d.run(implId) : undefined;
     // (its folder only when it worked in a repo — a worker without one works in Zeff's scratch folder, which is no code to check)
-    const folder = impl?.repo && impl.cwd && fs.existsSync(/*turbopackIgnore: true*/ impl.cwd) && !/[\\/]work[\\/]scratch[\\/]?$/i.test(impl.cwd) ? impl.cwd : undefined;
+    const folder = at?.folder ?? (impl?.repo && impl.cwd && fs.existsSync(/*turbopackIgnore: true*/ impl.cwd) && !/[\\/]work[\\/]scratch[\\/]?$/i.test(impl.cwd) ? impl.cwd : undefined);
     // (its report of an earlier round stays shown until it writes the new one — only the verdict starts over)
     setCell(rowId, JOB.verdict, null);
     // (the exact commit it checks — and in a later round what changed since its last check: it checks its findings and those, not all anew)
     const round = roundNote(rowId, g.gate.id, g.gate.name, folder);
     // (the last checker — QA — keeps screenshots of its test run: they go to the Jira ticket with the delivery, job-shots.ts)
     const shots = folder && g.at === g.gates.length - 1 ? shotsInstruction(newShotsDir(rowId)) : "";
-    const instruction = [await stageInstruction(rowId, g.gate, g.gates, impl?.branch ?? null), round.text, shots, opts.extra].filter(Boolean).join("\n\n");
-    const todo = d.addTodo({ ticket: (await linkedTicket(rowId)).key, text: `${g.gate.name}: ${row.title}`.slice(0, 300) });
+    const instruction = [await stageInstruction(rowId, g.gate, g.gates, review ? (review.source ?? null) : (impl?.branch ?? null), review && at && jr ? { brief: jr.reviewBrief(review, at) } : null), round.text, shots, opts.extra].filter(Boolean).join("\n\n");
+    const todo = d.addTodo({ ticket: (await linkedTicket(rowId)).key || (review && jr ? jr.reviewTicket(review) : ""), text: `${g.gate.name}: ${row.title}`.slice(0, 300) });
     const run = d.dispatch(todo.id, { instruction, readOnly: true, setup: true, ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(folder ? { folder } : {}), ...(g.gate.provider ? { provider: g.gate.provider } : {}), ...chosenFor(rowId) });
     if (round.sha) givenToCheck(rowId, g.gate.id, round.sha, run.id);
     setCell(rowId, JOB.run, `W-${run.id}`);
     setCell(rowId, JOB.stage, g.gate.name);
     setCell(rowId, JOB.question, null);
-    jobLog(rowId, `→ ${g.gate.name} (worker W-${run.id}, todo T-${todo.id}${folder ? `, in ${folder}` : ", no folder of the implementer"})`);
+    jobLog(rowId, `→ ${g.gate.name} (worker W-${run.id}, todo T-${todo.id}${folder ? `, in ${folder}${at ? ` at ${at.sha.slice(0, 12)}` : ""}` : ", no folder of the implementer"})`);
     return { run: run.id, todo: todo.id };
   } finally {
     release(rowId);
@@ -1358,7 +1464,7 @@ export async function settleJobs(deps?: JobDeps): Promise<number> {
         continue;
       }
       const state = stateOf(r.id);
-      const gate = gateOf(dbId, state);
+      const gate = gateOf(dbId, state, r.cells);
       // After your review: from "Zur Prüfung" into the board's stages once merged, and through their steps (after-stages.ts).
       if (getDatabase(dbId)?.schema.agents?.after?.length && (state === "Zur Prüfung" || getDatabase(dbId)!.schema.agents!.after!.some((x) => x.name === state))) {
         try {
@@ -1381,10 +1487,11 @@ export async function settleJobs(deps?: JobDeps): Promise<number> {
       const asked = waits?.permission ?? (turnAsks || state === "Rückfrage" ? waits?.said : undefined);
       const question = run ? (d.asking?.(run.todoId) ?? (asked ? asked.slice(-800) : null)) : null;
       if (state === "Fehlgeschlagen") {
-        // Marked failed although its worker is at work (a second taker tripped over the first one's start): back to work.
+        // Marked failed although its worker is at work (a second taker tripped over the first one's start): back to work (a review: to its checker).
         if (live) {
-          setState(r.id, "In Arbeit");
-          jobLog(r.id, `→ In Arbeit again: it was marked failed, but worker W-${runId} is still ${run!.status}`);
+          const back = reviewOf(r.cells) ? backColumn(dbId, r.cells) : "In Arbeit";
+          setState(r.id, back);
+          jobLog(r.id, `→ ${back} again: it was marked failed, but worker W-${runId} is still ${run!.status}`);
           n++;
         }
         continue;
@@ -1563,7 +1670,7 @@ export async function restartStage(rowId: number, deps?: JobDeps): Promise<{ run
   if (!row?.dbId) throw new Error("Not a job.");
   const column = backColumn(row.dbId, row.props);
   const state = stateOf(rowId);
-  const g = gateOf(row.dbId, gateOf(row.dbId, state) ? state : column);
+  const g = gateOf(row.dbId, gateOf(row.dbId, state, row.props) ? state : column, row.props);
   if (!g || (state !== g.gate.name && state !== "Rückfrage")) throw new Error("The job isn't with a checker.");
   const d = deps ?? (await realDeps());
   const runId = runOf(row.props[JOB.run]);
@@ -1614,7 +1721,7 @@ export async function switchJobAi(rowId: number, deps?: JobDeps): Promise<{ from
   const state = stateOf(rowId);
   const asks = state === "Rückfrage";
   const column = asks ? backColumn(row.dbId!, row.props) : state;
-  const g = column ? gateOf(row.dbId!, column) : undefined;
+  const g = column ? gateOf(row.dbId!, column, row.props) : undefined;
   if (!g && column !== "Planung" && column !== "In Arbeit") return null;
   // (with a team, "In Arbeit" is the implementer's: a checker's run still named there is no one to hand over)
   const implId = runOf(row.props[JOB.implRun]);
@@ -1668,10 +1775,11 @@ export function moveJob(rowId: number, column: string): void {
   jobLog(rowId, `→ ${column} (by you)`);
 }
 
-/** Where a job goes back to when its worker goes on: the checker's column it was in, else "In Arbeit". */
+/** Where a job goes back to when its worker goes on: the checker's column it was in, else "In Arbeit" (a review, which has no implementer: its first checker's). */
 function backColumn(dbId: number, cells: Record<string, unknown>): string {
   const stage = String(cells[JOB.stage] ?? "");
-  return gateOf(dbId, stage) ? stage : "In Arbeit";
+  if (gateOf(dbId, stage, cells)) return stage;
+  return reviewOf(cells) ? (gatesFor(dbId, cells)[0]?.name ?? "In Arbeit") : "In Arbeit";
 }
 
 /** The job to you ("Zur Prüfung"): the implementer's delivery proposed (push, merge request) — `note`: why it comes as it is. */
@@ -1681,6 +1789,16 @@ async function toHumanReview(rowId: number, d: JobDeps, note?: string): Promise<
   setCell(rowId, JOB.stage, null);
   setState(rowId, "Zur Prüfung");
   jobLog(rowId, `→ Zur Prüfung (${note ?? "every checker approved"})`);
+  // A merge request's review: nothing to deliver — the comment for it drafted from the reports, to read and post on your click.
+  if (reviewOf(getPage(rowId)?.props)) {
+    try {
+      const todoId = await (await import("./job-review")).offerReviewPost(rowId, d);
+      if (todoId) jobLog(rowId, `the review's comment drafted: T-${todoId}`);
+    } catch (e) {
+      jobLog(rowId, "the review's comment couldn't be drafted", e);
+    }
+    return;
+  }
   const implId = runOf(getPage(rowId)?.props[JOB.implRun]) ?? runOf(getPage(rowId)?.props[JOB.run]);
   if (!implId) return;
   try {
@@ -1768,11 +1886,12 @@ async function settleStage(rowId: number, dbId: number, g: { gate: TeamAgent; at
     if (runId) checkedBy(rowId, g.gate.id, runId);
     recordVerdict(rowId, g.gate, verdict, { run: runId });
   }
-  if (verdict === "pass") {
+  // (a review's "changes needed" is for the merge request's author — said in the comment: the next checker goes on, nothing is sent back)
+  if (verdict === "pass" || (verdict === "changes" && reviewOf(row.props))) {
     const next = g.gates[g.at + 1];
     if (next) {
       setState(rowId, next.name);
-      jobLog(rowId, `→ ${next.name} (${g.gate.name} approved, W-${runId})`);
+      jobLog(rowId, `→ ${next.name} (${g.gate.name} ${verdict === "pass" ? "approved" : "asks the author for changes"}, W-${runId})`);
     } else await toHumanReview(rowId, d);
     return true;
   }
@@ -1894,7 +2013,7 @@ export async function answerJob(rowId: number, answer: string, deps?: JobDeps): 
   (await import("./job-chat")).recordFeedback(rowId, runId, question, text, run?.todoId);
   // (a checker that has given its verdict and asked: its session isn't answered — it is ended; the answer goes on below)
   const verdict = verdictOf(row.props[JOB.verdict]);
-  const decided = !!gateOf(row.dbId!, backColumn(row.dbId!, row.props)) && !!verdict && verdict !== "blocked";
+  const decided = !!gateOf(row.dbId!, backColumn(row.dbId!, row.props), row.props) && !!verdict && verdict !== "blocked";
   if (decided && run && (run.status === "queued" || run.status === "running")) {
     try {
       await (await import("@/lib/work/live-actions")).liveDo(runId!, { do: "wrap-up" });
@@ -1915,7 +2034,7 @@ export async function answerJob(rowId: number, answer: string, deps?: JobDeps): 
   // A checker asked. With its verdict already given, the answer doesn't go back to it: "changes needed" — to the implementer (the
   // report, the question and your answer with it), it checks again after that round; "approved" — on to the next checker (or to you).
   const back = backColumn(row.dbId!, row.props);
-  const g = gateOf(row.dbId!, back);
+  const g = gateOf(row.dbId!, back, row.props);
   const given = g && decided ? (verdict as "pass" | "changes") : null;
   if (g && given) {
     const qa = [`### Rückfrage von „${g.gate.name}“ und die Antwort des Nutzers`, `Gefragt: ${question || "(eine Rückfrage)"}`, `Antwort: ${text}`];
@@ -1982,9 +2101,9 @@ export async function pumpJobs(dbId: number, deps?: JobDeps, opts: { /** Settle 
     if (opts.settle !== false) await settleJobs(deps);
     const rows = rawRows(dbId);
     const getRun = (deps ?? override)?.run ?? (await import("@/lib/work/store")).getRun;
-    const running = rows.filter((r) => stateOf(r.id) === "In Arbeit" || ((stateOf(r.id) === "Planung" || !!gateOf(dbId, stateOf(r.id))) && liveRun(r.cells[JOB.run], getRun))).length;
+    const running = rows.filter((r) => stateOf(r.id) === "In Arbeit" || ((stateOf(r.id) === "Planung" || !!gateOf(dbId, stateOf(r.id), r.cells)) && liveRun(r.cells[JOB.run], getRun))).length;
     // A team's checker columns: a card there without its checker at work (the server was restarted meanwhile) — taken again.
-    for (const r of rows.filter((x) => !!gateOf(dbId, stateOf(x.id)) && !liveRun(x.cells[JOB.run], getRun))) {
+    for (const r of rows.filter((x) => !!gateOf(dbId, stateOf(x.id), x.cells) && !liveRun(x.cells[JOB.run], getRun))) {
       try {
         await dispatchStage(r.id, deps);
         out.started++;
@@ -2088,11 +2207,28 @@ export function afterJobChange(rowId: number, propId: string): void {
     return;
   }
   // A card in a team checker's column without one at work (it came from the implementer, from the checker before, or you moved it): its checker takes it.
-  if (gateOf(row.dbId!, state)) {
+  if (gateOf(row.dbId!, state, row.props)) {
     setTimeout(() => {
       void (async () => {
         const getRun = override?.run ?? (await import("@/lib/work/store")).getRun;
-        if (liveRun(getPage(rowId)?.props[JOB.run], getRun) || !gateOf(row.dbId!, stateOf(rowId))) return;
+        const now = getPage(rowId);
+        if (!gateOf(row.dbId!, stateOf(rowId), now?.props)) return;
+        // (moved on by you while the checker of another column is still at it — Code Review skipped, a colleague reviewed it already: that
+        // checker is stopped, this column's starts now instead of after it)
+        const stage = String(now?.props[JOB.stage] ?? "");
+        const runId = runOf(now?.props[JOB.run]);
+        if (runId && liveRun(now?.props[JOB.run], getRun) && stage && stage !== stateOf(rowId) && gateOf(row.dbId!, stage, now?.props)) {
+          const d = await jobDeps();
+          const run = d.run(runId);
+          try {
+            d.cancel?.(runId);
+          } catch (e) {
+            jobLog(rowId, `W-${runId} couldn't be stopped`, e);
+          }
+          if (run) d.closeTodo(run.todoId);
+          setCell(rowId, JOB.stage, null);
+          jobLog(rowId, `${stage} skipped by you — W-${runId} stopped`);
+        } else if (liveRun(now?.props[JOB.run], getRun)) return;
         await dispatchStage(rowId);
       })().catch((e) => (e instanceof JobBusy ? undefined : failJob(rowId, (e as Error).message || String(e), e)));
     }, 0);

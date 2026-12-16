@@ -187,6 +187,12 @@ export async function runJobRework(op: Extract<TodoOp, { type: "job-rework" }>):
   };
 }
 
+/** A merge request's review posted to it (your click on its step): job-review.ts posts it and the job is done. */
+export async function runMrReport(op: Extract<TodoOp, { type: "mr-report" }>, ctx: ActionContext): Promise<ActionResult> {
+  const r = await (await import("@/plugins/workspace/job-review")).postReview(op, ctx.note);
+  return { what: r.url ? t("Review posted in {ref}: {url}", { ref: op.ref, url: r.url }) : t("Review posted in {ref}", { ref: op.ref }) };
+}
+
 /** The todo handed to a worker with the instruction — a run on the Code tab (its report comes back on the todo). */
 export async function runWorkInstruct(op: Extract<TodoOp, { type: "work-instruct" }>, ctx: ActionContext): Promise<ActionResult> {
   const { dispatchTodo } = await import("@/lib/work/runner");

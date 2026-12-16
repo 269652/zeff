@@ -437,6 +437,23 @@ click. Without `view`, only flows granted it may.
 A flow that uses it needs the permission to call that function (*Zeff's structure → Functions it may call: `my-plugin.summarize`*); the
 function itself only does what it was granted in Settings → Notebook → Functions. `writes: true`: a dry run does not call it.
 
+### A host's merge requests reviewed on the agents board
+
+A plugin of a code host (GitHub, …) sends a merge request or pull request to the agents board as a **review** with the kernel's
+`workspace.review-mr` — a click may do it, a flow when it names it in its permissions (`"requested": { "commands":
+["workspace.review-mr"] }`, not `api`). No one implements: the job starts in the board's first checker's column (Code Review;
+`start=qa`: the last one's, QA — a colleague reviewed the code already, the comment says who), the checkers work in a worktree at its
+newest commit (`refs/pull/<n>/head` or `refs/merge-requests/<n>/head`, fetched into the user's clone of the repository as Code → Repos
+knows it), a checker's "changes needed" goes on to the next one, and once all are through the comment is drafted on the card. Input:
+`host` (gitlab | github), `url`, `project` (owner/repo), `iid` (its number), `title`, `author`, `source`, `target`, `sha`,
+`description`, `approvedBy` (names), `start`, and `post`: `{ flow, input }` — the plugin's flow that posts the comment, run on the
+user's click on *Post* with `{ …input, body, files }` (`files`: QA's screenshots, absolute paths) and returning `{ url }`. GitLab's is
+Zeff's own (with the pictures uploaded). Sent again, a job resting is checked again at the newest commit; one at work stays.
+
+`workspace.review-jobs` (a view may: `<data name="jobs" do="workspace.review-jobs"/>`) says where each one sent stands, by its link —
+`{ state: { <url>: column }, href: { <url>: card } }`, so a list shows it beside each: `{{ data.jobs.state | get(url) }}`. GitHub's page
+(`plugins/github-ext`: the flows `github.review` and `github.pr-comment`) is the example.
+
 ## `contributes.lookups` and `contributes.sources` — search and data, done by functions
 
 A plugin can bring a **lookup** (what a view's `<lookup>` searches: a film, a book, a bird) and a **data source** (records a database can

@@ -15,8 +15,11 @@
  *     itself (Reply…, type, send). dryRun: find the thread, post nothing.
  *   gitlab_merge_mr {baseUrl, project, iid, dryRun} -> JSON { url, state }: merge an open merge
  *     request through the API (dryRun: only check it can be merged).
- *   gitlab_comment {baseUrl, project, iid, body, dryRun} -> JSON { url }: a new comment on a merge
- *     request through the API. dryRun: check it's there, post nothing.
+ *   gitlab_comment {baseUrl, project, iid, body, files, dryRun} -> JSON { url }: a new comment on a
+ *     merge request through the API — files ([{ name, type, data (base64) }]: pictures) uploaded to
+ *     its project first, the comment's ](name.png) pointing at them. dryRun: check it's there, post nothing.
+ *   gitlab_mr {baseUrl, project, iid} -> JSON { project, iid, title, description, author, source,
+ *     target, sha, url, state, draft, approvedBy }: one merge request, read only — for a review.
  *   gitlab_resolve {baseUrl, noteUrl, resolved, dryRun} -> JSON { resolvable, resolved }: the
  *     thread of the comment at noteUrl resolved (or opened again) through the API.
  *   gitlab_open_mr {baseUrl, project, sourceBranch, targetBranch, title, description, dryRun}
@@ -43,7 +46,7 @@ const originOf = (u) => {
  * Runs IN a GitLab tab: GET requests to GitLab's API (same origin, so the session goes along).
  * Self-contained — Playwright ships it to the page as source.
  */
-async function readGitlab({ sinceIso, branchSinceIso }) {
+async function readGitlab({ sinceIso, branchSinceIso, teamProjects = [] }) {
   let requests = 0;
   const get = async (path) => {
     requests++;
@@ -172,9 +175,99 @@ async function readGitlab({ sinceIso, branchSinceIso }) {
         });
       }
     }
-    return { user: { username: me.username, name: me.name }, items, requests };
+    // Your team's: the open merge requests of the projects you work in that aren't yours, assigned to you or for your review — read
+    // whole each time (one merged or closed drops out), each with who approved it already.
+    const team = [];
+    const involves = (mr) => mr.author?.id === me.id || (mr.assignees || []).some((a) => a.id === me.id) || (mr.reviewers || []).some((r) => r.id === me.id);
+    for (const project of Array.isArray(teamProjects) ? teamProjects.slice(0, 30) : []) {
+      try {
+        for (const mr of await list(`/api/v4/projects/${encodeURIComponent(project)}/merge_requests?state=opened&order_by=updated_at`, 1)) {
+          if (mrs.has(mr.id) || involves(mr)) continue;
+          const p = projectOf(mr);
+          let by = [];
+          try {
+            const a = (await get(`/api/v4/projects/${mr.project_id}/merge_requests/${mr.iid}/approvals`)).body || {};
+            by = (a.approved_by || []).map((x) => String(x.user?.name || "").trim()).filter(Boolean);
+          } catch {
+            // no approvals to read
+          }
+          items.push({
+            key: `mr:${p.project}!${mr.iid}`,
+            kind: "team",
+            ...p,
+            ref: `!${mr.iid}`,
+            title: mr.title,
+            body: mr.description || "",
+            author: mr.author?.name ?? null,
+            state: `${mr.draft || mr.work_in_progress ? "draft · " : ""}${mr.state}${by.length ? ` · approved (${by.join(", ")})` : ""}`,
+            createdAt: mr.created_at,
+            updatedAt: mr.updated_at,
+            url: mr.web_url,
+            branch: mr.source_branch,
+            parent: null,
+          });
+        }
+        team.push(project);
+      } catch (e) {
+        if (e && e.signin) throw e;
+        // not readable (no access, renamed): its team list stays as it was
+      }
+    }
+    return { user: { username: me.username, name: me.name }, items, team, requests };
   } catch (e) {
     return e && e.signin ? { signin: true, requests } : { error: String((e && e.message) || e), requests };
+  }
+}
+
+/** Runs IN a GitLab tab: one merge request as a review needs it (GET only). */
+async function mrViaApi({ project, iid }) {
+  const base = `/api/v4/projects/${encodeURIComponent(project)}/merge_requests/${iid}`;
+  try {
+    const r = await fetch(base, { credentials: "same-origin", headers: { accept: "application/json" } });
+    if (r.status === 401) return { signin: true };
+    if (!r.ok) return { error: `GitLab answered ${r.status} for !${iid} in ${project}.` };
+    const mr = await r.json();
+    let approvedBy = [];
+    try {
+      const a = await (await fetch(`${base}/approvals`, { credentials: "same-origin", headers: { accept: "application/json" } })).json();
+      approvedBy = (a.approved_by || []).map((x) => String(x.user?.name || "").trim()).filter(Boolean);
+    } catch {
+      // no approvals to read
+    }
+    return {
+      project: (mr.references?.full || "").replace(/!\d+$/, "") || project,
+      projectUrl: String(mr.web_url).split("/-/")[0],
+      iid: mr.iid,
+      title: mr.title,
+      description: mr.description || "",
+      author: mr.author?.name ?? null,
+      source: mr.source_branch,
+      target: mr.target_branch ?? null,
+      sha: mr.sha ?? null,
+      url: mr.web_url,
+      state: mr.state,
+      draft: !!(mr.draft || mr.work_in_progress),
+      approvedBy,
+      createdAt: mr.created_at ?? null,
+      updatedAt: mr.updated_at ?? null,
+    };
+  } catch (e) {
+    return { error: String(e?.message || e) };
+  }
+}
+
+async function gitlabMr({ baseUrl, project, iid } = {}) {
+  const base = String(baseUrl || "").replace(/\/+$/, "");
+  if (!project || !Number(iid)) throw new Error("project and iid are needed.");
+  const browser = await connectToChrome(CDP, { launchUrls: [`${base}/`] });
+  try {
+    const { page, signIn } = await gitlabPage(browser, base, true);
+    const r = await page.evaluate(mrViaApi, { project, iid: Number(iid) });
+    if (r.signin || isSignIn(page.url())) throw new Error(signIn);
+    if (r.error) throw new Error(r.error);
+    return JSON.stringify(r);
+  } finally {
+    await browser.close().catch(() => {});
   }
 }
 
@@ -353,8 +446,8 @@ async function gitlabCloseMr({ baseUrl, project, iid, comment = "", dryRun = fal
   }
 }
 
-/** Runs IN a GitLab tab: a new comment on a merge request through the API. */
-async function commentViaApi({ project, iid, body, dryRun }) {
+/** Runs IN a GitLab tab: a new comment on a merge request through the API — its pictures (base64) uploaded to the project first. */
+async function commentViaApi({ project, iid, body, dryRun, files = [] }) {
   const base = `/api/v4/projects/${encodeURIComponent(project)}/merge_requests/${iid}`;
   const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
   try {
@@ -362,11 +455,26 @@ async function commentViaApi({ project, iid, body, dryRun }) {
     if (!mr.ok) return { error: `GitLab answered ${mr.status} for !${iid} in ${project}.` };
     const webUrl = (await mr.json()).web_url;
     if (dryRun) return { dryRun: true, url: webUrl, csrf: !!csrf };
+    let text = body;
+    const rest = [];
+    for (const f of files) {
+      const bytes = Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0));
+      const form = new FormData();
+      form.append("file", new Blob([bytes], { type: f.type || "image/png" }), f.name);
+      const up = await fetch(`/api/v4/projects/${encodeURIComponent(project)}/uploads`, { method: "POST", credentials: "same-origin", headers: { accept: "application/json", "x-csrf-token": csrf }, body: form });
+      if (!up.ok) return { error: `GitLab answered ${up.status} to the picture ${f.name}.` };
+      const url = (await up.json()).url;
+      if (!url) continue;
+      const ref = `](${f.name})`;
+      if (text.includes(ref)) text = text.split(ref).join(`](${url})`);
+      else rest.push(`![${f.name}](${url})`);
+    }
+    if (rest.length) text = `${text.trimEnd()}\n\n${rest.join("\n")}`;
     const r = await fetch(`${base}/notes`, {
       method: "POST",
       credentials: "same-origin",
       headers: { "content-type": "application/json", accept: "application/json", "x-csrf-token": csrf },
-      body: JSON.stringify({ body }),
+      body: JSON.stringify({ body: text }),
     });
     if (!r.ok) return { error: `GitLab answered ${r.status} to the comment.` };
     const note = await r.json();
@@ -376,13 +484,14 @@ async function commentViaApi({ project, iid, body, dryRun }) {
   }
 }
 
-async function gitlabComment({ baseUrl, project, iid, body, dryRun = false } = {}) {
+async function gitlabComment({ baseUrl, project, iid, body, files = [], dryRun = false } = {}) {
   const base = String(baseUrl || "").replace(/\/+$/, "");
   if (!project || !Number(iid) || !String(body || "").trim()) throw new Error("project, iid and body are needed.");
   const browser = await connectToChrome(CDP, { launchUrls: [`${base}/`] });
   try {
     const { page, signIn } = await gitlabPage(browser, base, true);
-    const r = await page.evaluate(commentViaApi, { project, iid: Number(iid), body, dryRun: !!dryRun });
+    const pictures = (Array.isArray(files) ? files : []).filter((f) => f && typeof f.name === "string" && typeof f.data === "string").slice(0, 12);
+    const r = await page.evaluate(commentViaApi, { project, iid: Number(iid), body, dryRun: !!dryRun, files: pictures });
     if (isSignIn(page.url())) throw new Error(signIn);
     if (r.error) throw new Error(r.error);
     return JSON.stringify(r);
@@ -593,7 +702,7 @@ async function gitlabPage(browser, base, openIfMissing) {
   return { page, signIn };
 }
 
-async function gitlabItems({ baseUrl, sinceIso, days = 90, openIfMissing = false, launch = openIfMissing } = {}) {
+async function gitlabItems({ baseUrl, sinceIso, days = 90, openIfMissing = false, launch = openIfMissing, teamProjects = [] } = {}) {
   const base = String(baseUrl || "").replace(/\/+$/, "");
   if (!/^https?:\/\//.test(base)) throw new Error("baseUrl (your GitLab, e.g. https://git.example.com) is required.");
   const d = Math.max(1, Math.min(3650, Number(days) || 90));
@@ -602,7 +711,7 @@ async function gitlabItems({ baseUrl, sinceIso, days = 90, openIfMissing = false
   const browser = await connectToChrome(CDP, { launchUrls: launch ? [`${base}/`] : [] });
   try {
     const { page, signIn } = await gitlabPage(browser, base, !!openIfMissing);
-    const r = await page.evaluate(readGitlab, { sinceIso: since, branchSinceIso: fallback });
+    const r = await page.evaluate(readGitlab, { sinceIso: since, branchSinceIso: fallback, teamProjects: Array.isArray(teamProjects) ? teamProjects.map(String) : [] });
     if (r.signin) throw new Error(signIn);
     if (r.error) throw new Error(r.error);
     debug(`${r.items.length} items in ${r.requests} requests`);
@@ -620,7 +729,7 @@ const TOOLS = [
   {
     name: "gitlab_items",
     description:
-      "Read your GitLab merge requests (written, assigned, reviewing), their comments (yours too), and your recent branches in their projects — read-only GET requests to GitLab's API from a GitLab tab in the automation Chrome. Returns JSON { user, items: [{ key, kind: 'mr'|'comment'|'branch', project, ref, title, body (Markdown), author, state, createdAt, updatedAt, url, ... }] }.",
+      "Read your GitLab merge requests (written, assigned, reviewing), their comments (yours too), your recent branches in their projects, and your team's open merge requests in teamProjects — read-only GET requests to GitLab's API from a GitLab tab in the automation Chrome. Returns JSON { user, items: [{ key, kind: 'mr'|'team'|'comment'|'branch', project, ref, title, body (Markdown), author, state, createdAt, updatedAt, url, ... }], team: the projects whose open merge requests were read }.",
     inputSchema: {
       type: "object",
       properties: {
@@ -629,8 +738,18 @@ const TOOLS = [
         days: { type: "number", description: "How far back branches (and, without sinceIso, everything) go — default 90." },
         openIfMissing: { type: "boolean", description: "Open GitLab in the automation Chrome when it isn't (default false)." },
         launch: { type: "boolean", description: "Start the automation Chrome when it isn't running (default: as openIfMissing)." },
+        teamProjects: { type: "array", items: { type: "string" }, description: "Projects (group/project) whose open merge requests are your team's — read whole, as kind 'team' (not yours, assigned or for your review)." },
       },
       required: ["baseUrl"],
+    },
+  },
+  {
+    name: "gitlab_mr",
+    description: "One merge request, read only — its branches (source, target), the commit it is at, who wrote it and who approved it. Through GitLab's API from a GitLab tab in the automation Chrome. Returns JSON { project, iid, title, description, author, source, target, sha, url, state, draft, approvedBy }.",
+    inputSchema: {
+      type: "object",
+      properties: { baseUrl: { type: "string" }, project: { type: "string", description: "group/sub/project" }, iid: { type: "number" } },
+      required: ["baseUrl", "project", "iid"],
     },
   },
   {
@@ -683,10 +802,10 @@ const TOOLS = [
   },
   {
     name: "gitlab_comment",
-    description: "A new comment on a merge request through GitLab's API from a GitLab tab in the automation Chrome. dryRun: check, post nothing. Returns JSON { url }.",
+    description: "A new comment on a merge request through GitLab's API from a GitLab tab in the automation Chrome — files (pictures) uploaded to the project first, the comment's ](name.png) pointing at them. dryRun: check, post nothing. Returns JSON { url }.",
     inputSchema: {
       type: "object",
-      properties: { baseUrl: { type: "string" }, project: { type: "string" }, iid: { type: "number" }, body: { type: "string" }, dryRun: { type: "boolean" } },
+      properties: { baseUrl: { type: "string" }, project: { type: "string" }, iid: { type: "number" }, body: { type: "string" }, files: { type: "array", items: { type: "object", properties: { name: { type: "string" }, type: { type: "string" }, data: { type: "string", description: "base64" } } } }, dryRun: { type: "boolean" } },
       required: ["baseUrl", "project", "iid", "body"],
     },
   },
@@ -771,6 +890,7 @@ async function handle(msg) {
       if (name === "gitlab_merge_mr") return ok(id, textResult(await withTabLock("GitLab", name, () => gitlabMergeMr(args), debug)));
       if (name === "gitlab_close_mr") return ok(id, textResult(await withTabLock("GitLab", name, () => gitlabCloseMr(args), debug)));
       if (name === "gitlab_comment") return ok(id, textResult(await withTabLock("GitLab", name, () => gitlabComment(args), debug)));
+      if (name === "gitlab_mr") return ok(id, textResult(await withTabLock("GitLab", name, () => gitlabMr(args), debug)));
       if (name === "gitlab_assign_mr") return ok(id, textResult(await withTabLock("GitLab", name, () => gitlabAssignMr(args), debug)));
       if (name === "gitlab_resolve") return ok(id, textResult(await withTabLock("GitLab", name, () => gitlabResolve(args), debug)));
       if (name === "gitlab_open_mr") return ok(id, textResult(await withTabLock("GitLab", name, () => gitlabOpenMr(args), debug)));

@@ -15,7 +15,7 @@ import { useT } from "@/components/I18nProvider";
 const full = (iso: string) => formatDayTime(iso, { year: true });
 
 /** What a kind is, spelled out. */
-const kindNames = (t: T): Record<GitlabKind, string> => ({ mr: t("Merge request"), comment: t("Comment"), branch: t("Branch") });
+const kindNames = (t: T): Record<GitlabKind, string> => ({ mr: t("Merge request"), team: t("Merge request"), comment: t("Comment"), branch: t("Branch") });
 
 /** A GitLab state's colours: merged / resolved, closed, open / unresolved / draft. */
 export const STATE_STYLE = (state: string) =>

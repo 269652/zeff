@@ -182,7 +182,93 @@ const SETUP_ACTIONS: FlowAction[] = [
   },
 ];
 
+/** A merge request's link on your GitLab: its project and number — else an error that says why. */
+async function mrOfLink(v: unknown): Promise<{ project: string; iid: number }> {
+  const { gitlabMrOfUrl } = await import("@/lib/gitlab/shared");
+  const { getGitlabSettings } = await import("@/lib/gitlab/store");
+  const { t } = await import("@/lib/i18n/server");
+  const mr = gitlabMrOfUrl(str(v));
+  if (!mr) throw new Error(t("That isn't a merge request's link (…/-/merge_requests/<n>)."));
+  let base = "";
+  try {
+    base = new URL(getGitlabSettings().baseUrl).origin;
+  } catch {
+    // (no address saved: the link is taken as it is)
+  }
+  if (base && mr.origin !== base) throw new Error(t("The merge request isn't on {base}.", { base }));
+  return mr;
+}
+
+/** A merge request read from GitLab, kept with the synced ones (as your team's — one of yours stays yours): the list shows it. */
+async function fetchMr(v: unknown) {
+  const { project, iid } = await mrOfLink(v);
+  const d = await (await import("@/lib/gitlab/reply")).gitlabMr(project, iid);
+  const { saveGitlabItems } = await import("@/lib/gitlab/store");
+  saveGitlabItems([
+    {
+      key: `mr:${d.project}!${d.iid}`,
+      kind: "team",
+      project: d.project,
+      projectUrl: d.projectUrl,
+      ref: `!${d.iid}`,
+      title: d.title,
+      body: d.description,
+      author: d.author,
+      state: `${d.draft ? "draft · " : ""}${d.state}${d.approvedBy.length ? ` · approved (${d.approvedBy.join(", ")})` : ""}`,
+      createdAt: d.createdAt,
+      updatedAt: d.updatedAt ?? d.createdAt,
+      url: d.url,
+      branch: d.source,
+      parent: null,
+      thread: null,
+      resolvedAt: null,
+    },
+  ]);
+  return d;
+}
+
 export const GITLAB_FLOW_ACTIONS: FlowAction[] = [
+  {
+    name: "gitlab.fetch-mr",
+    view: "click",
+    group: "gitlab",
+    label: "Fetch a merge request by its link",
+    summary: "Any merge request on your GitLab, by its link (…/-/merge_requests/<n>), read now and kept with the synced ones — GitLab's list shows it (as your team's, unless it is yours). Read only in GitLab. { ok, ref, key, title, state, approvedBy, what }.",
+    input: [{ name: "url", type: "text", required: true, help: "https://git.example.com/group/project/-/merge_requests/12" }],
+    output: "{ ok, ref, key, title, state, approvedBy, what }",
+    writes: true,
+    needs: ["api"],
+    run: async (i, ctx) => {
+      if (ctx.dryRun) return { dryRun: true, would: `fetch ${str(i.url)}` };
+      const { t } = await import("@/lib/i18n/server");
+      const d = await fetchMr(i.url);
+      return { ok: true, ref: `!${d.iid}`, key: `mr:${d.project}!${d.iid}`, title: d.title, state: d.state, approvedBy: d.approvedBy, what: t("!{iid} fetched: {title}", { iid: d.iid, title: d.title }) };
+    },
+  },
+  {
+    name: "gitlab.review",
+    view: "click",
+    group: "gitlab",
+    label: "Review a merge request on the agents board",
+    summary:
+      "A merge request (its link) onto the agents board as a review — read from GitLab first (its branches, its newest commit, who approved it), kept in GitLab's list, then as workspace.review-mr: Code Review and QA in a worktree at its newest commit, QA's screenshots and a test guide with local links, the comment for it drafted on the card and posted on your click. start=qa: Code Review skipped (a colleague reviewed it already). { ok, what, row, href, board, existing, state }.",
+    input: [
+      { name: "url", type: "text", required: true, help: "The merge request's link" },
+      { name: "start", type: "text", help: "review (default) | qa" },
+    ],
+    output: "{ ok, what, row, href, board, existing, state }",
+    writes: true,
+    needs: ["api"],
+    run: async (i, ctx) => {
+      if (ctx.dryRun) return { dryRun: true, would: `review ${str(i.url)}` };
+      const d = await fetchMr(i.url);
+      const { reviewSent } = await import("@/plugins/workspace/flows/setup-actions");
+      return reviewSent(
+        { host: "gitlab", url: d.url, project: d.project, iid: d.iid, title: d.title, author: d.author, source: d.source, target: d.target, sha: d.sha, description: d.description, approvedBy: d.approvedBy },
+        i.start === "qa" ? "qa" : "review",
+      );
+    },
+  },
   ...SETUP_ACTIONS,
   {
     name: "gitlab.reply",
@@ -240,22 +326,23 @@ export const GITLAB_FLOW_ACTIONS: FlowAction[] = [
     name: "gitlab.settings",
     group: "gitlab",
     label: "How GitLab is set up for reading",
-    summary: "Where your GitLab is (its address), how it is read (api: a token or sign-in — cdp: the automation Chrome), and from when to read again (a day before the last good sync; none: everything).",
+    summary: "Where your GitLab is (its address), how it is read (api: a token or sign-in — cdp: the automation Chrome), from when to read again (a day before the last good sync; none: everything), and the projects whose open merge requests are your team's (teamProjects: those of the repos you set up — the reader's teamProjects).",
     input: [],
-    output: "{ baseUrl, via, sinceIso }",
+    output: "{ baseUrl, via, sinceIso, teamProjects }",
     run: async () => {
       const { getGitlabSettings } = await import("@/lib/gitlab/store");
       const { driverOf } = await import("@/lib/connectors/store");
       const s = getGitlabSettings();
-      return { baseUrl: s.baseUrl.replace(/\/+$/, ""), via: driverOf("gitlab"), sinceIso: s.lastOk && s.lastSyncAt ? new Date(new Date(s.lastSyncAt).getTime() - 864e5).toISOString() : "" };
+      const teamProjects = await (await import("@/lib/gitlab/sync")).teamProjectsOf();
+      return { baseUrl: s.baseUrl.replace(/\/+$/, ""), via: driverOf("gitlab"), sinceIso: s.lastOk && s.lastSyncAt ? new Date(new Date(s.lastSyncAt).getTime() - 864e5).toISOString() : "", teamProjects };
     },
   },
   {
     name: "gitlab.keep",
     group: "gitlab",
     label: "Keep what was read from GitLab",
-    summary: "Merge requests, comments and branches a reader brought, kept — and what the todos and the work do with them (merges waiting for an approval, the buttons on todos, the branches as context); how the sync went is noted for the GitLab page. Needs the flow's sync permission for gitlab.",
-    input: [{ name: "items", type: "json", required: true }, { name: "ok", type: "boolean" }, { name: "message", type: "text" }],
+    summary: "Merge requests, comments and branches a reader brought, kept — and what the todos and the work do with them (merges waiting for an approval, the buttons on todos, the branches as context); how the sync went is noted for the GitLab page. team: the projects whose open merge requests the reader read whole (its `team`) — the team's merge requests of these it didn't bring are gone. Needs the flow's sync permission for gitlab.",
+    input: [{ name: "items", type: "json", required: true }, { name: "team", type: "json" }, { name: "ok", type: "boolean" }, { name: "message", type: "text" }],
     output: "{ ok, message }",
     writes: true,
     needs: ["sync"],
@@ -271,7 +358,7 @@ export const GITLAB_FLOW_ACTIONS: FlowAction[] = [
         if (needsSignIn(message) && !/reachable/i.test(message)) raiseLogin("gitlab", message);
         return sync.recordGitlabSync(false, message);
       }
-      const r = await sync.keepGitlabItems(Array.isArray(i.items) ? (i.items as never[]) : []);
+      const r = await sync.keepGitlabItems(Array.isArray(i.items) ? (i.items as never[]) : [], { team: Array.isArray(i.team) ? (i.team as unknown[]).map(String) : undefined });
       clearAttention("login:gitlab");
       return sync.recordGitlabSync(true, t("{added} new · {total} in all", { added: r.added, total: r.total }));
     },

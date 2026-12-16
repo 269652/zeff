@@ -4,10 +4,44 @@
  */
 import { type T, translator } from "@/lib/i18n/shared";
 
-/** A merge request, a comment on one, or a branch. */
-export type GitlabKind = "mr" | "comment" | "branch";
+/** A merge request (yours, assigned to you or for your review), one of your team's (open, in a project you work in — "team"), a comment on one, or a branch. */
+export type GitlabKind = "mr" | "team" | "comment" | "branch";
 
-export const gitlabKindLabels = (t: T): Record<GitlabKind, string> => ({ mr: t("MR"), comment: t("Comment"), branch: t("Branch") });
+export const gitlabKindLabels = (t: T): Record<GitlabKind, string> => ({ mr: t("MR"), team: t("Team MR"), comment: t("Comment"), branch: t("Branch") });
+
+/** A merge request's link (…/<group>/<project>/-/merge_requests/<n>, also …/diffs): its project and number — null for any other link. */
+export function gitlabMrOfUrl(url: string | null | undefined): { project: string; iid: number; origin: string } | null {
+  let u: URL;
+  try {
+    u = new URL(String(url ?? "").trim());
+  } catch {
+    return null;
+  }
+  const m = /^\/(.+?)\/-\/merge_requests\/(\d+)(?:[/?#]|$)/.exec(u.pathname + (u.pathname.endsWith("/") ? "" : "/"));
+  if (!m) return null;
+  let project = m[1];
+  try {
+    project = decodeURIComponent(project);
+  } catch {
+    // as it is
+  }
+  return { project, iid: Number(m[2]), origin: u.origin };
+}
+
+/**
+ * A comment's Markdown with its pictures uploaded: each `](name.png)` the text has points at the upload's address now; an upload the text
+ * doesn't name is put at its end, as a picture of its own.
+ */
+export function withUploads(body: string, uploads: { name: string; url: string }[]): string {
+  let out = body;
+  const rest: { name: string; url: string }[] = [];
+  for (const u of uploads) {
+    const ref = `](${u.name})`;
+    if (out.includes(ref)) out = out.split(ref).join(`](${u.url})`);
+    else rest.push(u);
+  }
+  return rest.length ? `${out.trimEnd()}\n\n${rest.map((u) => `![${u.name}](${u.url})`).join("\n")}` : out;
+}
 
 export type GitlabItemView = {
   key: string;

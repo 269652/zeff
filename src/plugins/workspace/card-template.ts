@@ -570,6 +570,11 @@ export const FILTERS: Record<string, (v: unknown, a: (string | number)[], ctx: C
   img: (v, a) => (empty(v) ? "" : node("img", { src: textOf(v), ...(typeof a[0] === "number" ? { h: String(a[0]) } : {}), fit: "cover" }, [])),
   bar: (v, a) => (numOf(v) === null ? "" : node("bar", { value: String(numOf(v)), max: String(typeof a[0] === "number" ? a[0] : 1) }, [])),
   initials: (v) => textOf(v).split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join(""),
+  // (whether a text holds a part — any case — or a list a value: for a condition, {{#if State | contains('opened')}})
+  contains: (v, a) => {
+    const want = String(a[0] ?? "").toLowerCase();
+    return Array.isArray(v) ? v.some((x) => textOf(x).toLowerCase() === want) : !!want && textOf(v).toLowerCase().includes(want);
+  },
 };
 
 // ---------------------------------------------------------------------------

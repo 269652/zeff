@@ -3,7 +3,7 @@ import { driverOf } from "@/lib/connectors/store";
 import { clearAttention, needsSignIn, raiseLogin } from "@/lib/attention";
 import { errorMessage } from "@/lib/errors";
 import { t } from "@/lib/i18n/server";
-import { getGitlabSettings, saveGitlabItems, updateGitlabSettings, type GitlabItemInput } from "./store";
+import { getGitlabSettings, pruneTeamItems, saveGitlabItems, updateGitlabSettings, type GitlabItemInput } from "./store";
 import { accountFlag, setAccountFlag } from "@/lib/sync/account-flags";
 
 /** How far back a full sync (and branches on every sync) goes. */
@@ -38,22 +38,23 @@ export async function syncGitlab({ background = false } = {}): Promise<{ ok: boo
     const viaApi = driverOf("gitlab") === "api";
     if (!viaApi && background && !(await chromeUp())) return { ok: true, message: t("The automation Chrome isn't running — later.") };
     const sinceIso = s.lastOk && s.lastSyncAt ? new Date(new Date(s.lastSyncAt).getTime() - 864e5).toISOString() : undefined;
-    let data: { items?: GitlabItemInput[] };
-    if (viaApi) data = await (await import("./api")).readItems({ sinceIso, days: DAYS, branches: (await import("@/lib/work/branch-context")).unconfirmedBranches() });
+    let data: { items?: GitlabItemInput[]; team?: string[] };
+    const teamProjects = await teamProjectsOf();
+    if (viaApi) data = await (await import("./api")).readItems({ sinceIso, days: DAYS, branches: (await import("@/lib/work/branch-context")).unconfirmedBranches(), teamProjects });
     else {
       const { resultToPayload } = await import("@/lib/mcp/stdio");
       const out = await runDriver(
         "gitlab",
         "GitLab sync",
         // GitLab not open: a tab for it (Chrome itself started only by hand).
-        async (call) => resultToPayload(await call("gitlab_items", { baseUrl: base, sinceIso, days: DAYS, openIfMissing: true, launch: !background })),
+        async (call) => resultToPayload(await call("gitlab_items", { baseUrl: base, sinceIso, days: DAYS, openIfMissing: true, launch: !background, teamProjects })),
         240000,
       );
-      data = (await import("@/lib/mcp/stdio")).driverJson(out) as { items?: GitlabItemInput[] };
+      data = (await import("@/lib/mcp/stdio")).driverJson(out) as { items?: GitlabItemInput[]; team?: string[] };
       if (!Array.isArray(data.items)) throw new Error(typeof out === "string" ? out.slice(0, 300) : t("GitLab returned nothing readable."));
     }
     const items = data.items ?? [];
-    const { added, total } = await keepGitlabItems(items);
+    const { added, total } = await keepGitlabItems(items, { team: data.team });
     clearAttention("login:gitlab");
     return record(true, t("{added} new · {total} in all", { added, total }));
   } catch (e) {
@@ -69,10 +70,22 @@ export async function syncGitlab({ background = false } = {}): Promise<{ ok: boo
 /** The sync's own record (the GitLab page, the scheduler): how it went — for a port's flow too. */
 export { record as recordGitlabSync };
 
-/** What was read, kept — and what the todos and the work do with it (the sync's tail: its own function, a port's flow does it too). */
-export async function keepGitlabItems(items: GitlabItemInput[]): Promise<{ added: number; total: number }> {
+/**
+ * The projects whose open merge requests are your team's (the "Team" tab): those of the repos you set up in Zeff — the projects you work in.
+ */
+export async function teamProjectsOf(): Promise<string[]> {
+  const { listRepos } = await import("@/lib/repos");
+  return [...new Set(listRepos().flatMap((r) => (r.gitlabProject?.trim() ? [r.gitlabProject.trim()] : [])))].slice(0, 30);
+}
+
+/**
+ * What was read, kept — and what the todos and the work do with it (the sync's tail: its own function, a port's flow does it too).
+ * `team`: the projects whose open merge requests were read whole — the team's merge requests of these that weren't read are gone (merged, closed).
+ */
+export async function keepGitlabItems(items: GitlabItemInput[], opts: { team?: string[] } = {}): Promise<{ added: number; total: number }> {
   {
     const { added, total } = saveGitlabItems(items);
+    if (Array.isArray(opts.team) && opts.team.length) pruneTeamItems(opts.team.map(String), new Set(items.filter((i) => i.kind === "team").map((i) => i.key)));
     // Merge todos waiting for an approval: theirs is in.
     const { promoteApprovedMerges } = await import("@/lib/todos/store");
     promoteApprovedMerges(new Set(items.filter((i) => i.kind === "mr" && /approved/.test(i.state ?? "")).map((i) => i.key)));

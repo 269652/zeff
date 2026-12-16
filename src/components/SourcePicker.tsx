@@ -20,7 +20,7 @@ import { useComboboxKeys, useLatestSearch } from "@/components/Combobox";
 export type Picked = Exclude<Entity, { source: "jira" | "jira-comment" | "work" | "time" }> & { url: string };
 
 /** The GitLab sections' headings, by kind. */
-const gitlabSection = (t: T): Record<GitlabKind, string> => ({ comment: t("GitLab comments"), mr: t("Merge requests"), branch: t("Branches") });
+const gitlabSection = (t: T): Record<GitlabKind, string> => ({ comment: t("GitLab comments"), mr: t("Merge requests"), team: t("Team merge requests"), branch: t("Branches") });
 
 /** A pasted link rather than words. */
 const isLink = (q: string) => /^(https?:|msteams:)/i.test(q.trim());

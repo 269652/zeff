@@ -13,6 +13,7 @@ import { Uncommitted, WhereItStands } from "./job/delivery";
 import { JiraDraft, JiraReport } from "./job/jira";
 import { PlanBox, PlanProgress, WorkingBox } from "./job/plan";
 import { ReplyDrafts } from "./job/reply-drafts";
+import { ReviewBox } from "./job/review";
 import { TeamReports } from "./job/team";
 import { notifyChanged, useJobAct } from "./job/use-job-act";
 import { useWaitsFor, WorkerBar } from "./job/worker";
@@ -59,12 +60,14 @@ export function JobPanel({ rowId, panel, todosShown = false, noStage = false }: 
   // (while its agent works — plans or implements — the board reads itself again every few seconds: its progress, its questions, its next column)
   const working = panel.worker?.status === "running" || panel.worker?.status === "queued";
   useWorkingPulse(working);
-  const proposable = (panel.state === "Zur Prüfung" || panel.state === "Fertig") && !(panel.delivery?.delivers && panel.delivery.status === "open");
+  // (a merge request's review has nothing to deliver: its comment is its result)
+  const proposable = !panel.review && (panel.state === "Zur Prüfung" || panel.state === "Fertig") && !(panel.delivery?.delivers && panel.delivery.status === "open");
 
   return (
     <div className="mt-1.5 space-y-1.5" {...stop}>
       {!noStage && (panel.after || panel.jiraMove) && <StageSteps rowId={rowId} after={panel.after} jiraMove={panel.jiraMove} draft={<JiraDraft rowId={rowId} panel={panel} />} />}
 
+      {panel.review && <ReviewBox rowId={rowId} panel={panel} />}
       {panel.requests?.map((r) => <NewRequest key={r.todoId} r={r} />)}
       <QuestionBox rowId={rowId} panel={panel} job={job} />
       {panel.worker && <WorkerBar rowId={rowId} worker={panel.worker} job={job} />}

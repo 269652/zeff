@@ -11,6 +11,12 @@ declare module "@/lib/todos/shared" {
   "work-instruct": { instruction: string };
   /** An agent job back into implementation with new requests (a comment on its ticket asked for more): its next round, checked again. */
   "job-rework": { row: number; ticket: string; instruction: string; by?: string; /** The round without code review and QA: straight back to you. */ skip?: boolean };
+  /**
+   * A merge request's review posted to it as a comment (the agents board's checkers' reports — job-review.ts): GitLab by Zeff (its
+   * pictures uploaded), another host through its plugin's flow (`flow`, run with { …input, body, files }). `edited`: your text, posted as
+   * you wrote it (else written anew from the reports when it runs); `removed`: screenshots you left out.
+   */
+  "mr-report": { row: number; host: "gitlab" | "github"; ref: string; url: string; project: string; iid: number; body: string; files: string[]; flow?: string; input?: Record<string, unknown>; edited?: boolean; removed?: string[] };
   // Delivery (Zeff makes these after an implementation; not in the AI's dictionary):
   "git-push": { repo: string; branch: string; remote: string; target: string; title?: string; description?: string };
   "git-merge-main": { repo: string; branch: string; target: string };
@@ -46,6 +52,36 @@ export const WORK_ACTIONS = [
     clean: (o) => (Number.isInteger(Number(o.row)) && str(o.ticket) && str(o.instruction) ? { type: "job-rework", row: Number(o.row), ticket: str(o.ticket), instruction: str(o.instruction).slice(0, 6000), by: str(o.by) || undefined, ...(o.skip === true ? { skip: true } : {}) } : null),
     title: (op, t = EN) => t("Back into implementation with the new requests{by}", { by: op.by ? ` (${op.by})` : "" }),
     note: (op, t = EN) => ({ heading: t("The agent job implements the new requests"), detail: t("{ticket}: its next round — checked again", { ticket: op.ticket }), body: op.instruction }),
+  }),
+  action({
+    type: "mr-report",
+    plugin: "work",
+    label: "Post the review to the merge request",
+    verb: "Post",
+    comms: true,
+    // (Zeff makes it, when the agents board's checkers are through with a merge request — not in the AI's dictionary)
+    clean: (o) => {
+      const host = o.host === "github" ? "github" : o.host === "gitlab" ? "gitlab" : null;
+      const flow = str(o.flow);
+      return host && Number.isInteger(Number(o.row)) && Number(o.iid) > 0 && str(o.url) && str(o.body)
+        ? {
+            type: "mr-report",
+            row: Number(o.row),
+            host,
+            ref: str(o.ref) || `!${Number(o.iid)}`,
+            url: str(o.url),
+            project: str(o.project),
+            iid: Number(o.iid),
+            body: str(o.body).slice(0, 60000),
+            files: Array.isArray(o.files) ? (o.files as unknown[]).map(String).filter(Boolean).slice(0, 12) : [],
+            ...(flow ? { flow, input: o.input && typeof o.input === "object" && !Array.isArray(o.input) ? (o.input as Record<string, unknown>) : {} } : {}),
+            ...(o.edited === true ? { edited: true } : {}),
+            ...(Array.isArray(o.removed) && o.removed.length ? { removed: (o.removed as unknown[]).map(String).filter(Boolean).slice(0, 50) } : {}),
+          }
+        : null;
+    },
+    title: (op, t = EN) => (op.files.length ? t("Post the review in {ref} + {n} screenshot(s)", { ref: op.ref, n: op.files.length }) : t("Post the review in {ref}", { ref: op.ref })),
+    note: (op, t = EN) => ({ heading: t("Review for {ref}", { ref: op.ref }), detail: op.url, body: op.body }),
   }),
   action({
     type: "git-push",

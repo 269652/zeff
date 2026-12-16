@@ -120,9 +120,8 @@ export async function jobReportOp(rowId: number, ticket: string, removed: string
   return { type: "jira-report", ticket, body, files: shots, ...(mapped ? {} : { to: "Testing" }), ...(removed.length ? { removed } : {}) };
 }
 
-/** A comment you wrote without a screenshot you took out: its picture line (and its caption, the line above) gone. */
-export function withoutShot(body: string, name: string): string {
-  const ref = `](${jiraName(name)})`;
+/** A comment you wrote without a screenshot you took out: its picture line (and its caption, the line above) gone. `ref`: how the comment names it (Jira's: its attachment's name). */
+export function withoutShot(body: string, name: string, ref = `](${jiraName(name)})`): string {
   const lines = body.split("\n");
   const at = lines.findIndex((l) => l.trim().startsWith("![") && l.trim().endsWith(ref));
   if (at < 0) return body;

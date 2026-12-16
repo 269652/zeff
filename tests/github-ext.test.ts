@@ -17,7 +17,7 @@ setupTempData();
 const skip = skipWithoutRepo("github-ext");
 
 type Comment = { id: number; user: string; body: string; created_at: string };
-type Item = { repo: string; number: number; title: string; body?: string; user: string; pr: boolean; state: "open" | "closed"; merged?: boolean; reviewers?: string[]; assignee?: string; failing?: boolean; reviews?: string[]; comments?: Comment[]; created_at?: string };
+type Item = { repo: string; number: number; title: string; body?: string; user: string; pr: boolean; state: "open" | "closed"; merged?: boolean; reviewers?: string[]; assignee?: string; failing?: boolean; reviews?: string[]; comments?: Comment[]; created_at?: string; branch?: string };
 type Card = { id: string; option: string | null; content: { __typename: string; title: string; url?: string; number?: number; state?: string; repository?: { nameWithOwner: string }; assignees?: { nodes: { login: string }[] } } };
 type Board = { id: string; title: string; url: string; fieldId: string; options: { id: string; name: string }[]; cards: Card[] };
 
@@ -100,11 +100,17 @@ function fakeGitHub(input: string | URL, init?: RequestInit): Response {
     assert.equal(method, "POST");
     return graphql(JSON.parse(String(init?.body)));
   }
+  const posted = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/comments$/.exec(url.pathname);
+  if (posted && method === "POST") {
+    assert.ok(gh.mayWrite, "a comment only on your click");
+    gh.writes.push({ comment: `${posted[1]}#${posted[2]}`, body: (JSON.parse(String(init?.body)) as { body: string }).body });
+    return json({ id: 9001, html_url: `https://github.com/${posted[1]}/pull/${posted[2]}#issuecomment-9001` }, 201);
+  }
   assert.equal(method, "GET", "REST: reads only");
   if (url.pathname === "/user") return new Response(JSON.stringify({ login: ME, name: "Me Test", avatar_url: "https://avatars.example/me.png", html_url: "https://github.example/me-test" }), { status: 200, headers: { "content-type": "application/json", "x-oauth-scopes": gh.scopes } });
   if (url.pathname === "/search/issues") {
     const q = url.searchParams.get("q") ?? "";
-    const kind = q.includes("review-requested:@me") ? "review" : q.includes("assignee:@me") ? "assigned" : q.includes("mentions:@me") ? "mentioned" : "checks";
+    const kind = q.includes("review-requested:@me") ? "review" : q.includes("assignee:@me") ? "assigned" : q.includes("mentions:@me") ? "mentioned" : q.includes("status:failure") ? "checks" : q.includes("author:@me") ? "mine" : q.includes("involves:@me") ? "involves" : "repos";
     if (gh.down.has(kind)) return json({ message: "Server Error" }, 500);
     const open = gh.items.filter((i) => i.state === "open");
     const found =
@@ -114,7 +120,13 @@ function fakeGitHub(input: string | URL, init?: RequestInit): Response {
           ? open.filter((i) => i.assignee === ME)
           : kind === "mentioned"
             ? open.filter(mentionsMe)
-            : open.filter((i) => i.pr && i.user === ME && i.failing);
+            : kind === "mine"
+              ? open.filter((i) => i.pr && i.user === ME)
+              : kind === "involves"
+                ? gh.items.filter((i) => i.pr && (i.user === ME || i.reviewers?.includes(ME) || i.assignee === ME))
+                : kind === "repos"
+                  ? open.filter((i) => i.pr && [...q.matchAll(/repo:(\S+)/g)].some((r) => r[1] === i.repo))
+                  : open.filter((i) => i.pr && i.user === ME && i.failing);
     return json({ total_count: found.length, incomplete_results: false, items: found.map(issueOf) });
   }
   let m = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/comments$/.exec(url.pathname);
@@ -128,6 +140,12 @@ function fakeGitHub(input: string | URL, init?: RequestInit): Response {
     const i = gh.items.find((x) => x.repo === m![1] && x.number === Number(m![2]));
     return i ? json(issueOf(i)) : json({ message: "Not Found" }, 404);
   }
+  m = /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)$/.exec(url.pathname);
+  if (m) {
+    const i = gh.items.find((x) => x.repo === m![1] && x.number === Number(m![2]) && x.pr);
+    if (!i) return json({ message: "Not Found" }, 404);
+    return json({ ...issueOf(i), html_url: `https://github.com/${i.repo}/pull/${i.number}`, head: { ref: i.branch ?? `feature/${i.number}`, sha: "0123456789abcdef0123456789abcdef01234567" }, base: { ref: "main" }, draft: false, merged_at: i.merged ? "2026-03-02T08:00:00Z" : null });
+  }
   m = /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/reviews$/.exec(url.pathname);
   if (m) {
     const i = gh.items.find((x) => x.repo === m![1] && x.number === Number(m![2]));
@@ -136,7 +154,7 @@ function fakeGitHub(input: string | URL, init?: RequestInit): Response {
   return json({ message: "Not Found" }, 404);
 }
 
-const FLOWS = ["github.sync", "github.sync-boards", "github.move-card"];
+const FLOWS = ["github.sync", "github.sync-boards", "github.move-card", "github.review", "github.pr-comment"];
 
 before(async () => {
   if (skip) return;
@@ -313,6 +331,7 @@ test("a failed read settles nothing; a refused token asks for a new one; the pag
     ["the wizard (no token)", { s: { tokenSet: false, boardsSet: false, ...counts, boards: [] } }, {}],
     ["the dashboard, boards to pick", { s: { tokenSet: true, boardsSet: false, ...counts, boards: [] }, a: account, p: picker }, {}],
     ["the dashboard with boards, the picker and the token dialog open", { s: { tokenSet: true, boardsSet: true, ...counts, boards: [{ part: "users/me-test/1", title: "Roadmap", url: "https://github.example/users/me-test/projects/1", database: 7, syncedAt: new Date().toISOString() }] }, a: { ...account, refused: true }, p: picker }, { pick: "true", swap: "true" }],
+    ["the dashboard, your team's pull requests — one sent to review", { s: { tokenSet: true, boardsSet: false, ...counts, boards: [] }, a: account, p: picker, prs: { ok: true, message: "0 to review · 0 yours · 2 of your team", counts: { review: 0, mine: 0, team: 2 }, items: [{ key: "acme/web#40", kind: "team", repo: "acme/web", number: 40, ref: "#40", title: "Dark mode", author: "a-colleague", status: "open", url: "https://github.com/acme/web/pull/40", updatedAt: new Date().toISOString() }, { key: "acme/web#42", kind: "team", repo: "acme/web", number: 42, ref: "#42", title: "Draft thing", author: "a-colleague", status: "draft", url: "https://github.com/acme/web/pull/42", updatedAt: new Date().toISOString() }] }, jobs: { state: { "https://github.com/acme/web/pull/40": "QA" }, href: { "https://github.com/acme/web/pull/40": "/workspace/9" } } }, { prkind: "team" }],
   ];
   for (const b of pkg.blocks) {
     for (const [what, data, state] of states) {
@@ -321,6 +340,12 @@ test("a failed read settles nothing; a refused token asks for a new one; the pag
       const drawn = JSON.stringify(r.nodes ?? r);
       if (what.startsWith("the wizard")) assert.match(drawn, /Create token on GitHub/, "the wizard: make a token, paste it");
       else assert.doesNotMatch(drawn, /Connect GitHub/, "a token is set: no wizard");
+      if (what.includes("pull requests")) {
+        assert.match(drawn, /"#40"," ","Dark mode"/);
+        assert.match(drawn, /"href":"\/workspace\/9"},"c":\[{"t":"chip","a":{"color":"purple"},"c":\["🤖 ","QA"\]/, "where the job sent stands, linked to its card");
+        assert.equal((drawn.match(/start=qa/g) ?? []).length, 3, "QA only: for the link and on each one");
+        assert.match(drawn, /Draft/);
+      }
     }
     for (const m of b.def.template.matchAll(/<data\b[^>]*\bdo="([^"]+)"/g)) assert.ok(viewMay(m[1], "view"), `${b.def.name}: a view can't read ${m[1]}`);
     for (const m of b.def.template.matchAll(/<(?:button|on)\b[^>]*\bdo="([^"]+)"/g)) assert.ok(viewMay(m[1], "click"), `${b.def.name}: a button can't do ${m[1]}`);
@@ -473,4 +498,65 @@ test("a plugin's page keeps a setting itself — a pasted token sealed, never sa
   await doViewAction("plugin.save-setting", { plugin: "github-ext", key: "GITHUB_TOKEN", clear: true });
   assert.equal(((await doViewAction("plugin.settings-state", { plugin: "github-ext" }, { auto: true })) as { set: Record<string, boolean> }).set.GITHUB_TOKEN, false, "disconnected");
   await doViewAction("plugin.save-setting", { plugin: "github-ext", key: "GITHUB_TOKEN", value: "ghp_test" });
+});
+
+test("a pull request — waiting for your review, yours, your team's, any by its link — goes to the agents board for Code Review and QA with one click; their review is posted on GitHub on your click only", { skip }, async () => {
+  gh.items.push(
+    { repo: "acme/web", number: 40, title: "Dark mode", body: "Adds a dark theme.", user: "a-colleague", pr: true, state: "open", branch: "feature/dark-mode", reviews: ["b-colleague"] },
+    { repo: "acme/web", number: 41, title: "My own change", user: ME, pr: true, state: "open" },
+    { repo: "other/elsewhere", number: 3, title: "Not the team's", user: "someone", pr: true, state: "open" },
+  );
+  const { getLambda } = await import("@/plugins/workspace/lambdas/store");
+  const { runLambda } = await import("@/plugins/workspace/lambdas/run");
+  const listed = await runLambda(getLambda("github.prs")!, {});
+  assert.ok(listed.ok, listed.ok ? "" : listed.error);
+  const out = (listed as { result: { ok: boolean; items: { key: string; kind: string; status: string; url: string }[] } }).result;
+  assert.equal(out.ok, true);
+  const kinds = Object.fromEntries(out.items.map((i) => [i.key, i.kind]));
+  assert.equal(kinds["acme/web#41"], "mine");
+  assert.equal(kinds["acme/web#40"], "team", "the open pull requests of a repository you took part in: your team's");
+  assert.equal(kinds["other/elsewhere#3"], undefined, "not of a repository you work in");
+  assert.equal(new Set(out.items.map((i) => i.key)).size, out.items.length, "each once");
+
+  // One click (QA only — a colleague approved the code): on the agents board as a review, how it is posted named by the plugin.
+  const j = await import("@/plugins/workspace/jobs");
+  const { addManualTodo } = await import("@/lib/todos/store");
+  j.useJobDeps({ addTodo: (v: { ticket: string; text: string }) => ({ id: addManualTodo(v).id }), dispatch: () => ({ id: 1 }), run: () => undefined, closeTodo: () => {}, cancel: () => {} } as never);
+  try {
+    const { runFlow } = await import("@/plugins/workspace/flows/engine");
+    const sent = await runFlow("github.review", { url: "https://github.com/acme/web/pull/40", start: "qa" }, { trigger: { kind: "button" } });
+    assert.equal(sent.status, "done", sent.error ?? "");
+    const o = sent.output as { message: string; href: string; state: string };
+    assert.equal(o.state, "QA");
+    assert.match(o.message, /#40 is on .* QA starts/);
+    const jr = await import("@/plugins/workspace/job-review");
+    const job = (await jr.reviewJobs()).get("https://github.com/acme/web/pull/40");
+    assert.ok(job, "its job, found by its link — what the page's list shows beside it");
+    const w = await import("@/plugins/workspace/store");
+    const review = j.reviewOf(w.getPage(job!.row)!.props)!;
+    assert.deepEqual(
+      { host: review.host, project: review.project, iid: review.iid, source: review.source, target: review.target, sha: review.sha, approvedBy: review.approvedBy, post: review.post, skipped: review.skipped },
+      { host: "github", project: "acme/web", iid: 40, source: "feature/dark-mode", target: "main", sha: "0123456789abcdef0123456789abcdef01234567", approvedBy: ["b-colleague"], post: { flow: "github.pr-comment", input: { repo: "acme/web", number: 40 } }, skipped: ["review"] },
+    );
+    // (no clone of acme/web in Code → Repos here: the job says so, and how to go on)
+    for (let i = 0; i < 200 && j.stateOf(job!.row) === "QA"; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(j.stateOf(job!.row), "Fehlgeschlagen");
+    const { viewMay } = await import("@/os/rights");
+    assert.equal(viewMay("workspace.review-jobs", "view"), true, "the list reads where the jobs stand by itself");
+  } finally {
+    j.useJobDeps(undefined);
+  }
+
+  // Posted on your click: the flow the review names, with the comment — the plugin's one other write.
+  assert.equal(gh.writes.filter((x) => (x as { comment?: string }).comment).length, 0, "nothing posted before");
+  gh.mayWrite = true;
+  try {
+    const { runFlow } = await import("@/plugins/workspace/flows/engine");
+    const posted = await runFlow("github.pr-comment", { repo: "acme/web", number: 40, body: "## 🤖 Code Review & QA\nLooks good.", files: [] }, { trigger: { kind: "button" } });
+    assert.equal(posted.status, "done", posted.error ?? "");
+    assert.equal((posted.output as { url: string }).url, "https://github.com/acme/web/pull/40#issuecomment-9001");
+    assert.deepEqual(gh.writes.at(-1), { comment: "acme/web#40", body: "## 🤖 Code Review & QA\nLooks good." });
+  } finally {
+    gh.mayWrite = false;
+  }
 });
