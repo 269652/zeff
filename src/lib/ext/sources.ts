@@ -438,7 +438,9 @@ function withInstalled(state: SourceState): SourceState {
       const inst = here.get(p.id);
       const from = origin(p.id);
       // (installed from this repository — under this address, or another of it: your clone and its GitHub)
-      const fromHere = !!from && sameRepository(from.url, state.source.url);
+      // (none recorded — put there by a port or an older Zeff: it counts as Zeff's own plugins repository's, so its updates are offered in the 🔔
+      // and by "Update all" too, not only on its card)
+      const fromHere = from ? sameRepository(from.url, state.source.url) : !!inst && sameRepository(DEFAULT_PLUGIN_SOURCE, state.source.url);
       const waiting = pending(pluginsRoot(), p.id);
       // (only a higher version number is an update: the same version is none, whatever its files or commits say)
       const candidate = !!inst && compareVersions(p.version, inst.manifest.version) > 0;

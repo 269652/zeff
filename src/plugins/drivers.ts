@@ -30,7 +30,21 @@ export async function runDriver<T>(id: DriverId, label: string, body: (call: Dri
     return body(async (tool, args) => {
       const r = await invokeLambda(name, { tool, args }, { asDriver: true });
       // (a failure thrown, as the built-in's stdio session does — handed back as text, a caller took it for its answer: "sent" when nothing went)
-      if (!r.ok) throw new Error(String(r.error ?? "").replace(/^Error:\s*/, "") || `${tool} returned an error`);
+      if (!r.ok) {
+        const why = String(r.error ?? "").replace(/^Error:\s*/, "");
+        // (a driver that doesn't know the tool is an old one — a plugin installed before it had it, or your saved copy of it in the Studio over the
+        // plugin's newer one: said with what to do, not left as the runner's bare words)
+        if (/has no tool/i.test(why)) {
+          const lam = getLambda(name);
+          const { t } = await import("@/lib/i18n/server");
+          throw new Error(
+            lam?.changed
+              ? t("The driver “{name}” has no tool “{tool}”: your saved copy of it in the Studio (Lambdas) is older than the plugin's — reset it there to the plugin's.", { name, tool })
+              : t("The driver “{name}” has no tool “{tool}”: the plugin installed here is older — update it under Plugins.", { name, tool }),
+          );
+        }
+        throw new Error(why || `${tool} returned an error`);
+      }
       return { content: [{ type: "text", text: typeof r.result === "string" ? r.result : JSON.stringify(r.result) }] };
     });
   }
