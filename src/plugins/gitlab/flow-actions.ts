@@ -219,32 +219,34 @@ async function mrOfLink(v: unknown): Promise<{ project: string; iid: number }> {
 /** A merge request read from GitLab, kept with the synced ones (as your team's — one of yours stays yours): the list shows it. */
 async function fetchMr(v: unknown) {
   const { project, iid } = await mrOfLink(v);
-  const d = await (await import("@/lib/gitlab/reply")).gitlabMr(project, iid);
-  const { saveGitlabItems } = await import("@/lib/gitlab/store");
-  saveGitlabItems([
-    {
-      key: `mr:${d.project}!${d.iid}`,
-      kind: "team",
-      project: d.project,
-      projectUrl: d.projectUrl,
-      ref: `!${d.iid}`,
-      title: d.title,
-      body: d.description,
-      author: d.author,
-      state: `${d.draft ? "draft · " : ""}${d.state}${d.approvedBy.length ? ` · approved (${d.approvedBy.join(", ")})` : ""}`,
-      createdAt: d.createdAt,
-      updatedAt: d.updatedAt ?? d.createdAt,
-      url: d.url,
-      branch: d.source,
-      parent: null,
-      thread: null,
-      resolvedAt: null,
-    },
-  ]);
-  return d;
+  return (await import("./setup")).readMr(project, iid);
 }
 
 export const GITLAB_FLOW_ACTIONS: FlowAction[] = [
+  {
+    name: "gitlab.follow-project",
+    view: "click",
+    group: "gitlab",
+    label: "Follow a project's merge requests",
+    summary: "A GitLab project (group/project, or a link into it) whose open merge requests are your team's — they show in the Team tab with the next sync, which starts now, whether or not Zeff has a repo of the project. remove=true: not any more. { ok, projects, what }.",
+    input: [
+      { name: "project", type: "text", required: true, help: "group/project, or a link into it" },
+      { name: "remove", type: "boolean", help: "stop following it" },
+    ],
+    output: "{ ok, projects, what }",
+    writes: true,
+    needs: ["api"],
+    run: async (i, ctx) => {
+      if (ctx.dryRun) return { dryRun: true, would: `follow ${str(i.project)}` };
+      const { t } = await import("@/lib/i18n/server");
+      const sync = await import("@/lib/gitlab/sync");
+      const remove = i.remove === true || i.remove === "true";
+      const projects = sync.followProject(str(i.project), remove);
+      // (its merge requests come with a sync of their own — started now, not waited for)
+      if (!remove) void sync.syncGitlab().catch(() => undefined);
+      return { ok: true, projects, what: remove ? t("{project} is not followed any more.", { project: sync.projectOfText(str(i.project)) ?? "" }) : t("{project} is followed — its open merge requests come in a moment (Team).", { project: sync.projectOfText(str(i.project)) ?? "" }) };
+    },
+  },
   {
     name: "gitlab.fetch-mr",
     view: "click",
@@ -278,10 +280,13 @@ export const GITLAB_FLOW_ACTIONS: FlowAction[] = [
     needs: ["api"],
     run: async (i, ctx) => {
       if (ctx.dryRun) return { dryRun: true, would: `review ${str(i.url)}` };
-      const d = await fetchMr(i.url);
+      // (at once: the card on the agents board with what the list knows — its job reads the merge request from GitLab, clones its project when
+      // Zeff has no repo of it and starts its checkers, each step in the card's log; nothing here waits for GitLab)
+      const { project, iid } = await mrOfLink(i.url);
+      const known = (await import("@/lib/gitlab/store")).gitlabItemsByKeys([`mr:${project}!${iid}`]).get(`mr:${project}!${iid}`);
       const { reviewSent } = await import("@/plugins/workspace/flows/setup-actions");
       return reviewSent(
-        { host: "gitlab", url: d.url, project: d.project, iid: d.iid, title: d.title, author: d.author, source: d.source, target: d.target, sha: d.sha, description: d.description, approvedBy: d.approvedBy },
+        { host: "gitlab", url: known?.url || str(i.url).split("#")[0], project, iid, title: known?.title || `${project}!${iid}`, author: known?.author ?? null, source: known?.branch ?? null, description: known?.body ?? null },
         i.start === "qa" ? "qa" : "review",
       );
     },

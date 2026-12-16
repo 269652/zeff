@@ -5,6 +5,7 @@ import { errorMessage } from "@/lib/errors";
 import { t } from "@/lib/i18n/server";
 import { getGitlabSettings, listGitlabItems, pruneTeamItems, saveGitlabItems, updateGitlabSettings, type GitlabItemInput } from "./store";
 import { accountFlag, setAccountFlag } from "@/lib/sync/account-flags";
+import { getPref, setPref } from "@/lib/prefs";
 
 /** How far back a full sync (and branches on every sync) goes. */
 const DAYS = 90;
@@ -70,10 +71,39 @@ export async function syncGitlab({ background = false } = {}): Promise<{ ok: boo
 /** The sync's own record (the GitLab page, the scheduler): how it went — for a port's flow too. */
 export { record as recordGitlabSync };
 
+const FOLLOWED = "gitlab.teamProjects";
+
+/** The projects you follow by name (the GitLab page's "Follow a project") — whose merge requests are your team's whether or not Zeff has a repo of them. */
+export function followedProjects(): string[] {
+  const v = getPref<unknown>(FOLLOWED, []);
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+}
+
+/** A project's path from what was typed: group/project, or any link into it (…/group/project/-/merge_requests/3, a clone address). */
+export function projectOfText(text: string): string | null {
+  let s = text.trim().replace(/^["']|["']$/g, "");
+  if (/^[a-z]+:\/\//i.test(s) || /^[^@\s/]+@[^:/]+:/.test(s)) {
+    s = (/^[a-z]+:\/\/[^/]+\/(.+)$/i.exec(s)?.[1] ?? /^[^@\s/]+@[^:/]+:(.+)$/.exec(s)?.[1] ?? "").split("/-/")[0];
+  }
+  s = s.replace(/\.git$/i, "").replace(/^\/+|\/+$/g, "");
+  return /^[\w.-]+(\/[\w.-]+)+$/.test(s) ? s : null;
+}
+
+/** A project followed, or (remove) not any more. Returns the list as it is now. */
+export function followProject(text: string, remove = false): string[] {
+  const p = projectOfText(text);
+  if (!p) throw new Error(t("“{text}” isn't a GitLab project (group/project, or a link into it).", { text: text.trim().slice(0, 80) }));
+  const rest = followedProjects().filter((x) => x.toLowerCase() !== p.toLowerCase());
+  const next = remove ? rest : [...rest, p].slice(-30);
+  setPref(FOLLOWED, next);
+  return next;
+}
+
 /**
- * The projects whose open merge requests are your team's (the "Team" tab) — the projects you work in: those of the repos in Zeff (its
- * GitLab project, else the project its origin is on your GitLab — a repo added by hand), then those of your own merge requests (yours,
- * assigned to you, for your review), the newest first. At most 30.
+ * The projects whose open merge requests are your team's (the "Team" tab) — the projects you work in: those you follow by name, those of
+ * the repos in Zeff (its GitLab project, else the project its origin is on your GitLab — a repo added by hand), those of your own merge
+ * requests (yours, assigned to you, for your review) the newest first, and those of the merge requests you fetched or sent to review by
+ * their link. At most 40.
  */
 export async function teamProjectsOf(): Promise<string[]> {
   const { listRepos } = await import("@/lib/repos");
@@ -96,8 +126,9 @@ export async function teamProjectsOf(): Promise<string[]> {
   const ofMrs = listGitlabItems({ kind: "mr", limit: 200 })
     .sort((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")))
     .map((i) => i.project);
+  const ofLinks = listGitlabItems({ kind: "team", limit: 200 }).map((i) => i.project);
   const seen = new Set<string>();
-  return [...ofRepos, ...ofMrs].filter((p) => p && !seen.has(p.toLowerCase()) && seen.add(p.toLowerCase())).slice(0, 30);
+  return [...followedProjects(), ...ofRepos, ...ofMrs, ...ofLinks].filter((p) => p && !seen.has(p.toLowerCase()) && seen.add(p.toLowerCase())).slice(0, 40);
 }
 
 /**

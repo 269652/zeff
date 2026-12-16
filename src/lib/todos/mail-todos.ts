@@ -397,9 +397,12 @@ export function reviewMailsForTodos(runId: number | null = null): Promise<MailTo
     let added = 0;
     let merged = 0;
     // A todo the gate made (new) or took in (merged into an older open one); one it knows already is neither.
-    const counted = (t: { outcome?: string }) => {
-      if (!t.outcome) added++;
-      else if (t.outcome === "merged") merged++;
+    const created: number[] = [];
+    const counted = (t: { outcome?: string; id?: number }) => {
+      if (!t.outcome) {
+        added++;
+        if (typeof t.id === "number") created.push(t.id);
+      } else if (t.outcome === "merged") merged++;
     };
     let updated = 0;
     let failed = 0;
@@ -502,6 +505,9 @@ export function reviewMailsForTodos(runId: number | null = null): Promise<MailTo
       reviewed += batch.length;
     }
     if (added || merged || updated) emitChange("todos");
+    // The new todos get their actions (a reply drafted for the message, a status …) now, in the background — not with the next briefing, hours later:
+    // the ticket's detail view shows them with the todo.
+    if (created.length && (await import("@/plugins/state")).isInstalled("auto-actions")) (await import("@/lib/work/ensure-actions")).ensureActions(created);
     // Your notes up to now are looked at (a failed run looks again next time).
     if (failed < batches.length) setPref("mailtodos:notes-at", startedAt);
     return {

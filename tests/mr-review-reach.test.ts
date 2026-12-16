@@ -67,6 +67,28 @@ test("the team's projects: a repo's GitLab project, else its origin's project on
   assert.ok(!projects.includes("someone/tool"), "a repo on another host isn't GitLab's");
 });
 
+test("follow a project by name (or any link into it): the Team tab reads it whether or not Zeff has a repo of it; a fetched merge request's project too", async () => {
+  const { projectOfText, followProject, followedProjects, teamProjectsOf } = await import("@/lib/gitlab/sync");
+  const { saveGitlabItems, updateGitlabSettings } = await import("@/lib/gitlab/store");
+  updateGitlabSettings({ baseUrl: "https://git.example.test" });
+  assert.equal(projectOfText("group/sub/app"), "group/sub/app");
+  assert.equal(projectOfText("https://git.example.test/group/sub/app/-/merge_requests/3"), "group/sub/app");
+  assert.equal(projectOfText("git@git.example.test:group/app.git"), "group/app");
+  assert.equal(projectOfText("not a project"), null);
+  assert.throws(() => followProject("nonsense"), /isn't a GitLab project/);
+  const before = followedProjects();
+  followProject("https://git.example.test/colleagues/search/-/merge_requests/9");
+  followProject("Colleagues/Search");
+  assert.deepEqual(followedProjects(), [...before, "Colleagues/Search"], "once, whichever way it was named");
+  assert.ok((await teamProjectsOf())[0] === "Colleagues/Search" || (await teamProjectsOf()).includes("Colleagues/Search"), "read for the Team tab");
+  saveGitlabItems([{ ...mr("fetched/project", 4, "2026-12-16T10:00:00Z"), kind: "team" as const }]);
+  assert.ok((await teamProjectsOf()).includes("fetched/project"), "a merge request fetched by its link: its project stays followed");
+  followProject("colleagues/search", true);
+  assert.ok(!followedProjects().some((p) => p.toLowerCase() === "colleagues/search"), "not followed any more");
+  const { GITLAB_FLOW_ACTIONS } = await import("@/plugins/gitlab/flow-actions");
+  assert.equal(GITLAB_FLOW_ACTIONS.find((a) => a.name === "gitlab.follow-project")?.view, "click");
+});
+
 /** A GitLab: its API knows one project (with the token only), and serves that project's repo for cloning (git's plain HTTP). */
 async function fakeGitlab(bare: string) {
   const asked: string[] = [];
@@ -140,9 +162,41 @@ test("a review whose project can't be cloned: says so, and where to add the repo
   const jr = await import("@/plugins/workspace/job-review");
   const rowId = await jobRow();
   await assert.rejects(
-    jr.prepareReviewFolder(rowId, { host: "gitlab", url: "http://127.0.0.1:1/team/gone/-/merge_requests/1", project: "team/gone", iid: 1, title: "Gone" }),
+    jr.prepareReviewFolder(rowId, { host: "gitlab", url: "http://127.0.0.1:1/team/gone/-/merge_requests/1", project: "team/gone", iid: 1, title: "Gone", source: "feature/x", target: "main" }),
     /Zeff knows no repo of team\/gone and couldn't clone it \(.+\) — add it under Code → Repos/,
   );
+});
+
+test("Review + QA sends the card at once — nothing waits for GitLab; its job reads the merge request and says so (and why not) in its log", async () => {
+  const { updateGitlabSettings, saveGitlabItems } = await import("@/lib/gitlab/store");
+  const { updateConnector } = await import("@/lib/connectors/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const w = await import("@/plugins/workspace/store");
+  // (a GitLab that never answers: a click that waited for it would hang)
+  const hang = http.createServer(() => {});
+  await new Promise<void>((r) => hang.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${(hang.address() as AddressInfo).port}`;
+  const calls: string[] = [];
+  j.useJobDeps({ addTodo: () => ({ id: 1 }), dispatch: (_t: number, v: { instruction: string }) => (calls.push(v.instruction), { id: 1 }), run: () => undefined, closeTodo: () => {}, cancel: () => {} } as never);
+  try {
+    updateGitlabSettings({ baseUrl: base });
+    updateConnector("gitlab", { driver: "api", authKind: "token", token: "glpat-test" });
+    saveGitlabItems([mr("team/app", 31, "2026-12-15T10:00:00Z")]);
+    const { GITLAB_FLOW_ACTIONS } = await import("@/plugins/gitlab/flow-actions");
+    const act = GITLAB_FLOW_ACTIONS.find((a) => a.name === "gitlab.review")!;
+    const t0 = Date.now();
+    const out = (await act.run({ url: `${base}/team/app/-/merge_requests/31` }, { dryRun: false, may: () => {} } as never)) as { ok: boolean; row: number; state: string; existing: boolean };
+    assert.ok(Date.now() - t0 < 3000, "answered at once");
+    assert.deepEqual([out.ok, out.state, out.existing], [true, "Code Review", false]);
+    const card = w.getPage(out.row)!;
+    assert.match(card.title, /^Review !31: MR 31/, "titled from what the list knows");
+    const review = JSON.parse(String(card.props[j.JOB.review]));
+    assert.deepEqual([review.project, review.iid, review.author, review.source], ["team/app", 31, "A. Colleague", "feature/x"]);
+  } finally {
+    j.useJobDeps(undefined);
+    hang.closeAllConnections();
+    hang.close();
+  }
 });
 
 /** A row of a jobs database (the agents board's) — what a review's log and its review cell are kept on. */

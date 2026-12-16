@@ -24,8 +24,11 @@ export async function gitlabScreenAction() {
     getConnector("gitlab").driver === "api"
       ? t("Merge requests you wrote, are assigned to or review, their comments (yours too), and your branches — read from {host} through its API. Add them to an entry with its context search (a pasted link works too), or add one as context here.", { host })
       : t("Merge requests you wrote, are assigned to or review, their comments (yours too), and your branches — read from {host} in the automation Chrome (GET requests only: nothing changes in GitLab). Add them to an entry with its context search (a pasted link works too), or add one as context here.", { host });
+  const { teamProjectsOf } = await import("@/lib/gitlab/sync");
+  const followed = await teamProjectsOf().catch(() => [] as string[]);
   return {
     intro,
+    followed: followed.join(", "),
     host,
     syncMinutes: settings.syncMinutes,
     last: settings.lastSyncAt ? { at: settings.lastSyncAt, ago: agoText(settings.lastSyncAt), ok: !!settings.lastOk, result: settings.lastResult ?? "" } : null,

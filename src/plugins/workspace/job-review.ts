@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ensureJobStates, gatesFor, jobLog, JOB, reportProp, reviewOf, setState, stateId, stateOf, type ReviewTarget } from "./jobs";
-import { addRow, getPage, rawRows, setCell } from "./store";
+import { addRow, getDatabase, getPage, rawRows, setCell, updateSchema } from "./store";
 
 /**
  * Someone else's merge request (GitLab) or pull request (GitHub) reviewed on the agents board: a job without an implementer. It starts in
@@ -112,10 +112,26 @@ export async function addReviewJob(target: ReviewTarget, opts: { start?: "review
     title: `Review ${reviewRef(target)}: ${target.title}`.slice(0, 300),
     cells: { [JOB.instruction]: reviewTask(target), [JOB.by]: hostName(target), [JOB.review]: JSON.stringify({ ...target, skipped }), ...(inbox ? { [JOB.status]: inbox } : {}) },
   });
+  await keyReviewRow(row, target);
   // (its column starts its checker — afterJobChange)
   setState(row, start.name);
   jobLog(row, `→ ${start.name} (${hostName(target)} ${reviewRef(target)} sent to review${skipped.length ? `; ${skipped.length} checker(s) skipped` : ""})`);
   return { row, board: board.title, existing: false, state: start.name };
+}
+
+/**
+ * The review job's Key: the ticket its branch names — so its detail view is that ticket's (the briefing, the todos, the timeline of
+ * everything on it), as a job sent from Jira has it. A review with no ticket in its branch keeps its own key (WS-<row>).
+ */
+export async function keyReviewRow(rowId: number, r: ReviewTarget): Promise<void> {
+  const key = reviewTicket(r);
+  const row = getPage(rowId);
+  if (!key || !row?.dbId) return;
+  const { KEY_PROP } = await import("./collections");
+  const db = getDatabase(row.dbId);
+  if (!db) return;
+  if (!db.schema.properties.some((p) => p.id === KEY_PROP)) updateSchema(row.dbId, { ...db.schema, properties: [...db.schema.properties, { id: KEY_PROP, name: "Key", type: "text" }] });
+  if (row.props[KEY_PROP] !== key) setCell(rowId, KEY_PROP, key);
 }
 
 /** The project path of a remote's address (git@host:group/project.git, https://host/group/project.git, ssh://git@host:22/…) — lower case. */
@@ -147,6 +163,19 @@ async function repoFor(r: ReviewTarget): Promise<string | null> {
  * on each check. Kept in the job (its review cell).
  */
 export async function prepareReviewFolder(rowId: number, r: ReviewTarget): Promise<{ folder: string; sha: string; base: string | null; repo: string }> {
+  // (sent at once with what the list knew: what a review needs and it lacks — the branch it goes into, who approved it — is read from GitLab here,
+  // in the job, its step in the card's log)
+  if (r.host === "gitlab" && (!r.target || !r.source)) {
+    jobLog(rowId, `${reviewRef(r)}: reading the merge request from GitLab …`);
+    try {
+      const d = await (await import("@/plugins/gitlab/setup")).readMr(r.project, r.iid);
+      r = { ...r, url: d.url || r.url, title: d.title || r.title, author: d.author ?? r.author, source: d.source || r.source, target: d.target ?? r.target, sha: d.sha ?? r.sha, description: d.description || r.description, approvedBy: d.approvedBy };
+      setCell(rowId, JOB.review, JSON.stringify({ ...reviewOf(getPage(rowId)?.props ?? {}), ...r }));
+      await keyReviewRow(rowId, r);
+    } catch (e) {
+      throw new Error(`The merge request ${reviewRef(r)} couldn't be read from GitLab (${(e instanceof Error ? e.message : String(e)).slice(0, 300)}) — check the GitLab connection (Settings → Connections), then move the card into its column again.`);
+    }
+  }
   let repo = await repoFor(r);
   // (a colleague's project Zeff has no repo of: cloned next to the others and added to Repos — GitLab's; a host without its own way: you add it)
   if (!repo && r.host === "gitlab") {
@@ -278,7 +307,9 @@ export async function offerReviewPost(rowId: number, d: { addTodo: (v: { ticket:
   const held = /^T-(\d+)$/.exec(String(row?.props[JOB.delivery] ?? ""))?.[1];
   const had = held ? store.getTodo(Number(held)) : undefined;
   const todoId = had?.status === "open" ? had.id : d.addTodo({ ticket: reviewTicket(r), text: `Review in ${reviewRef(r)} posten: ${r.title}`.slice(0, 300) }).id;
-  store.setTodoOps(todoId, [op], undefined, true);
+  // (a comment you changed by hand stays as you wrote it — only the reports behind it are newer)
+  const mine = had?.status === "open" ? had.ops.find((o): o is typeof op => o.type === "mr-report" && o.edited === true) : undefined;
+  if (!mine) store.setTodoOps(todoId, [op], undefined, true);
   setCell(rowId, JOB.delivery, `T-${todoId}`);
   return todoId;
 }

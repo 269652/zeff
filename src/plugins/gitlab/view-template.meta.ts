@@ -8,7 +8,7 @@ import type { ViewAppMeta } from "@/plugins/workspace/view-apps";
  * gitlab.resolve, gitlab.merge — a view of yours (or the AI's) puts them on a button. Client-safe.
  */
 
-const template = (t: T) => `<state name="kind" value=""/><state name="q" value=""/><state name="link" value=""/>
+const template = (t: T) => `<state name="kind" value=""/><state name="q" value=""/><state name="link" value=""/><state name="follow" value=""/>
 <split side=left width=240>
 <col gap=2>
 <heading level=2>GitLab</heading>
@@ -27,6 +27,12 @@ const template = (t: T) => `<state name="kind" value=""/><state name="q" value="
 <button do="gitlab.fetch-mr" with="url={{ state.link }}" fill="q=ref" then="kind=" disabled="{{ not state.link }}" label="${t("Fetch")}"/>
 <button do="gitlab.review" with="url={{ state.link }}" then="link=" disabled="{{ not state.link }}" label="🤖 ${t("Review + QA")}" tip="${t("Onto the agents board: Code Review and QA at its newest commit — the comment for it is drafted for you to post")}"/>
 </row>
+<row gap=2 align=center wrap=true>
+<input bind="follow" size=sm placeholder="${t("Follow a project's merge requests — group/project")}"/>
+<button do="gitlab.follow-project" with="project={{ state.follow }}" then="follow=" disabled="{{ not state.follow }}" label="${t("Follow")}" tip="${t("Its open merge requests show in the Team tab — also when Zeff has no repo of the project")}"/>
+<button variant=quiet do="gitlab.follow-project" with="project={{ state.follow }}, remove=true" then="follow=" disabled="{{ not state.follow }}" label="${t("Unfollow")}"/>
+</row>
+{{#if app.followed}}<small><muted>${t("Team: the open merge requests of")} {{ app.followed }}</muted></small>{{/if}}
 <let name="synced" value="rows | count"/>
 {{#if synced == 0}}<text tone=muted>{{ app.nothing }}</text>{{/if}}
 <list source="rows | only('Kind', state.kind) | search(state.q) | sort('When', 'desc')" page=150 more="${t("Show more")}" empty="${t("Nothing matches.")}">
@@ -62,6 +68,6 @@ export const GITLAB_VIEW: ViewAppMeta = {
   ],
   actions: [],
   appData:
-    "app.intro (what it reads, from where), app.host, app.nothing (said when nothing is synced). Rows: the items — Item, Kind (mr: yours, assigned or for your review; team: your team's open ones in the projects of your repos; comment; branch), Project, Ref (!167 or the branch), Author, State (opened · approved (names) …), Branch, Ticket, When, Updated, In context, Link, Body (Markdown), Job and Job link (a merge request sent to review: where its job on the agents board stands, its card). Flows: gitlab.reply, gitlab.resolve, gitlab.merge, gitlab.sync. Buttons (do=): gitlab.fetch-mr (url — any merge request by its link, kept in the list), gitlab.review (url, start=qa to skip Code Review — onto the agents board as a review). State: kind, q, link.",
+    "app.intro (what it reads, from where), app.host, app.nothing (said when nothing is synced). Rows: the items — Item, Kind (mr: yours, assigned or for your review; team: your team's open ones in the projects of your repos; comment; branch), Project, Ref (!167 or the branch), Author, State (opened · approved (names) …), Branch, Ticket, When, Updated, In context, Link, Body (Markdown), Job and Job link (a merge request sent to review: where its job on the agents board stands, its card). Flows: gitlab.reply, gitlab.resolve, gitlab.merge, gitlab.sync. Buttons (do=): gitlab.fetch-mr (url — any merge request by its link, kept in the list), gitlab.review (url, start=qa to skip Code Review — onto the agents board as a review). gitlab.follow-project (project, remove=true — a project whose open merge requests are the team's: the Team tab). app.followed: the projects the Team tab reads. State: kind, q, link, follow.",
   defaultTemplate: template,
 };

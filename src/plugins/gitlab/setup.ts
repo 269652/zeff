@@ -285,6 +285,33 @@ export async function addProject(v: { project: string; ssh?: string; http?: stri
   return { name: saved.name, path: saved.path, reused: !via, via };
 }
 
+/** One merge request read from GitLab (its branches, newest commit, who approved it) and kept in GitLab's list. */
+export async function readMr(project: string, iid: number) {
+  const d = await (await import("@/lib/gitlab/reply")).gitlabMr(project, iid);
+  const { saveGitlabItems } = await import("@/lib/gitlab/store");
+  saveGitlabItems([
+    {
+      key: `mr:${d.project}!${d.iid}`,
+      kind: "team",
+      project: d.project,
+      projectUrl: d.projectUrl,
+      ref: `!${d.iid}`,
+      title: d.title,
+      body: d.description,
+      author: d.author,
+      state: `${d.draft ? "draft · " : ""}${d.state}${d.approvedBy.length ? ` · approved (${d.approvedBy.join(", ")})` : ""}`,
+      createdAt: d.createdAt,
+      updatedAt: d.updatedAt ?? d.createdAt,
+      url: d.url,
+      branch: d.source,
+      parent: null,
+      thread: null,
+      resolvedAt: null,
+    },
+  ]);
+  return d;
+}
+
 /**
  * A project's clone for a review — a colleague's merge request in a project Zeff has no repo of: cloned where the setup clones to and
  * added to Repos, as the setup does (addProject). From GitLab's own addresses for it (found by its name), else its HTTPS address on

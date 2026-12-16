@@ -1914,6 +1914,16 @@ async function settleStage(rowId: number, dbId: number, g: { gate: TeamAgent; at
     if (next) {
       setState(rowId, next.name);
       jobLog(rowId, `→ ${next.name} (${g.gate.name} ${verdict === "pass" ? "approved" : "asks the author for changes"}, W-${runId})`);
+      // (a merge request's review: what the checker found is drafted as the comment for it already — to read and post on your click while QA
+      // goes on; the draft is made anew from every report when the last checker is through)
+      if (reviewOf(row.props)) {
+        try {
+          const todoId = await (await import("./job-review")).offerReviewPost(rowId, d);
+          if (todoId) jobLog(rowId, `the review's comment drafted after ${g.gate.name}: T-${todoId}`);
+        } catch (e) {
+          jobLog(rowId, "the review's comment couldn't be drafted", e);
+        }
+      }
     } else await toHumanReview(rowId, d);
     return true;
   }

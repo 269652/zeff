@@ -114,6 +114,7 @@ test("a merge request reviewed: Code Review at its newest commit → its 'change
     assert.equal(sent.existing, false);
     assert.equal(sent.state, "Code Review", "a review starts in the Code Review column — not In Arbeit");
     const id = sent.row;
+    assert.equal(w.getPage(id)!.props.ticketkey, "ABC-12", "its Key is the ticket its branch names — its detail view is that ticket's");
     const names = w.getDatabase(w.getPage(id)!.dbId!)!.schema.properties.find((p) => p.id === JOB.status)!.options!.map((o) => o.name);
     assert.ok(names.includes("Code Review") && names.includes("QA"), "its checkers' columns are there");
     await tick(() => calls.instructions.length === 1);
@@ -136,6 +137,15 @@ test("a merge request reviewed: Code Review at its newest commit → its 'change
     runs.get(cr)!.status = "done";
     await j.settleJobs(deps);
     assert.equal(j.stateOf(id), "QA");
+    {
+      // (Code Review is through: its findings are already drafted as the comment for the merge request, waiting for your click while QA goes on)
+      const { getTodo } = await import("@/lib/todos/store");
+      const held = /^T-(\d+)$/.exec(String(w.getPage(id)!.props[JOB.delivery]))?.[1];
+      const early = held ? getTodo(Number(held)) : undefined;
+      const post = early?.ops.find((o) => o.type === "mr-report") as { body: string } | undefined;
+      assert.ok(post, "the review's comment is offered after Code Review");
+      assert.match(post.body, /### Code Review: ⚠️ Änderungen nötig[\s\S]*tabItems/);
+    }
     await tick(() => calls.instructions.length === 2);
     assert.match(calls.instructions[1], /Testanleitung/, "QA, the last: how to test it locally");
     assert.match(calls.instructions[1], /Screenshots vom Testlauf/);
@@ -252,7 +262,7 @@ test("GitLab's view: a Team tab, a link to fetch any merge request, and on each 
   assert.equal((html.match(/start=qa/g) ?? []).length, 2, "'QA only' on each open merge request, none on the merged one");
   assert.match(html, /🤖 QA/, "where the job sent stands");
   const { GITLAB_FLOW_ACTIONS } = await import("@/plugins/gitlab/flow-actions");
-  for (const name of ["gitlab.review", "gitlab.fetch-mr"]) assert.equal(GITLAB_FLOW_ACTIONS.find((a) => a.name === name)?.view, "click", `${name}: a view's button may do it — on a click`);
+  for (const name of ["gitlab.review", "gitlab.fetch-mr", "gitlab.follow-project"]) assert.equal(GITLAB_FLOW_ACTIONS.find((a) => a.name === name)?.view, "click", `${name}: a view's button may do it — on a click`);
   const { SETUP_ACTIONS } = await import("@/plugins/workspace/flows/setup-actions");
   assert.equal(SETUP_ACTIONS.find((a) => a.name === "workspace.review-mr")?.view, "click");
 });

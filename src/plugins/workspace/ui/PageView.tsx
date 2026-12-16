@@ -657,7 +657,8 @@ export function PageView({ page, row, database, form, app }: { page: PageViewDat
         {/* A row with a custom view (a person) shows its fields in that view. */}
         {/* A day's entry of a daily list's log: a table like the list, its fields folded away under it. */}
         {/* (A row a plugin shows its own screen on — a course, a lesson: its fields folded away under that screen.) */}
-        {row && !row.initial.extras?.rowView && !app && <DayEntry rowId={page.id} fields={<RowProperties initial={row.initial} dbId={row.dbId} rowId={page.id} />} />}
+        {/* (a row shown with its workbench — a Jira ticket, a job: the workbench is its view, not a list of every field above it) */}
+        {row && !row.initial.extras?.rowView && !app && !ticketWorkbench && <DayEntry rowId={page.id} fields={<RowProperties initial={row.initial} dbId={row.dbId} rowId={page.id} />} />}
         {/* What the row stands for (its debt, its case): what settled it, the todos that would — and "Mark as paid" (todo-settle.ts). */}
         {row && <LinkedPanel target={{ rowId: page.id }} />}
 

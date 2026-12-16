@@ -194,6 +194,7 @@ async function review(opts: { ai?: TeamsReviewAi; me?: string[]; now?: number })
   const ai = opts.ai ?? aiOf;
   const briefing = new Set(((await import("@/lib/runs/store")).lastGoodRun()?.tickets ?? []).map((t) => t.key));
   let added = 0;
+  const created: number[] = [];
   let reviewed = skipped.length;
   for (const batch of batches) {
     const text = batch.map((b) => b.text).join("\n\n");
@@ -236,7 +237,10 @@ async function review(opts: { ai?: TeamsReviewAi; me?: string[]; now?: number })
         { ticket: briefing.has(ticket) ? ticket : "", text: textOf, kind: td.kind && isTodoKind(td.kind) ? td.kind : "other", owner: td.owner === "other" ? "other" : "me", refs, runId: null, due: td.due ?? null },
         { source: "Teams-Durchsicht", prefix: "teams:" },
       );
-      if (!todo.outcome) added++;
+      if (!todo.outcome) {
+        added++;
+        created.push(todo.id);
+      }
       // The ticket it would be: its draft on the todo — proposed (one click creates it).
       const c = td.create;
       // (a source ticket Jira's copy here knows, else its project — a draft isn't lost for a key the AI named a little off)
@@ -256,5 +260,13 @@ async function review(opts: { ai?: TeamsReviewAi; me?: string[]; now?: number })
     reviewed += batch.reduce((n, b) => n + b.c.fresh.size, 0);
   }
   if (added) (await import("@/lib/events")).emitChange("todos");
+  // The new todos get their actions now — a reply drafted for the message, a status … — in the background, not with the next briefing (hours
+  // later): the ticket's detail view and the todo list show them with the todo.
+  if (created.length && !process.env.ZEFF_NO_AI && (await import("@/plugins/state")).isInstalled("auto-actions")) {
+    void import("@/plugins/auto-actions/review")
+      .then((m) => m.reviewTodosForActions({ ids: created }))
+      .catch((e) => console.error("[teams-todos] actions:", e instanceof Error ? e.message : e))
+      .finally(() => void import("@/lib/events").then((m) => m.emitChange("todos")));
+  }
   return { reviewed, added };
 }
