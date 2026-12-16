@@ -13,6 +13,14 @@ export async function POST(req: Request) {
   const body = ((await req.json().catch(() => null)) ?? {}) as { rowId?: unknown; only?: unknown; expect?: { todoId?: unknown; type?: unknown } };
   const only = Array.isArray(body.only) ? body.only.map(Number).filter(Number.isInteger) : undefined;
   const { runJobDeliveryAction } = await import("@/plugins/workspace/actions/pages");
-  const r = await runJobDeliveryAction(Number(body.rowId), only, typeof body.expect?.type === "string" ? { type: body.expect.type, todoId: Number(body.expect.todoId) || undefined } : undefined);
+  const expect = typeof body.expect?.type === "string" ? { type: body.expect.type, todoId: Number(body.expect.todoId) || undefined } : undefined;
+  // background: the step runs on and the card shows how it stands (a post through the automation Chrome may take minutes)
+  if ((body as { background?: unknown }).background === true) {
+    const { startPosting, clearPosting } = await import("@/plugins/workspace/job-posting");
+    clearPosting(Number(body.rowId));
+    const started = startPosting(Number(body.rowId), () => runJobDeliveryAction(Number(body.rowId), only, expect));
+    return Response.json(started ? { ok: true, done: [], started: true } : { ok: false, error: "It is being posted already." }, { status: started ? 200 : 400 });
+  }
+  const r = await runJobDeliveryAction(Number(body.rowId), only, expect);
   return Response.json(r, { status: r.ok ? 200 : 400 });
 }

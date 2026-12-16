@@ -292,3 +292,19 @@ test("GitLab's view: a Team tab, a link to fetch any merge request, and on each 
   const { SETUP_ACTIONS } = await import("@/plugins/workspace/flows/setup-actions");
   assert.equal(SETUP_ACTIONS.find((a) => a.name === "workspace.review-mr")?.view, "click");
 });
+
+test("posting in the background: the click returns, the card knows it runs, a failure stays shown until you try again, a second one waits", async () => {
+  const p = await import("@/plugins/workspace/job-posting");
+  let release!: (v: { ok: boolean; error?: string }) => void;
+  assert.equal(p.startPosting(4242, () => new Promise((r) => (release = r))), true);
+  assert.equal(p.postingOf(4242)?.state, "running");
+  assert.equal(p.startPosting(4242, async () => ({ ok: true })), false, "one at a time");
+  release({ ok: false, error: "GitLab didn't answer" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual({ state: p.postingOf(4242)?.state, error: p.postingOf(4242)?.error }, { state: "error", error: "GitLab didn't answer" });
+  p.clearPosting(4242);
+  assert.equal(p.postingOf(4242), null);
+  assert.equal(p.startPosting(4242, async () => ({ ok: true })), true);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(p.postingOf(4242), null, "done: nothing left to show");
+});

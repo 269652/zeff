@@ -13,6 +13,7 @@ import { addEarlierResult, earlierResults, packEarlierResults } from "./earlier-
 import { quietly } from "./events";
 import { cellText, newId, newView, type DbSchema, type Option, type Property } from "./model";
 import type { TeamAgent } from "./model/schema";
+import { postingOf } from "./job-posting";
 import { addRow, createPage, getDatabase, getPage, pageHeads, rawRows, setCell, updatePage, updateSchema } from "./store";
 
 /**
@@ -401,6 +402,8 @@ export type JobPanel = {
     folder: string | null;
     ticket: string;
     posted?: { at: string; url: string | null };
+    /** The post to the merge request, run in the background: on its way, or what it failed with. */
+    posting?: { state: "running" | "error"; error?: string };
     draft?: { body: string; edited: boolean; at: number; todoId: number; shots: string[]; removed: string[] };
     /** QA's screenshots of its test run so far (shown on the card before any comment is drafted). */
     shots: string[];
@@ -649,6 +652,7 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
         ticket: jr.reviewTicket(review),
         shots: shots.latestShots(r.id).map((p) => nodePath.basename(p)),
         ...(review.posted ? { posted: review.posted } : {}),
+        ...(postingOf(r.id) ? { posting: { state: postingOf(r.id)!.state, error: postingOf(r.id)!.error } } : {}),
         ...(op && todo ? { draft: { body: op.body, edited: !!op.edited, at, todoId: todo.id, shots: shots.latestShots(r.id).map((p) => nodePath.basename(p)), removed: op.removed ?? [] } } : {}),
       };
     }

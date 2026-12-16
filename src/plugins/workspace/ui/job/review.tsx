@@ -16,7 +16,6 @@ import { notifyChanged } from "./use-job-act";
 export function ReviewBox({ rowId, panel }: { rowId: number; panel: JobPanelData }) {
   const t = useT();
   const [posting, setPosting] = useState(false);
-  const [posted, setPosted] = useState<string[] | null>(null);
   const [drafting, setDrafting] = useState(false);
   const r = panel.review;
   if (!r) return null;
@@ -26,12 +25,10 @@ export function ReviewBox({ rowId, panel }: { rowId: number; panel: JobPanelData
   const post = async () => {
     if (!draft) return;
     setPosting(true);
-    const res = await postJson<{ done: string[] }>("/api/workspace/job-deliver", { rowId, only: [draft.at], expect: { todoId: draft.todoId, type: "mr-report" } });
+    // (in the background: the card shows it on its way, then posted — or what failed)
+    const res = await postJson<{ done: string[] }>("/api/workspace/job-deliver", { rowId, only: [draft.at], expect: { todoId: draft.todoId, type: "mr-report" }, background: true });
     if (!res.ok) toast(res.error, { tone: "error" });
-    else {
-      setPosted(res.done);
-      toast(res.done.join(" · ") || t("Done."), { tone: "ok" });
-    }
+    else toast(t("Posting … the card shows when it is there."), { tone: "ok" });
     setPosting(false);
     notifyChanged();
   };
@@ -82,7 +79,7 @@ export function ReviewBox({ rowId, panel }: { rowId: number; panel: JobPanelData
           </div>
         </div>
       )}
-      {r.posted || posted ? (
+      {r.posted ? (
         <div className="rounded bg-emerald-50 p-1.5 text-emerald-800 ring-1 ring-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-300 dark:ring-emerald-900">
           ✓ {t("Review posted in {ref}", { ref: r.ref })}
           {r.posted && <span className="opacity-80"> · {new Date(r.posted.at).toLocaleString()}</span>}
@@ -95,9 +92,19 @@ export function ReviewBox({ rowId, panel }: { rowId: number; panel: JobPanelData
       ) : draft ? (
         <>
           <JiraShots rowId={rowId} jira={{ ticket: r.ref, url: r.url, shots: draft.shots, merged: false, reported: null, draft: { body: draft.body, edited: draft.edited }, removed: draft.removed }} place={place} />
-          <button type="button" className="btn btn-primary btn-sm" disabled={posting} aria-busy={posting || undefined} onClick={() => void post()} title={t("Posts this comment in {ref} on {place} — nothing is posted before", { ref: r.ref, place })}>
-            {posting ? t("Posting …") : `💬 ${t("Post to {ticket}", { ticket: r.ref })}`}
-          </button>
+          {r.posting?.state === "error" && (
+            <div className="mb-1 rounded bg-red-50 p-1.5 text-red-800 ring-1 ring-red-200 dark:bg-red-950/30 dark:text-red-300 dark:ring-red-900">
+              {t("Posting to {ref} failed:", { ref: r.ref })} {r.posting.error}
+            </div>
+          )}
+          {(() => {
+            const busy = posting || r.posting?.state === "running";
+            return (
+              <button type="button" className="btn btn-primary btn-sm" disabled={busy} aria-busy={busy || undefined} onClick={() => void post()} title={t("Posts this comment in {ref} on {place} — nothing is posted before", { ref: r.ref, place })}>
+                {busy ? t("Posting …") : r.posting?.state === "error" ? `💬 ${t("Post again")}` : `💬 ${t("Post to {ticket}", { ticket: r.ref })}`}
+              </button>
+            );
+          })()}
         </>
       ) : reported ? (
         <div className="flex flex-wrap items-center gap-2">
