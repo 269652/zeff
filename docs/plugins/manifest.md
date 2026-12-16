@@ -197,8 +197,8 @@ a list with something —, `!path` its opposite, several joined by `&&` (all of 
 
 ### `ticketPanels`
 
-Panels in a ticket's detail view (its workbench and its focus view), right under its next step: each a **block of the plugin's
-packages**, given the ticket as the block's params `ticket` (its key, PROJ-12) and `row` (the id of the row it is opened from — its
+Panels in a ticket's detail view (its workbench and its focus view), right under its next step: each a **block of the plugin's packages**,
+given the ticket as the block's params `ticket` (its key, PROJ-12) and `row` (the id of the row it is opened from — its
 Jira board's row or its job). The block reads what it has about the ticket itself (`<data lambda=… with="ticket={{ props.ticket }}"/>`)
 and shows nothing when there is nothing; its buttons do what a view may do, as everywhere.
 
@@ -230,6 +230,32 @@ isn't kept or waits for your tick.
     "label": "Compliance",
     "block": "compliance.panel",
     "alert": { "do": "compliance.rules", "is": "failing || open" }
+  }
+]
+```
+
+### `offers`
+
+Offers in the header's 🔔 (at most 5): something the plugin does for you **on one click** — switch to a better way of reaching a
+service, finish a setup. Each has an emoji (`icon`, default 💡), a `title`, a `body` (why, and what the click does) and its
+button's words (`label`), all translated with the plugin's `locales`. The button does `do` with `with`: an action a view's button
+may do (`<button do="…">` names the same; it says so itself, its `view`), done as your click — the one rights check is
+`src/os/rights.ts`; what its answer's `what` says is shown after it. The offer is there while `show` holds, a check as above, asked
+each time the header is drawn (keep it quick) and once more before the click is done — so once it is done it should no longer hold.
+**Not now** puts it away for the account (kept by its id: a later offer needs another id). `href`, if given: where it is set up by
+hand (a *View* link beside the button). The GitLab plugin (zeff-plugins `plugins/gitlab-ext`) is the example: while GitLab is in use
+through the automation Chrome it offers to switch to GitLab's API — its token made in the signed-in GitLab on the click.
+
+```json
+"offers": [
+  {
+    "id": "api",
+    "icon": "🦊",
+    "title": "Reach GitLab through its API",
+    "body": "Faster, and the automation Chrome isn't needed for GitLab any more: Zeff makes itself a token in the GitLab you are signed in to.",
+    "label": "Switch to the API",
+    "do": "gitlab.make-token",
+    "show": { "do": "gitlab.setup", "is": "saved && !api" }
   }
 ]
 ```
@@ -457,8 +483,8 @@ function itself only does what it was granted in Settings → Notebook → Funct
 ### A host's merge requests reviewed on the agents board
 
 A plugin of a code host (GitHub, …) sends a merge request or pull request to the agents board as a **review** with the kernel's
-`workspace.review-mr` — a click may do it, a flow when it names it in its permissions (`"requested": { "commands":
-["workspace.review-mr"] }`, not `api`). No one implements: the job starts in the board's first checker's column (Code Review;
+`workspace.review-mr` — a click may do it, a flow when it names it in its permissions
+(`"requested": { "commands": ["workspace.review-mr"] }`, not `api`). No one implements: the job starts in the board's first checker's column (Code Review;
 `start=qa`: the last one's, QA — a colleague reviewed the code already, the comment says who), the checkers work in a worktree at its
 newest commit (`refs/pull/<n>/head` or `refs/merge-requests/<n>/head`, fetched into the user's clone of the repository as Code → Repos
 knows it), a checker's "changes needed" goes on to the next one, and once all are through the comment is drafted on the card. Input:
@@ -867,8 +893,8 @@ permission when you switch the plugin on. The address must be one the lambda's `
 ### A driver and the account's Chrome
 
 A lambda of kind `driver` (a scraper of a web app; only through `driver.call`, a plugin's only while granted `exec`) reaches the
-account's automation Chrome through Zeff's helper — imported as `zeff:chrome`, or `context.chrome`. `evaluateInTab(cdp, { origin, skip },
-fn, arg)` (`context.chrome.inTab({ origin, skip }, fn, arg)`) runs a self-contained `fn(arg)` in an open tab of `origin`, with that site's
+account's automation Chrome through Zeff's helper — imported as `zeff:chrome`, or `context.chrome`.
+`evaluateInTab(cdp, { origin, skip }, fn, arg)` (`context.chrome.inTab({ origin, skip }, fn, arg)`) runs a self-contained `fn(arg)` in an open tab of `origin`, with that site's
 session — the way to call a web app's own API as the person: one tab's socket, no other tab touched, no lock, milliseconds. It answers
 `{ value, url }`, or null when no tab of the site is open and answering: then `connectToChrome(cdp, { launchUrls })` (Playwright, every tab
 attached — seconds) opens one, inside `withTabLock(app, tool, fn)`, which keeps what navigates or clicks in a site's tabs one at a time.

@@ -2438,6 +2438,32 @@
             ]
           }
         },
+        "ticketPanels": {
+          "default": [],
+          "description": "Panels in a ticket's detail view (its workbench and its focus view), under its next step: each a block of its packages, given the ticket (params ticket and row) — it shows what it has about the ticket, nothing when it has none.",
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,39}$",
+                "description": "Its id (unique in the plugin)."
+              },
+              "block": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z0-9_-]+)+$",
+                "description": "The block of its packages drawn in a ticket's detail view — given the ticket as its params ticket (its key) and row (its row's id)."
+              }
+            },
+            "required": [
+              "id",
+              "block"
+            ]
+          }
+        },
         "prompts": {
           "default": [],
           "description": "Its AI prompts as pages of System → Prompts, where you change them: its lambdas and flows read one with prompts.fill (the key, their own text as the template) — your page's text when there is one.",
@@ -2693,6 +2719,133 @@
               "icon",
               "label",
               "block"
+            ]
+          }
+        },
+        "offers": {
+          "default": [],
+          "description": "Offers in the header's 🔔: something it does for you on one click (switch to a better way, finish a setup), shown while its check holds — taken with its button, or put away with \"Not now\" (src/os/offers.ts).",
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,39}$",
+                "description": "Its id (unique in the plugin) — what \"Not now\" keeps."
+              },
+              "icon": {
+                "default": "💡",
+                "description": "An emoji before it in the 🔔.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "description": "What it offers, in a line (translated by its locales)."
+              },
+              "body": {
+                "default": "",
+                "description": "Why, and what the click does (translated by its locales).",
+                "type": "string",
+                "maxLength": 400
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40,
+                "description": "The button's words (translated by its locales)."
+              },
+              "do": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$",
+                "description": "What the click does: an action a view's button may do (<button do=…> names the same), done as you (os/rights.ts) — its answer's `what` is said after it."
+              },
+              "with": {
+                "default": {},
+                "description": "What it is asked with.",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "maxLength": 60
+                },
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                }
+              },
+              "show": {
+                "type": "object",
+                "properties": {
+                  "do": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$",
+                    "description": "A kernel action a view may do by itself (it only reads — <data do=…> names the same)."
+                  },
+                  "with": {
+                    "default": {},
+                    "description": "What it is asked with.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 60
+                    },
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 500
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        }
+                      ]
+                    }
+                  },
+                  "is": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "pattern": "^!?[A-Za-z_]\\w*(\\.\\w+)*(\\s*(&&|\\|\\|)\\s*!?[A-Za-z_]\\w*(\\.\\w+)*)*$",
+                    "description": "Where in its answer it holds: true, a text, a number other than 0, a list with something in it."
+                  }
+                },
+                "required": [
+                  "do",
+                  "is"
+                ],
+                "description": "While it holds the offer is in the 🔔 — once it is done it should not hold any more (the action read by itself)."
+              },
+              "href": {
+                "description": "Where in Zeff it is set up by hand (a View link beside the button).",
+                "type": "string",
+                "pattern": "^\\/(?!\\/)[^\\s]{0,300}$"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "label",
+              "do",
+              "show"
             ]
           }
         },

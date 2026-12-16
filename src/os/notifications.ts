@@ -7,7 +7,8 @@ import { t } from "@/lib/i18n/server";
  * found by itself on every page:
  * - flows that wait for permissions they ask for — one item for all of them, granted at once from the menu;
  * - problems that need someone (the Problems page), as one line;
- * - repairs Zeff made on trial — each kept or rolled back from the menu.
+ * - repairs Zeff made on trial — each kept or rolled back from the menu;
+ * - the plugins' offers (src/os/offers.ts) — each taken or put away from the menu.
  * Each part on its own: one that fails leaves the others. Server only.
  */
 
@@ -72,6 +73,12 @@ export async function osAttention(): Promise<Attention[]> {
       });
   } catch (e) {
     console.error("[notifications] problems:", e instanceof Error ? e.message : e);
+  }
+
+  try {
+    out.push(...(await (await import("./offers")).shownOffers()));
+  } catch (e) {
+    console.error("[notifications] offers:", e instanceof Error ? e.message : e);
   }
   return out;
 }

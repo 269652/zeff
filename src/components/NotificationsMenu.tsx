@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import type { Attention } from "@/lib/attention";
-import { grantAllAskedAction, keepRepairAction, rollBackRepairAction } from "@/os/actions";
+import { dismissOfferAction, grantAllAskedAction, keepRepairAction, rollBackRepairAction, takeOfferAction } from "@/os/actions";
 import { answerReminderAction } from "@/plugins/todos/server-actions";
 import { useDismiss } from "@/components/useDismiss";
 import { PluginMerge, PluginUpdateItems, usePluginUpdates } from "./ext/PluginUpdates";
@@ -14,11 +14,12 @@ import { useT } from "./I18nProvider";
 /**
  * The header's 🔔: everything that needs you in one list — sign-ins, questions, reminders, sources that aren't well (lib/attention), and
  * what the OS adds (src/os/notifications.ts): flows waiting for permissions (all granted with one button, after you saw what they ask),
- * problems that need someone, repairs on trial (kept or rolled back here) — and the plugin updates that are out (Update / Later, here).
+ * problems that need someone, repairs on trial (kept or rolled back here), the plugins' offers (taken or put away here) — and the plugin
+ * updates that are out (Update / Later, here).
  * The number on the bell counts them.
  */
 
-const ICON: Record<Attention["kind"], string> = { login: "🔑", question: "❗", source: "📡", reminder: "🔔", permissions: "🔐", problem: "🩹", trial: "🧪" };
+const ICON: Record<Attention["kind"], string> = { login: "🔑", question: "❗", source: "📡", reminder: "🔔", permissions: "🔐", problem: "🩹", trial: "🧪", offer: "💡" };
 
 function BellIcon() {
   return (
@@ -84,7 +85,7 @@ export function NotificationsMenu({ items }: { items: Attention[] }) {
             {items.map((a) => (
               <li key={a.key} className="space-y-1.5 px-3 py-2 text-sm">
                 <div className="flex gap-2">
-                  <span aria-hidden>{ICON[a.kind]}</span>
+                  <span aria-hidden>{a.offer?.icon ?? ICON[a.kind]}</span>
                   <div className="min-w-0 flex-1">
                     <div className="font-medium">{a.title}</div>
                     {a.kind !== "permissions" && a.body && <div className="line-clamp-3 text-xs text-zinc-600 dark:text-zinc-400">{a.body}</div>}
@@ -115,6 +116,16 @@ export function NotificationsMenu({ items }: { items: Attention[] }) {
                       </button>
                       <button type="button" className="btn btn-sm" disabled={pending} onClick={() => act(`back:${a.key}`, () => rollBackRepairAction(a.problemId!))} title={t("Take the change back — the problem waits for you")}>
                         {label(`back:${a.key}`, t("Roll back"))}
+                      </button>
+                    </>
+                  )}
+                  {a.kind === "offer" && a.offer && (
+                    <>
+                      <button type="button" className="btn btn-sm btn-primary" disabled={pending} aria-busy={(pending && busy === `take:${a.key}`) || undefined} onClick={() => act(`take:${a.key}`, () => takeOfferAction(a.key))}>
+                        {label(`take:${a.key}`, a.offer.label)}
+                      </button>
+                      <button type="button" className="btn btn-sm" disabled={pending} onClick={() => act(`away:${a.key}`, () => dismissOfferAction(a.key))} title={t("It stays away — you can still do it where it is set up")}>
+                        {label(`away:${a.key}`, t("Not now"))}
                       </button>
                     </>
                   )}

@@ -110,7 +110,7 @@ export async function openInAutomationChrome(url: string, label: string): Promis
  */
 export type Attention = {
   key: string;
-  kind: "login" | "question" | "source" | "reminder" | "permissions" | "problem" | "trial";
+  kind: "login" | "question" | "source" | "reminder" | "permissions" | "problem" | "trial" | "offer";
   title: string;
   body: string;
   at: string;
@@ -132,6 +132,8 @@ export type Attention = {
   problemId?: number;
   /** How many it stands for (problems). */
   count?: number;
+  /** offer: a plugin's (src/os/offers.ts) — its emoji and its button's words; taken or put away by its key. */
+  offer?: { icon: string; label: string };
 };
 
 /** A source that isn't well pings the desktop only once it has lasted this long — a failure that mends itself needn't. */

@@ -473,6 +473,21 @@ const headerItemDecl = z.object({
   show: checkDecl.optional().describe("While it holds the button is there (none: always)."),
   alert: checkDecl.optional().describe("While it holds a red dot is on the button (something there needs you)."),
 });
+/**
+ * An offer: something the plugin does for you on one click — in the header's 🔔 while its check holds, until it is taken or you say
+ * "Not now" (then it stays away, for this account). src/os/offers.ts.
+ */
+const offerDecl = z.object({
+  id: shortId.describe("Its id (unique in the plugin) — what \"Not now\" keeps."),
+  icon: z.string().trim().min(1).max(8).default("💡").describe("An emoji before it in the 🔔."),
+  title: z.string().min(1).max(100).describe("What it offers, in a line (translated by its locales)."),
+  body: z.string().max(400).default("").describe("Why, and what the click does (translated by its locales)."),
+  label: z.string().min(1).max(40).describe("The button's words (translated by its locales)."),
+  do: viewActionName.describe("What the click does: an action a view's button may do (<button do=…> names the same), done as you (os/rights.ts) — its answer's `what` is said after it."),
+  with: actionInput.describe("What it is asked with."),
+  show: checkDecl.describe("While it holds the offer is in the 🔔 — once it is done it should not hold any more (the action read by itself)."),
+  href: z.string().regex(/^\/(?!\/)[^\s]{0,300}$/).optional().describe("Where in Zeff it is set up by hand (a View link beside the button)."),
+});
 const rowActionDecl = z.object({
   id: shortId.describe("Its id (unique in the plugin)."),
   icon: z.string().trim().min(1).max(8).optional().describe("An emoji before its label."),
@@ -539,6 +554,7 @@ const contributes = z.object({
   prompts: z.array(promptDecl).max(20).default([]).describe("Its AI prompts as pages of System → Prompts, where you change them: its lambdas and flows read one with prompts.fill (the key, their own text as the template) — your page's text when there is one."),
   rowActions: z.array(rowActionDecl).max(5).default([]).describe("Buttons in the bar over a database's ticked rows: each opens a block of its packages in a dialog, given the rows (and the database) — what is done with them is the block's (its buttons, its flows)."),
   headerItems: z.array(headerItemDecl).max(3).default([]).describe("Buttons at the header's right end (before the communications circle): each an emoji that opens a block of its packages under it, shown while its check holds, with a red dot while its alert holds."),
+  offers: z.array(offerDecl).max(5).default([]).describe("Offers in the header's 🔔: something it does for you on one click (switch to a better way, finish a setup), shown while its check holds — taken with its button, or put away with \"Not now\" (src/os/offers.ts)."),
   probes: z.array(probeDecl).max(20).default([]).describe("Checks the clock keeps on what the plugin set up (a sign-in, a board, a folder): one that stops holding is a problem of the plugin's, over when it holds again (src/os/probes.ts)."),
   workspacePackages: z.array(relPath).max(20).default([]).describe("Workspace apps it brings: package files (JSON — a page exported with its databases, widgets, flows), offered under New → templates and made with one click."),
   locales: z
@@ -584,7 +600,7 @@ export const manifestSchema = z
       .describe("Where newer versions of it are: a GitHub repository (one repository may hold many plugins, each in a folder with its own zeff-plugin.json and version). Plugins → Sources checks it and updates on a click."),
     apiVersion: z.number().int().min(1).max(API_VERSION).describe(`The extension API version it was written for (this Zeff speaks up to ${API_VERSION}).`),
     permissions: z.array(permissionId).max(30).default([]).describe("What it may do (granted by you): exec, network, prompt, and the permissions plugins bring (work.read, todos.write, workspace.write …)."),
-    contributes: contributes.default({ workerRules: [], workCommands: [], workerMcpServers: {}, workPanels: [], apps: [], hooks: {}, workspacePackages: [], functions: [], flowActions: [], lookups: [], sources: [], fieldTypes: [], chats: [], schedules: [], locales: {}, formulaFunctions: [], metrics: [], personFormulas: [], docGenerators: [], knowledgeDocs: [], aiTasks: [], stores: [], appViews: [], rowBadges: [], seriesProviders: [], tabMenus: [], widgets: [], pageNav: [], reviewSources: [], reviewLinks: [], setupSteps: [], todayCards: [], ticketPanels: [], headerItems: [], rowActions: [], probes: [], tools: [], settings: [], services: [], oauth: [], prompts: [] }),
+    contributes: contributes.default({ workerRules: [], workCommands: [], workerMcpServers: {}, workPanels: [], apps: [], hooks: {}, workspacePackages: [], functions: [], flowActions: [], lookups: [], sources: [], fieldTypes: [], chats: [], schedules: [], locales: {}, formulaFunctions: [], metrics: [], personFormulas: [], docGenerators: [], knowledgeDocs: [], aiTasks: [], stores: [], appViews: [], rowBadges: [], seriesProviders: [], tabMenus: [], widgets: [], pageNav: [], reviewSources: [], reviewLinks: [], setupSteps: [], todayCards: [], ticketPanels: [], headerItems: [], rowActions: [], offers: [], probes: [], tools: [], settings: [], services: [], oauth: [], prompts: [] }),
   })
   .superRefine((m, ctx) => {
     const has = (p: Permission) => m.permissions.includes(p);
@@ -667,6 +683,7 @@ export const manifestSchema = z
     dup(m.contributes.headerItems, "headerItems");
     dup(m.contributes.rowActions, "rowActions");
     dup(m.contributes.probes, "probes");
+    dup(m.contributes.offers, "offers");
     for (const key of ["setupSteps", "todayCards", "ticketPanels", "headerItems", "rowActions"] as const)
       if (m.contributes[key].length && !m.contributes.workspacePackages.length) ctx.addIssue({ code: "custom", path: ["contributes", key], message: `${key} are blocks of its packages, but it has no workspacePackages` });
     m.contributes.apps.forEach((a, i) => {

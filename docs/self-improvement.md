@@ -165,6 +165,7 @@ here:
 - `apps`: a menu entry that opens a page its package brings;
 - `setupSteps` and `todayCards`: steps of the setup assistant and cards on Today, each a block;
 - `headerItems`: a button in the header that opens a block;
+- `offers`: something done for you on one click, offered in the 🔔 while its check holds (taken, or put away with "Not now");
 - `probes`: checks the clock runs again and again (see [error reporting](#error-reporting));
 - `settings`: a settings form, secrets kept encrypted, and a `try` button that checks a setting with one click;
 - `services`: a lambda that fills a fixed place of the kernel (`web.search`, `bank.statement`), whichever plugin answers;
