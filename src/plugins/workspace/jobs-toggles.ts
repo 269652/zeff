@@ -7,6 +7,8 @@ import { claudeModels, copilotModelName } from "@/lib/ai/shared";
 import { knownCopilotModels } from "@/plugins/copilot-cli/cli";
 import { getDatabase, updateSchema } from "./store";
 import { workerView } from "./qa-workers";
+import { agentsBoard, quickSendOn, setQuickSend } from "./agents-board";
+import { databaseSource } from "./collections";
 
 /**
  * What the Workspace itself puts into a database's slot (db-toggles.ts): on a jobs database ("Aufträge für Agenten") the planning
@@ -71,6 +73,18 @@ dbTogglesPoint.contribute("workspace", [
       updateSchema(dbId, { ...d.schema, agents: on ? { ...rest, after: defaultAfter() } : rest });
       if (on) (await import("./jobs")).ensureJobStates(dbId);
     },
+  },
+  {
+    // (one switch for every ticket: on the agents board's bar and on each Jira board's — where the button is seen)
+    id: "send-to-agent",
+    label: () => t("🤖 Send-to-agent button"),
+    tip: () => t("Tickets get a “🤖 Send to agent” button — on the cards of the Jira boards and on a ticket's card: one click puts it on the agents board and its agent starts"),
+    applies: (dbId) => {
+      const board = agentsBoard();
+      return !!board && (board.id === dbId || (databaseSource(dbId) ?? "").startsWith("jira"));
+    },
+    get: () => quickSendOn(),
+    set: (_dbId, on) => setQuickSend(on),
   },
 ]);
 

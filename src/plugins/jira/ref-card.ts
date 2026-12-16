@@ -26,8 +26,12 @@ async function inWorkspace(key: string, t: Parameters<RefCardProvider["card"]>[1
     ...(p?.job ? [{ label: t("Its job on “{board}”", { board: p.job.board }), href: p.job.href }] : []),
     ...(p?.row ? [{ label: t("On “{board}”", { board: p.row.board }), href: p.row.href }] : []),
   ];
+  // (the quick button on — "🤖 Send to agent": sent and its agent starts, one click; off: onto the board, to hand it to the agents there)
+  const quick = (await import("@/plugins/workspace/agents-board")).quickSendOn();
   const send = p?.agents && !p.job
-    ? [{ label: t("🤖 Send to the agents board"), do: "workspace.send-ticket", with: { ticket: key }, tip: p.row ? t("Onto “{board}” as a job, linked to its row on “{row}”", { board: p.agents.title, row: p.row.board }) : t("Onto “{board}” as a job — Jira's sync brings it onto its Workspace board first", { board: p.agents.title }) }]
+    ? quick
+      ? [{ label: t("🤖 Send to agent"), do: "workspace.send-ticket", with: { ticket: key, start: true }, tip: t("Onto “{board}” — its agent starts at once", { board: p.agents.title }) }]
+      : [{ label: t("🤖 Send to the agents board"), do: "workspace.send-ticket", with: { ticket: key }, tip: p.row ? t("Onto “{board}” as a job, linked to its row on “{row}”", { board: p.agents.title, row: p.row.board }) : t("Onto “{board}” as a job — Jira's sync brings it onto its Workspace board first", { board: p.agents.title }) }]
     : [];
   return {
     links,

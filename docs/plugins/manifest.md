@@ -454,6 +454,11 @@ Zeff's own (with the pictures uploaded). Sent again, a job resting is checked ag
 `{ state: { <url>: column }, href: { <url>: card } }`, so a list shows it beside each: `{{ data.jobs.state | get(url) }}`. GitHub's page
 (`plugins/github-ext`: the flows `github.review` and `github.pr-comment`) is the example.
 
+A **ticket** goes to the agents board with `workspace.send-ticket` (`ticket`: its key — a click may do it): its row on a Jira board as a
+linked job, once. `start: true` starts its agent too, as "▶ Hand it to the agents" (planned first where the board plans first) — what
+"🤖 Send to agent" on a Jira board's card and on a ticket's card does while the switch "🤖 Send-to-agent button" is on (on by default);
+only a job still waiting is started. `{ ok, what, existing, row, href, board, started }` (`started`: the worker's run, W-12).
+
 ## `contributes.lookups` and `contributes.sources` — search and data, done by functions
 
 A plugin can bring a **lookup** (what a view's `<lookup>` searches: a film, a book, a bird) and a **data source** (records a database can

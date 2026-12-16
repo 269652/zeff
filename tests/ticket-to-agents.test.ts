@@ -5,7 +5,8 @@ import { setupTempData } from "./helpers";
 /**
  * A ticket an action made goes into its todo's context, and a ticket's card offers it to the agents board: the key an action's
  * line names, where a ticket is in the Workspace (its row on a Jira board, its job), workspace.send-ticket sending that row once,
- * the card opening the Workspace instead of Jira and offering the button until it is sent.
+ * the card opening the Workspace instead of Jira and offering the button until it is sent. "🤖 Send to agent" (a switch, on by default):
+ * one click sends it and its agent starts — on the card of a Jira board and on a ticket's card. The worker system is a fake: no CLI.
  */
 setupTempData();
 before(async () => void (await import("@/plugins/contributions")));
@@ -73,7 +74,7 @@ test("a ticket on a Jira board goes to the agents board once; its card opens the
   let card = (await refCards([{ kind: "ticket", id: "PROJ-8" }]))["ticket:PROJ-8"];
   assert.equal(card.href, pageHref(row), "the key opens its row in the Workspace");
   assert.deepEqual(card.links?.map((l) => l.href), [pageHref(row), "https://jira.example/browse/PROJ-8"], "Jira stays a link");
-  assert.deepEqual(card.actions?.map((a) => [a.do, a.with]), [["workspace.send-ticket", { ticket: "PROJ-8" }]]);
+  assert.deepEqual(card.actions?.map((a) => [a.do, a.with]), [["workspace.send-ticket", { ticket: "PROJ-8", start: true }]], "“🤖 Send to agent” (on by default): sent and started");
 
   const first = await out({ ticket: "PROJ-8" });
   assert.equal(first.ok, true);
@@ -121,4 +122,84 @@ test("a ticket on no Workspace board (a sprint board's backlog: a collective tic
   assert.equal(p.job?.id, first.row, "its card finds the job — no second send offered");
   const again = await out({ ticket: "PROJ-40" });
   assert.deepEqual([again.ok, again.existing, again.row], [true, true, first.row], "sent once");
+});
+
+test("🤖 Send to agent: one click sends the ticket and its agent starts — once; the switch, on by default, on the Jira boards' and the agents board's bar", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const m = await import("@/plugins/workspace/model");
+  const j = await import("@/plugins/workspace/jobs");
+  const { setInstalled } = await import("@/plugins/state");
+  for (const id of ["workspace", "jira", "jira-lage", "work"]) setInstalled(id, true);
+  const { upsertTickets } = await import("@/lib/jira/store");
+  upsertTickets(["PROJ-9", "PROJ-10"].map((key) => ({ key, summary: `Ticket ${key}`, status: "Offen", statusCategory: "todo", url: `https://jira.example/browse/${key}` })));
+  const board = w.createPage({ kind: "database", title: "Sprint", schema: { titleName: "Ticket", properties: [{ id: "ticketkey", name: "Key", type: "text" }], views: [m.newView("Board")] } });
+  (await import("@/plugins/workspace/collections")).setDatabaseSource(board, "jira");
+  const row = w.addRow(board, { title: "Ticket PROJ-9", cells: { ticketkey: "PROJ-9" } });
+  w.addRow(board, { title: "Ticket PROJ-10", cells: { ticketkey: "PROJ-10" } });
+  const notes = w.createPage({ kind: "database", title: "Notes", schema: { titleName: "Name", properties: [], views: [m.newView("Table")] } });
+  const agents = (await import("@/plugins/workspace/agents-board")).ensureAgentsBoard();
+
+  // The switch: one for every ticket, on by default — on a Jira board's bar and the agents board's, not elsewhere.
+  const { setToggle, togglesFor } = await import("@/plugins/workspace/db-toggles");
+  const sw = (db: number) => togglesFor(db).find((x) => x.id === "workspace:send-to-agent");
+  assert.equal(sw(board)?.on, true, "on by default, on the Jira board");
+  assert.equal(sw(agents.id)?.on, true, "and on the agents board");
+  assert.equal(sw(notes), undefined, "not on a database of other things");
+
+  const { refCards } = await import("@/lib/refs/point");
+  const action = async (key: string) => (await refCards([{ kind: "ticket", id: key }]))[`ticket:${key}`].actions?.[0];
+  assert.deepEqual(await action("PROJ-9").then((a) => [a?.label, a?.with]), ["🤖 Send to agent", { ticket: "PROJ-9", start: true }]);
+
+  const sent: { instruction: string }[] = [];
+  let nextRun = 701;
+  const runs = new Map<number, { status: string; todoId: number; summary: null; error: null; result: null }>();
+  j.useJobDeps({
+    addTodo: () => ({ id: 801 + sent.length }),
+    dispatch: (todoId: number, v: { instruction: string }) => {
+      sent.push(v);
+      const id = nextRun++;
+      runs.set(id, { status: "running", todoId, summary: null, error: null, result: null });
+      return { id };
+    },
+    run: (id: number) => runs.get(id),
+    closeTodo: () => {},
+  } as unknown as import("@/plugins/workspace/jobs").JobDeps);
+  try {
+    const { flowAction } = await import("@/plugins/workspace/flows/actions");
+    const send = flowAction("workspace.send-ticket")!;
+    const ctx = { flow: "test", runId: null, dryRun: false, perms: {}, web: () => undefined, canWrite: () => undefined, may: () => undefined, log: () => undefined } as unknown as Parameters<typeof send.run>[1];
+    const out = (i: Record<string, unknown>) => send.run(i, ctx) as Promise<{ ok: boolean; existing?: boolean; row?: number; started?: string; what?: string; error?: string }>;
+
+    const first = await out({ ticket: "PROJ-9", start: true });
+    assert.equal(first.ok, true, first.error);
+    assert.equal(first.existing, false);
+    assert.equal(w.getPage(first.row!)?.dbId, agents.id, "a job on the agents board");
+    assert.equal((await import("@/plugins/workspace/links")).linkOf(first.row!)?.source, row, "linked to its row on the Jira board");
+    assert.equal(sent.length, 1, "its agent started");
+    assert.equal(first.started, "W-701");
+    assert.match(first.what ?? "", /its agent is at it \(W-701\)/);
+    assert.equal(j.stateOf(first.row!), "In Arbeit", "at work, not waiting in Eingang");
+    assert.equal((await j.agentJobsOf([row]))[row]?.state, "In Arbeit", "the Jira board's card shows its job (and no button any more)");
+
+    const again = await out({ ticket: "PROJ-9", start: "true" });
+    assert.deepEqual([again.ok, again.existing, again.row, again.started], [true, true, first.row, undefined], "sent once, started once");
+    assert.equal(sent.length, 1, "no second worker");
+    assert.match(again.what ?? "", /already \(In Arbeit\)/);
+
+    // Switched off: the cards offer what they did before — onto the board, to hand it to the agents there.
+    await setToggle("workspace:send-to-agent", board, false);
+    assert.equal(sw(agents.id)?.on, false, "one switch for both bars");
+    assert.deepEqual(await action("PROJ-10").then((a) => [a?.label, a?.with]), ["🤖 Send to the agents board", { ticket: "PROJ-10" }]);
+    await setToggle("workspace:send-to-agent", board, true);
+
+    // Without Code no worker takes it: said, nothing sent.
+    setInstalled("work", false);
+    const none = await out({ ticket: "PROJ-10", start: true });
+    assert.equal(none.ok, false);
+    assert.match(none.error ?? "", /Code is not installed/);
+    assert.equal((await (await import("@/plugins/workspace/ticket-places")).ticketPlaces("PROJ-10")).job, null, "not sent");
+  } finally {
+    j.useJobDeps(undefined);
+    setInstalled("work", true);
+  }
 });

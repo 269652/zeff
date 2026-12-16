@@ -83,6 +83,41 @@ const readMe = () => {
 };
 
 /**
+ * "🤖 Send to agent" on a Jira board's card not sent yet (the switch on the board's bar, on by default): one click puts the ticket on the
+ * agents board and its agent starts (workspace.send-ticket with start — as a ticket's card does). Said in a toast; the board read again.
+ */
+export function SendToAgent({ ticket }: { ticket: string }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button"
+      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-violet-700 hover:bg-violet-50 disabled:opacity-50 dark:text-violet-300 dark:hover:bg-violet-950/50"
+      disabled={busy}
+      aria-busy={busy || undefined}
+      title={t("Onto the agents board — its agent starts at once")}
+      onClick={async (e) => {
+        e.stopPropagation();
+        setBusy(true);
+        const { runUserAction } = await import("../actions/flows");
+        type Out = { ok?: boolean; what?: string; error?: string };
+        const r = await runUserAction("workspace.send-ticket", { ticket, start: true }).catch((err: unknown) => ({ ok: false as const, error: String(err) }));
+        setBusy(false);
+        const out = (r.ok ? r.output : null) as Out | null;
+        const error = !r.ok ? r.error : out?.ok === false || out?.error ? (out.error ?? "") : "";
+        const { toast } = await import("@/components/Toaster");
+        if (error) toast(error, { tone: "error" });
+        else toast(out?.what || t("Sent to the agents."), { tone: "ok" });
+        window.dispatchEvent(new Event(WS_CHANGED));
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      {busy ? "…" : "🤖"} {t("Send to agent")}
+    </button>
+  );
+}
+
+/**
  * "Assign to me" on a mirrored Jira board's card: the ticket assigned to you in Jira and on the card at once (POST
  * /api/workspace/jira-assign). Not shown once it's yours (who you are in Jira: learnt from the first assignment).
  */

@@ -1779,6 +1779,24 @@ export function moveJob(rowId: number, column: string): void {
   jobLog(rowId, `→ ${column} (by you)`);
 }
 
+/**
+ * A job your click starts if it still waits (Eingang, Offen, Ready) and no worker is at it — "🤖 Send to agent" after sending the ticket.
+ * Its run; null: it is past waiting, at work already, or being started by another taker right now (the scheduler).
+ */
+export async function startWaitingJob(rowId: number): Promise<{ run: number } | null> {
+  const row = getPage(rowId);
+  if (!row?.dbId || !getDatabase(row.dbId)?.schema.jobs) throw new Error("Not a job.");
+  const state = stateOf(rowId);
+  const getRun = override?.run ?? (await import("@/lib/work/store")).getRun;
+  if ((state && !WAITING.includes(state)) || liveRun(row.props[JOB.run], getRun)) return null;
+  try {
+    return { run: (await dispatchJob(rowId)).run };
+  } catch (e) {
+    if (e instanceof JobBusy) return null;
+    throw e;
+  }
+}
+
 /** Where a job goes back to when its worker goes on: the checker's column it was in, else "In Arbeit" (a review, which has no implementer: its first checker's). */
 function backColumn(dbId: number, cells: Record<string, unknown>): string {
   const stage = String(cells[JOB.stage] ?? "");

@@ -38,6 +38,14 @@ export function agentsBoard(): { id: number; title: string; href: string } | nul
   return { id, title: d.page.title || t("Agents board"), href: pageHref(id) };
 }
 
+const QUICK = "workspace.sendToAgent";
+/**
+ * Whether tickets offer "🤖 Send to agent" — one click puts a ticket on the agents board and its agent starts (on the cards of the Jira
+ * boards, on a ticket's card). On unless switched off (the switch on the agents board's and the Jira boards' bar: jobs-toggles.ts).
+ */
+export const quickSendOn = (): boolean => getPref<boolean>(QUICK, true) !== false;
+export const setQuickSend = (on: boolean): void => setPref(QUICK, on);
+
 /** The board the setup made or took for the team (one lookup — Today asks on every visit); none: null. */
 export function teamAgentsBoard(): { id: number; title: string; href: string } | null {
   const id = getPref<number | null>(PREF, null);

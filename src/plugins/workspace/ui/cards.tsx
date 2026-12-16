@@ -9,7 +9,7 @@ import { cellText, dueTone, type Property, type Row } from "../model";
 import { scopeFor } from "./card-editor";
 import { TemplateBody } from "./card-template";
 import { JobCard } from "./job-card";
-import { AssignToMe, CardKey, CardLead, CardTodos, extrasOf, SubtaskBadge } from "./card-extras";
+import { AssignToMe, CardKey, CardLead, CardTodos, extrasOf, SendToAgent, SubtaskBadge } from "./card-extras";
 import { CellView, type CellCtx } from "./cells";
 
 /**
@@ -79,6 +79,7 @@ export function RowCard({ row, visible, all, ctx, mode, template }: { row: Row; 
     return (
       <>
         <TemplateBody nodes={renderTemplate(tpl.nodes, scope).nodes} />
+        {!gallery && x.key && ctx.data.extras?.agentButton && !ctx.data.extras.agentJobs?.[row.id] && <SendToAgent ticket={x.key} />}
         {!gallery && x.key && ctx.data.extras?.todosOn && <CardTodos k={x.key} ticket={x.ticket} />}
         {!gallery && ctx.data.extras?.jobs?.[row.id] && <JobCard rowId={row.id} panel={ctx.data.extras.jobs[row.id]} todosShown={!!x.key && !!ctx.data.extras.todosOn} />}
         {!gallery && ctx.data.extras?.agentJobs?.[row.id] && <AgentJobChip job={ctx.data.extras.agentJobs[row.id]} />}
@@ -155,6 +156,8 @@ export function RowCard({ row, visible, all, ctx, mode, template }: { row: Row; 
       )}
       {/* A mirrored Jira board's card: "Assign to me" — in Jira and here at once. */}
       {!gallery && x.key && (ctx.data.extras?.source ?? "").startsWith("jira") && <AssignToMe rowId={row.id} assignee={String(row.cells.jiraassignee ?? "")} jiraMe={ctx.data.extras?.jiraMe} />}
+      {/* (not sent yet: one click — the ticket onto the agents board, its agent at it) */}
+      {!gallery && x.key && ctx.data.extras?.agentButton && !ctx.data.extras.agentJobs?.[row.id] && <SendToAgent ticket={x.key} />}
       {!gallery && !job && x.key && <BookTicketTime ticket={x.key} />}
       {!gallery && x.key && ctx.data.extras?.todosOn && <CardTodos k={x.key} ticket={x.ticket} />}
       {!gallery && ctx.data.extras?.jobs?.[row.id] && <JobCard rowId={row.id} panel={ctx.data.extras.jobs[row.id]} todosShown={!!x.key && !!ctx.data.extras.todosOn} />}

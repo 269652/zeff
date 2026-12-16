@@ -157,19 +157,22 @@ export const SETUP_ACTIONS: FlowAction[] = [
     group: "workspace",
     label: "Send a Jira ticket to the agents board",
     summary:
-      "A Jira ticket (its key) sent to the agents board: its row on a Jira board of the Workspace goes there as a job, linked, as the ticket's workbench sends it — once (sent again: the job it has). A ticket on no Workspace board yet (one made a moment ago): Jira's sync runs first and brings it onto its board, then it is sent; one still on none (a sprint board's backlog — a collective ticket just made) becomes a job of its own, with its key, title and description as Zeff knows them. { ok, what, existing, row, href, board, error }.",
-    input: [f("ticket", "text", { required: true, help: "PROJ-12" })],
-    output: "{ ok, what, existing, row, href, board, error }",
+      "A Jira ticket (its key) sent to the agents board: its row on a Jira board of the Workspace goes there as a job, linked, as the ticket's workbench sends it — once (sent again: the job it has). A ticket on no Workspace board yet (one made a moment ago): Jira's sync runs first and brings it onto its board, then it is sent; one still on none (a sprint board's backlog — a collective ticket just made) becomes a job of its own, with its key, title and description as Zeff knows them. start: true (\"🤖 Send to agent\" — one click) — its agent starts at once too, as \"▶ Hand it to the agents\" (planned first where the board plans first); only a job still waiting is started, never one at work or past it. { ok, what, existing, row, href, board, started, error } — started: the worker's run (W-12).",
+    input: [f("ticket", "text", { required: true, help: "PROJ-12" }), f("start", "boolean", { help: "its agent starts at once too (one click: “🤖 Send to agent”)" })],
+    output: "{ ok, what, existing, row, href, board, started, error }",
     writes: true,
     needs: ["api"],
     run: async (i) => {
       const { t } = await import("@/lib/i18n/server");
       const key = str(i.ticket).toUpperCase();
       if (!/^[A-Z][A-Z0-9]+-\d+$/.test(key)) return { ok: false, error: t("“{ticket}” is no Jira ticket key.", { ticket: key }) };
+      const start = i.start === true || i.start === "true" || i.start === "yes";
+      if (start && !(await import("@/plugins/state")).isInstalled("work")) return { ok: false, error: t("Code is not installed (Menu → Plugins) — without it no worker takes a job.") };
       const { ticketPlaces } = await import("../ticket-places");
       let p = await ticketPlaces(key);
       if (!p.agents) return { ok: false, error: t("There is no agents board yet — make one in the Workspace.") };
-      const already = (job: NonNullable<typeof p.job>) => ({ ok: true, existing: true, row: job.id, href: job.href, board: job.board, what: t("{ticket} is on “{board}” already ({state}).", { ticket: key, board: job.board, state: job.state }) });
+      const sent = async (r: Record<string, unknown> & { row: number; board: string }) => (start ? { ...r, ...(await startSent(key, r.row, r.board)) } : r);
+      const already = (job: NonNullable<typeof p.job>) => sent({ ok: true, existing: true, row: job.id, href: job.href, board: job.board, what: t("{ticket} is on “{board}” already ({state}).", { ticket: key, board: job.board, state: job.state }) });
       if (p.job) return already(p.job);
       // On no Workspace board yet (made a moment ago): Jira's sync brings it onto its board first — then it goes like any other.
       if (!p.row) {
@@ -185,15 +188,32 @@ export const SETUP_ACTIONS: FlowAction[] = [
           const text = known?.description?.trim() ?? "";
           const r = (await import("../links")).receiveTicket(p.agents!.id, key, { title: known?.summary || key, ...(text ? { doc: markdownToDoc(text) } : {}) });
           const { pageHref } = await import("../slugs");
-          return { ok: true, existing: r.existing, row: r.row, href: pageHref(r.row), board: p.agents!.title, what: r.existing ? t("{ticket} is on “{board}” already.", { ticket: key, board: p.agents!.title }) : t("{ticket} is on “{board}” — hand it to the agents there.", { ticket: key, board: p.agents!.title }) };
+          return sent({ ok: true, existing: r.existing, row: r.row, href: pageHref(r.row), board: p.agents!.title, what: r.existing ? t("{ticket} is on “{board}” already.", { ticket: key, board: p.agents!.title }) : t("{ticket} is on “{board}” — hand it to the agents there.", { ticket: key, board: p.agents!.title }) });
         }
       }
       const r = (await import("../links")).sendRow(p.row.id, p.agents!.id);
       const { pageHref } = await import("../slugs");
-      return { ok: true, existing: r.existing, row: r.row, href: pageHref(r.row), board: p.agents!.title, what: r.existing ? t("{ticket} is on “{board}” already.", { ticket: key, board: p.agents!.title }) : t("{ticket} is on “{board}” — hand it to the agents there.", { ticket: key, board: p.agents!.title }) };
+      return sent({ ok: true, existing: r.existing, row: r.row, href: pageHref(r.row), board: p.agents!.title, what: r.existing ? t("{ticket} is on “{board}” already.", { ticket: key, board: p.agents!.title }) : t("{ticket} is on “{board}” — hand it to the agents there.", { ticket: key, board: p.agents!.title }) });
     },
   },
 ];
+
+/**
+ * A ticket's job on the agents board started after sending it ("🤖 Send to agent"): what is said then — its worker at it, one at it
+ * already or past waiting (left as it is), or why it didn't start (the job stays on the board, said; ok: false).
+ */
+async function startSent(key: string, row: number, board: string): Promise<{ ok: boolean; what: string; started?: string; error?: string }> {
+  const { t } = await import("@/lib/i18n/server");
+  const jobs = await import("../jobs");
+  try {
+    const r = await jobs.startWaitingJob(row);
+    if (r) return { ok: true, started: `W-${r.run}`, what: t("{ticket} is on “{board}” — its agent is at it ({run}).", { ticket: key, board, run: `W-${r.run}` }) };
+    return { ok: true, what: t("{ticket} is on “{board}” already ({state}).", { ticket: key, board, state: jobs.stateOf(row) ?? "" }) };
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    return { ok: false, what: "", error: t("{ticket} is on “{board}”, but its agent didn't start: {why}", { ticket: key, board, why }) };
+  }
+}
 
 /** A merge request onto the agents board (job-review.ts), and what is said about it — for the review actions of any host. */
 export async function reviewSent(target: import("../jobs").ReviewTarget, start: "review" | "qa"): Promise<{ ok: boolean; what: string; row: number; href: string; board: string; existing: boolean; state: string }> {
