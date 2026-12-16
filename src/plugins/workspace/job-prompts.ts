@@ -20,6 +20,11 @@ export const CHECKER_ENVIRONMENT = [
   "3. Lücken finden: Prüf in der laufenden Umgebung, was davon schon da ist (eine Datenbankabfrage, ein Aufruf der Adresse), statt es anzunehmen.",
   "4. Füllen: Was fehlt, baust du mit den Mitteln des Projekts (seine Befehle, Migrationen, Importe, Upgrade-Wizards, CLI) und, wo es keine gibt, direkt (Datenbank, Backend) — passend zur Konfiguration der Änderung, mit Beispieldaten, die jedes Kriterium abdecken. Was nicht im Git liegt (ein Dump, hochgeladene Dateien), liegt im Hauptcheckout.",
   "5. Prüfen: Ruf das Ergebnis selbst auf, bevor du Kriterien prüfst; halte die Befehle und das Ergebnis in „## Umgebung“ deines Berichts fest.",
+  "Stolpersteine beim Aufbau sind keine Befunde des Branches, bis du das Gegenteil gezeigt hast:",
+  "- Lies das Log des Starts: Ein Fehler in einem Start-Hook (eine fehlende zweite Datenbank oder ihre Rechte, ein Dienst, der nicht hochkam) ist ein Aufbaufehler — behebe ihn.",
+  "- Ein 500 direkt nach dem Aufbau (zum Beispiel „Klasse nicht gefunden“) heißt meist: Abhängigkeiten oder der Autoloader sind veraltet (installieren, Autoloader neu bauen, Caches leeren) — nicht: der Code ist kaputt.",
+  "- Ein fest verdrahteter Hostname oder Projektname in der Konfiguration: Nimm den Namen, den sie erwartet, oder ruf die Seite mit passendem Host-Header auf (`curl -H 'Host: …'`, im Container gegen localhost).",
+  "- Bevor du etwas als „live bestätigt“ meldest, prüf, ob es an deiner Umgebung liegt (anderer Projektname, anderer Kontext, fehlende Daten): Lies die Konfiguration unter den Bedingungen, unter denen das Team arbeitet, und sag im Bericht, unter welchen Bedingungen es auftritt und unter welchen nicht.",
   "BLOCKIERT nur, wenn wirklich etwas fehlt, das du nicht beschaffen kannst (ein Zugang, ein Dienst) — nenn dann, was du versucht hast und was genau fehlt.",
 ].join("\n");
 
