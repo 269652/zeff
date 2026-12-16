@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { Markdown } from "@/components/Markdown";
 import { MentionTextarea } from "@/components/MentionTextarea";
@@ -66,10 +66,19 @@ export function JiraShots({ rowId, jira, place }: { rowId: number; jira: NonNull
   const [text, setText] = useState(jira.draft?.body ?? "");
   const [draft, setDraft] = useState(jira.draft);
   const [big, setBig] = useState<string | null>(null);
+  // The server's draft as plain values: a caller may make its draft object anew with every render (the review card does) — that must
+  // not count as the server having said something new.
+  const serverKey = `${jira.draft?.edited ? 1 : 0}:${jira.draft?.body ?? ""}`;
+  // What the server showed when you saved: still what it shows until it has the new text — taking it over would put your old text back.
+  const superseded = useRef<string | null>(null);
+  const saving = useRef(false);
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the server's draft taken over while you don't edit it
-    if (!editing) setDraft(jira.draft);
-  }, [jira.draft, editing]);
+    if (editing || saving.current) return;
+    if (superseded.current === serverKey) return;
+    superseded.current = null;
+    setDraft(jira.draft);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- jira.draft is what serverKey says; the server's draft is taken over while you don't edit it
+  }, [serverKey, editing]);
   const [removed, setRemoved] = useState<string[]>(jira.removed ?? []);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the server's list taken over
@@ -80,12 +89,14 @@ export function JiraShots({ rowId, jira, place }: { rowId: number; jira: NonNull
   const toggle = async (name: string, keep: boolean) => {
     const before = removed;
     setRemoved(keep ? removed.filter((x) => x !== name) : [...removed, name]);
-    const r = await setJobReportShotAction(rowId, name, keep);
+    saving.current = true;
+    const r = await setJobReportShotAction(rowId, name, keep).finally(() => (saving.current = false));
     if (!r.ok) {
       setRemoved(before);
       return toast(r.error ?? t("That didn't work."), { tone: "error" });
     }
     setRemoved(r.removed);
+    superseded.current = serverKey;
     setDraft((d) => (d ? { body: r.body, edited: r.edited } : d));
     // (the report step's button says how many go)
     notifyChanged();
@@ -95,12 +106,14 @@ export function JiraShots({ rowId, jira, place }: { rowId: number; jira: NonNull
     const before = draft;
     // At once: shown as saved — back if the server says no.
     if (body !== null) setDraft({ body, edited: true });
+    saving.current = true;
     setEditing(false);
-    const r = await setJobReportDraftAction(rowId, body);
+    const r = await setJobReportDraftAction(rowId, body).finally(() => (saving.current = false));
     if (!r.ok) {
       setDraft(before);
       return toast(r.error ?? t("That didn't work."), { tone: "error" });
     }
+    superseded.current = serverKey;
     setDraft({ body: r.body, edited: r.edited });
     toast(body === null ? t("Zeff's draft again.") : t("Saved — posted as you wrote it."), { tone: "ok" });
   };
