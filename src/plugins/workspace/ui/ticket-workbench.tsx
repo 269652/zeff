@@ -357,9 +357,10 @@ export function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel
     setShownState(state);
     setDoing(null);
   }
-  const go = async (fn: () => Promise<{ ok: boolean; error?: string }>, ok: string, key = "") => {
+  // `optimistic`: shown as done at once (the button says what follows) and put back with the error if the server says no — a merge waits for GitLab
+  const go = async (fn: () => Promise<{ ok: boolean; error?: string }>, ok: string, key = "", optimistic = false) => {
     setBusy(true);
-    setDoing({ key, done: false });
+    setDoing({ key, done: optimistic });
     let r: { ok: boolean; error?: string };
     try {
       r = await fn();
@@ -375,10 +376,9 @@ export function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel
     toast(ok, { tone: "ok" });
     onChanged();
   };
-  const spin = <span className="zeff-spinner zeff-spinner-sweep inline-block size-3 rounded-full border-2 border-current border-t-transparent" aria-hidden />;
   const headline = headlineOf(wb, t);
   /** A button that moves the job: its words while it works, and once it has worked until the view has caught up. */
-  const moving = (key: string, rest: string, work: string, after: string) => (doing?.key === key ? (doing.done ? <>{after}</> : <>{spin} {work}</>) : <>{rest}</>);
+  const moving = (key: string, rest: string, work: string, after: string) => (doing?.key === key ? (doing.done ? <>{after}</> : <>{work}</>) : <>{rest}</>);
   return (
     <Box title={`➜ ${t("Next step")}`} tone="accent">
       <div className="space-y-2">
@@ -392,7 +392,7 @@ export function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel
               disabled={busy || !!doing?.done}
               aria-busy={doing?.key === "merge" || undefined}
               title={wb.merge.then ? t("Merges {ref}, then the job goes on to {stage}", { ref: wb.merge.ref, stage: wb.merge.then }) : t("Merges {ref}", { ref: wb.merge.ref })}
-              onClick={() => void go(() => postJson(JOB_MOVE, { rowId, what: "merge", todo: wb.merge!.todo, index: wb.merge!.index }), wb.merge!.then ? t("Merged — on to {stage}.", { stage: wb.merge!.then }) : t("Merged."), "merge")}
+              onClick={() => void go(() => postJson(JOB_MOVE, { rowId, what: "merge", todo: wb.merge!.todo, index: wb.merge!.index }), wb.merge!.then ? t("Merged — on to {stage}.", { stage: wb.merge!.then }) : t("Merged."), "merge", true)}
             >
               {moving("merge", `⎇ ${wb.merge.then ? t("Merge {ref} → {stage}", { ref: wb.merge.ref, stage: wb.merge.then }) : t("Merge {ref}", { ref: wb.merge.ref })}`, t("Merging …"), `⎇ ${t("Merged — updating …")}`)}
             </button>
