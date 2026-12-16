@@ -10,7 +10,7 @@ import type { Workbench } from "../ticket-workbench";
 import { AcList } from "./ac-list";
 import { JobChat } from "./job-chat-box";
 import { WS_CHANGED } from "./ChatPanel";
-import { NextStep, StageRail, Timeline, useWorkbench } from "./ticket-workbench";
+import { NextStep, StageRail, TicketPanels, Timeline, useWorkbench } from "./ticket-workbench";
 
 /** A value kept on this device (a ticket's ticks, notes, running timer) — gone in a private window, the page works without it. */
 function useKept<T>(key: string, initial: T): [T, (v: T) => void] {
@@ -173,6 +173,7 @@ export function TicketFocus({ rowId, back }: { rowId: number; back: string }) {
       <div className="mt-6 grid gap-6 lg:grid-cols-12">
         <main className="min-w-0 space-y-6 lg:col-span-8">
           <NextStep wb={wb} panel={panel} rowId={rowId} onChanged={() => window.dispatchEvent(new Event(WS_CHANGED))} />
+          <TicketPanels wb={wb} rowId={rowId} />
           {wb.job && <JobChat rowId={wb.job.rowId} />}
           {wb.criteria.length > 0 && <Criteria criteria={wb.criteria} checks={wb.checks} />}
           {wb.description && <Section title={`📄 ${t("Description")}`}>

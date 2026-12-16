@@ -13,6 +13,12 @@ export function AcList({ criteria, checks }: { criteria: string[]; checks: Workb
   const [open, setOpen] = useState<number | null>(null);
   return (
     <>
+      {/* (checked again — on the test system, by QA: the ticks of before cleared, filled in as it verifies) */}
+      {checks?.live && (
+        <p className="mb-1.5 text-xs text-sky-700 dark:text-sky-300" data-ac-live>
+          ⟳ {t("{name} checks them again — the ticks fill in as it verifies", { name: checks.by_name })}
+        </p>
+      )}
       <ol className="space-y-1.5 text-sm" data-ac-list>
         {criteria.map((c, i) => {
           const check = checks?.by[i] ?? null;

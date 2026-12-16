@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { setupTempData } from "./helpers";
+
+/**
+ * A todo on a ticket that offers its merge (a colleague said it can be merged): the ticket's next step shows it — merged on your click,
+ * then the job goes on into the column after the one it is in (QA after Code Review). A merge that fails moves nothing. GitLab and the
+ * worker system are fakes.
+ */
+setupTempData();
+
+test("a todo's merge in the ticket's next step: merged on your click, then on to the next column", async () => {
+  const { setInstalled } = await import("@/plugins/state");
+  for (const id of ["workspace", "todos", "gitlab", "work"]) setInstalled(id, true);
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const { ticketWorkbench, mergeFromNextStep } = await import("@/plugins/workspace/ticket-workbench");
+  const store = await import("@/lib/todos/store");
+  const { RUNNERS } = await import("@/plugins/actions/run");
+
+  const dbId = j.createJobsDatabase(null, "Merge");
+  const d0 = w.getDatabase(dbId)!;
+  w.updateSchema(dbId, { ...d0.schema, properties: [...d0.schema.properties, { id: "ticketkey", name: "Key", type: "text" }], agents: { parallel: 1, perDay: 20, team: j.DEFAULT_TEAM } });
+  j.ensureJobStates(dbId);
+  const runs = new Map<number, { status: string; todoId: number; summary: null; error: null; result: null }>();
+  let next = 600;
+  j.useJobDeps({ addTodo: () => ({ id: 1 }), dispatch: () => (runs.set(++next, { status: "running", todoId: 1, summary: null, error: null, result: null }), { id: next }), run: (id: number) => runs.get(id), closeTodo: () => {} } as unknown as import("@/plugins/workspace/jobs").JobDeps);
+  const merged: number[] = [];
+  const was = RUNNERS["gitlab-merge"];
+  try {
+    const id = j.addJob(dbId, { title: "Footer", instruction: "Baue den Footer." });
+    w.setCell(id, "ticketkey", "PROJ-41");
+    j.setState(id, "Code Review");
+    const todo = store.addFollowUp({ ticket: "PROJ-41", text: "Merge request !167 mergen — freigegeben", kind: "merge", owner: "me", ops: [{ type: "gitlab-merge", project: "acme/web", iid: 167, source: "feature/footer" }], parentId: null, workRunId: null, source: "test" } as never);
+    const other = store.addFollowUp({ ticket: "PROJ-99", text: "!170 mergen", kind: "merge", owner: "me", ops: [{ type: "gitlab-merge", project: "acme/web", iid: 170, source: "feature/x" }], parentId: null, workRunId: null, source: "test" } as never);
+
+    const wb = await ticketWorkbench(id);
+    assert.deepEqual(wb.merge && [wb.merge.todo, wb.merge.index, wb.merge.ref, wb.merge.then], [todo.id, 0, "!167", "QA"], "offered, and where the job goes then");
+
+    assert.equal((await mergeFromNextStep(id, other.id, 0)).ok, false, "another ticket's todo: not from here");
+
+    // GitLab refuses: nothing moves
+    RUNNERS["gitlab-merge"] = (async () => {
+      throw new Error("Merge blocked: the pipeline failed");
+    }) as never;
+    const refused = await mergeFromNextStep(id, todo.id, 0);
+    assert.deepEqual([refused.ok, !refused.ok && refused.error], [false, "Merge blocked: the pipeline failed"]);
+    assert.equal(j.stateOf(id), "Code Review", "not moved");
+
+    RUNNERS["gitlab-merge"] = (async (op: { iid: number }) => {
+      merged.push(op.iid);
+      return { what: `!${op.iid} merged` };
+    }) as never;
+    const r = await mergeFromNextStep(id, todo.id, 0);
+    assert.equal(r.ok, true, !r.ok ? r.error : "");
+    assert.deepEqual(merged, [167]);
+    assert.equal(r.ok && r.moved, "QA");
+    assert.equal(j.stateOf(id), "QA", "on to QA — its checker takes it");
+    assert.equal((await ticketWorkbench(id)).merge, null, "merged: no more offer");
+  } finally {
+    RUNNERS["gitlab-merge"] = was;
+    j.useJobDeps(undefined);
+  }
+});

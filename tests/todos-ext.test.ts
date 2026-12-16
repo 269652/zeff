@@ -460,6 +460,34 @@ test("Activity, the omnibar's chips, the briefing and its tickets, the recap, To
   assert.deepEqual(today.reported.map((x) => [x.id, x.by, x.note]), [[ids.star, "W-9", "All green"]]);
   const todayHtml = drawn({ part: "today" }, { today, lage });
   for (const word of ["Pay the garage", "Reply from Anna", "Which train?", "All green"]) assert.ok(todayHtml.includes(word), word);
+
+  // A ticket's news in its detail view (the block todos-ext.ticket-news, manifest ticketPanels): the Tickets tab's box for that one ticket —
+  // the briefing's; one not on its list but with a todo on it: its box with only that; neither: nothing.
+  const one = await call<Lage>("todos.lage", { ticket: "wsx-12" });
+  assert.deepEqual(one.tickets.map((x) => [x.key, x.lead]), [["WSX-12", "A question is open."]]);
+  assert.deepEqual(one.tickets[0].todos.map((x) => x.text), ["Order the new filter"]);
+  store.addManualTodo({ ticket: "ABC-7", text: "Answer the reviewer" });
+  const bare = await call<Lage>("todos.lage", { ticket: "ABC-7" });
+  assert.deepEqual(bare.tickets.map((x) => [x.key, x.attLabel, x.todos.map((t) => t.text)]), [["ABC-7", "", ["Answer the reviewer"]]]);
+  assert.equal((await call<Lage>("todos.lage", { ticket: "NONE-1" })).tickets.length, 0);
+  const plugin = (await import("@/lib/ext/registry")).enabledPlugins().find((p) => p.id === "todos-ext");
+  assert.deepEqual(plugin?.manifest.contributes.ticketPanels, [{ id: "news", block: "todos-ext.ticket-news" }]);
+  const def = (JSON.parse(fs.readFileSync(path.join(repoPlugin("todos-ext"), "todos.package.json"), "utf8")).blocks as { def: { name: string; template: string } }[]).find((b) => b.def.name === "todos-ext.ticket-news")!.def;
+  assert.deepEqual((await import("@/plugins/workspace/block-check")).checkBlock(def).errors, []);
+  // (it does only what the screen does: the same flows and lambdas)
+  const screen = fs.readFileSync(path.join(repoPlugin("todos-ext"), "views", "todos.html"), "utf8");
+  for (const m of def.template.matchAll(/\b(?:run|lambda|flow|do)="([^"{]+)"/g)) assert.ok(screen.includes(`"${m[1]}"`), `the block's ${m[1]} is the screen's`);
+  const news = (data: Record<string, unknown>, state: Record<string, string> = {}) => {
+    const r = renderView('<use block="todos-ext.ticket-news" id="n" ticket="WSX-12"/>', { rows: [], props: [], titleName: "Ticket", state, app: {}, data, db: { id: 1, title: "Ticket" } } as never, { blocks: [def] as never });
+    assert.deepEqual(r.errors, []);
+    const text = JSON.stringify(r.nodes);
+    assert.ok(!/undefined|\[object|NaN/.test(text), text.slice(0, 300));
+    return text;
+  };
+  const newsHtml = news({ _n_lage: one });
+  for (const word of ["What's new on the ticket", "A question is open.", "Comment: answered", "Order the new filter", "Ask about this ticket"]) assert.ok(newsHtml.includes(word), word);
+  assert.ok(news({ _n_lage: bare }).includes("Answer the reviewer"));
+  assert.ok(!news({}).includes("What's new on the ticket"));
   // Every lambda only reads: the kernel reads they name.
   const lambdas = await import("@/plugins/workspace/lambdas/store");
   assert.deepEqual(lambdas.getLambda("todos.lage")!.manifest.zeff, ["todos.board", "todos.rows", "sync.steps"]);

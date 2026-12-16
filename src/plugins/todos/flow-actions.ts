@@ -88,8 +88,8 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
     group: "todos",
     label: "The todos, ready for a screen",
     summary:
-      "The todos as the Todos page shows them (scope open: yours and what you wait on, with the group each is in; done: done and dismissed, the latest first; worker: the workers' own), each with what a row needs — ref, ticket (and linked ones), kind, owner, text, source, note, due and days to it, whether it is flagged / set aside / back on top and why, repeats, a worker's done report, an agent's question, the last error, the number of actions and notes — plus the counts of every scope and the tickets' summaries and links.",
-    input: [f("scope", "text", { options: ["open", "done", "worker"] }), f("limit", "number"), f("hidden", "boolean")],
+      "The todos as the Todos page shows them (scope open: yours and what you wait on, with the group each is in; done: done and dismissed, the latest first; worker: the workers' own), each with what a row needs — ref, ticket (and linked ones), kind, owner, text, source, note, due and days to it, whether it is flagged / set aside / back on top and why, repeats, a worker's done report, an agent's question, the last error, the number of actions and notes — plus the counts of every scope and the tickets' summaries and links. With ticket (a key): the open ones on that ticket only — on the briefing's list or not.",
+    input: [f("scope", "text", { options: ["open", "done", "worker"] }), f("limit", "number"), f("hidden", "boolean"), f("ticket", "text")],
     output: "{ rows: [todo rows], hiddenRows: [todo rows, only when requested], hiddenCount, counts: { open, waiting, done, worker }, tickets: { [key]: { summary, status, url } }, briefing: boolean }",
     run: async (i) => {
       const store = await import("@/lib/todos/store");
@@ -111,7 +111,9 @@ export const TODO_FLOW_ACTIONS: FlowAction[] = [
       const rank = new Map(order.map((k, n) => [k, n]));
       // (Without a briefing run there are no tickets to restrict to: all the open todos.)
       const since = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
-      const open = (run ? store.boardTodos([...keys, ""]) : store.listTodos({ status: "all", openOrDoneSince: since }).filter((t) => !t.byWorker && !t.mergedInto)).filter((t) => t.status === "open" && !t.hidden);
+      // (one ticket's: its open todos, on the briefing's list or not)
+      const one = String(i.ticket ?? "").trim().toUpperCase();
+      const open = (one ? store.listTodos({ ticket: one, status: "open" }).filter((t) => !t.byWorker && !t.mergedInto) : run ? store.boardTodos([...keys, ""]) : store.listTodos({ status: "all", openOrDoneSince: since }).filter((t) => !t.byWorker && !t.mergedInto)).filter((t) => t.status === "open" && !t.hidden);
       const hiddenCount = scope === "open" ? store.countHiddenTodos() : 0;
       const hidden = i.hidden === true || i.hidden === "true";
       const hiddenList = scope === "open" && hidden

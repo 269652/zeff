@@ -39,7 +39,8 @@ export type BlockDef = {
   updatedAt?: string;
 };
 
-export const MAX_BLOCK_TEMPLATE = 20000;
+/** As long as a view's template may be (view-template.ts MAX_VIEW_TEMPLATE): a block is a piece of one — a part of a plugin's screen used elsewhere too (the Todos' ticket box in a ticket's detail view) is as long as that part. */
+export const MAX_BLOCK_TEMPLATE = 200000;
 /** A block's name: lowercase letters, digits, - and _, parts joined by dots ("crm.deal-card"). */
 export const BLOCK_NAME = /^[a-z][a-z0-9_-]{0,39}(\.[a-z0-9_-]{1,40}){0,3}$/;
 const PARAM_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/;

@@ -461,6 +461,10 @@ const todayCardDecl = z.object({
   block: blockName.describe("The block of its packages that is the card — drawn in Today's side column."),
   show: checkDecl.optional().describe("While it holds the card is there (none: always) — a card someone dismissed answers no."),
 });
+const ticketPanelDecl = z.object({
+  id: shortId.describe("Its id (unique in the plugin)."),
+  block: blockName.describe("The block of its packages drawn in a ticket's detail view — given the ticket as its params ticket (its key) and row (its row's id)."),
+});
 const headerItemDecl = z.object({
   id: shortId.describe("Its id (unique in the plugin)."),
   icon: z.string().trim().min(1).max(8).describe("An emoji — the button in the header."),
@@ -531,6 +535,7 @@ const contributes = z.object({
   reviewLinks: z.array(reviewLinkDecl).max(10).default([]).describe("Things waiting on a page of their own: the review queue shows how many and links there."),
   setupSteps: z.array(setupStepDecl).max(10).default([]).describe("Steps of the setup assistant, for what only this plugin knows how to set up (a sign-in, what to follow): each a block of its packages. A setup template names the ones it wants in its guide."),
   todayCards: z.array(todayCardDecl).max(5).default([]).describe("Cards in Today's side column (a way in for someone new): each a block of its packages, shown while its check holds."),
+  ticketPanels: z.array(ticketPanelDecl).max(3).default([]).describe("Panels in a ticket's detail view (its workbench and its focus view), under its next step: each a block of its packages, given the ticket (params ticket and row) — it shows what it has about the ticket, nothing when it has none."),
   prompts: z.array(promptDecl).max(20).default([]).describe("Its AI prompts as pages of System → Prompts, where you change them: its lambdas and flows read one with prompts.fill (the key, their own text as the template) — your page's text when there is one."),
   rowActions: z.array(rowActionDecl).max(5).default([]).describe("Buttons in the bar over a database's ticked rows: each opens a block of its packages in a dialog, given the rows (and the database) — what is done with them is the block's (its buttons, its flows)."),
   headerItems: z.array(headerItemDecl).max(3).default([]).describe("Buttons at the header's right end (before the communications circle): each an emoji that opens a block of its packages under it, shown while its check holds, with a red dot while its alert holds."),
@@ -579,7 +584,7 @@ export const manifestSchema = z
       .describe("Where newer versions of it are: a GitHub repository (one repository may hold many plugins, each in a folder with its own zeff-plugin.json and version). Plugins → Sources checks it and updates on a click."),
     apiVersion: z.number().int().min(1).max(API_VERSION).describe(`The extension API version it was written for (this Zeff speaks up to ${API_VERSION}).`),
     permissions: z.array(permissionId).max(30).default([]).describe("What it may do (granted by you): exec, network, prompt, and the permissions plugins bring (work.read, todos.write, workspace.write …)."),
-    contributes: contributes.default({ workerRules: [], workCommands: [], workerMcpServers: {}, workPanels: [], apps: [], hooks: {}, workspacePackages: [], functions: [], flowActions: [], lookups: [], sources: [], fieldTypes: [], chats: [], schedules: [], locales: {}, formulaFunctions: [], metrics: [], personFormulas: [], docGenerators: [], knowledgeDocs: [], aiTasks: [], stores: [], appViews: [], rowBadges: [], seriesProviders: [], tabMenus: [], widgets: [], pageNav: [], reviewSources: [], reviewLinks: [], setupSteps: [], todayCards: [], headerItems: [], rowActions: [], probes: [], tools: [], settings: [], services: [], oauth: [], prompts: [] }),
+    contributes: contributes.default({ workerRules: [], workCommands: [], workerMcpServers: {}, workPanels: [], apps: [], hooks: {}, workspacePackages: [], functions: [], flowActions: [], lookups: [], sources: [], fieldTypes: [], chats: [], schedules: [], locales: {}, formulaFunctions: [], metrics: [], personFormulas: [], docGenerators: [], knowledgeDocs: [], aiTasks: [], stores: [], appViews: [], rowBadges: [], seriesProviders: [], tabMenus: [], widgets: [], pageNav: [], reviewSources: [], reviewLinks: [], setupSteps: [], todayCards: [], ticketPanels: [], headerItems: [], rowActions: [], probes: [], tools: [], settings: [], services: [], oauth: [], prompts: [] }),
   })
   .superRefine((m, ctx) => {
     const has = (p: Permission) => m.permissions.includes(p);
@@ -658,10 +663,11 @@ export const manifestSchema = z
     }
     dup(m.contributes.setupSteps, "setupSteps");
     dup(m.contributes.todayCards, "todayCards");
+    dup(m.contributes.ticketPanels, "ticketPanels");
     dup(m.contributes.headerItems, "headerItems");
     dup(m.contributes.rowActions, "rowActions");
     dup(m.contributes.probes, "probes");
-    for (const key of ["setupSteps", "todayCards", "headerItems", "rowActions"] as const)
+    for (const key of ["setupSteps", "todayCards", "ticketPanels", "headerItems", "rowActions"] as const)
       if (m.contributes[key].length && !m.contributes.workspacePackages.length) ctx.addIssue({ code: "custom", path: ["contributes", key], message: `${key} are blocks of its packages, but it has no workspacePackages` });
     m.contributes.apps.forEach((a, i) => {
       if (!a.panel === !a.page) ctx.addIssue({ code: "custom", path: ["contributes", "apps", i], message: "an app opens a panel or a page — one of the two" });

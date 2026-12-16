@@ -35,8 +35,19 @@ export type Workbench = {
   repo: { id: number; name: string } | null;
   description: string | null;
   criteria: string[];
-  /** What the last checker found per criterion (null: not checked), who it was and the run that checked — none yet: null. */
-  checks: { by_name: string; run: number | null; by: ({ ok: boolean; note: string } | null)[] } | null;
+  /**
+   * What the newest check found per criterion (null: not checked), who it was and the run that checked — none yet: null. The newest: a check
+   * on the test system in a stage after review once one started, else the last checker (QA). `live`: that check runs now — its ticks start
+   * empty and fill in as it reports them.
+   */
+  checks: { by_name: string; run: number | null; by: ({ ok: boolean; note: string } | null)[]; live?: boolean } | null;
+  /**
+   * A merge an open todo on the ticket offers (its action — a colleague said it can be merged): the next step's button runs it, then moves
+   * the job on into `then`, the column after the one it is in (QA after Code Review, the first stage after your review …). None: null.
+   */
+  merge: { todo: number; index: number; ref: string; text: string; then: string | null } | null;
+  /** What plugins put into a ticket's detail view (their manifests' ticketPanels): a block of their packages each, given the ticket. */
+  panels: { key: string; block: string }[];
   booked: number;
   /** How many time bookings those minutes are. */
   bookings: number;
@@ -137,6 +148,117 @@ export function jiraForDisplay(body: string): string {
   return jiraToMarkdown(s);
 }
 
+/**
+ * The newest check of a job's acceptance criteria. A check on the test system (an agent step of a stage after review, up to the stage the
+ * job is in) once one started: while it runs (or waits for its turn) its ticks start empty and fill in from what it says; one done that
+ * ticked none leaves the one before. Else the last checker (QA — a review's checkers too, on a board without a team): at it again, it
+ * starts empty the same way; done, its report counts once its verdict for this round is there — and past the checkers (your review, the
+ * stages after), until a new round of implementation clears it. None: null.
+ */
+async function newestCheck(rowId: number, dbId: number, state: string, verdicts: Record<string, string>): Promise<{ name: string; report: string; run?: number; live?: boolean } | null> {
+  const jobs = await import("./jobs");
+  const st = await import("./after-stages");
+  const props = getPage(rowId)?.props ?? {};
+  const stages = st.afterStages(dbId);
+  const at = state === "Fertig" ? stages.length - 1 : stages.findIndex((s) => s.name === state);
+  if (at >= 0) {
+    const states = st.stepStates(rowId);
+    const started = stages
+      .slice(0, at + 1)
+      .flatMap((stage) => stage.steps.filter((x) => x.kind === "agent").map((step) => ({ stage, step, s: states[`${stage.id}.${step.id}`] })))
+      .filter((x) => x.s && x.s.s !== "open" && x.s.s !== "skipped");
+    for (const c of started.reverse()) {
+      const run = c.s!.run;
+      if (c.s!.s === "running" || c.s!.s === "waiting") return { name: c.step.name, report: run ? await saidBy(run) : "", ...(run ? { run } : {}), live: true };
+      const report = String(props[jobs.stepProp(c.stage.id, c.step.id)] ?? "");
+      if (acChecks(report).size) return { name: c.step.name, report, ...(run ? { run } : {}) };
+    }
+  }
+  const last = jobs.gatesFor(dbId, props).at(-1);
+  if (!last) return null;
+  if (state === last.name) {
+    const id = jobs.runOf(props[jobs.JOB.run]);
+    const status = id ? (await jobs.jobDeps()).run(id)?.status : undefined;
+    if (id && (status === "queued" || status === "running")) return { name: last.name, report: await saidBy(id), run: id, live: true };
+  }
+  const report = String(props[jobs.reportProp(last.id)] ?? "");
+  const past = state === "Zur Prüfung" || state === "Fertig" || at >= 0;
+  return verdicts[last.id] || (past && report.trim()) ? { name: last.name, report } : null;
+}
+
+/** The column after the one a job is in, on its way — its checkers', your review, the stages after it. None: before the checkers, or past the last. */
+async function columnAfter(jobRow: number, dbId: number, state: string): Promise<string | null> {
+  const jobs = await import("./jobs");
+  const order = [...jobs.gatesFor(dbId, getPage(jobRow)?.props).map((g) => g.name), "Zur Prüfung", ...(await import("./after-stages")).afterStages(dbId).map((s) => s.name)];
+  const at = order.indexOf(state);
+  return at >= 0 && at < order.length - 1 ? order[at + 1] : null;
+}
+
+/** The newest open todo on the ticket whose actions merge its merge request (gitlab-merge), for the next step's button. */
+async function mergeOffer(key: string, job: Workbench["job"]): Promise<Workbench["merge"]> {
+  if (!(await import("@/plugins/state")).isInstalled("todos")) return null;
+  const { listTodos } = await import("@/lib/todos/store");
+  const open = listTodos({ ticket: key, status: "open", byWorker: false })
+    .filter((x) => !x.mergedInto)
+    .sort((a, b) => b.id - a.id);
+  for (const todo of open) {
+    const index = todo.ops.findIndex((o) => o.type === "gitlab-merge");
+    if (index < 0) continue;
+    const op = todo.ops[index] as { iid?: number | string };
+    return { todo: todo.id, index, ref: `!${op.iid ?? "?"}`, text: todo.text, then: job ? await columnAfter(job.rowId, job.dbId, job.state) : null };
+  }
+  return null;
+}
+
+/**
+ * The merge an open todo on the ticket offers, run by your click on its next step (as the todo's own button runs it) — then its job on into
+ * the column after the one it is in, whose checker or steps start there (QA after Code Review; Testing after your review, which waits for
+ * the test system). `rowId`: the ticket's row or its job. { ok, message, moved } or { ok: false, error }.
+ */
+export async function mergeFromNextStep(rowId: number, todoId: number, index: number): Promise<{ ok: true; message: string; moved: string | null } | { ok: false; error: string }> {
+  const { t } = await import("@/lib/i18n/server");
+  const { src, job } = rowsOf(rowId);
+  const key = (cellByName(src, "ticketkey", "Key") ?? cellByName(job, "ticketkey", "Key") ?? "").toUpperCase();
+  const { getTodo } = await import("@/lib/todos/store");
+  const todo = getTodo(Number(todoId));
+  if (!todo || todo.status !== "open" || todo.ops[Number(index)]?.type !== "gitlab-merge") return { ok: false, error: t("That merge isn't on an open todo (any more).") };
+  if (!key || ((todo.ticket ?? "").toUpperCase() !== key && !todo.alsoTickets.map((x) => x.toUpperCase()).includes(key))) return { ok: false, error: t("That todo isn't on this ticket.") };
+  let message: string;
+  try {
+    message = (await (await import("@/plugins/todos/engine")).runOpsAsYou(todo.id, [Number(index)])).message;
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+  // (merged: the job on — its next column's checker or steps take it from there)
+  let moved: string | null = null;
+  const jobDb = job ? getPage(job)?.dbId : null;
+  if (job && jobDb) {
+    const jobs = await import("./jobs");
+    const next = await columnAfter(job, jobDb, jobs.stateOf(job) ?? "");
+    if (next) {
+      jobs.moveJob(job, next);
+      moved = next;
+    }
+  }
+  return { ok: true, message, moved };
+}
+
+/** What a worker said so far (its own words — not what it was told), for the ticks it gives while it works. Read at most every few seconds. */
+const said = new Map<number, { at: number; text: string }>();
+async function saidBy(runId: number): Promise<string> {
+  const had = said.get(runId);
+  if (had && Date.now() - had.at < 4000) return had.text;
+  let text = "";
+  try {
+    text = (await import("@/lib/work/log")).readLog(runId).lines.flatMap((l) => (l.k === "say" ? [l.text] : [])).join("\n");
+  } catch {
+    // (no log yet: nothing said)
+  }
+  if (said.size > 50) said.clear();
+  said.set(runId, { at: Date.now(), text });
+  return text;
+}
+
 export async function ticketWorkbench(rowId: number): Promise<Workbench> {
   const { src, job } = rowsOf(rowId);
   const srcRow = src ? getPage(src) : null;
@@ -149,7 +271,7 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
   const jobs = await import("./jobs");
   let stages: WorkStage[] = [];
   let groups: StageGroup[] = [];
-  let checked: { name: string; report: string } | null = null;
+  let checked: { name: string; report: string; run?: number; live?: boolean } | null = null;
   let jobInfo: Workbench["job"] = null;
   if (jobRow && jobDb) {
     const state = jobs.stateOf(jobRow.id) ?? "Eingang";
@@ -164,9 +286,7 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
     } catch {
       // none
     }
-    // (the last checker's report counts once its verdict for this round is there)
-    const last = (jobDb.schema.agents?.team ?? []).slice(1).at(-1);
-    if (last && verdicts[last.id]) checked = { name: last.name, report: String(jobRow.props[jobs.reportProp(last.id)] ?? "") };
+    checked = await newestCheck(jobRow.id, jobDb.page.id, state, verdicts);
     const byName = Object.fromEntries((jobDb.schema.agents?.team ?? []).map((a) => [a.name, verdicts[a.id]]));
     stages = names.map((name, i) => ({ name, state: now < 0 ? "next" : i < now ? "done" : i === now ? "now" : "next", ...(byName[name] ? { verdict: byName[name] } : {}), ...(i === now && state === "Rückfrage" ? { asking: true } : {}) }));
     // The way as stages, each with its own steps: Umsetzung (its columns, Planung … Zur Prüfung), each stage after review (its steps), Fertig.
@@ -343,8 +463,9 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
   let checks: Workbench["checks"] = null;
   if (checked && criteria.length) {
     const found = acChecks(checked.report);
-    const run = key ? q<{ id: number }>("select r.id from work_runs r join todos t on t.id = r.todo_id where r.ticket = ? and t.text like ? and r.status = 'done' order by r.id desc limit 1", key, `${checked.name}: %`)[0]?.id : undefined;
-    if (found.size) checks = { by_name: checked.name, run: run ?? null, by: criteria.map((_, i) => found.get(i + 1) ?? null) };
+    const run = checked.run ?? (key ? q<{ id: number }>("select r.id from work_runs r join todos t on t.id = r.todo_id where r.ticket = ? and t.text like ? and r.status = 'done' order by r.id desc limit 1", key, `${checked.name}: %`)[0]?.id : undefined);
+    // (a check running now shows even with nothing ticked yet: the ticks cleared, filled in as it goes)
+    if (found.size || checked.live) checks = { by_name: checked.name, run: run ?? null, by: criteria.map((_, i) => found.get(i + 1) ?? null), ...(checked.live ? { live: true } : {}) };
   }
   return {
     key,
@@ -358,6 +479,8 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
     description,
     criteria,
     checks,
+    merge: key ? await mergeOffer(key, jobInfo) : null,
+    panels: key ? (await import("@/lib/ext/registry")).enabledPlugins().flatMap((p) => (p.manifest.contributes.ticketPanels ?? []).map((c) => ({ key: `${p.id}.${c.id}`, block: c.block }))) : [],
     booked,
     bookings: times.length,
     timeline: items.slice(0, 200),

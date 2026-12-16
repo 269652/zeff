@@ -195,6 +195,23 @@ a list with something —, `!path` its opposite, several joined by `&&` (all of 
 `href` inside Zeff or to the address in an answer (`from`). Label, intro and next's label are translated with the plugin's
 `locales`. The Team setup plugin (zeff-plugins `plugins/team-setup`) is the example: five steps, a card and seven probes.
 
+### `ticketPanels`
+
+Panels in a ticket's detail view (its workbench and its focus view), right under its next step: each a **block of the plugin's
+packages**, given the ticket as the block's params `ticket` (its key, PROJ-12) and `row` (the id of the row it is opened from — its
+Jira board's row or its job). The block reads what it has about the ticket itself (`<data lambda=… with="ticket={{ props.ticket }}"/>`)
+and shows nothing when there is nothing; its buttons do what a view may do, as everywhere.
+
+```json
+"ticketPanels": [{ "id": "news", "block": "todos-ext.ticket-news" }]
+```
+
+The Todos plugin (zeff-plugins `plugins/todos-ext`) is the example: the Todos page's Tickets box for that one ticket — what the briefing
+made of it (its lead, the questions, what happened, the changes it suggests, a merge ready), its comments and mails, asking about it,
+and its open todos (on the briefing's list or not) with their actions — a reply drafted to read, change and send, a merge … — and the
+todo's panel. Its data: the lambda `todos.lage` with `ticket`, which reads the kernel's `todos.rows` with `ticket`. A block may be as
+long as a view (200 000 characters), so a part of a plugin's screen can be shown elsewhere as it is.
+
 ### `headerItems`
 
 Buttons at the header's right end, before the communications circle (at most 3): an emoji (`icon`) that opens a **block of the plugin's packages** under it —

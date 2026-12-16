@@ -21,6 +21,7 @@ import { StageSteps } from "./stage-steps";
 import { AgentDocs, RepoBriefing, RepoEnvironments, TicketStyle } from "./repo-environments";
 import { useLiveJobs } from "./live-jobs";
 import { TicketTodos } from "./ticket-todos";
+import { PageBlock } from "./page-block";
 
 /**
  * A ticket's workbench (ticket-workbench.ts): the way from Ready to done as one line of stages, the one thing to do next (its job's panel —
@@ -100,6 +101,7 @@ export function TicketWorkbench({ rowId }: { rowId: number }) {
       <div className="grid gap-4 lg:grid-cols-12">
         <div className="min-w-0 space-y-4 lg:col-span-8">
           <NextStep wb={wb} panel={panel} rowId={rowId} onChanged={notifyChanged} />
+          <TicketPanels wb={wb} rowId={rowId} />
           {wb.job && <JobChat rowId={wb.job.rowId} />}
           {/* (your todos on the ticket, each with where it came from — what its agents are given too) */}
           {wb.key && <TicketTodos rowId={rowId} Box={Box} />}
@@ -140,6 +142,18 @@ export function TicketWorkbench({ rowId }: { rowId: number }) {
       {/* (a row without a ticket key: only its own history) */}
       {!wb.key && !wb.job && <p className="text-xs text-zinc-500">{t("No ticket key — the timeline shows this row's own history only.")}</p>}
     </section>
+  );
+}
+
+/** What plugins put into a ticket's detail view (manifest ticketPanels): a block of their packages each, given the ticket — the news on it, say. */
+export function TicketPanels({ wb, rowId }: { wb: Workbench; rowId: number }) {
+  if (!wb.key || !wb.panels.length) return null;
+  return (
+    <>
+      {wb.panels.map((p) => (
+        <PageBlock key={p.key} block={p.block} params={{ ticket: wb.key!, row: String(rowId) }} pageId={0} />
+      ))}
+    </>
   );
 }
 
@@ -369,6 +383,24 @@ export function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel
     <Box title={`➜ ${t("Next step")}`} tone="accent">
       <div className="space-y-2">
         <div className="text-sm font-semibold">{headline}</div>
+        {/* (a todo on the ticket offers its merge — a colleague said it can be merged: merged here, and the job on into its next column) */}
+        {wb.merge && (
+          <div className="flex flex-wrap items-center gap-1.5" data-merge-offer>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy || !!doing?.done}
+              aria-busy={doing?.key === "merge" || undefined}
+              title={wb.merge.then ? t("Merges {ref}, then the job goes on to {stage}", { ref: wb.merge.ref, stage: wb.merge.then }) : t("Merges {ref}", { ref: wb.merge.ref })}
+              onClick={() => void go(() => postJson(JOB_MOVE, { rowId, what: "merge", todo: wb.merge!.todo, index: wb.merge!.index }), wb.merge!.then ? t("Merged — on to {stage}.", { stage: wb.merge!.then }) : t("Merged."), "merge")}
+            >
+              {moving("merge", `⎇ ${wb.merge.then ? t("Merge {ref} → {stage}", { ref: wb.merge.ref, stage: wb.merge.then }) : t("Merge {ref}", { ref: wb.merge.ref })}`, t("Merging …"), `⎇ ${t("Merged — updating …")}`)}
+            </button>
+            <span className="min-w-0 truncate text-xs text-zinc-500" title={wb.merge.text}>
+              {t("From T-{id}: {text}", { id: wb.merge.todo, text: wb.merge.text })}
+            </span>
+          </div>
+        )}
         {!wb.job &&
           (wb.boards.length ? (
             <div className="flex flex-wrap items-center gap-1.5">

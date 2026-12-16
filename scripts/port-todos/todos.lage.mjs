@@ -5,7 +5,8 @@ import { rowTools } from "./rows.mjs";
  * The briefing and the Tickets tab (views/todos.html reads it as data.lage): whether a run goes on and since when, the run shown (when, model, duration, cost, tickets analyzed),
  * the last failure, the lede and the sources that weren't well — and per ticket what Jira says and what the run made of it: its attention, lead, summary, what happened, flags,
  * the changes it suggests (done or still to do), questions, and the todos on it. The kernel's reads `todos.board` and `todos.rows` do the looking (the built-in page's own).
- * event: { att: an attention to filter by, or "" }.
+ * event: { att: an attention to filter by, or "" ; ticket: one ticket's key — its box only (its detail view's news, the block todos-ext.ticket-news):
+ * the one on the briefing's list, or one with only its todos; none of either: no tickets }.
  */
 export async function handler(event, context) {
   const zeff = context.zeff;
@@ -13,7 +14,9 @@ export async function handler(event, context) {
   const lang = context.language === "de" || context.language === "es" ? context.language : "en";
   const { view, day, locale } = rowTools(t, lang);
   const b = await zeff.call("todos.board", {});
-  const todos = await zeff.call("todos.rows", { scope: "open" });
+  const only = String(event?.ticket ?? "").trim().toUpperCase();
+  // (one ticket's box: its open todos, on the briefing's list or not)
+  const todos = await zeff.call("todos.rows", only ? { scope: "open", ticket: only } : { scope: "open" });
   const doneAll = await zeff.call("todos.rows", { scope: "done", limit: 300 });
   const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
   // (what was closed in the last week stays under its ticket, as on the page)
@@ -21,7 +24,8 @@ export async function handler(event, context) {
   const att = String(event?.att ?? "");
   // What "Run now" does, in order — each step as the Sync menu has it: the syncs it runs first (the Auswerten settings), then the Lage and its steps.
   const stepKeys = [...b.presync, "boards", "review", "matching", "autoactions"];
-  const sync = await zeff.call("sync.steps", { keys: stepKeys });
+  // (one ticket's box: no run bar — its steps aren't read)
+  const sync = only ? { steps: [], health: [] } : await zeff.call("sync.steps", { keys: stepKeys });
   const sinceT = (iso) => {
     if (!iso) return t("not synced yet");
     const m = Math.max(0, Math.round((Date.now() - new Date(/Z|[+-]\d\d:?\d\d$/.test(iso) || iso.includes("T") ? iso : `${iso.replace(" ", "T")}Z`).getTime()) / 60000));
@@ -37,8 +41,13 @@ export async function handler(event, context) {
 
   const onTicket = (r, key) => r.ticket === key || (r.alsoTickets ?? []).includes(key);
   const chips = b.counts.map((c) => ({ attention: c.attention, label: ATT[c.attention][0], color: ATT[c.attention][1], n: c.n, on: att === c.attention }));
-  const tickets = b.tickets
-    .filter((x) => !att || x.attention === att)
+  // One ticket not on the briefing's list (not analyzed in this run) with todos on it: its box with only them — their actions as on the list.
+  const mine = only && !b.tickets.some((x) => x.key === only) ? todos.rows.filter((r) => onTicket(r, only)) : [];
+  const bare = mine.length
+    ? [{ key: only, url: todos.tickets?.[only]?.url ?? "", summary: todos.tickets?.[only]?.summary ?? "", status: todos.tickets?.[only]?.status ?? "", attention: "ready", analyzed: false, followed: "", pipelines: [], merge: null, lead: "", text: "", flags: [], facts: { comments: 0 }, recent: [], gitlab: [], mails: [], chat: [], questions: [], questionSources: {}, happened: [], actions: [] }]
+    : [];
+  const tickets = [...b.tickets, ...bare]
+    .filter((x) => (!only || x.key === only) && (!att || x.attention === att))
     .map((x) => ({
       ...x,
       attLabel: x.analyzed ? ATT[x.attention][0] : "",
