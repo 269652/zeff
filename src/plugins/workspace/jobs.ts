@@ -1172,7 +1172,7 @@ async function stageInstruction(rowId: number, gate: TeamAgent, gates: TeamAgent
     ...(result ? ["", "### Was der Umsetzer berichtet", result] : []),
     ...(before.length ? ["", "### Berichte der Prüfer vor dir", ...before] : []),
     ...(notes ? ["", "### Hinweise vom Nutzer für deine Prüfung", "Der Nutzer hat sie auf der Karte hinterlassen (zum Beispiel wie die Umgebung aufgebaut wird, was ein früherer Lauf schon herausfand). Nimm sie als Ausgangspunkt und folge ihnen, wo sie nicht im Widerspruch zum Code stehen:", "", notes.slice(0, 6000)] : []),
-    ...(mine ? ["", "### Dein eigener Bericht aus der letzten Runde", "Dein Ausgangspunkt: Gilt ein Punkt für den jetzigen Stand nachweislich noch (derselbe Code, dieselbe Umgebung), übernimm ihn und sag das; sonst prüf ihn neu — vor allem, was offen oder nicht erfüllt war.", "", mine] : []),
+    ...(mine ? ["", "### Dein eigener Bericht aus der letzten Runde", "Dein Ausgangspunkt: Gilt ein Punkt für den jetzigen Stand nachweislich noch (derselbe Code, dieselbe Umgebung), übernimm ihn und sag das; sonst prüf ihn neu. Was er offen ließ (nicht geprüft, blockiert, ⏳), ist deine Aufgabe in dieser Runde — nicht, ihn zu wiederholen.", "", mine] : []),
     ...(guide ? ["", "### Die Testanleitung bisher", "Prüf ihre Links und Schritte und schreib sie fort, statt sie neu zu erarbeiten.", "", guide] : []),
     "",
     `### Deine Rolle: ${gate.title ?? gate.name}${gate.title && gate.title !== gate.name ? ` (Spalte „${gate.name}“)` : ""}`,
@@ -1217,7 +1217,7 @@ export async function dispatchStage(rowId: number, deps?: JobDeps, opts: { extra
     // (its report of an earlier round stays shown until it writes the new one — only the verdict starts over)
     setCell(rowId, JOB.verdict, null);
     // (the exact commit it checks — and in a later round what changed since its last check: it checks its findings and those, not all anew)
-    const round = roundNote(rowId, g.gate.id, g.gate.name, folder);
+    const round = roundNote(rowId, g.gate.id, g.gate.name, folder, { last: g.at === g.gates.length - 1, verdict: ({ pass: "FREIGEGEBEN", changes: "ÄNDERUNGEN NÖTIG" } as const)[verdictsOf(row.props[JOB.verdicts])[g.gate.id]] ?? null, report: String(row.props[reportProp(g.gate.id)] ?? "") });
     // (the last checker — QA — keeps screenshots of its test run: they go to the Jira ticket with the delivery, job-shots.ts)
     const shots = folder && g.at === g.gates.length - 1 ? shotsInstruction(newShotsDir(rowId)) : "";
     const instruction = [await stageInstruction(rowId, g.gate, g.gates, review ? (review.source ?? null) : (impl?.branch ?? null), review && at && jr ? { brief: jr.reviewBrief(review, at) } : null), round.text, shots, opts.extra].filter(Boolean).join("\n\n");

@@ -754,6 +754,7 @@ test("a checker's later round: told the exact commit, and what changed since the
   // (but the next round starts from what it wrote down and the environment it set up — not from nothing)
   const unfinished = c.roundNote(9001, "review", "Code Review", dir).text;
   assert.match(unfinished, /Dein letzter Lauf kam nicht bis zum Urteil/);
+  assert.match(c.roundNote(9001, "review", "QA", dir, { last: true, report: "## Stand der Prüfung\n- AC2 ⏳ Umgebung noch nicht aufgebaut" }).text, /Aufgabe dieser Runde[\s\S]*  - AC2 ⏳[\s\S]*laufenden Umgebung/);
   assert.match(unfinished, /Die Umgebung nicht neu aufsetzen/);
   c.checkedBy(9001, "review", 7);
   assert.equal(c.lastChecked(9001, "review"), null);
@@ -770,6 +771,16 @@ test("a checker's later round: told the exact commit, and what changed since the
   assert.match(later.text, /Prüf zuerst jeden Befund/);
   // fixed but not committed: HEAD as checked — the change still counts as new
   c.keepChecked(9001, "review", later.sha!, 2);
+  // the same commit sent again: its verdict isn't repeated — what its report left open is this round's work
+  const again = c.roundNote(9001, "review", "QA", dir, { last: true, verdict: "BLOCKIERT", report: "## Stand der Prüfung\n- AC1 ✅ Filter\n- AC3 ⏳ nicht geprüft — keine Umgebung\n- tabs.ts:1 — Export heißt zu allgemein" }).text;
+  assert.match(again, /Derselbe Commit noch einmal/);
+  assert.match(again, /dein Urteil damals: „BLOCKIERT“/);
+  assert.match(again, /nur zu bestätigen ist deshalb kein Ergebnis/);
+  assert.match(again, /  - AC3 ⏳ nicht geprüft — keine Umgebung/);
+  assert.doesNotMatch(again, /  - AC1 ✅/, "only what was left open");
+  assert.match(again, /jedes Akzeptanzkriterium selbst in einer laufenden Umgebung/);
+  assert.doesNotMatch(again, /übernimm den Rest/);
+  assert.doesNotMatch(c.roundNote(9001, "review", "Code Review", dir).text, /letzte Prüfung/, "only the last checker builds the environment");
   fs.writeFileSync(path.join(dir, "tabs.ts"), "y");
   const uncommitted = c.roundNote(9001, "review", "Code Review", dir);
   assert.match(uncommitted.text, /Nicht committete Änderungen — sie zählen als seit deiner letzten Prüfung geändert/);

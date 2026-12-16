@@ -62,7 +62,21 @@ const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}\n… (ge
  * What a checker is told about the state it checks: the exact commit (and uncommitted changes, if any) — and in a later round, what changed
  * since the commit it checked last, with the rule to check its findings and the changed parts only. Empty: no git folder.
  */
-export function roundNote(rowId: number, gate: string, gateName: string, folder: string | undefined): { text: string; sha: string | null } {
+/** The lines of a report that it left open: an acceptance criterion not checked (⏳), "nicht geprüft", something blocked — what the next round is for. */
+export function openPoints(report: string): string[] {
+  return report
+    .split(/\r?\n/)
+    .map((l) => l.trim().replace(/^[-*]\s+/, ""))
+    .filter((l) => /⏳|nicht (?:ge)?prüf|ungeprüft|nicht erreichbar|blockiert|fehlt (?:die|eine) Umgebung/i.test(l))
+    .slice(0, 20)
+    .map((l) => (l.length > 240 ? `${l.slice(0, 239)}…` : l));
+}
+
+/**
+ * opts — last: the last checker (QA: it checks the acceptance criteria in a running environment); verdict and report: its own of the
+ * round before (the same commit sent again: what that report left open is this round's work).
+ */
+export function roundNote(rowId: number, gate: string, gateName: string, folder: string | undefined, opts: { last?: boolean; verdict?: string | null; report?: string } = {}): { text: string; sha: string | null } {
   if (!folder) return { text: "", sha: null };
   const sha = headOf(folder);
   if (!sha) return { text: "", sha: null };
@@ -99,11 +113,26 @@ export function roundNote(rowId: number, gate: string, gateName: string, folder:
       "### Dein letzter Lauf kam nicht bis zum Urteil",
       `Du hast diesen Auftrag schon begonnen (Commit ${given.slice(0, 8)}${given === sha ? ", derselbe wie jetzt" : known ? "" : ", in diesem Ordner nicht mehr da"}), aber der Lauf ist abgebrochen oder gescheitert. Was er in „Dein eigener Bericht aus der letzten Runde“ festhielt (Umgebung, Befehle, geprüfte Punkte), ist dein Ausgangspunkt:`,
       "- Die Umgebung nicht neu aufsetzen: Prüf, ob sie noch läuft (zum Beispiel `ddev describe`, ein Aufruf der Adresse), und nimm sie, wie sie ist; fehlt etwas, ergänze nur das.",
-      "- Punkte, die dort als geprüft stehen und deren Code sich nicht geändert hat, übernimm; prüf, was fehlt oder offen blieb.",
+      "- Punkte, die dort als geprüft stehen und deren Code sich nicht geändert hat, übernimm; was fehlt oder offen blieb, ist die Aufgabe dieser Runde — erledige es jetzt nach den Anweisungen unten, statt es wieder offen zu lassen.",
+      ...(opts.report ? openPoints(opts.report).map((l) => `  - ${l}`) : []),
+      ...(opts.last ? ["- Du bist die letzte Prüfung: Prüf jedes Akzeptanzkriterium selbst in einer laufenden Umgebung — aufgebaut, wie es unter „So arbeitest du“ steht."] : []),
       ...(stat ? ["Geänderte Dateien seit dem damaligen Commit:", "```", cut(stat, 2500), "```"] : []),
     );
   } else if (before === sha) {
-    lines.push("", "Du hast genau diesen Commit schon einmal geprüft (dein Bericht steht oben unter „Dein eigener Bericht aus der letzten Runde“). Prüf nur, was dein letzter Bericht offen ließ oder was in der Rückfrage geklärt wurde, und übernimm den Rest. Steht dort kein Bericht, prüf alles.");
+    // (sent again on the same code: something else changed — its instructions, your notes, the environment — or its result wasn't enough; repeating it is none)
+    const open = opts.report ? openPoints(opts.report) : [];
+    lines.push(
+      "",
+      "### Derselbe Commit noch einmal",
+      `Du hast genau diesen Commit schon einmal geprüft${opts.verdict ? ` — dein Urteil damals: „${opts.verdict}“` : ""}. Der Code ist derselbe; geschickt wirst du trotzdem, weil sich etwas anderes geändert hat: deine Anweisungen und die Hinweise oben (sie können neu sein), die Umgebung, eine Antwort auf deine Rückfrage — oder dein letztes Ergebnis hat nicht gereicht. Deinen letzten Bericht nur zu bestätigen ist deshalb kein Ergebnis dieser Runde.`,
+      "- Deine Befunde am Code gelten für denselben Code weiter: Übernimm sie in einem Satz, ohne sie neu zu suchen.",
+      open.length
+        ? "- Was dein letzter Bericht offen ließ, ist die Aufgabe dieser Runde — erledige es jetzt nach den Anweisungen unten, statt es wieder offen zu lassen:"
+        : "- Was dein letzter Bericht offen ließ (nicht Geprüftes, Blockiertes) oder was in der Rückfrage geklärt wurde, ist die Aufgabe dieser Runde — erledige es jetzt nach den Anweisungen unten.",
+      ...open.map((l) => `  - ${l}`),
+      ...(opts.last ? ["- Du bist die letzte Prüfung: Prüf jedes Akzeptanzkriterium selbst in einer laufenden Umgebung — aufgebaut, wie es unter „So arbeitest du“ steht. Bleibt eins ungeprüft, nenn im Bericht, was du für den Aufbau versucht hast und woran genau es scheiterte."] : []),
+      "Steht oben kein Bericht von dir, prüf alles.",
+    );
   }
   // (fixes not committed: HEAD unchanged — they count as changed since the last check, else they would go unchecked)
   const open = before && dirty ? git(folder, ["diff", "--stat", "HEAD"]) : null;
