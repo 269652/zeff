@@ -116,7 +116,7 @@ export function TeamReports({ rowId, team, activity, waiting }: { rowId: number;
       </button>
       {open === key && !!steps?.length && (
         <div className="mt-1.5 rounded bg-white/70 p-1.5 dark:bg-zinc-900/60">
-          <ActivityList steps={steps} />
+          <ActivityList steps={steps} live />
         </div>
       )}
       {open === key && (text || !steps?.length) && <ReportText text={text || t("Nothing yet …")} />}

@@ -5,7 +5,7 @@
 
 export type ActivityStep =
   /** A shell command: its code (several lines kept). */
-  | { kind: "shell"; code: string; failed?: boolean }
+  | { kind: "shell"; code: string; failed?: boolean; /** What it printed (the tail of its output), once it has finished. */ output?: string }
   /** A file looked at, searched, edited: the verb ("Read", "Edit", "Search") and what. */
   | { kind: "file"; verb: string; target: string; failed?: boolean }
   /** A tool called (Zeff's MCP, another): its name and what it was given, briefly. */
@@ -48,15 +48,28 @@ function toolStep(lines: string[]): ActivityStep | null {
 /** Claude's own bookkeeping: no progress to show. */
 const CLAUDE_NOISE = /^(ToolSearch|Task(Output|Stop|Create|Update|List|Get)|TodoWrite|mcp__zeff__(todo_clock_\w+|list_todos|todo_time|todo_context))$/;
 
-type Block = { type?: string; id?: string; name?: string; text?: string; thinking?: string; is_error?: boolean; tool_use_id?: string; input?: Record<string, unknown> };
+/** How much of a command's output a step keeps (its end: where an install or a test run stands). */
+const OUTPUT_KEPT = 3000;
+
+/** A tool result's text (a string, or blocks of text). */
+function resultText(c: unknown): string {
+  if (typeof c === "string") return c;
+  return Array.isArray(c) ? c.map((x) => (x && typeof x === "object" && typeof (x as { text?: unknown }).text === "string" ? (x as { text: string }).text : "")).join("\n") : "";
+}
+
+type Block = { content?: unknown; type?: string; id?: string; name?: string; text?: string; thinking?: string; is_error?: boolean; tool_use_id?: string; input?: Record<string, unknown> };
 
 /** One event of Claude's stream-json log as steps; a failed result marks the step of its call. */
 function claudeEvent(e: { type?: string; message?: { content?: unknown } }, out: ActivityStep[], calls: Map<string, ActivityStep>) {
   const blocks = Array.isArray(e.message?.content) ? (e.message.content as Block[]) : [];
   for (const b of blocks) {
     if (e.type === "user") {
-      const step = b.type === "tool_result" && b.is_error ? calls.get(b.tool_use_id ?? "") : undefined;
-      if (step && (step.kind === "shell" || step.kind === "file" || step.kind === "tool")) step.failed = true;
+      const step = b.type === "tool_result" ? calls.get(b.tool_use_id ?? "") : undefined;
+      if (step && b.is_error && (step.kind === "shell" || step.kind === "file" || step.kind === "tool")) step.failed = true;
+      if (step?.kind === "shell" && b.type === "tool_result") {
+        const out = resultText(b.content).trim();
+        if (out) step.output = out.length > OUTPUT_KEPT ? `… ${out.slice(-OUTPUT_KEPT)}` : out;
+      }
       continue;
     }
     if (e.type !== "assistant") continue;
@@ -153,7 +166,14 @@ export function parseActivity(text: string, n = 20): ActivityStep[] {
     (said ??= []).push(l);
   }
   flush();
-  return out.slice(-n);
+  const last = out.slice(-n);
+  // (the output of the newest commands only — older ones are no longer looked at, and the card's data stays small)
+  let keep = 6;
+  for (let i = last.length - 1; i >= 0; i--) {
+    const s = last[i];
+    if (s.kind === "shell" && s.output && keep-- <= 0) delete s.output;
+  }
+  return last;
 }
 
 /** A step in one line (the card's header: what it does now). */

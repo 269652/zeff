@@ -29,9 +29,11 @@ function Shell({ code }: { code: string }) {
 }
 
 /** A worker's steps on a job's card: commands as code, files read and edited, tools, its thoughts and what it said — newest last. */
-export function ActivityList({ steps }: { steps: ActivityStep[] }) {
+export function ActivityList({ steps, live }: { steps: ActivityStep[]; /** The worker is at work: the newest command without output is still running. */ live?: boolean }) {
   const t = useT();
   const [open, setOpen] = useState<number | null>(null);
+  // (the commands whose output you opened; the newest running one shows its output as it arrives)
+  const [shown, setShown] = useState<number[]>([]);
   // (the newest step in sight as they come, like a tailed log — unless you scrolled up to read)
   const { attach, onScroll } = useFollowEnd<HTMLOListElement>();
   if (!steps.length) return <div className="text-xs text-zinc-500">{t("Nothing yet …")}</div>;
@@ -54,6 +56,16 @@ export function ActivityList({ steps }: { steps: ActivityStep[] }) {
                 >
                   <Shell code={s.code} />
                 </pre>
+                {s.output ? (
+                  <div className="mt-0.5">
+                    <button type="button" className="cursor-pointer text-[11px] text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200" aria-expanded={shown.includes(i)} onClick={() => setShown((v) => (v.includes(i) ? v.filter((x) => x !== i) : [...v, i]))}>
+                      {shown.includes(i) ? "▾" : "▸"} {t("Output")} · {t("{n} lines", { n: s.output.split("\n").length })}
+                    </button>
+                    {shown.includes(i) && <pre className="mt-0.5 max-h-48 overflow-auto rounded bg-zinc-900/[0.04] px-1.5 py-1 font-mono text-[11px] leading-snug whitespace-pre-wrap text-zinc-700 ring-1 ring-zinc-900/10 [overflow-wrap:anywhere] dark:bg-black/40 dark:text-zinc-300 dark:ring-white/10">{s.output}</pre>}
+                  </div>
+                ) : live && i === steps.length - 1 ? (
+                  <div className="mt-0.5 text-[11px] text-zinc-500">⏳ {t("running — its output shows when it has finished")}</div>
+                ) : null}
               </li>
             );
           }
