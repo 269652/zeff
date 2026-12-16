@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 
 // Zeff's generic automation helpers by fixed names — what a scraper imports, wherever it is kept:
-//   zeff:chrome             the account's Chrome over CDP (connectToChrome, withTabLock, ChromeConnectError — scripts/chrome-cdp.mjs)
+//   zeff:chrome             the account's Chrome over CDP (connectToChrome, evaluateInTab, withTabLock, ChromeConnectError — scripts/chrome-cdp.mjs)
 //   zeff:automation/<name>  the automation kit (contract, probe, … — scripts/automation/<name>.mjs); mcp-stdio only collects the tools
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPTS = path.join(HERE, "..", "..", "..", "..", "scripts");
@@ -79,10 +79,11 @@ async function run(job) {
           }
         },
       },
-      /** The account's automation Chrome: connect (Playwright's browser, attached over CDP — launchUrls starts it with these tabs), one tab at a time per app (withTabLock). */
+      /** The account's automation Chrome: connect (Playwright's browser, attached over CDP — launchUrls starts it with these tabs), one tab at a time per app (withTabLock); inTab: a function run in an open tab of a site, nothing else touched (null: none open — connect). */
       chrome: {
         endpoint: job.cdp,
         connect: (opts = {}) => helper.connectToChrome(job.cdp, opts),
+        inTab: (opts, fn, arg) => helper.evaluateInTab(job.cdp, opts, fn, arg),
         withTabLock: (app, tool, fn) => helper.withTabLock(app, tool, fn, () => {}),
         ConnectError: helper.ChromeConnectError,
       },

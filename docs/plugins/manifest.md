@@ -864,6 +864,16 @@ of the kernel
 permission when you switch the plugin on. The address must be one the lambda's `"web"` allows. The answer is
 `{ url, status, title, text, truncated, mainImage, images: [{ src, alt, width, height }], links: [{ href, text }] }`.
 
+### A driver and the account's Chrome
+
+A lambda of kind `driver` (a scraper of a web app; only through `driver.call`, a plugin's only while granted `exec`) reaches the
+account's automation Chrome through Zeff's helper — imported as `zeff:chrome`, or `context.chrome`. `evaluateInTab(cdp, { origin, skip },
+fn, arg)` (`context.chrome.inTab({ origin, skip }, fn, arg)`) runs a self-contained `fn(arg)` in an open tab of `origin`, with that site's
+session — the way to call a web app's own API as the person: one tab's socket, no other tab touched, no lock, milliseconds. It answers
+`{ value, url }`, or null when no tab of the site is open and answering: then `connectToChrome(cdp, { launchUrls })` (Playwright, every tab
+attached — seconds) opens one, inside `withTabLock(app, tool, fn)`, which keeps what navigates or clicks in a site's tabs one at a time.
+Keep the lock for that; a call that only runs `fn` in a tab needs none.
+
 ### Porting a built-in's pure code
 
 Code of a built-in that reads nothing of Zeff (computing, wording) doesn't have to be written twice. Pull it into a pure module whose
