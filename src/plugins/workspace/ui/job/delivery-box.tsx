@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import type { JobPanel as JobPanelData } from "../../jobs";
@@ -10,6 +10,11 @@ import { draftWaits, JiraShots } from "./jira";
 import { Notice } from "./notice";
 import { postJson } from "./post-json";
 import { notifyChanged, type JobAct } from "./use-job-act";
+
+/** A step as the server lists it again after its look (its place on the todo moves up once one before it is done: not by that). */
+const stepKey = (o: { type: string; label: string }) => `${o.type}\u0000${o.label}`;
+/** How long a step just done stays gone before the server's word counts again (its look at the branch and the remote takes a while). */
+const OPTIMISTIC_MS = 60_000;
 
 /** Whether the delivery shows at all: one to run, or one that still has its Jira report to give. (A merge request's review has its own box — ReviewBox.) */
 export const deliveryShown = (panel: JobPanelData): boolean => !panel.review && !!panel.delivery && (panel.delivery.delivers || panel.delivery.ops.length > 0);
@@ -25,7 +30,17 @@ export function DeliveryBox({ rowId, panel, job }: { rowId: number; panel: JobPa
   const [folded, setFolded] = useState<boolean | null>(null);
   const [running, setRunning] = useState<number | null>(null);
   const [delivered, setDelivered] = useState<string[]>([]);
+  // (a step just done goes at once, and a push shows the branch pushed — the server's own look follows a while later)
+  const [justDone, setJustDone] = useState<string[]>([]);
+  useEffect(() => {
+    if (!justDone.length) return;
+    const back = setTimeout(() => setJustDone([]), OPTIMISTIC_MS);
+    return () => clearTimeout(back);
+  }, [justDone]);
   if (!d || !deliveryShown(panel)) return null;
+  const steps = justDone.length ? { ...d, ops: d.ops.filter((o) => !justDone.includes(stepKey(o))) } : d;
+  const pushedNow = justDone.some((k) => k.startsWith("git-push\u0000"));
+  const standing = pushedNow && panel.git ? { ...panel, git: { ...panel.git, onRemote: true, ahead: 0 } } : panel;
   const open = folded ?? (panel.state === "Zur Prüfung" || !!panel.after || d.status === "open");
   // (sent back after its merge: what was delivered before — not an open delivery of this round — is stale)
   const stale = !!panel.stale && d.status !== "open";
@@ -41,6 +56,7 @@ export function DeliveryBox({ rowId, panel, job }: { rowId: number; panel: JobPa
       return notifyChanged();
     }
     setDelivered((v) => [...v, ...r.done]);
+    setJustDone((v) => [...v, ...d.ops.filter((o) => ats.includes(o.at)).map(stepKey)]);
     // (a push or a merge request just made: its pipeline is asked for at once, every few seconds, until it shows)
     if (clicked?.type === "git-push" || clicked?.type === "gitlab-open-mr") window.dispatchEvent(new Event("ws-pipeline-wait"));
     toast(r.done.join(" · ") || t("Done."), { tone: "ok" });
@@ -69,13 +85,13 @@ export function DeliveryBox({ rowId, panel, job }: { rowId: number; panel: JobPa
             </Notice>
           )}
           <div className={stale ? "text-zinc-400 line-through" : "text-zinc-700 dark:text-zinc-200"}>{d.text}</div>
-          <WhereItStands rowId={rowId} panel={panel} />
+          <WhereItStands rowId={rowId} panel={standing} />
           {d.status === "done" ? (
             <div className="text-emerald-700 dark:text-emerald-400">{d.note || t("Done.")}</div>
           ) : d.status === "dismissed" ? (
             <div className="text-zinc-400">{t("Dismissed.")}</div>
           ) : (
-            <DeliverySteps rowId={rowId} d={d} jira={panel.jira} busy={job.busy || running !== null} running={running} held={!!panel.uncommitted?.length} onRun={(ats) => void deliver(ats)} />
+            <DeliverySteps rowId={rowId} d={steps} jira={panel.jira} busy={job.busy || running !== null} running={running} held={!!panel.uncommitted?.length} onRun={(ats) => void deliver(ats)} />
           )}
           {panel.mrPipeline && <PipelineProgress host={panel.mrPipeline.host} project={panel.mrPipeline.project} iid={panel.mrPipeline.iid} merged={panel.mrPipeline.merged} head={panel.head?.sha} />}
           {panel.jira && d.status === "open" && !draftWaits(panel) && <JiraShots rowId={rowId} jira={panel.jira} />}
