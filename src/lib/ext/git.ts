@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -86,22 +86,61 @@ function identityOf(u: string, depth: number): string | null {
 export const mirrorDir = (root: string, url: string): string => path.join(root, ".sources", `${crypto.createHash("sha1").update(gitTarget(url).toLowerCase()).digest("hex").slice(0, 16)}.git`);
 
 // One fetch of a copy at a time: two at once (the half-hourly check, an Update, the check after it) would fight over git's locks.
-const g = globalThis as { __zeffGitFetching?: Map<string, Promise<unknown>> };
+const g = globalThis as { __zeffGitFetching?: Map<string, Promise<unknown>>; __zeffGitJoinable?: Map<string, Promise<{ dir: string; branch: string; sha: string }>> };
 const fetching = () => (g.__zeffGitFetching ??= new Map());
+/** The fetch of a copy and branch running now — one started meanwhile joins it. */
+const joinable = () => (g.__zeffGitJoinable ??= new Map());
 
 /** The repository fetched (cloned the first time): its branch's newest commit. No branch: the repository's own default. */
 export async function fetchRepo(root: string, url: string, branch?: string, token?: string): Promise<{ dir: string; branch: string; sha: string }> {
   const dir = mirrorDir(root, url);
+  const key = `${dir}\u0000${branch ?? ""}`;
+  const same = joinable().get(key);
+  if (same) return same;
   const mine = (fetching().get(dir) ?? Promise.resolve()).catch(() => {}).then(() => fetchNow(dir, url, branch, token));
   fetching().set(dir, mine);
+  joinable().set(key, mine);
   try {
     return await mine;
   } finally {
     if (fetching().get(dir) === mine) fetching().delete(dir);
+    if (joinable().get(key) === mine) joinable().delete(key);
   }
 }
 
+/** A ref of the copy read from its files (a loose ref, else packed-refs) — no git started; null: not found so. */
+function readRef(dir: string, ref: string): string | null {
+  try {
+    const loose = path.join(dir, ...ref.split("/"));
+    if (fs.existsSync(loose)) return fs.readFileSync(loose, "utf8").trim() || null;
+    const packed = fs.readFileSync(path.join(dir, "packed-refs"), "utf8").split(/\r?\n/).find((l) => l.endsWith(` ${ref}`));
+    return packed?.split(" ")[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A folder on this computer whose branch is where the copy has it: nothing to fetch. Asked with one git call in the folder (the copy's
+ * side read from its files) — a fetch took a second and more, each git started costs a fifth of one here.
+ */
+async function unmoved(dir: string, url: string, branch?: string): Promise<{ branch: string; sha: string } | null> {
+  const target = gitTarget(url);
+  if (/^(ssh:\/\/|git@|https?:\/\/)/i.test(target)) return null;
+  const folder = /^file:\/\//i.test(target) ? decodeURIComponent(target.replace(/^file:\/\/\/?/i, "")) : target;
+  const b = branch || /^ref: refs\/heads\/(.+)$/.exec(fs.readFileSync(path.join(dir, "HEAD"), "utf8").trim())?.[1] || "";
+  if (!b || !/^[\w./-]{1,100}$/.test(b)) return null;
+  const mine = readRef(dir, `refs/heads/${b}`);
+  if (!mine) return null;
+  const theirs = (await run(["rev-parse", "--verify", `refs/heads/${b}^{commit}`], { cwd: folder }).catch(() => null))?.toString("utf8").trim();
+  return theirs && theirs === mine ? { branch: b, sha: mine } : null;
+}
+
 async function fetchNow(dir: string, url: string, branch?: string, token?: string): Promise<{ dir: string; branch: string; sha: string }> {
+  if (fs.existsSync(path.join(dir, "HEAD"))) {
+    const same = await unmoved(dir, url, branch).catch(() => null);
+    if (same) return { dir, ...same };
+  }
   if (!fs.existsSync(path.join(dir, "HEAD"))) {
     fs.mkdirSync(path.dirname(dir), { recursive: true });
     await run(["clone", "--bare", "--quiet", gitTarget(url), dir], { token });
@@ -119,7 +158,22 @@ async function fetchNow(dir: string, url: string, branch?: string, token?: strin
 }
 
 /** Every file of a commit, with its size. */
+/** A commit's files, kept once read — a commit never changes (the last few). */
+const treeMemo = (): Map<string, GitFile[]> => ((globalThis as { __zeffGitTrees?: Map<string, GitFile[]> }).__zeffGitTrees ??= new Map());
+
 export async function listFiles(dir: string, sha: string): Promise<GitFile[]> {
+  const key = /^[0-9a-f]{40}$/i.test(sha) ? `${dir}\u0000${sha.toLowerCase()}` : "";
+  const hit = key ? treeMemo().get(key) : undefined;
+  if (hit) return hit;
+  const files = await lsTree(dir, sha);
+  if (key) {
+    treeMemo().set(key, files);
+    if (treeMemo().size > 20) treeMemo().delete(treeMemo().keys().next().value!);
+  }
+  return files;
+}
+
+async function lsTree(dir: string, sha: string): Promise<GitFile[]> {
   const out = (await run(["ls-tree", "-r", "-l", "-z", sha], { cwd: dir })).toString("utf8");
   return out
     .split("\0")
@@ -136,6 +190,54 @@ export async function listFiles(dir: string, sha: string): Promise<GitFile[]> {
 export async function readFile(dir: string, sha: string, file: string): Promise<Buffer | null> {
   if (!/^[0-9a-f]{7,40}$/i.test(sha)) throw new Error("No commit.");
   return run(["show", `${sha}:${file}`], { cwd: dir }).catch(() => null);
+}
+
+/**
+ * Files of commits all at once, in one git process (`git cat-file --batch`) — one process per file took seconds for a plugin (each
+ * start of git is slow, on Windows most). In the order asked; null: not there.
+ */
+export function readFiles(dir: string, specs: { sha: string; file: string }[]): Promise<(Buffer | null)[]> {
+  if (!specs.length) return Promise.resolve([]);
+  if (specs.some((s) => !/^[0-9a-f]{7,40}$/i.test(s.sha) || /[\r\n]/.test(s.file))) return Promise.reject(new Error("No commit."));
+  return new Promise((resolve, reject) => {
+    const p = spawn("git", ["cat-file", "--batch"], { cwd: dir, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let err = "";
+    const timer = setTimeout(() => p.kill(), 120_000);
+    p.stdout.on("data", (c: Buffer) => {
+      chunks.push(c);
+      size += c.length;
+      if (size > MAX_BUFFER) p.kill();
+    });
+    p.stderr.on("data", (c: Buffer) => (err += c.toString("utf8")));
+    p.on("error", (e) => (clearTimeout(timer), reject(e)));
+    p.on("close", () => {
+      clearTimeout(timer);
+      if (size > MAX_BUFFER) return reject(new Error("git cat-file: more than it may read at once"));
+      const out = Buffer.concat(chunks);
+      const got: (Buffer | null)[] = [];
+      let at = 0;
+      // (each: "<object> <type> <size>\n<its bytes>\n", or "<what was asked> missing\n")
+      for (let i = 0; i < specs.length; i++) {
+        const nl = out.indexOf(0x0a, at);
+        if (nl < 0) return reject(new Error(`git cat-file: ${err.trim().split("\n").slice(-2).join(" ") || "its answer ended early"}`));
+        const head = out.subarray(at, nl).toString("utf8");
+        at = nl + 1;
+        const m = /^[0-9a-f]+ (\w+) (\d+)$/.exec(head);
+        if (!m) {
+          got.push(null);
+          continue;
+        }
+        const n = Number(m[2]);
+        got.push(m[1] === "blob" ? out.subarray(at, at + n) : null);
+        at += n + 1;
+      }
+      resolve(got);
+    });
+    p.stdin.on("error", () => {});
+    p.stdin.end(specs.map((s) => `${s.sha}:${s.file}\n`).join(""));
+  });
 }
 
 /** Whether a commit is there (an older one may have gone with a force-push). */

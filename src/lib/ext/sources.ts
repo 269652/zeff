@@ -55,8 +55,6 @@ export type Remote = {
   path: string;
   /** What the marketplace shows of it: its entry in the repository's catalog.json, or (no catalog, or a folder it doesn't name) made from its manifest. */
   listing: CatalogEntry;
-  /** Commits since the one it was installed at changed its folder (asked only when the version stayed the same). */
-  touched?: boolean;
 };
 export type RemoteState = Remote & { installed: string | null; fromHere: boolean; updateAvailable: boolean; enabled: boolean; conflicts: number };
 /** A patch to Zeff itself in a source (a folder with zeff-mod.json): installed only signed (lib/mods/feed.ts). */
@@ -98,7 +96,11 @@ type Note = { sha: string; subject: string; at: string; author: string };
 /** How a repository is read: its newest commit's files, one file of any commit, what changed between two commits. */
 type Backend = {
   tree(): Promise<Tree>;
+  /** The files of a commit already known (its last check's) — nothing fetched first. */
+  treeAt(sha: string, branch: string): Promise<Tree>;
   file(sha: string, file: string): Promise<Buffer | null>;
+  /** Many files at once (in the order asked). */
+  files(specs: { sha: string; file: string }[]): Promise<(Buffer | null)[]>;
   notes(from: string | null, to: string, under: string): Promise<Note[]>;
   /** The last commits up to `sha` that touched the folder (its changelog), newest first. */
   history(sha: string, under: string, max: number): Promise<Note[]>;
@@ -112,8 +114,16 @@ function githubBackend(s: Source): Backend {
       const branch = s.branch || String(((await getJson(`https://api.github.com/repos/${o.owner}/${o.repo}`, s.token)) as { default_branch?: string }).default_branch || "main");
       const commit = (await getJson(`https://api.github.com/repos/${o.owner}/${o.repo}/commits/${encodeURIComponent(branch)}`, s.token)) as { sha?: string };
       if (!commit.sha) throw new Error(`No branch “${branch}”.`);
-      const tree = (await getJson(`https://api.github.com/repos/${o.owner}/${o.repo}/git/trees/${commit.sha}?recursive=1`, s.token)) as { tree?: { path: string; type: string; size?: number }[] };
-      return { sha: commit.sha, branch, files: (tree.tree ?? []).filter((e) => e.type === "blob").map((e) => ({ path: e.path, size: e.size ?? 0 })) };
+      return this.treeAt(commit.sha, branch);
+    },
+    async treeAt(sha, branch) {
+      const tree = (await getJson(`https://api.github.com/repos/${o.owner}/${o.repo}/git/trees/${sha}?recursive=1`, s.token)) as { tree?: { path: string; type: string; size?: number }[] };
+      if (!tree.tree) throw new Error(`No commit ${sha.slice(0, 7)}.`);
+      return { sha, branch, files: tree.tree.filter((e) => e.type === "blob").map((e) => ({ path: e.path, size: e.size ?? 0 })) };
+    },
+    files(specs) {
+      // (downloads side by side)
+      return pooled(specs, 16, (x) => this.file(x.sha, x.file));
     },
     async file(sha, file) {
       // (raw.githubusercontent.com serves a file of a commit; with a token, a private repository's too)
@@ -148,10 +158,20 @@ function gitBackend(s: Source): Backend {
       const r = await fetched();
       return { sha: r.sha, branch: r.branch, files: await git.listFiles(r.dir, r.sha) };
     },
+    async treeAt(sha, branch) {
+      return { sha, branch, files: await git.listFiles(git.mirrorDir(pluginsRoot(), s.url), sha) };
+    },
     async file(sha, file) {
       const buf = await git.readFile(git.mirrorDir(pluginsRoot(), s.url), sha, file);
       if (buf && buf.length > MAX_FILE) throw new Error(`${file} is too large.`);
       return buf;
+    },
+    async files(specs) {
+      // (one git process for all of them)
+      const got = await git.readFiles(git.mirrorDir(pluginsRoot(), s.url), specs);
+      const big = got.findIndex((b) => b && b.length > MAX_FILE);
+      if (big >= 0) throw new Error(`${specs[big].file} is too large.`);
+      return got;
     },
     notes: (from, to, under) => git.commitsBetween(git.mirrorDir(pluginsRoot(), s.url), from, to, under),
     history: async (sha, under, max) => (await fetched(), git.commitsBetween(git.mirrorDir(pluginsRoot(), s.url), null, sha, under, max)),
@@ -350,13 +370,6 @@ export async function checkSource(id: string, opts: { fresh?: boolean } = {}): P
       } catch (e) {
         problems.push(`${dir || "(top)"}: ${e instanceof Error ? e.message : String(e)}`);
       }
-    }
-    // The same version at another commit is an update only when a commit since changed the plugin's own folder (a commit to another
-    // plugin of the repository is not one for this).
-    for (const p of plugins) {
-      const from = origin(p.id);
-      if (from && norm(from.url) === norm(s.url) && from.path === p.path && from.sha && from.sha !== tree.sha && compareVersions(p.version, from.version) === 0)
-        p.touched = (await b.notes(from.sha, tree.sha, p.path).catch(() => [{}])).length > 0;
     }
     // Patches to Zeff itself: folders with a zeff-mod.json.
     const mods: RemoteMod[] = [];
@@ -594,8 +607,17 @@ async function pooled<A, B>(items: A[], n: number, fn: (a: A) => Promise<B>): Pr
   );
   return out;
 }
-/** At most this many files of a plugin read at once (a git process or a download each). */
-const READ_AT_ONCE = 8;
+/** A source's listing as its last check left it — in memory, else on disk (kept beside the plugins) — without asking the network. */
+function keptState(s: Source): SourceState | null {
+  const hit = cache().get(s.id);
+  if (hit && !hit.state.error && hit.state.sha) return hit.state;
+  try {
+    const st = JSON.parse(fs.readFileSync(diskFile(s.url), "utf8")) as SourceState;
+    return Array.isArray(st.plugins) && st.sha && st.plugins.every((p) => p.listing) ? st : null;
+  } catch {
+    return null;
+  }
+}
 
 export function installFromSource(sourceId: string, pluginId: string): Promise<InstallReport> {
   return inTurn(`plugin:${pluginId}`, () => installNow(sourceId, pluginId));
@@ -604,21 +626,25 @@ export function installFromSource(sourceId: string, pluginId: string): Promise<I
 async function installNow(sourceId: string, pluginId: string): Promise<InstallReport> {
   const s = sourceById(sourceId);
   const b = backendFor(s);
-  const state = await checkSource(sourceId, { fresh: true });
+  const had = scanPlugins(true).plugins.find((p) => p.id === pluginId);
+  // One look at the source: its newest commit (one fetch — shared by the updates started together, git.ts fetchRepo). The same commit as
+  // its last listing: that listing as it is, no check again (a check and a second fetch took seconds); another: the source checked now.
+  const head = await b.tree();
+  const kept = keptState(s);
+  const state: SourceState = kept && kept.sha === head.sha && kept.plugins.some((p) => p.id === pluginId) ? kept : await checkSource(sourceId, { fresh: true });
   if (state.error) throw new Error(state.error);
+  const tree = state.sha === head.sha ? head : await b.treeAt(state.sha, state.branch);
   const remote = state.plugins.find((p) => p.id === pluginId);
   if (!remote) throw new Error(`The source has no plugin “${pluginId}”.`);
-  const tree = await b.tree();
   const prefix = remote.path ? `${remote.path}/` : "";
   const files = tree.files.filter((f) => f.path.startsWith(prefix) && safeRel(f.path.slice(prefix.length)));
   if (files.length > MAX_FILES) throw new Error(`The folder has too many files (${files.length}).`);
   if (files.reduce((a, f) => a + f.size, 0) > MAX_BYTES) throw new Error("The folder is too large.");
   const dest = path.join(pluginsRoot(), pluginId);
-  const had = scanPlugins(true).plugins.find((p) => p.id === pluginId);
   const before = origin(pluginId);
 
   // Theirs: fetched first, all of them — a folder half written is worse than none. (several at once: one by one, an update took minutes)
-  const got = await pooled(files, READ_AT_ONCE, (f) => b.file(tree.sha, f.path));
+  const got = await b.files(files.map((f) => ({ sha: tree.sha, file: f.path })));
   const theirs = new Map<string, Buffer>(files.map((f, i) => [f.path.slice(prefix.length), got[i] ?? Buffer.from("")]));
   const man = theirs.get("zeff-plugin.json");
   const parsed = man ? parseManifest(man.toString("utf8")) : null;
@@ -644,7 +670,8 @@ async function installNow(sourceId: string, pluginId: string): Promise<InstallRe
   const rels = new Set<string>([...theirs.keys(), ...(before?.files ?? [])]);
   const plans: FilePlan[] = [];
   const relList = [...rels].sort().filter((rel) => safeRel(rel));
-  const bases = await pooled(relList, READ_AT_ONCE, (rel) => (baseBackend && before?.sha ? baseBackend.file(before.sha, `${basePrefix}${rel}`).catch(() => null) : Promise.resolve(null)));
+  // (the old version's files: what the merge compares with — none known, every difference is a conflict)
+  const bases = baseBackend && before?.sha ? await baseBackend.files(relList.map((rel) => ({ sha: before.sha!, file: `${basePrefix}${rel}` }))).catch(() => relList.map(() => null)) : relList.map(() => null);
   // (a file made here that the plugin never had and the update doesn't bring: not part of the merge — it stays)
   for (const [i, rel] of relList.entries()) plans.push(await planFile(rel, bases[i], mine.get(rel) ?? null, theirs.get(rel) ?? null));
   const to: PendingMerge["to"] = { url: s.url, path: remote.path, branch: tree.branch, sha: tree.sha, version: parsed.manifest.version, files: [...theirs.keys()], ...(release.status === "signed" ? { signed: release.key } : {}) };

@@ -5,7 +5,7 @@ import { toast } from "@/components/Toaster";
 import { installJobsAction, startInstallAction, type InstallJobView } from "@/lib/ext/source-actions";
 
 /** How often a page asks while an install or update runs. */
-const EVERY_MS = 1500;
+const EVERY_MS = 400;
 
 /**
  * Installs and updates of plugins as a page shows them (lib/ext/install-jobs.ts): `start` begins one in the background and is answered at
