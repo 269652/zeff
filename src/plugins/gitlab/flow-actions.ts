@@ -129,6 +129,23 @@ const SETUP_ACTIONS: FlowAction[] = [
     run: async (i) => (await import("./setup")).signinCheck(i.open === true || i.open === "true"),
   },
   {
+    name: "gitlab.make-token", view: "click",
+    group: "gitlab",
+    label: "Make GitLab's token",
+    summary:
+      "Signed in to GitLab in the automation Chrome: a personal access token made there for Zeff through GitLab's own form (full access a person has — api, read_user, read_repository, write_repository, fewer when GitLab refuses one; for a year, shorter when GitLab allows less) and kept as GitLab's connection — from then on Zeff reaches GitLab through its API (quicker, no browser). Checked first; a token GitLab doesn't take changes nothing. Answers as whom, what it may do and until when — never the token. Not signed in yet: it says so.",
+    input: [],
+    output: "{ what, user, scopes, expires }",
+    writes: true,
+    needs: ["api"],
+    run: async (_i, ctx) => {
+      if (ctx.dryRun) return { dryRun: true, would: "make GitLab's token" };
+      const r = await (await import("./setup")).makeGitlabToken();
+      const { t } = await import("@/lib/i18n/server");
+      return { what: t("Connected to GitLab as {user} — through its API from now on.", { user: r.user }), ...r };
+    },
+  },
+  {
     name: "gitlab.projects", view: "auto",
     group: "gitlab",
     label: "Your GitLab projects",

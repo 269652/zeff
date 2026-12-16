@@ -121,6 +121,58 @@ export async function signinCheck(open: boolean): Promise<{ signedIn: { user: st
   return { signedIn: signedInAt(base), state: r.signin ? "signin" : r.closed ? "closed" : "error", ...(r.error ? { error: r.error } : {}), api };
 }
 
+/** How making GitLab's token went — never the token itself: as whom, what it may do, until when. */
+export type GitlabTokenReport = { user: string; scopes: string[]; expires: string };
+
+/**
+ * Signed in to GitLab in the automation Chrome: a personal access token made there for Zeff — by the GitLab plugin's driver
+ * (gitlab_create_token: GitLab's own form, as you) — and kept as GitLab's connection, so Zeff reaches GitLab through its API from now on
+ * (quicker, no browser). Checked with it first: a token GitLab doesn't take leaves the connection as it was. The token never leaves the
+ * server: the report says only as whom, what it may do and until when.
+ */
+export async function makeGitlabToken(): Promise<GitlabTokenReport> {
+  const { gitlabAddress } = await import("@/lib/gitlab/store");
+  const { base, from } = gitlabAddress();
+  if (from === "default" && exampleAddresses().GITLAB_URL) throw new Error(t("Save your GitLab's address first."));
+  const { currentAccount } = await import("@/db/accounts");
+  const name = `Zeff · ${currentAccount().name} · ${new Date().toISOString().slice(0, 10)}`;
+  const { runDriver } = await import("@/plugins/drivers");
+  const { resultToPayload } = await import("@/lib/mcp/stdio");
+  // (a GitLab driver from before it could — an older plugin, or Zeff's own built-in — says it has no such tool: thrown, or in words)
+  const tooOld = (why: string) => (/has no tool|unknown tool/i.test(why) ? new Error(t("The GitLab plugin can't make tokens yet — update it (Plugins), then try again.")) : null);
+  let out: unknown;
+  try {
+    out = await runDriver("gitlab", "GitLab", async (call) => resultToPayload(await call("gitlab_create_token", { baseUrl: base, name })), 120000);
+  } catch (e) {
+    throw tooOld(e instanceof Error ? e.message : String(e)) ?? e;
+  }
+  let r: { token?: unknown; scopes?: unknown; expiresAt?: unknown } | null = null;
+  try {
+    r = typeof out === "string" ? JSON.parse(out) : (out as typeof r);
+  } catch {
+    // (words, not JSON: the driver's own message — no token in it)
+    const words = String(out).replace(/^Error:\s*/, "").slice(0, 300);
+    throw tooOld(words) ?? new Error(words || t("GitLab gave no answer."));
+  }
+  const token = typeof r?.token === "string" ? r.token.trim() : "";
+  if (!token) throw new Error(t("GitLab didn't give a token."));
+  const scopes = Array.isArray(r?.scopes) ? r.scopes.map(String) : [];
+  const expires = typeof r?.expiresAt === "string" ? r.expiresAt : "";
+  const { getConnector, updateConnector } = await import("@/lib/connectors/store");
+  const before = getConnector("gitlab");
+  updateConnector("gitlab", { authKind: "token", token, driver: "api", scope: scopes.join(" "), connectedAt: new Date().toISOString() });
+  try {
+    const me = await (await import("@/lib/gitlab/api")).whoAmI();
+    // (an OAuth sign-in before: forgotten — the token is the way now)
+    updateConnector("gitlab", { account: me.username, ...(before.authKind === "oauth" ? { accessToken: "", refreshToken: "", expiresAt: 0 } : {}) });
+    await noteSignedIn(me.name || me.username);
+    return { user: me.username, scopes, expires };
+  } catch (e) {
+    updateConnector("gitlab", { authKind: before.authKind, token: before.token, driver: before.driver, scope: before.scope, connectedAt: before.connectedAt, account: before.account });
+    throw new Error(t("The GitLab token was made, but GitLab doesn't take it: {why}", { why: (e instanceof Error ? e.message : String(e)).slice(0, 200) }));
+  }
+}
+
 async function noteSignedIn(user: string): Promise<void> {
   const { gitlabAddress } = await import("@/lib/gitlab/store");
   setPref(SIGNED_IN, { base: gitlabAddress().base, user, at: new Date().toISOString() } satisfies SignedIn);
