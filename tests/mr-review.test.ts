@@ -149,7 +149,7 @@ test("a merge request reviewed: Code Review at its newest commit → its 'change
       const early = held ? getTodo(Number(held)) : undefined;
       const post = early?.ops.find((o) => o.type === "mr-report") as { body: string } | undefined;
       assert.ok(post, "the review's comment is offered after Code Review");
-      assert.match(post.body, /### Code Review: ⚠️ Änderungen nötig[\s\S]*tabItems/);
+      assert.match(post.body, /- \*\*Code Review:\*\* ⚠️ Änderungen nötig[\s\S]*tabItems/);
       // ("Draft the comment" on the card: the same todo, its step made anew from the reports)
       assert.deepEqual(await jr.draftReviewNow(id), { ok: true });
       assert.equal(/^T-(\d+)$/.exec(String(w.getPage(id)!.props[JOB.delivery]))?.[1], held, "one todo, not a second");
@@ -184,10 +184,19 @@ test("a merge request reviewed: Code Review at its newest commit → its 'change
     assert.equal(panel.review?.ticket, "ABC-12");
     assert.ok(panel.review?.draft, "the comment is drafted, waiting for your click");
     const body = panel.review!.draft!.body;
-    assert.match(body, /### Code Review: ⚠️ Änderungen nötig[\s\S]*tabItems/);
-    assert.match(body, /### QA: ✅ freigegeben/);
+    assert.match(body, /- \*\*Code Review:\*\* ⚠️ Änderungen nötig[\s\S]*tabItems/);
+    assert.match(body, /- \*\*QA:\*\* ✅ freigegeben/);
     assert.match(body, /Die Tabs auf dem Desktop:\n!\[01-tabs\.png\]\(01-tabs\.png\)/, "the screenshot with its caption, uploaded when it is posted");
     assert.doesNotMatch(body, /localhost/, "the local test guide stays on the card");
+    {
+      // the checkers' reports become one comment: the findings together (numbered on), then the state of the check — their own environment stays out
+      w.setCell(id, reportProp("review"), "## Befunde\n1. **Sicherheitsrelevant — `a.php:3`**: zu offen.");
+      w.setCell(id, reportProp("qa"), "## Stand der Prüfung\n- /liste → 200 ✅\n\n## Befunde\n1. **Hinweis — `b.php:9`**: Port fehlt.\n\n## Umgebung\n- ddev start, http://localhost:33001\n\n## Screenshots\n- 01-tabs.png — Die Tabs auf dem Desktop");
+      const merged = (await jr.reviewDraft(id))!.body;
+      assert.match(merged, /## Befunde\n\n1\. \*\*Sicherheitsrelevant[\s\S]*\n\n2\. \*\*Hinweis[\s\S]*## Stand der Prüfung\n\n- \/liste → 200 ✅/);
+      assert.equal(merged.match(/## Befunde/g)?.length, 1, "one section of the same name");
+      assert.doesNotMatch(merged, /ddev start|localhost|## Umgebung/, "their environment stays out of the comment");
+    }
     assert.deepEqual(panel.review!.draft!.shots, ["01-tabs.png"]);
     assert.equal(panel.delivery?.delivers, false, "nothing to push or merge");
     assert.match(panel.team?.howto ?? "", /localhost:3000/, "the local links to test it, on the card");
@@ -230,7 +239,7 @@ test("QA only (a colleague reviewed the code): the job starts in QA and the comm
     await j.settleJobs(deps);
     const panel = (await j.jobPanels([{ id, cells: w.getPage(id)!.props }]))[id];
     assert.deepEqual(panel.review?.skipped, ["Code Review"]);
-    assert.match(panel.review?.draft?.body ?? "", /### Code Review: ⏭ übersprungen — schon freigegeben von B\. Colleague/);
+    assert.match(panel.review?.draft?.body ?? "", /- \*\*Code Review:\*\* ⏭ übersprungen — schon freigegeben von B\. Colleague/);
   } finally {
     j.useJobDeps(undefined);
   }

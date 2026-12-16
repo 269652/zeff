@@ -297,6 +297,55 @@ function captionsOf(report: string): Map<string, string> {
   return out;
 }
 
+/** A report cut at its "## " headings: what stands before the first one, and each section (its title as written, its lines). */
+function sectionsOf(report: string): { intro: string; sections: { title: string; body: string }[] } {
+  const out: { title: string; body: string }[] = [];
+  const intro: string[] = [];
+  for (const line of report.split(/\r?\n/)) {
+    const h = /^#{2,3}\s+(.+?)\s*$/.exec(line);
+    if (h) out.push({ title: h[1], body: "" });
+    else if (out.length) out[out.length - 1].body += `${line}\n`;
+    else intro.push(line);
+  }
+  return { intro: intro.join("\n").trim(), sections: out.map((s) => ({ ...s, body: s.body.trim() })) };
+}
+
+/** The sections of a heading's name across the reports (findings of both checkers under one "Befunde"), in the order a reader wants them. */
+const ORDER = [/^befund/i, /^stand der prüfung|^akzeptanz/i];
+/** What stays out of a comment for the author: how the checker's own environment was built. */
+const PRIVATE_SECTION = /^(?:umgebung|testanleitung|umgebungsrezept|was ich von dir brauche)/i;
+
+/** The checkers' reports as one comment's body: the findings together, then the state of the check, then what else they wrote — numbered findings continue across checkers. */
+function mergedReports(reports: { gate: string; text: string }[]): string[] {
+  const groups = new Map<string, { title: string; parts: string[] }>();
+  const intros: string[] = [];
+  for (const { text } of reports) {
+    const { intro, sections } = sectionsOf(text);
+    if (intro) intros.push(intro);
+    for (const s of sections) {
+      if (!s.body || PRIVATE_SECTION.test(s.title)) continue;
+      const key = s.title.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim();
+      const g = groups.get(key) ?? { title: s.title, parts: [] };
+      g.parts.push(s.body);
+      groups.set(key, g);
+    }
+  }
+  const rank = (title: string) => {
+    const i = ORDER.findIndex((r) => r.test(title));
+    return i < 0 ? ORDER.length : i;
+  };
+  const out: string[] = [...intros.flatMap((x) => [x, ""])];
+  for (const g of [...groups.values()].sort((a, b) => rank(a.title) - rank(b.title))) {
+    // (a numbered list over several reports goes on counting)
+    let n = 0;
+    const body = g.parts
+      .map((p) => p.replace(/^(\s*)\d+[.)]\s+/gm, (_m, sp: string) => `${sp}${++n}. `))
+      .join("\n\n");
+    out.push(`## ${g.title}`, "", body, "");
+  }
+  return out;
+}
+
 /** A report without its screenshot list (the pictures follow under the comment). */
 const withoutShotList = (report: string) => report.replace(/\n?##\s*Screenshots[^\n]*\n[\s\S]*?(?=\n##\s|$)/i, "").trim();
 
@@ -321,13 +370,18 @@ export async function reviewDraft(rowId: number, removed: string[] = []): Promis
   const qa = gates[gates.length - 1];
   const captions = captionsOf(qa ? String(row.props[reportProp(qa.id)] ?? "") : "");
   const parts: string[] = [`## 🤖 Code Review & QA${r.sha ? ` — Stand \`${r.sha.slice(0, 12)}\`` : ""}`, ""];
+  // (one line with each checker's verdict — then the reports as one: findings, state of the check, the rest)
+  const reports: { gate: string; text: string }[] = [];
+  const lines: string[] = [];
   for (const g of gates) {
     const text = String(row.props[reportProp(g.id)] ?? "").trim();
     const v = verdicts[g.id];
     const skipped = (r.skipped ?? []).includes(g.id) || (!text && !v);
     const verdict = v === "pass" ? "✅ freigegeben" : v === "changes" ? "⚠️ Änderungen nötig" : skipped ? `⏭ übersprungen${r.approvedBy?.length ? ` — schon freigegeben von ${r.approvedBy.join(", ")}` : ""}` : "— ohne Urteil";
-    parts.push(`### ${g.name}: ${verdict}`, ...(text && !(r.skipped ?? []).includes(g.id) ? ["", withoutShotList(text)] : []), "");
+    lines.push(`- **${g.name}:** ${verdict}`);
+    if (text && !(r.skipped ?? []).includes(g.id)) reports.push({ gate: g.name, text: withoutShotList(text) });
   }
+  parts.push(...lines, "", ...mergedReports(reports));
   if (files.length) {
     parts.push("### Screenshots vom Testlauf", "");
     for (const f of files) {
