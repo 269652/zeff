@@ -30,7 +30,7 @@ const samePath = (a: string, b: string) => {
 /** The repo a run's folder belongs to: Zeff's worktrees (<parent>/.zeff-worktrees/<name>-w12) are the repo <parent>/<name>. */
 export function mainRepoOf(dir: string): string {
   const parent = path.dirname(dir);
-  return path.basename(parent) === ".zeff-worktrees" ? path.join(path.dirname(parent), path.basename(dir).replace(/-w\d+$/, "")) : dir;
+  return path.basename(parent) === ".zeff-worktrees" ? path.join(path.dirname(parent), path.basename(dir).replace(/(?:-w\d+|-review-(?:gitlab|github)-\d+)$/, "")) : dir;
 }
 
 /** A checkout in one line: branch, commit, what isn't committed. */
@@ -266,14 +266,42 @@ const recipeKey = (repo: string) => (process.platform === "win32" ? path.resolve
 export const RECIPE_HEADING = "## Testrezept";
 export const RECIPE_ASK = `Hast du einen funktionierenden Weg gefunden, die Tests oder den Build in deinem Ordner zu starten, der unten nicht schon als Testrezept steht (oder ist das dort falsch geworden): schreib ihn in deine summary unter der Überschrift „${RECIPE_HEADING}“ — die exakten Befehle, die bei dir liefen (je Zeile einer, mit einem Wort, was er prüft; keine Passwörter). Zeff merkt ihn sich für die nächsten Läufe in diesem Repo.`;
 
-/** The recipe a worker reported in its summary ("## Testrezept" up to the next heading of that level), kept for its repo. Whether one was. */
+/** The heading a checker reports the environment it tested in under (how it was built: start, data, index) — kept apart from the test recipe. */
+export const ENV_HEADING = "## Umgebungsrezept";
+const envRecipes = () => {
+  const db = getSqlite();
+  db.exec("create table if not exists work_env_recipes (repo text primary key, text text not null, run_id integer, at text not null)");
+  return db;
+};
+
+/** A section of a summary (its heading's words, up to the next heading of that level) — null: none, too short, or with a secret in it. */
+function sectionOf(summary: string, heading: string): string | null {
+  const m = new RegExp(`^#{2,3}\\s*${heading}[^\\n]*\\n([\\s\\S]*?)(?=^#{1,3} |(?![\\s\\S]))`, "m").exec(summary);
+  const text = m?.[1]?.trim();
+  return text && text.length >= 10 && !SECRET.test(text) ? text : null;
+}
+
+/** The recipes a worker reported in its summary ("## Testrezept", a checker's "## Umgebungsrezept" — each up to the next heading of that level), kept for its repo. Whether one was. */
 export function keepRecipe(repo: string | null, runId: number, summary: string | null | undefined): boolean {
   if (!repo || !summary) return false;
-  const m = /^#{2,3}\s*Testrezept[^\n]*\n([\s\S]*?)(?=^#{1,3} |(?![\s\S]))/m.exec(summary);
-  const text = m?.[1]?.trim();
-  if (!text || text.length < 10 || SECRET.test(text)) return false;
-  recipes().prepare("insert or replace into work_test_recipes (repo, text, run_id, at) values (?, ?, ?, ?)").run(recipeKey(repo), text.slice(0, 3000), runId, new Date().toISOString());
-  return true;
+  let kept = false;
+  const test = sectionOf(summary, "Testrezept");
+  if (test) {
+    recipes().prepare("insert or replace into work_test_recipes (repo, text, run_id, at) values (?, ?, ?, ?)").run(recipeKey(repo), test.slice(0, 3000), runId, new Date().toISOString());
+    kept = true;
+  }
+  const env = sectionOf(summary, "Umgebungsrezept");
+  if (env) {
+    envRecipes().prepare("insert or replace into work_env_recipes (repo, text, run_id, at) values (?, ?, ?, ?)").run(recipeKey(repo), env.slice(0, 4000), runId, new Date().toISOString());
+    kept = true;
+  }
+  return kept;
+}
+
+/** The repo's environment recipe as kept (null: none yet). */
+export function envRecipeFor(repo: string): { text: string; runId: number | null; at: string } | null {
+  const r = envRecipes().prepare("select text, run_id, at from work_env_recipes where repo = ?").get(recipeKey(repo)) as { text: string; run_id: number | null; at: string } | undefined;
+  return r ? { text: r.text, runId: r.run_id, at: r.at } : null;
 }
 
 /** The repo's recipe as kept (null: none yet). */
@@ -292,6 +320,7 @@ export async function knownAbout(v: { cwd: string; repo: string | null; ticket: 
   const mainState = main ? await checkoutLine(main) : null;
   const section = (title: string, lines: string[]) => (lines.length ? ["", `### ${title}`, ...lines] : []);
   const recipe = recipeFor(v.repo);
+  const env = envRecipeFor(v.repo);
   return [
     "## Was Zeff schon weiß",
     "Beim Start selbst gelesen bzw. aus früheren Läufen. Ermittle das nicht noch einmal — prüf nur nach, was für dein Ergebnis zählt oder sich seitdem geändert haben kann.",
@@ -300,6 +329,8 @@ export async function knownAbout(v: { cwd: string; repo: string | null; ticket: 
       `Testrezept: so starten Tests und Build hier (bewährt${recipe?.runId ? ` — ${workRef(recipe.runId)}` : ""}${recipe ? `, ${recipe.at.slice(0, 10)}` : ""})`,
       recipe ? [recipe.text, "", "Nimm diese Befehle, statt die Umgebung neu zu erkunden. " + RECIPE_ASK] : [RECIPE_ASK],
     ),
+    // (how a checker built the environment it tested in: the next check starts from it — it only looks whether it still runs)
+    ...(env ? section(`Umgebungsrezept: so wurde die Prüfumgebung hier aufgebaut (bewährt — ${env.runId ? workRef(env.runId) : "früherer Lauf"}, ${env.at.slice(0, 10)})`, [env.text, "", "Nimm diese Schritte, statt die Umgebung neu zu erkunden: Prüf zuerst, ob sie noch läuft, und bring sie auf den jetzigen Stand. Stimmt etwas daran nicht mehr, schreib das Richtige in deine Abschlussnachricht unter „## Umgebungsrezept“."]) : []),
     ...section("Stand der Ordner", [`- Dein Ordner \`${v.cwd}\`: ${here}`, ...(main && mainState ? [`- Haupt-Checkout \`${main}\`: ${mainState}`] : []), ...(await changesLines(v.cwd))]),
     ...section("Umgebung", environmentLines(v.cwd, main)),
     ...section("Befehle, mit denen frühere Läufe in diesem Repo gearbeitet haben (neueste zuerst)", earlierCommands(v.repo, v.runId)),

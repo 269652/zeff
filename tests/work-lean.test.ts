@@ -23,6 +23,19 @@ test("the test recipe a run reports is kept for its repo — a worktree's repo i
   assert.equal(recipeFor("C:/Coding/SHOP/shop-relaunch")!.runId, 247, "the good one stays");
 });
 
+test("the environment a checker built is kept for its repo apart from the test recipe — nothing with a secret in it", async () => {
+  const { keepRecipe, envRecipeFor, recipeFor } = await import("@/lib/work/known");
+  const repo = "C:/Coding/SHOP2/shop-two";
+  const summary = ["FREIGEGEBEN — alles geprüft.", "", "## Umgebungsrezept", "- `ddev start` — Umgebung", "- `ddev mysql < qa-pages.sql` — Seiten mit den IDs der Site-Konfiguration", "- Index: `php qa-index.php` — 7 Meldungen", "- offen: https://qa.example.test:33001/meldungen", "", "## Sonstiges", "nicht Teil des Rezepts"].join("\n");
+  assert.equal(keepRecipe("C:/Coding/SHOP2/.zeff-worktrees/shop-two-review-gitlab-9", 300, summary), true);
+  const env = envRecipeFor(repo);
+  assert.match(env!.text, /ddev start[\s\S]*qa-index\.php[\s\S]*qa\.example\.test/);
+  assert.doesNotMatch(env!.text, /nicht Teil des Rezepts/, "only its own section");
+  assert.equal(recipeFor(repo), null, "the test recipe is another page");
+  assert.equal(keepRecipe(repo, 301, "## Umgebungsrezept\n- `curl -H 'Authorization: Bearer x'`"), false, "nothing with a secret in it");
+  assert.equal(envRecipeFor(repo)!.runId, 300, "the good one stays");
+});
+
 test("a round from the job's chat: its instruction first, the job in a few lines — no plan, no earlier reports on the page", async () => {
   const j = await import("@/plugins/workspace/jobs");
   const w = await import("@/plugins/workspace/store");
