@@ -37,3 +37,12 @@ export function chosenFor(rowId: number): { model?: string; autopilot?: boolean 
   const auto = jobAuto(rowId);
   return { ...(model ? { model } : {}), ...(auto === null ? {} : { autopilot: auto }) };
 }
+
+/**
+ * What the worker of one step of this job is started with: the model chosen on the card, else the step's own (the board's setting for
+ * that step — planning, an agent of the team, a step after review). The runner passes over a model its AI doesn't have.
+ */
+export function chosenForStep(rowId: number, stepModel?: string): { model?: string; autopilot?: boolean } {
+  const own = chosenFor(rowId);
+  return own.model || !stepModel?.trim() ? own : { ...own, model: stepModel.trim() };
+}

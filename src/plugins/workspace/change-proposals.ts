@@ -11,7 +11,7 @@ import type { Proposal, ProposalSource } from "@/lib/proposals/point";
 export const CHANGE_SOURCE = "workspace-change";
 
 /** The board settings a proposal may change (schema.agents — the rest of the database is the assistant's to change itself). */
-export const BOARD_KEYS = ["auto", "parallel", "perDay", "defaultInstruction", "planning", "autopilot", "team", "workers", "after", "jira", "jiraAuto"] as const;
+export const BOARD_KEYS = ["auto", "parallel", "perDay", "defaultInstruction", "planning", "autopilot", "team", "workers", "after", "jira", "jiraAuto", "plan", "work"] as const;
 
 type PromptPayload = { key: string; text: string };
 type BoardPayload = { dbId: number; agents: Record<string, unknown> };

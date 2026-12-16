@@ -866,7 +866,9 @@ ${step.kind === "jira-draft" ? "Hier schreibst du nur den Kommentar — die Prü
     const { currentAccountId } = await import("@/db/accounts");
     setTodoEnv(currentAccountId(), todo.id, { ...testEnvOf(sys, cms), ...(qaCdp ? { ZEFF_BROWSER_CDP: qaCdp } : {}) });
   }
-  const run = d.dispatch(todo.id, { instruction, readOnly: true, setup: true, ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(folder ? { folder } : {}), ...((step.provider ?? worker?.provider) ? { provider: step.provider ?? worker?.provider } : {}) });
+  // (its model: the one chosen on the card, else the step's own, else its worker's)
+  const { model } = (await import("./job-model")).chosenForStep(rowId, step.model ?? worker?.model);
+  const run = d.dispatch(todo.id, { instruction, readOnly: true, setup: true, ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(folder ? { folder } : {}), ...((step.provider ?? worker?.provider) ? { provider: step.provider ?? worker?.provider } : {}), ...(model ? { model } : {}) });
   setStep(rowId, key, { s: "running", run: run.id, todo: todo.id, ...(worker && slot ? { worker: worker.id, slot } : {}) });
   jobs.jobLog(rowId, `${stage.name}: ${step.name} → worker W-${run.id} (todo T-${todo.id})${worker && slot ? ` — ${worker.title ?? worker.name}, place ${slot}` : ""}`);
   return true;

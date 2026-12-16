@@ -99,7 +99,9 @@ What the code reads back from an agent stays in the code beside them, so a chang
 words, `Testlink:`, `Zugang fehlt/falsch:`, the field a report goes into. The pieces several rules share (setting up the environment,
 targeted checks) are pages of their own, named in the rules as `{{environment}}` and `{{checks}}`. The board's own settings (team,
 planning, stages after the merge) the assistant reads with `workspace_board_agents` and proposes changes to. Tested in
-`tests/agent-board-prompts.test.ts`.
+`tests/agent-board-prompts.test.ts`. Each step may run on its own AI and model (the board's *AI per step* for planning and the
+work, the team's and the stages' forms for each agent): one model plans, another implements, the checkers another again — a model
+chosen on a job's card goes first (`tests/job-step-models.test.ts`).
 
 ## Changes you ask for, at runtime
 

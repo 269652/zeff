@@ -53,6 +53,13 @@ export function findCopilotCli(): CopilotCommand | null {
  * lists them (asked once an hour; nothing is sent anywhere). Empty when the CLI isn't there or
  * says nothing usable.
  */
+/** The models Copilot's CLI has as it last said them — for what can't wait (a form); none known or an old list: asked now, for the next time. */
+export function knownCopilotModels(): string[] {
+  const hit = (globalThis as { __zeffCopilotModels?: { at: number; list: string[] } }).__zeffCopilotModels;
+  if (!hit || Date.now() - hit.at >= (hit.list.length ? 3600000 : 600000)) void copilotModels().catch(() => undefined);
+  return hit?.list ?? [];
+}
+
 export async function copilotModels(): Promise<string[]> {
   const cache = globalThis as { __zeffCopilotModels?: { at: number; list: string[] } };
   const hit = cache.__zeffCopilotModels;

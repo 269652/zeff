@@ -1,4 +1,4 @@
-import { chosenFor, jobAuto, jobModel } from "./job-model";
+import { chosenForStep, jobAuto, jobModel } from "./job-model";
 import { copilotModelName, claudeModels, isAiProvider, modelFits, modelFor } from "@/lib/ai/shared";
 import fs from "node:fs";
 import { logPath } from "@/lib/work/log";
@@ -525,10 +525,12 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
     if (run && run.provider !== "zeff") panel.worker = { provider: run.provider, model: run.model ?? null, status: run.status, run: run.id, busy: await runBusy(run) };
     // Nobody at it: the badge names who takes it next (your settings now), not the AI of the run before.
     if (run && panel.worker && run.status !== "running" && run.status !== "queued" && state !== "Fertig") {
-      const gate = rowDb ? (gateIn(state)?.gate.provider ?? team?.[0]?.provider) : undefined;
-      const next = gate || nextOf(run.ticket);
+      // (the step it is in: a checker's column, planning, else the work — each may have an AI and a model of its own)
+      const agents = board?.schema.agents;
+      const step = rowDb ? (gateIn(state)?.gate ?? (state === "Planung" ? agents?.plan : (team?.[0] ?? agents?.work))) : undefined;
+      const next = step?.provider || nextOf(run.ticket);
       const own = (workerChoice ??= llmChoice("worker"));
-      const model = [jobModel(r.id) ?? "", own.provider === next ? own.model : ""].map((m) => modelFor(next, m)).find((m) => !!m && modelFits(next, m));
+      const model = [jobModel(r.id) ?? "", step?.model ?? "", own.provider === next ? own.model : ""].map((m) => modelFor(next, m)).find((m) => !!m && modelFits(next, m));
       panel.worker = { ...panel.worker, provider: next, model: model ?? null };
     }
     if (run && (run.status === "running" || run.status === "queued") && (state === "Planung" || state === "In Arbeit" || !!gateIn(state))) panel.activity = await recentActivity(run.id);
@@ -1042,6 +1044,8 @@ export async function dispatchJob(rowId: number, deps?: JobDeps, opts: { extra?:
     // (the planning instruction last: a note on the plan above it is about the plan — it never makes the planner implement)
     const team = teamOf(row.dbId!);
     const implementer = team && !planning ? team[0] : null;
+    // (the step's AI and model: the planner's, the implementer's — or the board's worker's without a team)
+    const stepAi = planning ? db.schema.agents?.plan : (implementer ?? (team ? undefined : db.schema.agents?.work));
     // (a round from the chat: its instruction first and the job in a few lines — not the whole job again)
     const lean = !!opts.chat && !planning && !!opts.extra?.trim();
     const instruction = lean
@@ -1052,7 +1056,7 @@ export async function dispatchJob(rowId: number, deps?: JobDeps, opts: { extra?:
     const earlierId = (team ? runOf(row.props[JOB.implRun]) : null) ?? runOf(row.props[JOB.run]);
     const earlier = earlierId && !planning ? d.previous?.(earlierId) : undefined;
     // (you switched the AI since: its session stays with the old one — the new AI takes over in the same folder, with the handover)
-    const wanted = earlier?.provider && d.nextProvider ? (implementer?.provider ?? d.nextProvider((await linkedTicket(rowId)).key)) : undefined;
+    const wanted = earlier?.provider && d.nextProvider ? (stepAi?.provider ?? d.nextProvider((await linkedTicket(rowId)).key)) : undefined;
     const goOn = earlier?.canContinue && (!wanted || wanted === earlier.provider) ? earlier : undefined;
     // Its session can't be gone on in (Copilot keeps none; its folder is there): the new worker works in the earlier one's folder, on its
     // branch, with what is there — committed or not — never in a fresh worktree on a new branch without the work of the round before.
@@ -1065,7 +1069,7 @@ export async function dispatchJob(rowId: number, deps?: JobDeps, opts: { extra?:
     // A new session knows nothing of the round before: what that one touched and ran, from its log.
     const handover = !goOn && !planning && earlierId ? (await import("./worker-activity")).handoverOf(await recentActivity(earlierId, 200, 200_000)) : "";
     const todo = goOn ? { id: goOn.todoId } : d.addTodo({ ticket: (await linkedTicket(rowId)).key, text: row.title });
-    const run = d.dispatch(todo.id, { instruction: handover ? `${told}\n\n### Übergabe aus der letzten Runde (W-${earlierId})\n${handover}` : told, ...(lean ? { lean: true } : {}),...(goOn ? { continueRun: earlierId! } : {}), ...(folder ? { folder } : {}), ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(planning ? { readOnly: true } : {}), ...(implementer?.provider && !goOn ? { provider: implementer.provider } : {}), ...chosenFor(rowId) });
+    const run = d.dispatch(todo.id, { instruction: handover ? `${told}\n\n### Übergabe aus der letzten Runde (W-${earlierId})\n${handover}` : told, ...(lean ? { lean: true } : {}),...(goOn ? { continueRun: earlierId! } : {}), ...(folder ? { folder } : {}), ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(planning ? { readOnly: true } : {}), ...(stepAi?.provider && !goOn ? { provider: stepAi.provider } : {}), ...chosenForStep(rowId, stepAi?.model) });
     setCell(rowId, JOB.run, `W-${run.id}`);
     setCell(rowId, JOB.question, null);
     if (implementer) {
@@ -1167,7 +1171,7 @@ async function stageInstruction(rowId: number, gate: TeamAgent, gates: TeamAgent
     // (what the code reads back — the verdict's exact words — stays here; the rest: System → Prompts → Agents board — job-prompts.ts)
     "- Setz im selben Aufruf wie deinen Bericht das Feld „Urteil“ auf genau „FREIGEGEBEN“ (es kann weiter), „ÄNDERUNGEN NÖTIG“ oder „BLOCKIERT“.",
     rulesOf("checker-rules", CHECKER_RULES, { row: String(rowId), branch: branch ? ` (Branch ${branch})` : "", report: reportName }),
-    ...(review ? [rulesOf("review-rules", REVIEW_RULES, { row: String(rowId), report: reportName })] : []),
+    ...(review ? [rulesOf("review-rules", REVIEW_RULES, { report: reportName })] : []),
     ...(last ? [asBullet(rulesOf("checker-test-guide", CHECKER_TEST_GUIDE))] : []),
   ]
     .join("\n")
@@ -1206,7 +1210,7 @@ export async function dispatchStage(rowId: number, deps?: JobDeps, opts: { extra
     const shots = folder && g.at === g.gates.length - 1 ? shotsInstruction(newShotsDir(rowId)) : "";
     const instruction = [await stageInstruction(rowId, g.gate, g.gates, review ? (review.source ?? null) : (impl?.branch ?? null), review && at && jr ? { brief: jr.reviewBrief(review, at) } : null), round.text, shots, opts.extra].filter(Boolean).join("\n\n");
     const todo = d.addTodo({ ticket: (await linkedTicket(rowId)).key || (review && jr ? jr.reviewTicket(review) : ""), text: `${g.gate.name}: ${row.title}`.slice(0, 300) });
-    const run = d.dispatch(todo.id, { instruction, readOnly: true, setup: true, ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(folder ? { folder } : {}), ...(g.gate.provider ? { provider: g.gate.provider } : {}), ...chosenFor(rowId) });
+    const run = d.dispatch(todo.id, { instruction, readOnly: true, setup: true, ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(folder ? { folder } : {}), ...(g.gate.provider ? { provider: g.gate.provider } : {}), ...chosenForStep(rowId, g.gate.model) });
     if (round.sha) givenToCheck(rowId, g.gate.id, round.sha, run.id);
     setCell(rowId, JOB.run, `W-${run.id}`);
     setCell(rowId, JOB.stage, g.gate.name);

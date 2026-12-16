@@ -2,7 +2,9 @@ import { getSqlite } from "@/db";
 import { t } from "@/lib/i18n/server";
 import { dbFormsPoint, dbTogglesPoint, type ComposerItem } from "./db-toggles";
 import { presetIdOf, presetOf, TEAM_PRESETS } from "./team-presets";
-import type { AfterStage, StageStep, TeamAgent } from "./model/schema";
+import type { AfterStage, StageStep, StepAi, TeamAgent } from "./model/schema";
+import { claudeModels, copilotModelName } from "@/lib/ai/shared";
+import { knownCopilotModels } from "@/plugins/copilot-cli/cli";
 import { getDatabase, updateSchema } from "./store";
 import { workerView } from "./qa-workers";
 
@@ -113,6 +115,26 @@ const AI = () => [
   { value: "claude", label: "Claude" },
   { value: "codex", label: "ChatGPT (Codex)" },
 ];
+/**
+ * The models a step may run on: Claude's (its CLI's aliases) and the ones Copilot's CLI has (as it last said them) — and those set
+ * already. "": the one chosen on the card, else the settings'. A model the step's AI doesn't have is passed over when it starts.
+ */
+const MODELS = (keep: (string | undefined)[] = []) => {
+  const list = [
+    { value: "", label: t("— the card's / the settings' —") },
+    ...claudeModels(t).filter((m) => m.value).map((m) => ({ value: m.value, label: `Claude · ${m.label.split(" — ")[0]}` })),
+    ...knownCopilotModels().map((m) => ({ value: m, label: `Copilot · ${copilotModelName(m)}` })),
+  ];
+  for (const k of keep) if (k && !list.some((x) => x.value === k)) list.push({ value: k, label: k });
+  return list;
+};
+const providerIn = (v: string | undefined) => (v === "copilot" || v === "claude" || v === "codex" ? v : undefined);
+/** A step's AI and model as a form sent them — none when both are the defaults. */
+const stepAiIn = (provider: string | undefined, model: string | undefined): StepAi | undefined => {
+  const p = providerIn(provider);
+  const m = (model ?? "").trim();
+  return p || m ? { ...(p ? { provider: p } : {}), ...(m ? { model: m } : {}) } : undefined;
+};
 const RESERVED = ["Eingang", "Ready", "In Arbeit", "Rückfrage", "Zur Prüfung", "Fertig", "Fehlgeschlagen", "Planung", "Plan prüfen", "Offen"];
 
 /** The team of a jobs board, put together in a lightbox: preset agents dragged in (one implements, the others check in order), each one's words changed as you like. */
@@ -175,12 +197,12 @@ dbFormsPoint.contribute("workspace", [
           key: a.id,
           slot: i === 0 ? "implement" : "check",
           preset: pid,
-          values: { title: a.title ?? p?.title ?? a.name, ...(i === 0 ? {} : { column: a.name }), provider: a.provider ?? "", instruction: a.instruction },
+          values: { title: a.title ?? p?.title ?? a.name, ...(i === 0 ? {} : { column: a.name }), provider: a.provider ?? "", model: a.model ?? "", instruction: a.instruction },
         };
       });
       // (its workers for the stages after review — the QA tester and its places)
       for (const w of getDatabase(dbId)?.schema.agents?.workers ?? [])
-        items.push({ key: w.id, slot: "worker", preset: w.preset ?? "qa-tester", values: { title: w.title ?? w.name, provider: w.provider ?? "", instruction: w.instruction, count: String(w.count ?? 1), browser: w.browser ? "yes" : "no" } });
+        items.push({ key: w.id, slot: "worker", preset: w.preset ?? "qa-tester", values: { title: w.title ?? w.name, provider: w.provider ?? "", model: w.model ?? "", instruction: w.instruction, count: String(w.count ?? 1), browser: w.browser ? "yes" : "no" } });
       return {
         title: t("The agent team"),
         intro: t("Drag agents into the team. The one in “Implements” does the work (column In Arbeit); each one in “Checks” gets its own column, in this order: it approves — on to the next — or asks for changes — back to the implementer with its report (at most 3 rounds). After the last one the job comes to you with every report and how to test it. Open an agent to change what it is told."),
@@ -204,6 +226,7 @@ dbFormsPoint.contribute("workspace", [
                 { name: "count", label: t("Places (tasks at once)"), type: "select", slots: ["worker"], options: ["1", "2", "3", "4"].map((n) => ({ value: n, label: n })) },
                 { name: "browser", label: t("Own browser, signed in to the test system"), type: "select", slots: ["worker"], options: [{ value: "yes", label: t("Yes — signed in, kept running") }, { value: "no", label: t("No — signs in itself") }] },
                 { name: "provider", label: t("AI"), type: "select", options: AI() },
+                { name: "model", label: t("Model"), type: "select", options: MODELS([...team, ...(getDatabase(dbId)?.schema.agents?.workers ?? [])].map((a) => a.model)) },
                 { name: "instruction", label: t("What it is told"), type: "textarea" },
               ],
             },
@@ -233,9 +256,9 @@ dbFormsPoint.contribute("workspace", [
         return id;
       };
       const agent = (it: ComposerItem, name: string, fallbackId: string): TeamAgent => {
-        const provider = it.values.provider;
+        const ai = stepAiIn(it.values.provider, it.values.model);
         const title = (it.values.title ?? "").trim() || presetOf(it.preset)?.title || name;
-        return { id: idFor(it, fallbackId), name, title, preset: it.preset, instruction: (it.values.instruction ?? "").trim(), ...(provider === "copilot" || provider === "claude" || provider === "codex" ? { provider } : {}) };
+        return { id: idFor(it, fallbackId), name, title, preset: it.preset, instruction: (it.values.instruction ?? "").trim(), ...ai };
       };
       const next: TeamAgent[] = [agent(impl[0], "In Arbeit", "implement")];
       const columns = new Set<string>();
@@ -260,6 +283,49 @@ dbFormsPoint.contribute("workspace", [
     },
   },
   {
+    // (the planning step's AI and model, and the work's on a board without a team — a team's agents have theirs in the team)
+    id: "step-ai",
+    label: () => t("AI per step"),
+    tip: () => t("Which AI and model plans, and which does the work — e.g. one model plans, another implements; a model chosen on a card goes first"),
+    applies: (dbId) => {
+      const a = getDatabase(dbId)?.schema;
+      return !!a?.jobs && (!!a.agents?.planning || !a.agents?.team?.length);
+    },
+    form: (dbId) => {
+      const agents = getDatabase(dbId)?.schema.agents;
+      const team = !!agents?.team?.length;
+      const models = MODELS([agents?.plan?.model, agents?.work?.model]);
+      return {
+        title: t("AI per step"),
+        intro: team ? t("The team's agents have their AI and model in the team.") : undefined,
+        submit: t("Save"),
+        fields: [
+          ...(agents?.planning
+            ? [
+                { name: "planProvider", label: t("Planning — AI"), type: "select" as const, value: agents.plan?.provider ?? "", options: AI() },
+                { name: "planModel", label: t("Planning — model"), type: "select" as const, value: agents.plan?.model ?? "", options: models },
+              ]
+            : []),
+          ...(team
+            ? []
+            : [
+                { name: "workProvider", label: t("Work — AI"), type: "select" as const, value: agents?.work?.provider ?? "", options: AI() },
+                { name: "workModel", label: t("Work — model"), type: "select" as const, value: agents?.work?.model ?? "", options: models },
+              ]),
+        ],
+      };
+    },
+    send: (dbId, values) => {
+      const d = getDatabase(dbId);
+      if (!d) return;
+      const { plan: wasPlan, work: wasWork, ...rest } = { parallel: 1, perDay: 20, ...(d.schema.agents ?? {}) };
+      const plan = "planProvider" in values || "planModel" in values ? stepAiIn(values.planProvider, values.planModel) : wasPlan;
+      const work = "workProvider" in values || "workModel" in values ? stepAiIn(values.workProvider, values.workModel) : wasWork;
+      updateSchema(dbId, { ...d.schema, agents: { ...rest, ...(plan ? { plan } : {}), ...(work ? { work } : {}) } });
+      return t("Saved — for the workers started from now on.");
+    },
+  },
+  {
     id: "after",
     label: (dbId) => t("Stages ({n})", { n: getDatabase(dbId)?.schema.agents?.after?.length ?? 0 }),
     tip: () => t("The stages after your review, and their steps"),
@@ -272,7 +338,7 @@ dbFormsPoint.contribute("workspace", [
           key: x.id,
           slot: st.id,
           preset: `${st.id}~${presets.find((p) => p.kind === x.kind && (p.id === x.id || p.kind !== "manual"))?.id ?? x.kind}`,
-          values: { title: x.name, instruction: x.instruction ?? "", url: x.url ?? "", expect: x.expect ?? "", provider: x.provider ?? "", assignee: x.assignee ?? "", comment: x.comment ?? "" },
+          values: { title: x.name, instruction: x.instruction ?? "", url: x.url ?? "", expect: x.expect ?? "", provider: x.provider ?? "", model: x.model ?? "", assignee: x.assignee ?? "", comment: x.comment ?? "" },
         })),
       );
       return {
@@ -295,6 +361,7 @@ dbFormsPoint.contribute("workspace", [
                 { name: "url", label: t("URL (reachability check; empty: the repo's test system)"), type: "text", placeholder: "https://test.example.org/{ticket}" },
                 { name: "expect", label: t("The page must show (reachability check, optional)"), type: "text", placeholder: "{branch}" },
                 { name: "provider", label: t("AI (agent steps)"), type: "select", options: AI() },
+                { name: "model", label: t("Model (agent steps)"), type: "select", options: MODELS(after.flatMap((st) => st.steps.map((x) => x.model))) },
                 { name: "assignee", label: t("Suggested colleague (hand over — a Jira name)"), type: "text" },
                 { name: "comment", label: t("Comment with the hand-over (optional)"), type: "textarea" },
               ],
@@ -339,7 +406,8 @@ dbFormsPoint.contribute("workspace", [
             used.add(sid);
             const v = (k: string) => (it.values[k] ?? "").trim();
             const provider = v("provider");
-            return { id: sid, kind, name: sname, ...(v("instruction") && kind !== "manual" && kind !== "reachable" ? { instruction: v("instruction") } : {}), ...(v("url") && kind === "reachable" ? { url: v("url") } : {}), ...(v("expect") && kind === "reachable" ? { expect: v("expect") } : {}), ...(provider === "copilot" || provider === "claude" || provider === "codex" ? { provider } : {}), ...(v("assignee") && kind === "handoff" ? { assignee: v("assignee") } : {}), ...(v("comment") && kind === "handoff" ? { comment: v("comment") } : {}) };
+            const model = kind === "agent" || kind === "jira-draft" ? stepAiIn(undefined, v("model"))?.model : undefined;
+            return { id: sid, kind, name: sname, ...(model ? { model } : {}), ...(v("instruction") && kind !== "manual" && kind !== "reachable" ? { instruction: v("instruction") } : {}), ...(v("url") && kind === "reachable" ? { url: v("url") } : {}), ...(v("expect") && kind === "reachable" ? { expect: v("expect") } : {}), ...(provider === "copilot" || provider === "claude" || provider === "codex" ? { provider } : {}), ...(v("assignee") && kind === "handoff" ? { assignee: v("assignee") } : {}), ...(v("comment") && kind === "handoff" ? { comment: v("comment") } : {}) };
           });
         return { id, name, steps };
       });
