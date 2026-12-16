@@ -21,6 +21,8 @@ export async function POST(req: Request) {
         ? await (await import("@/plugins/workspace/actions/rows")).sendRowAction(rowId, Number(b.to))
         : b.what === "merge"
           ? await (await import("@/plugins/workspace/ticket-workbench")).mergeFromNextStep(rowId, Number(b.todo), Number(b.index))
-          : ({ ok: false, error: "Move, send or merge?" } as const);
+          : b.what === "review-draft"
+            ? await (await import("@/plugins/workspace/job-review")).draftReviewNow(rowId)
+            : ({ ok: false, error: "Move, send, merge or review-draft?" } as const);
   return Response.json(r, { status: r.ok ? 200 : 400 });
 }

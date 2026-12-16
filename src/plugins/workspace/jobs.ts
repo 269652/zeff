@@ -397,6 +397,8 @@ export type JobPanel = {
     ticket: string;
     posted?: { at: string; url: string | null };
     draft?: { body: string; edited: boolean; at: number; todoId: number; shots: string[]; removed: string[] };
+    /** QA's screenshots of its test run so far (shown on the card before any comment is drafted). */
+    shots: string[];
   };
   delivery?: { todoId: number; ref: string; text: string; /** It carries a push / merge (not just any todo of the ticket). */ delivers: boolean; /** Its actions in order (`at`: their place on the todo — the one to run). */ ops: { at: number; type: string; label: string; /** The branch the step is for. */ branch?: string }[]; status: "open" | "done" | "dismissed"; note: string | null; /** The branch the job's work is on now. */ current?: string };
 };
@@ -639,6 +641,7 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
         skipped: gates.filter((g) => (review.skipped ?? []).includes(g.id)).map((g) => g.name),
         folder: review.folder ?? null,
         ticket: jr.reviewTicket(review),
+        shots: shots.latestShots(r.id).map((p) => nodePath.basename(p)),
         ...(review.posted ? { posted: review.posted } : {}),
         ...(op && todo ? { draft: { body: op.body, edited: !!op.edited, at, todoId: todo.id, shots: shots.latestShots(r.id).map((p) => nodePath.basename(p)), removed: op.removed ?? [] } } : {}),
       };

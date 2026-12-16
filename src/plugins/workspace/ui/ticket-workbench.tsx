@@ -433,11 +433,17 @@ export function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel
           </div>
         )}
         {/* (a merge request in Code Review: skip it — a colleague looked at the code already — and QA tests it at once; Code Review's worker is stopped) */}
-        {wb.job && panel?.review && state === "Code Review" && (
+        {wb.job && panel?.review && !!state && ["Code Review", "Zur Prüfung", "Rückfrage", "Fehlgeschlagen"].includes(state) && !panel.team?.reports.some((x) => x.name === "QA" && x.verdict) && (
           <div className="flex flex-wrap gap-1.5" data-skip-review>
-            <button type="button" className="btn btn-sm" disabled={busy || !!doing?.done} aria-busy={doing?.key === "skip" || undefined} title={t("Code Review is skipped — only QA tests it")} onClick={() => void go(() => moveJob(wb.job!.rowId, "QA", state), t("On to QA — Code Review skipped."), "skip")}>
-              {moving("skip", `⏭ ${t("Skip Code Review → QA")}`, t("Moving on …"), `⏭ ${t("QA — updating …")}`)}
-            </button>
+            {(() => {
+              // (Code Review has reported: on to QA; it hasn't: skipped — a colleague looked at the code already)
+              const reported = !!panel.team?.reports.some((x) => x.name === "Code Review" && x.text);
+              return (
+                <button type="button" className={`btn btn-sm ${reported ? "btn-primary" : ""}`} disabled={busy || !!doing?.done} aria-busy={doing?.key === "skip" || undefined} title={reported ? t("QA tests it now") : t("Code Review is skipped — only QA tests it")} onClick={() => void go(() => moveJob(wb.job!.rowId, "QA", state), reported ? t("On to QA.") : t("On to QA — Code Review skipped."), "skip")}>
+                  {moving("skip", reported ? `▶ ${t("Continue to QA")}` : `⏭ ${t("Skip Code Review → QA")}`, t("Moving on …"), `▶ ${t("QA — updating …")}`)}
+                </button>
+              );
+            })()}
           </div>
         )}
         {wb.job && panel && (panel.after ? (

@@ -142,7 +142,27 @@ export async function keyReviewRow(rowId: number, r: ReviewTarget): Promise<void
     if (linkRow(rowId, id)) jobLog(rowId, `linked to ${key} on “${d.page.title}”`);
     break;
   }
+  // (a ticket Zeff has not read — not on your boards: asked of Jira on its own, in the background, so the card knows it and doesn't offer to create it)
+  const { getJiraTicket, insertTitleOnlyTickets } = await import("@/lib/jira/store");
+  if (!getJiraTicket(key)) {
+    void (async () => {
+      try {
+        const { jiraRestClient, jiraRestAuth } = await import("@/lib/jira/connection");
+        const client = jiraRestClient();
+        if (!client) return;
+        const { normalizeIssue } = await import("@/lib/jira/normalize");
+        const t = normalizeIssue(await client.call("jira_get_issue", { issue_key: key }), jiraRestAuth()?.base);
+        if (t) {
+          insertTitleOnlyTickets([t]);
+          jobLog(rowId, `${key} read from Jira: ${t.summary}`);
+        }
+      } catch (e) {
+        jobLog(rowId, `${key} couldn't be read from Jira (${(e instanceof Error ? e.message : String(e)).slice(0, 160)})`);
+      }
+    })();
+  }
 }
+
 
 /** The project path of a remote's address (git@host:group/project.git, https://host/group/project.git, ssh://git@host:22/…) — lower case. */
 export function originPath(url: string): string | null {
@@ -201,22 +221,29 @@ export async function prepareReviewFolder(rowId: number, r: ReviewTarget): Promi
   const { gitA, noHooksFor } = await import("@/lib/work/git");
   const head = r.host === "github" ? `refs/pull/${r.iid}/head` : `refs/merge-requests/${r.iid}/head`;
   const local = `refs/zeff-review/${r.host}-${r.iid}`;
-  await gitA(repo, ["fetch", "--quiet", "--no-tags", "origin", `+${head}:${local}`], 300000);
+  jobLog(rowId, `${reviewRef(r)}: fetching the merge request and its target branch …`);
+  // (both at once — each is a network round trip, and the checker waits for them)
   let base: string | null = null;
-  if (r.target && /^[\w./-]{1,200}$/.test(r.target)) {
-    try {
-      await gitA(repo, ["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${r.target}:refs/remotes/origin/${r.target}`], 300000);
-      base = `origin/${r.target}`;
-    } catch {
-      // (no target to diff against: the checker finds the base itself)
-    }
-  }
+  await Promise.all([
+    gitA(repo, ["fetch", "--quiet", "--no-tags", "origin", `+${head}:${local}`], 300000),
+    r.target && /^[\w./-]{1,200}$/.test(r.target)
+      ? gitA(repo, ["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${r.target}:refs/remotes/origin/${r.target}`], 300000).then(
+          () => {
+            base = `origin/${r.target}`;
+          },
+          () => {
+            // (no target to diff against: the checker finds the base itself)
+          },
+        )
+      : Promise.resolve(),
+  ]);
   const folder = r.folder && fs.existsSync(/*turbopackIgnore: true*/ r.folder) ? r.folder : path.join(path.dirname(repo), ".zeff-worktrees", `${path.basename(repo)}-review-${r.host}-${r.iid}`);
   const hooks = ["-c", `core.hooksPath=${noHooksFor(folder)}`];
   if (!fs.existsSync(/*turbopackIgnore: true*/ folder)) await gitA(repo, [...hooks, "worktree", "add", "--quiet", "--detach", folder, local], 300000);
   else await gitA(folder, [...hooks, "checkout", "--quiet", "--detach", "--force", local], 300000);
   const sha = await gitA(folder, ["rev-parse", "HEAD"]);
   setCell(rowId, JOB.review, JSON.stringify({ ...reviewOf(getPage(rowId)?.props ?? {}), repo, folder, sha }));
+  jobLog(rowId, `the checker's folder is ready (${sha.slice(0, 8)}) — starting it`);
   return { folder, sha, base, repo };
 }
 
@@ -322,6 +349,20 @@ export async function offerReviewPost(rowId: number, d: { addTodo: (v: { ticket:
   if (!mine) store.setTodoOps(todoId, [op], undefined, true);
   setCell(rowId, JOB.delivery, `T-${todoId}`);
   return todoId;
+}
+
+/** "Draft the comment" on the card: the comment made from the reports there are — a todo of its own with the step that posts it. */
+export async function draftReviewNow(rowId: number): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    if (!reviewOf(getPage(rowId)?.props)) return { ok: false, error: "This job is no review of a merge request." };
+    const { addManualTodo } = await import("@/lib/todos/store");
+    const todoId = await offerReviewPost(rowId, { addTodo: (v) => ({ id: addManualTodo(v).id }) });
+    if (!todoId) return { ok: false, error: "There is nothing to draft yet." };
+    jobLog(rowId, `the review's comment drafted (by you): T-${todoId}`);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
 }
 
 /**

@@ -17,6 +17,7 @@ export function ReviewBox({ rowId, panel }: { rowId: number; panel: JobPanelData
   const t = useT();
   const [posting, setPosting] = useState(false);
   const [posted, setPosted] = useState<string[] | null>(null);
+  const [drafting, setDrafting] = useState(false);
   const r = panel.review;
   if (!r) return null;
   const place = r.host === "github" ? "GitHub" : "GitLab";
@@ -32,6 +33,16 @@ export function ReviewBox({ rowId, panel }: { rowId: number; panel: JobPanelData
       toast(res.done.join(" · ") || t("Done."), { tone: "ok" });
     }
     setPosting(false);
+    notifyChanged();
+  };
+  // (the comment drafted from the reports there are — a review made before drafts came with each checker, or one whose draft was lost)
+  const reported = !!panel.team?.reports.some((x) => x.text);
+  const makeDraft = async () => {
+    setDrafting(true);
+    const res = await postJson("/api/workspace/job-move", { rowId, what: "review-draft" });
+    if (!res.ok) toast(res.error, { tone: "error" });
+    else toast(t("The comment is drafted — read it, change it and post it."), { tone: "ok" });
+    setDrafting(false);
     notifyChanged();
   };
   return (
@@ -57,6 +68,20 @@ export function ReviewBox({ rowId, panel }: { rowId: number; panel: JobPanelData
           {r.skipped.length > 0 && <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">⏭ {t("Skipped: {names}", { names: r.skipped.join(", ") })}</span>}
         </div>
       )}
+      {!draft && r.shots.length > 0 && (
+        <div>
+          <div className="mb-1 font-medium text-zinc-600 dark:text-zinc-300">📷 {t("Screenshots of the test run")} · {r.shots.length}</div>
+          <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
+            {r.shots.map((s) => (
+              <a key={s} href={`/api/workspace/job-shots/${rowId}/${encodeURIComponent(s)}`} target="_blank" rel="noreferrer" className="block overflow-hidden rounded ring-1 ring-zinc-200 hover:ring-indigo-400 dark:ring-zinc-700" title={s}>
+                {/* eslint-disable-next-line @next/next/no-img-element -- a local screenshot, served as it is */}
+                <img src={`/api/workspace/job-shots/${rowId}/${encodeURIComponent(s)}`} alt={s} loading="lazy" className="aspect-video w-full bg-zinc-50 object-cover object-top dark:bg-zinc-900" />
+                <div className="truncate px-1 py-0.5 text-[10px] text-zinc-500">{s}</div>
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
       {r.posted || posted ? (
         <div className="rounded bg-emerald-50 p-1.5 text-emerald-800 ring-1 ring-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-300 dark:ring-emerald-900">
           ✓ {t("Review posted in {ref}", { ref: r.ref })}
@@ -74,6 +99,13 @@ export function ReviewBox({ rowId, panel }: { rowId: number; panel: JobPanelData
             {posting ? t("Posting …") : `💬 ${t("Post to {ticket}", { ticket: r.ref })}`}
           </button>
         </>
+      ) : reported ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-zinc-500">{t("The checkers found something — no comment for {ref} is drafted yet.", { ref: r.ref })}</span>
+          <button type="button" className="btn btn-primary btn-sm" disabled={drafting} aria-busy={drafting || undefined} onClick={() => void makeDraft()}>
+            {drafting ? t("Drafting …") : `✎ ${t("Draft the comment for {ref}", { ref: r.ref })}`}
+          </button>
+        </div>
       ) : (
         <div className="text-zinc-500">{t("The checkers look at it — the comment for {ref} is drafted once they are through, for you to read and post.", { ref: r.ref })}</div>
       )}

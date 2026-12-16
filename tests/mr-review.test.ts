@@ -150,6 +150,9 @@ test("a merge request reviewed: Code Review at its newest commit → its 'change
       const post = early?.ops.find((o) => o.type === "mr-report") as { body: string } | undefined;
       assert.ok(post, "the review's comment is offered after Code Review");
       assert.match(post.body, /### Code Review: ⚠️ Änderungen nötig[\s\S]*tabItems/);
+      // ("Draft the comment" on the card: the same todo, its step made anew from the reports)
+      assert.deepEqual(await jr.draftReviewNow(id), { ok: true });
+      assert.equal(/^T-(\d+)$/.exec(String(w.getPage(id)!.props[JOB.delivery]))?.[1], held, "one todo, not a second");
     }
     await tick(() => calls.instructions.length === 2);
     assert.match(calls.instructions[1], /Testanleitung/, "QA, the last: how to test it locally");
