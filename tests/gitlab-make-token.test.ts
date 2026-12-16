@@ -40,8 +40,10 @@ async function fakeGitlab(opts: { accepted?: boolean } = {}) {
     const answer = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body) });
     if (p === "/api/v4/user") return answer(200, { username: "me" });
     if (p === "/-/user_settings/personal_access_tokens" && init.method === "POST") {
-      const q = new URLSearchParams(String(init.body));
-      const one = { form: p, scopes: q.getAll("personal_access_token[scopes][]"), expires: String(q.get("personal_access_token[expires_at]")), name: String(q.get("personal_access_token[name]")), csrf: String(init.headers?.["x-csrf-token"]) };
+      // (a newer GitLab: its form sends JSON and a urlencoded body is read as nothing)
+      if (init.headers?.["content-type"] !== "application/json") return answer(422, { errors: ["Name can't be blank", "Scopes can't be blank"] });
+      const f = JSON.parse(String(init.body)).personal_access_token ?? {};
+      const one = { form: p, scopes: (f.scopes ?? []) as string[], expires: String(f.expires_at), name: String(f.name), csrf: String(init.headers?.["x-csrf-token"]) };
       posted.push(one);
       if (one.scopes.includes("read_user")) return answer(422, { errors: ["Scopes can only contain available scopes"] });
       if (one.expires > day(200)) return answer(422, { errors: ["Expiration date must be before " + day(200)] });
