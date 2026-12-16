@@ -473,9 +473,24 @@ export function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel
             <button type="button" className={`btn btn-sm ${wb.job.after.length && state === "Zur Prüfung" ? "" : "btn-primary"}`} disabled={busy || !!doing?.done} aria-busy={doing?.key === "done" || undefined} onClick={() => void go(() => moveJob(wb.job!.rowId, "Fertig", state), t("Done."), "done")}>
               {moving("done", `✓ ${t("Mark as done")}`, t("Marking as done …"), `✓ ${t("Done — updating …")}`)}
             </button>
-            <button type="button" className="btn btn-sm" disabled={busy || !!doing?.done} aria-busy={doing?.key === "again" || undefined} onClick={() => void go(() => moveJob(wb.job!.rowId, "Ready", state), t("Back to the agents."), "again")}>
-              {moving("again", `↺ ${t("Another round")}`, t("Handing it back …"), `↺ ${t("Back to the agents — updating …")}`)}
-            </button>
+            {/* (only the last checker needs another round: that column — not Ready, which starts at the planning; a merge request's review has no planning at all) */}
+            {(() => {
+              const last = panel?.team?.lastGate;
+              return (
+                <>
+                  {last && (
+                    <button type="button" className="btn btn-sm" disabled={busy || !!doing?.done} aria-busy={doing?.key === "again-last" || undefined} onClick={() => void go(() => moveJob(wb.job!.rowId, last, state), t("{stage} checks again.", { stage: last }), "again-last")}>
+                      {moving("again-last", `↺ ${t("Another round of {stage}", { stage: last })}`, t("Handing it back …"), `↺ ${t("{stage} — updating …", { stage: last })}`)}
+                    </button>
+                  )}
+                  {!panel?.review && (
+                    <button type="button" className="btn btn-sm" disabled={busy || !!doing?.done} aria-busy={doing?.key === "again" || undefined} onClick={() => void go(() => moveJob(wb.job!.rowId, "Ready", state), t("Back to the agents."), "again")}>
+                      {moving("again", `↺ ${last ? t("Another round from the start") : t("Another round")}`, t("Handing it back …"), `↺ ${t("Back to the agents — updating …")}`)}
+                    </button>
+                  )}
+                </>
+              );
+            })()}
           </div>
         )}
       </div>

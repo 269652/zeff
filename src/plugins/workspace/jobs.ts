@@ -343,6 +343,8 @@ export type JobPanel = {
     }[];
     howto?: string;
     rounds?: number;
+    /** The last checker's column (QA): where another round of only the checks goes. */
+    lastGate?: string;
     note?: string;
     /** Every verdict the checkers gave, oldest first (the Prüfverlauf). */
     checks?: CheckEntry[];
@@ -609,7 +611,7 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
       const howto = String(r.cells[JOB.howto] ?? "").trim();
       const rounds = Number(r.cells[JOB.rounds]) || 0;
       const v = String(r.cells[JOB.verdict] ?? "").trim();
-      if (reports.length || howto || checks.length) panel.team = { reports, ...(checks.length ? { checks } : {}), ...(howto ? { howto } : {}), ...(rounds ? { rounds } : {}), ...(v.startsWith("⚠") ? { note: v.replace(/^⚠\s*/, "") } : {}) };
+      if (reports.length || howto || checks.length) panel.team = { reports, ...(gates.length ? { lastGate: gates[gates.length - 1].name } : {}), ...(checks.length ? { checks } : {}), ...(howto ? { howto } : {}), ...(rounds ? { rounds } : {}), ...(v.startsWith("⚠") ? { note: v.replace(/^⚠\s*/, "") } : {}) };
     }
     if (todo) panel.delivery = { todoId: todo.id, ref: todo.ref, text: todo.text, delivers: todo.ops.some((o) => o.type === "git-push" || o.type === "git-merge-main" || o.type === "gitlab-open-mr" || o.type === "gitlab-merge"), ops: todo.ops.map((o, at) => ({ at, type: o.type, label: opLabel(o) })), status: todo.status as "open" | "done" | "dismissed", note: todo.note ?? null };
     // (with a team the branch is the implementer's — a checker only looks at it)
