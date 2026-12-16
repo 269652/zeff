@@ -1,4 +1,4 @@
-import { cleanEnv } from "@/lib/machine";
+import { cleanEnv, IMAGE_RE } from "@/lib/machine";
 import { getPref, setPref } from "@/lib/prefs";
 import { installedLanguages, languageById, type KernelLanguage, type Where } from "./languages";
 
@@ -96,6 +96,16 @@ export async function resolveLanguage(id: string): Promise<{ lang: KernelLanguag
     throw new Error(mode === "docker" ? `${lang.label} runs in Docker, and Docker is not running.` : mode === "host" ? `${lang.label} is not installed on this computer.` : `${lang.label} can run nowhere: Docker is not running and it is not installed on this computer.`);
   }
   return { lang, where, image: imageOf(lang), hostProgram: host?.program ?? null };
+}
+
+/** Where a session in an image of its own runs (a plugin function's, manifest functions[].image): always a container — the image is what it needs, and it never runs on this computer itself, whatever the language's mode. */
+export async function inOwnImage(id: string, image: string): Promise<{ lang: KernelLanguage; where: Where; image: string; hostProgram: null }> {
+  const lang = languageById(id);
+  if (!lang) throw new Error(`No such language: ${String(id).slice(0, 20)} (is its plugin installed?).`);
+  if (!IMAGE_RE.test(image)) throw new Error(`Not an image name: ${image.slice(0, 60)}`);
+  const { dockerStatus } = await import("./runner");
+  if (!(await dockerStatus()).up) throw new Error(`This function runs only in a container (its image ${image}), and Docker is not running.`);
+  return { lang, where: "docker", image, hostProgram: null };
 }
 
 /** What a session on this computer may see of the environment: the system's basics and the toolchains' homes — no tokens, keys or Zeff's own settings. */

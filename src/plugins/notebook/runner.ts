@@ -13,6 +13,36 @@ import { kernelEnv, networkAllowed, memoryLimit } from "./runtimes";
 /** Whether Docker answers, an image there or pulled: the kernel's (lib/machine), shared with the flows' docker.run. */
 export { dockerStatus, ensureImage } from "@/lib/machine";
 
+/** A Docker volume a session mounts besides its folder (a plugin function's, manifest functions[].volume): its name and where it is in the container. */
+export type Volume = { name: string; at: string };
+export const VOLUME_NAME_RE = /^zeff-fn\.[a-z][a-z0-9-]{0,39}\.[a-z0-9][a-z0-9_.-]{0,40}$/;
+export const VOLUME_AT_RE = /^\/opt\/[a-z0-9][a-z0-9_.-]{0,40}$/;
+
+function docker(args: string[]): Promise<{ ok: boolean; out: string }> {
+  return new Promise((resolve) => execFile("docker", args, { windowsHide: true, timeout: 120_000 }, (err, stdout, stderr) => resolve({ ok: !err, out: String(stdout || stderr || err?.message || "") })));
+}
+
+/**
+ * A volume there before a session mounts it. Made new, it belongs to root: where the container runs as this computer's user (--user, on
+ * Linux and macOS), a container of the same image that may do nothing but that (no network, only the right to change owners) hands it to
+ * that user first.
+ */
+export async function ensureVolume(v: Volume, image: string, note: (t: string) => void): Promise<void> {
+  if (!VOLUME_NAME_RE.test(v.name) || !VOLUME_AT_RE.test(v.at)) throw new Error(`Not a volume of a function: ${v.name.slice(0, 80)} at ${v.at.slice(0, 60)}`);
+  if ((await docker(["volume", "inspect", v.name])).ok) return;
+  const made = await docker(["volume", "create", "--label", "zeff=function", v.name]);
+  if (!made.ok) throw new Error(`The volume ${v.name} could not be made: ${made.out.trim().slice(0, 300)}`);
+  note(`[A volume of its own for ${v.at}: ${v.name} — kept.]\n`);
+  const uid = typeof process.getuid === "function" ? process.getuid() : undefined;
+  const gid = typeof process.getgid === "function" ? process.getgid() : undefined;
+  if (uid === undefined || gid === undefined) return;
+  const own = await docker(["run", "--rm", "--network", "none", "--cap-drop", "ALL", "--cap-add", "CHOWN", "--security-opt", "no-new-privileges", "-v", `${v.name}:/v`, "--entrypoint", "chown", image, `${uid}:${gid}`, "/v"]);
+  if (!own.ok) {
+    await docker(["volume", "rm", v.name]);
+    throw new Error(`The volume ${v.name} could not be handed to this computer's user: ${own.out.trim().slice(0, 300)}`);
+  }
+}
+
 function killTree(proc: ChildProcess): void {
   if (!proc.pid || proc.exitCode !== null) return;
   if (process.platform === "win32") execFile("taskkill", ["/pid", String(proc.pid), "/T", "/F"], { windowsHide: true }, () => undefined);
@@ -20,7 +50,7 @@ function killTree(proc: ChildProcess): void {
 }
 
 /** A session's way of starting processes: in a container, or on this computer. */
-export function makeContext(lang: KernelLanguage, dir: string, where: Where, image: string, hostProgram: string[] | null, note: (t: string) => void): KernelContext {
+export function makeContext(lang: KernelLanguage, dir: string, where: Where, image: string, hostProgram: string[] | null, note: (t: string) => void, volumes: Volume[] = []): KernelContext {
   fs.mkdirSync(dir, { recursive: true });
   if (where === "host") {
     return {
@@ -48,6 +78,7 @@ export function makeContext(lang: KernelLanguage, dir: string, where: Where, ima
       const args = [
         "run", "--rm", opts.stdin ? "-i" : "", "--init", "--name", name,
         "-v", `${dir}:/work`, "-w", "/work",
+        ...volumes.flatMap((v) => ["-v", `${v.name}:${v.at}`]),
         "--memory", memoryLimit(), "--cpus", "2", "--pids-limit", "512",
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
         ...(networkAllowed() ? [] : ["--network", "none"]),

@@ -113,6 +113,20 @@ const fnDecl = z.object({
   needs: z.array(z.string().max(60)).max(30).default([]).describe("What of Zeff its code reads or changes through zeff.* (tables, metrics, outputs, databases, database:<id>, write:outputs, write:database:<id>, delete:database:<id>, meta:…, call:<plugin>.<name>): you grant them for the function in Settings → Notebook; without them the call is refused."),
   timeoutSeconds: z.number().int().min(1).max(600).default(60),
   webhook: z.boolean().default(false).describe("Programs outside Zeff may call it: POST /api/ext/hook/<plugin>/<name> with a secret you make in Settings → Notebook (only the functions that say so)."),
+  image: z
+    .string()
+    .regex(/^[\w][\w./:@-]{0,200}$/, "an image name: python:3.12, node:22 …")
+    .optional()
+    .describe(
+      "The container image it runs in instead of the Notebook's for its language — one that has the tools it needs (python:3.12 has git and a compiler): it then runs only in a container (never on this computer itself, whatever the Notebook's mode), sealed off like every Notebook container, in a session and folder of its own that are kept.",
+    ),
+  volume: z
+    .string()
+    .regex(/^\/opt\/[a-z0-9][a-z0-9_.-]{0,40}$/, "a folder under /opt: /opt/lean …")
+    .optional()
+    .describe(
+      "With image: a folder in its container (/opt/<name>) kept in a Docker volume of the plugin's own — for a toolchain or cache the function installs. Unlike the session's folder (/work, shared from this computer: slow for many files on Windows and macOS), it is fast everywhere; functions of the plugin naming the same folder share it.",
+    ),
 });
 
 const flowActionDecl = z.object({
@@ -587,6 +601,9 @@ export const manifestSchema = z
     };
     dup(m.contributes.workCommands, "workCommands");
     dup(m.contributes.workPanels, "workPanels");
+    m.contributes.functions.forEach((f, i) => {
+      if (f.volume && !f.image) ctx.addIssue({ code: "custom", path: ["contributes", "functions", i, "volume"], message: "a volume needs an image of the function's own (image)" });
+    });
     m.contributes.flowActions.forEach((a, i) => {
       if (!m.contributes.functions.some((f) => f.name === a.function)) ctx.addIssue({ code: "custom", path: ["contributes", "flowActions", i, "function"], message: `no function "${a.function}" in contributes.functions` });
       if (a.view === "auto" && a.writes) ctx.addIssue({ code: "custom", path: ["contributes", "flowActions", i, "view"], message: 'an action that writes takes a click (view: "click")' });

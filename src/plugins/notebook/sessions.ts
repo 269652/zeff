@@ -7,9 +7,9 @@ import { addGrant, ALL_PAGES, isGranted } from "./grants";
 import { accessFor, inputAccess, inputFor, readFor, type Access } from "./zeff-access";
 import { sharedAccess } from "./shared-storage";
 import { languageById } from "./languages";
-import { ensureImage, makeContext } from "./runner";
+import { ensureImage, ensureVolume, makeContext, type Volume } from "./runner";
 import { addMessage, type KernelMsg, type NbOutput } from "./outputs";
-import { cellTimeoutSeconds, notebookEnabled, resolveLanguage } from "./runtimes";
+import { cellTimeoutSeconds, inOwnImage, notebookEnabled, resolveLanguage } from "./runtimes";
 
 type Language = string;
 
@@ -44,7 +44,10 @@ export type Execution = {
 export type Permission = { id: string; key: string; label: string; description: string; /** Changes something in Zeff (not only reads it). */ write: boolean };
 export type Answer = "page" | "always" | "deny";
 
-type Session = { kernelVersion?: string; key: string; language: Language; dir: string; kernel: Kernel | null; starting: Promise<Kernel> | null; count: number; chain: Promise<unknown>; current: Execution | null; lastUsed: number; generation: number };
+/** A plugin function's own container (manifest functions[].image, .volume): its image, and a volume kept besides its folder. */
+export type Box = { image: string; volume?: Volume };
+
+type Session = { kernelVersion?: string; key: string; language: Language; /** A container of its own (a plugin function's): only in a container. */ box?: Box; dir: string; kernel: Kernel | null; starting: Promise<Kernel> | null; count: number; chain: Promise<unknown>; current: Execution | null; lastUsed: number; generation: number };
 
 const G = globalThis as unknown as { __znbSessions?: Map<string, Session>; __znbExecs?: Map<string, Execution>; __znbReaper?: NodeJS.Timeout; __znbAsks?: Map<string, { ex: Execution; resolve: (a: Answer) => void; promise: Promise<Answer>; timer: NodeJS.Timeout }> };
 const sessions = (G.__znbSessions ??= new Map());
@@ -56,7 +59,7 @@ const MAX_EXECS = 400;
 const safe = (s: string) => s.replace(/[^\w.-]+/g, "_").slice(0, 60) || "page";
 /** A session's folder: where its cells' files and what its code writes (relative paths) land. */
 export const sessionDir = (key: string): string => path.join(BASE_DIR, "notebooks", safe(key));
-const sessionId = (key: string, language: Language) => `${safe(key)}:${language}`;
+const sessionId = (key: string, language: Language, box?: Box) => `${safe(key)}:${language}${box ? `@${box.image}${box.volume ? `+${box.volume.name}` : ""}` : ""}`;
 
 function reaper() {
   if (G.__znbReaper) return;
@@ -74,11 +77,11 @@ function guard() {
   if (!notebookEnabled()) throw new Error("Running code is switched off — turn it on in Settings → Notebook.");
 }
 
-function sessionFor(key: string, language: Language): Session {
-  const id = sessionId(key, language);
+function sessionFor(key: string, language: Language, box?: Box): Session {
+  const id = sessionId(key, language, box);
   let s = sessions.get(id);
   if (!s) {
-    s = { key, language, dir: sessionDir(key), kernel: null, starting: null, count: 0, chain: Promise.resolve(), current: null, lastUsed: Date.now(), generation: 0 };
+    s = { key, language, ...(box ? { box } : {}), dir: sessionDir(key), kernel: null, starting: null, count: 0, chain: Promise.resolve(), current: null, lastUsed: Date.now(), generation: 0 };
     sessions.set(id, s);
     reaper();
   }
@@ -96,9 +99,10 @@ async function kernelOf(s: Session, note: (text: string) => void): Promise<Kerne
     note("[Zeff's kernel for this language was updated: the session starts again, its variables are gone.]\n");
   }
   s.starting ??= (async () => {
-    const r = await resolveLanguage(s.language);
+    const r = s.box ? await inOwnImage(s.language, s.box.image) : await resolveLanguage(s.language);
     if (r.where === "docker") await ensureImage(r.image, note);
-    const k = await r.lang.start(makeContext(r.lang, s.dir, r.where, r.image, r.hostProgram, note));
+    if (s.box?.volume) await ensureVolume(s.box.volume, r.image, note);
+    const k = await r.lang.start(makeContext(r.lang, s.dir, r.where, r.image, r.hostProgram, note, s.box?.volume ? [s.box.volume] : []));
     s.kernel = k;
     s.kernelVersion = r.lang.version;
     return k;
@@ -108,14 +112,14 @@ async function kernelOf(s: Session, note: (text: string) => void): Promise<Kerne
 
 /** A cell queued in its session; what it has output so far is in the execution (readExecution). */
 /** `inputs`: what the cell reads (a table, a result, a database), delivered to its code as `inputs[name]`; `name`: its output is published under it. */
-export function startExecution(input: { session: string; language: string; code: string; inputs?: string[]; name?: string; /** Arguments handed to the code as `inputs` (and variables): a function's. */ args?: Record<string, unknown> }): Execution {
+export function startExecution(input: { session: string; language: string; code: string; inputs?: string[]; name?: string; /** Arguments handed to the code as `inputs` (and variables): a function's. */ args?: Record<string, unknown>; /** A container of its own (a plugin function's): it runs only in a container. */ box?: Box }): Execution {
   guard();
   if (!languageById(String(input.language))) throw new Error(`No such language: ${String(input.language).slice(0, 20)} (is its plugin installed?).`);
   const code = String(input.code ?? "");
   if (code.length > 400_000) throw new Error("That cell is too long to run.");
-  const s = sessionFor(String(input.session || "page"), String(input.language));
+  const s = sessionFor(String(input.session || "page"), String(input.language), input.box);
   s.lastUsed = Date.now();
-  const ex: Execution = { id: crypto.randomBytes(8).toString("hex"), session: sessionId(s.key, s.language), language: s.language, count: ++s.count, status: "queued", outputs: [], rev: 0, startedAt: Date.now(), permissions: [], account: currentAccountId() };
+  const ex: Execution = { id: crypto.randomBytes(8).toString("hex"), session: sessionId(s.key, s.language, s.box), language: s.language, count: ++s.count, status: "queued", outputs: [], rev: 0, startedAt: Date.now(), permissions: [], account: currentAccountId() };
   execs.set(ex.id, ex);
   if (execs.size > MAX_EXECS) for (const [k, e] of execs) if (e.endedAt && execs.size > MAX_EXECS) execs.delete(k);
   const gen = s.generation;
@@ -209,12 +213,12 @@ export function readExecution(id: string, knownRev = -1): { found: boolean; stat
   return { found: true, status: ex.status, count: ex.count, rev: ex.rev, permissions: ex.permissions, ...(ex.rev !== knownRev ? { outputs: ex.outputs } : {}), ...(ex.endedAt && ex.returned !== undefined ? { returned: ex.returned } : {}) };
 }
 
-/** Stop the cell that runs (and those waiting behind it). */
-export function interruptSession(session: string, language: string): boolean {
-  const s = sessions.get(sessionId(session, language));
+/** Stop the cell that runs (and those waiting behind it). box: a plugin function's session in a container of its own. */
+export function interruptSession(session: string, language: string, box?: Box): boolean {
+  const s = sessions.get(sessionId(session, language, box));
   if (!s) return false;
   s.generation++;
-  for (const e of execs.values()) if (e.session === sessionId(session, language) && e.status === "queued") Object.assign(e, { status: "aborted" as const, endedAt: Date.now(), rev: e.rev + 1 });
+  for (const e of execs.values()) if (e.session === sessionId(session, language, box) && e.status === "queued") Object.assign(e, { status: "aborted" as const, endedAt: Date.now(), rev: e.rev + 1 });
   if (s.current) s.kernel?.interrupt();
   return true;
 }

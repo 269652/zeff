@@ -44,6 +44,16 @@ async function put(dbId: number, title: string, fields: Record<string, unknown>)
   return store.addRow(dbId, { title, cells });
 }
 
+/** Cells of a row set by field names — what the function "lean" writes when a proof checks (it runs in a container of its own image). */
+async function setCells(dbId: number, rowId: number, fields: Record<string, unknown>): Promise<void> {
+  const store = await import("@/plugins/workspace/store");
+  const props = store.getPage(dbId)!.schema!.properties;
+  for (const [name, v] of Object.entries(fields)) {
+    const p = props.find((x) => x.name === name)!;
+    store.setCell(rowId, p.id, p.type === "select" ? p.options!.find((o) => o.name === v)!.id : v);
+  }
+}
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 test("the plugin folder is valid; on, it offers its package, a click-only action to compile, and a chat that sees only its own tools", { skip: SKIP }, async () => {
   fs.cpSync(SOURCE, path.join(PLUGINS, "research-ext"), { recursive: true });
@@ -58,7 +68,17 @@ test("the plugin folder is valid; on, it offers its package, a click-only action
   assert.ok(listPackages().some((p) => p.pkg.id === "research-ext"));
   const { flowActions } = await import("@/plugins/workspace/flows/actions");
   const mine = flowActions().filter((a) => a.name.startsWith("research-ext."));
-  assert.deepEqual(mine.map((a) => [a.name, a.view]), [["research-ext.compile", "click"], ["research-ext.findings", "auto"]], "it writes only on a click");
+  assert.deepEqual(mine.map((a) => [a.name, a.view]), [["research-ext.compile", "click"], ["research-ext.findings", "auto"], ["research-ext.lean", "click"]], "it writes only on a click");
+  // Lean: a function in a container of its own image (git and curl for its install), never on this computer itself; Lean and Mathlib
+  // in a volume of the plugin's own (fast where the session's folder is shared from Windows or macOS).
+  const { listFunctions } = await import("@/plugins/notebook/functions");
+  assert.deepEqual(listFunctions().filter((x) => x.plugin === "research-ext" && x.image).map((x) => [x.name, x.runtime, x.image, x.volume]), [["lean", "python", "python:3.12", "/opt/lean"]]);
+  const { parseManifest } = await import("@/lib/ext/manifest");
+  const fn = { name: "f", runtime: "python", file: "f.py" };
+  const withFn = (f: object) => parseManifest(JSON.stringify({ id: "p-x", name: "P", version: "1.0.0", apiVersion: 1, description: "x", contributes: { functions: [{ ...fn, ...f }] } }));
+  assert.ok(withFn({ image: "python:3.12", volume: "/opt/lean" }).ok);
+  assert.ok(!withFn({ volume: "/opt/lean" }).ok, "a volume needs an image of its own");
+  assert.ok(!withFn({ image: "python:3.12", volume: "/work" }).ok && !withFn({ image: "python:3.12", volume: "/opt/../etc" }).ok, "only a folder under /opt");
   const { extChat } = await import("@/lib/work/ext-chat");
   const chat = extChat("research-ext.researcher")!;
   assert.ok(chat, "the chat is there");
@@ -79,7 +99,7 @@ test("installed: its own tests pass, and it asks to read and write only its own 
   assert.deepEqual(life.checkRequirements(pkg), []);
   const r = await life.installTracked(pkg, null, { allow: true });
   assert.ok(r.remembered);
-  assert.equal(r.tests.length, 9);
+  assert.equal(r.tests.length, 11);
   assert.deepEqual(r.tests.filter((x) => !x.ok), [], JSON.stringify(r.tests));
   const { declaredFunctions } = await import("@/plugins/notebook/functions");
   const needs = declaredFunctions().filter((f) => f.plugin === "research-ext").flatMap((f) => f.needs);
@@ -133,10 +153,16 @@ test("a program's findings: kept with how they stand, never verified without evi
   assert.match(step.message, /nearly spent/, "the hour's budget almost used: a small step");
   const verified = await ok("record", { program: key, id: hyp.id, title: "Small gaps", status: "Verified", evidence: "Checked every $n < 10^4$ with a sieve: output `ok`." });
   assert.deepEqual([verified.made, verified.status], [false, "Verified"]);
+  // Verified by hand: next, its proof in Lean. Only the function "lean" marks it checked (here as it writes it).
+  assert.match((await ok("next", { key, used: 0, budget: 100000 })).message, new RegExp(`#${hyp.id} “Small gaps” is verified by hand, not in Lean`));
+  await fails("record", { program: key, id: hyp.id, title: "Small gaps", lean: "Checked" }, /Only the function "lean"/);
+  await fails("record", { program: key, id: hyp.id, title: "Small gaps", lean: "maybe" }, /Skipped/);
+  await setCells(dbs.i3, hyp.id, { Lean: "Checked", Formal: "import Mathlib.Tactic.NormNum\n\ntheorem small_gaps : (2 : Nat) + 2 = 4 := by norm_num", LeanNote: "Lean v4.0.0 · Mathlib v4.0.0 · small_gaps: propext" });
   // Nothing open: an open problem without a hypothesis gets them — this one has one (builds), so the program widens.
   assert.match((await ok("next", { key, used: 0, budget: 100000 })).message, /Widen the program/);
   const lone = await ok("record", { program: key, kind: "Open problem", title: "Gaps of size 4", statement: "Infinitely many gaps of 4?" });
   assert.match((await ok("next", { key, used: 0, budget: 100000 })).message, new RegExp(`Open problem #${lone.id}`));
+  assert.equal((await ok("record", { program: key, id: lone.id, title: "Gaps of size 4", lean: "Skipped" })).made, false, "can't be stated in Lean: said so");
 
   const list = await ok("findings", { program: key, kind: "Hypothesis" });
   assert.equal(list.count, 3);
@@ -145,7 +171,7 @@ test("a program's findings: kept with how they stand, never verified without evi
   assert.equal((await ok("findings", { program: key, full: "true" })).findings.find((f: any) => f.id === hyp.id).evidence.includes("sieve"), true);
   const ctx = await ok("context", { key });
   assert.match(ctx.findingsBlock, /Findings so far: 3/);
-  assert.match(ctx.findingsBlock, new RegExp(`#${hyp.id} \\[Hypothesis · Verified · 0.9\\] Small gaps`));
+  assert.match(ctx.findingsBlock, new RegExp(`#${hyp.id} \\[Hypothesis · Verified · 0.9 · Lean ✓\\] Small gaps`));
 
   // Enough changed since the last synthesis: sum up and compile. Then the synthesis is written, and the report.
   for (let i = 0; i < 3; i++) await ok("record", { program: key, kind: "Idea", title: `Idea ${i}`, statement: "Look at it from a sieve's view." });
@@ -159,8 +185,13 @@ test("a program's findings: kept with how they stand, never verified without evi
   const props = store.getPage(dbs.i2)!.schema!.properties;
   const row = store.rawRows(dbs.i2).find((r) => r.id === prog)!;
   const text = String(row.cells[props.find((p) => p.name === "Report")!.id]);
-  for (const part of ["# Gaps between primes", "## Where it stands", "## Open problems", "## Hypotheses", "✅ verified", "## Ideas", "## Sources", "https://arxiv.org/abs/1311.4600"]) assert.ok(text.includes(part), part);
+  for (const part of ["# Gaps between primes", "## Where it stands", "## Open problems", "## Hypotheses", "✅ verified", "## Ideas", "## Sources", "https://arxiv.org/abs/1311.4600", "✓ checked in Lean", "```lean", "theorem small_gaps"]) assert.ok(text.includes(part), part);
   assert.ok(!/<\w+/.test(text), "Markdown, no HTML");
+  // A changed statement is no longer what was checked in Lean.
+  await ok("record", { program: key, id: hyp.id, title: "Small gaps", statement: "For every $n < 10^5$ there is a prime gap of exactly 2 above $n$." });
+  const after = (await ok("findings", { program: key, full: "true" })).findings.find((x: any) => x.id === hyp.id);
+  assert.equal(after.lean, "");
+  assert.match(after.leanNote, /^\(was checked — the statement changed since\)/);
 
   // A paused program stops its autopilot.
   await ok("program", { program: key, status: "Paused" });
@@ -184,6 +215,8 @@ test("the app view draws without an error — no program, a program with its con
   const read = await callFunction("research-ext", "findings", { program: String(prog.id), full: "true", n: "3" });
   assert.ok(read.ok, JSON.stringify(read));
   const f = read.value as any;
+  // (one checked in Lean, as the function "lean" leaves it)
+  f.groups[1].findings[0] = { ...f.groups[1].findings[0], lean: "Checked", formal: "theorem small_gaps : True := trivial", leanNote: "Lean v4.0.0 · Mathlib v4.0.0" };
   assert.equal(f.count, 6);
   assert.deepEqual(f.groups.map((g: any) => [g.kind, g.count]), [["Open problem", 2], ["Hypothesis", 1], ["Idea", 3]], "by kind, in a report's order");
   const pkg = JSON.parse(fs.readFileSync(path.join(SOURCE, "research.package.json"), "utf8"));
@@ -198,13 +231,16 @@ test("the app view draws without an error — no program, a program with its con
   assert.deepEqual(draw({ prog: String(prog.id) }, { ap: on, p, f }).errors, [], "a program, its autopilot on");
   assert.deepEqual(draw({ prog: String(prog.id) }, { ap: off, p: { conversation: { rows: [], count: 0 } }, f: { count: 0, findings: [], groups: [] } }).errors, [], "a program not begun");
   assert.deepEqual(draw({ prog: String(prog.id), side: "report" }, { ap: off, p, f }).errors, [], "its report");
+  for (const lean of [{ ready: true, mathlib: "v4.0.0", toolchain: "leanprover/lean4:v4.0.0", installing: false }, { ready: false, installing: true, step: "Mathlib's compiled library", log: "== elan\n== Mathlib's compiled library" }, { ready: false, installing: false, failed: true, log: "error: x" }])
+    assert.deepEqual(draw({ prog: String(prog.id), side: "report" }, { ap: off, p, f, lean }).errors, [], JSON.stringify(lean));
+  assert.ok(JSON.stringify(draw({ prog: String(prog.id) }, { ap: off, p, f }).nodes).includes("✓ Lean"), "a finding checked in Lean says so");
   const shown = JSON.stringify(draw({ prog: String(prog.id) }, { ap: on, p, f }).nodes);
   for (const s of ["Zhang 2013", "Small gaps", "Twin primes", "Autonomous research"]) assert.ok(shown.includes(s), s);
   // What it reads by itself and what its buttons do: only what a view may.
   const { viewMay } = await import("@/os/rights");
   for (const m of template.matchAll(/<data\b[^>]*\bdo="([^"]+)"/g)) assert.ok(viewMay(m[1], "view"), `a view can't read ${m[1]} by itself`);
   for (const m of template.matchAll(/<(?:button|on)\b[^>]*\bdo="([^"]+)"/g)) assert.ok(viewMay(m[1], "click"), `a button can't do ${m[1]}`);
-  assert.deepEqual([...new Set([...template.matchAll(/\bdo="([^"]+)"/g)].map((m) => m[1]))].sort(), ["chat.autopilot", "chat.autopilot-set", "db.insert", "db.update", "research-ext.compile", "research-ext.findings"]);
+  assert.deepEqual([...new Set([...template.matchAll(/\bdo="([^"]+)"/g)].map((m) => m[1]))].sort(), ["chat.autopilot", "chat.autopilot-set", "db.insert", "db.update", "research-ext.compile", "research-ext.findings", "research-ext.lean"]);
 });
 
 test("the computation runs only in a container: on this computer itself it is refused", { skip: SKIP }, async (t) => {

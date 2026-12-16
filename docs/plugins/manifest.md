@@ -388,6 +388,16 @@ container by default — and is called by name. This is a plugin's own server si
   any permission of a widget), **from flows** (the action `fn.call`; the flow's permissions, *Zeff's structure → Functions it may call*) and
   **by agents** over MCP (`workspace_functions`, `workspace_call_function`) — in every case the function only does what it was granted.
 - A function of a plugin that brings its own **package** names that package's databases by their place in it: `"needs": ["database:@my-pkg.i2", "write:database:@my-pkg.i2"]` (the package's `id` and the item's number). Once the package is installed, *Allow what they need* grants them for the database it made.
+- **`image`** (optional): the container image it runs in instead of the Notebook's for its language — one with the tools it needs
+  (`"image": "python:3.12"` has git, curl and a compiler; the Notebook's `python:3.12-slim` has none). Such a function runs
+  **only in a container**, whatever the Notebook's mode (without Docker it fails), sealed off like every Notebook container (no rights, a memory
+  limit, network as the Notebook allows), in a session of its own whose folder (`/work`) is kept between calls and restarts: a toolchain
+  it installs there stays.
+- **`volume`** (optional, with `image`): a folder of its container under `/opt` (`"volume": "/opt/lean"`) kept in a Docker volume of
+  the plugin's own, `zeff-fn.<plugin>.<name>`; functions of the plugin naming the same folder share it. The session's folder is shared
+  from this computer, which is slow for many small files on Windows and macOS; a volume is fast everywhere — the place for a toolchain or
+  cache the function installs. It is not in Zeff's data folder (not in a backup); `docker volume rm` it to start again. Example:
+  `plugins/research-ext` (`fn/lean.py` installs Lean 4 and Mathlib in `/opt/lean`).
 - Needs the Notebook plugin installed and *Let code blocks run* switched on; the plugin must be on in the account.
 
 ## `contributes.workspacePackages` — apps that live

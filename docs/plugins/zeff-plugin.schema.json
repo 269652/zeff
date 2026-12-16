@@ -993,6 +993,16 @@
                 "default": false,
                 "description": "Programs outside Zeff may call it: POST /api/ext/hook/<plugin>/<name> with a secret you make in Settings → Notebook (only the functions that say so).",
                 "type": "boolean"
+              },
+              "image": {
+                "description": "The container image it runs in instead of the Notebook's for its language — one that has the tools it needs (python:3.12 has git and a compiler): it then runs only in a container (never on this computer itself, whatever the Notebook's mode), sealed off like every Notebook container, in a session and folder of its own that are kept.",
+                "type": "string",
+                "pattern": "^[\\w][\\w./:@-]{0,200}$"
+              },
+              "volume": {
+                "description": "With image: a folder in its container (/opt/<name>) kept in a Docker volume of the plugin's own — for a toolchain or cache the function installs. Unlike the session's folder (/work, shared from this computer: slow for many files on Windows and macOS), it is fast everywhere; functions of the plugin naming the same folder share it.",
+                "type": "string",
+                "pattern": "^\\/opt\\/[a-z0-9][a-z0-9_.-]{0,40}$"
               }
             },
             "required": [
