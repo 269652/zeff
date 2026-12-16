@@ -92,7 +92,8 @@ export function briefFor(todo: TodoView, opts: { others?: boolean } = {}): strin
     if (analysis.flags.length) out.push(`Hinweise: ${analysis.flags.join(" · ")}`);
     if (analysis.happened.length) out.push("Zuletzt:", ...analysis.happened.slice(0, 6).map((h) => `- ${h.when}${h.who ? ` ${h.who}` : ""}: ${h.what}`));
   }
-  if (jira?.description?.trim()) out.push("", "Beschreibung:", indent(cut(jira.description.trim(), 5000)));
+  // (whole: its acceptance criteria are what a worker and a checker go by — a long list cut off is criteria never checked)
+  if (jira?.description?.trim()) out.push("", "Beschreibung:", indent(cut(jira.description.trim(), 12000)));
 
   // (all the mirrored comments — the Ticket-Lage keeps only the newest two: what was decided earlier is what a worker else guesses)
   const stored = getSqlite().prepare("select id, author, at, body as text from jira_comments where ticket = ? order by at desc limit 15").all(todo.ticket) as { id: string; author: string; at: string; text: string }[];
@@ -299,7 +300,7 @@ export function taskFor(
     return `## Dein Auftrag (${workRef(ctx.runId)})
 Prüfe, wie oben unter „Deine Anweisung“ beschrieben. Dein Todo ist ${todoRef(todo.id)} — andere Todos arbeitest du nicht ab (list_todos brauchst du nicht).
 
-Dein Ordner: ${ctx.cwd}${ctx.worktree ? " (ein Git-Worktree)" : ""}. Dort änderst du nichts, committest nicht und wechselst keinen Branch.
+Dein Ordner: ${ctx.cwd}${ctx.worktree ? " (ein Git-Worktree)" : ""}. Am Code änderst du dort nichts, committest nicht und wechselst keinen Branch. Was du zum Prüfen brauchst, richtest du ein: Abhängigkeiten installieren, Autoloader und Caches neu bauen, eine lokale Konfiguration, die git nicht verfolgt, Testdaten in der Datenbank, Hilfsskripte — und nennst im Bericht unter „## Umgebung“, was du angelegt hast.
 
 Die Zeff-Werkzeuge rufst du direkt auf, ohne sie erst zu suchen (Copilot: zeff-<Name>, Claude: mcp__zeff__<Name>):
 - todo_clock_start ${clock} vor der Arbeit; todo_clock_ping mit denselben Angaben mindestens alle 10 Minuten; am Ende todo_clock_stop mit dazu note (eine Zeile).

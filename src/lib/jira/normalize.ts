@@ -144,7 +144,8 @@ export function normalizeIssue(raw: unknown, baseUrl?: string): NormalizedTicket
   };
 }
 
-const DESCRIPTION_MAX = 2000;
+/** (long enough for a ticket's acceptance criteria — the brief of a worker and a checker shows them whole) */
+const DESCRIPTION_MAX = 12000;
 
 /** A description as text (Jira Server returns a string; anything else is left out), shortened. */
 function descriptionOf(v: unknown): string | null | undefined {

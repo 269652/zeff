@@ -112,6 +112,92 @@ const onPath = (name: string) =>
 const SCRIPTS = [/^test$/, /^type-?check/, /^(test|e2e)/, /^check/, /^lint/, /^build/, /^storybook/, /^(dev|start|serve)/];
 const rank = (name: string) => SCRIPTS.findIndex((r) => r.test(name));
 
+/** How DDEV's projects stand on this machine (`ddev list -j`: its last line's "raw") — "" when there is no DDEV. Replaced in tests. */
+export const ddevProbe = {
+  list: () =>
+    new Promise<string>((resolve) =>
+      execFile("ddev", ["list", "-j"], { encoding: "utf8", timeout: 15000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (err, out) => resolve(err ? "" : String(out))),
+    ),
+};
+
+type DdevProject = { name: string; status: string; approot: string; url: string };
+
+/** The projects of `ddev list -j`'s answer. */
+export function ddevProjects(out: string): DdevProject[] {
+  for (const line of out.trim().split(/\r?\n/).reverse()) {
+    try {
+      const raw = (JSON.parse(line) as { raw?: unknown }).raw;
+      if (Array.isArray(raw))
+        return (raw as Record<string, unknown>[]).map((p) => ({ name: String(p.name ?? ""), status: String(p.status_desc ?? p.status ?? ""), approot: String(p.approot ?? ""), url: String(p.primary_url ?? p.httpsurl ?? "") })).filter((p) => p.name);
+    } catch {
+      // (a line that isn't its answer)
+    }
+  }
+  return [];
+}
+
+/** The name a folder's DDEV project has: its config.yaml's, unless a config.*.yaml read after it names another (DDEV reads them in order). */
+export function ddevName(root: string): string | null {
+  const dir = path.join(root, ".ddev");
+  let files: string[];
+  try {
+    files = fs.readdirSync(/*turbopackIgnore: true*/ dir).filter((f) => /^config\.(?:.+\.)?yaml$/.test(f));
+  } catch {
+    return null;
+  }
+  let name: string | null = null;
+  for (const f of ["config.yaml", ...files.filter((f) => f !== "config.yaml").sort()]) {
+    try {
+      const m = /^name:\s*["']?([\w.-]+)/m.exec(fs.readFileSync(/*turbopackIgnore: true*/ path.join(dir, f), "utf8"));
+      if (m) name = m[1];
+    } catch {
+      // (gone meanwhile)
+    }
+  }
+  return name;
+}
+
+/** The running environments of this folder and its main checkout (DDEV): their names, where they run, their addresses — and a name both share. */
+async function runningLines(dir: string, main: string | null): Promise<string[]> {
+  if (!exists(dir, ".ddev") && !(main && exists(main, ".ddev"))) return [];
+  const own = ddevName(dir);
+  const mains = main ? ddevName(main) : null;
+  const projects = ddevProjects(await ddevProbe.list().catch(() => ""));
+  const mine = (p: DdevProject) => !!p.approot && (samePath(p.approot, dir) || (!!main && (samePath(p.approot, main) || samePath(mainRepoOf(p.approot), main))));
+  const out = projects.filter(mine).map((p) => {
+    const where = samePath(p.approot, dir) ? "dein Ordner" : main && samePath(p.approot, main) ? "der Haupt-Checkout" : `\`${p.approot}\``;
+    return `- DDEV-Projekt „${p.name}“ (${where}): ${p.status}${p.url ? ` — ${p.url}` : ""}`;
+  });
+  if (own && main && own === mains && !samePath(dir, main)) {
+    out.push(
+      `- Dein Ordner heißt als DDEV-Projekt wie der Haupt-Checkout („${own}“): Zwei Projekte gleichen Namens laufen nicht nebeneinander. Nutz die Umgebung des Haupt-Checkouts, oder gib deiner Kopie mit einer Datei, die git nicht verfolgt (\`.ddev/config.zzz-<name>.yaml\` mit \`name:\`), einen eigenen Namen — und prüf dann, welche Hostnamen die Konfiguration des Projekts erwartet.`,
+    );
+  }
+  return out;
+}
+
+/** Data a worktree lacks: settings files, dumps and snapshots, uploaded files — by their names. */
+const DATA = /(?:^|\/)(?:\.env[^/]*|[^/]*(?:snapshot|dump|backup|fixture|seed)[^/]*\/?|fileadmin\/|uploads?\/|media\/|storage\/|[^/]+\.(?:sql|gz|zip|tar|tgz|bz2|7z|sqlite|db))$/i;
+/** Not data: what is installed or built, an editor's or an AI's own. */
+const NOT_DATA = /(?:^|\/)(?:node_modules|vendor|\.git|\.claude|\.idea|\.vscode|\.zeff[^/]*|typo3temp|_assets|test-results|playwright-report|coverage|dist)\//i;
+
+/** What the main checkout holds that git doesn't (a dump, uploaded files, local settings) — a worktree lacks it; with what is in its folders. */
+async function untrackedInMain(main: string): Promise<string[]> {
+  const listed = (await git(main, ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory"])).split("\n").filter(Boolean);
+  // (data anywhere; at the top, anything but what is installed or built)
+  const top = listed.filter((p) => !NOT_DATA.test(p) && (DATA.test(p) || (!p.replace(/\/$/, "").includes("/") && !SKIPPED.has(p.replace(/\/$/, "")) && !/lock|\.log$|^\.(?:idea|vscode|claude|cache|DS_Store)/i.test(p))));
+  return top.slice(0, 12).map((p) => {
+    if (!p.endsWith("/")) return `\`${p}\``;
+    let inside: string[] = [];
+    try {
+      inside = fs.readdirSync(/*turbopackIgnore: true*/ path.join(main, p)).slice(0, 6);
+    } catch {
+      // (not readable)
+    }
+    return `\`${p}\`${inside.length ? ` (${inside.map((f) => "`" + f + "`").join(", ")})` : ""}`;
+  });
+}
+
 /** What is installed where, the project's scripts, and which of the tools it needs this machine has. */
 function environmentLines(dir: string, main: string | null): string[] {
   const found = manifests(dir).slice(0, 8);
@@ -298,16 +384,23 @@ export function keepRecipe(repo: string | null, runId: number, summary: string |
   return kept;
 }
 
+type KeptRow = { repo: string; text: string; run_id: number | null; at: string };
+
+/** A recipe kept for the repo — or, kept before a review's folder counted as its repo's, under that folder's own path (the newest). */
+function keptFor(db: ReturnType<typeof getSqlite>, table: "work_test_recipes" | "work_env_recipes", repo: string): { text: string; runId: number | null; at: string } | null {
+  const key = recipeKey(repo);
+  const r = (db.prepare(`select repo, text, run_id, at from ${table} where repo = ?`).get(key) as KeptRow | undefined) ?? (db.prepare(`select repo, text, run_id, at from ${table} order by at desc`).all() as KeptRow[]).find((x) => recipeKey(x.repo) === key);
+  return r ? { text: r.text, runId: r.run_id, at: r.at } : null;
+}
+
 /** The repo's environment recipe as kept (null: none yet). */
 export function envRecipeFor(repo: string): { text: string; runId: number | null; at: string } | null {
-  const r = envRecipes().prepare("select text, run_id, at from work_env_recipes where repo = ?").get(recipeKey(repo)) as { text: string; run_id: number | null; at: string } | undefined;
-  return r ? { text: r.text, runId: r.run_id, at: r.at } : null;
+  return keptFor(envRecipes(), "work_env_recipes", repo);
 }
 
 /** The repo's recipe as kept (null: none yet). */
 export function recipeFor(repo: string): { text: string; runId: number | null; at: string } | null {
-  const r = recipes().prepare("select text, run_id, at from work_test_recipes where repo = ?").get(recipeKey(repo)) as { text: string; run_id: number | null; at: string } | undefined;
-  return r ? { text: r.text, runId: r.run_id, at: r.at } : null;
+  return keptFor(recipes(), "work_test_recipes", repo);
 }
 
 /** The block itself ("" when the run isn't in a git repo). */
@@ -317,6 +410,9 @@ export async function knownAbout(v: { cwd: string; repo: string | null; ticket: 
   if (!here) return "";
   const first = /^worktree (.+)$/m.exec(await git(v.cwd, ["worktree", "list", "--porcelain"]))?.[1];
   const main = first && !samePath(first, v.cwd) && exists(first) ? path.resolve(first) : null;
+  // (asked meanwhile: DDEV answers in seconds)
+  const running = runningLines(v.cwd, main);
+  const outside = main ? untrackedInMain(main) : Promise.resolve([]);
   const mainState = main ? await checkoutLine(main) : null;
   const section = (title: string, lines: string[]) => (lines.length ? ["", `### ${title}`, ...lines] : []);
   const recipe = recipeFor(v.repo);
@@ -332,7 +428,8 @@ export async function knownAbout(v: { cwd: string; repo: string | null; ticket: 
     // (how a checker built the environment it tested in: the next check starts from it — it only looks whether it still runs)
     ...(env ? section(`Umgebungsrezept: so wurde die Prüfumgebung hier aufgebaut (bewährt — ${env.runId ? workRef(env.runId) : "früherer Lauf"}, ${env.at.slice(0, 10)})`, [env.text, "", "Nimm diese Schritte, statt die Umgebung neu zu erkunden: Prüf zuerst, ob sie noch läuft, und bring sie auf den jetzigen Stand. Stimmt etwas daran nicht mehr, schreib das Richtige in deine Abschlussnachricht unter „## Umgebungsrezept“."]) : []),
     ...section("Stand der Ordner", [`- Dein Ordner \`${v.cwd}\`: ${here}`, ...(main && mainState ? [`- Haupt-Checkout \`${main}\`: ${mainState}`] : []), ...(await changesLines(v.cwd))]),
-    ...section("Umgebung", environmentLines(v.cwd, main)),
+    ...section("Umgebung", [...environmentLines(v.cwd, main), ...(await running)]),
+    ...section("Im Haupt-Checkout, aber nicht im Git (fehlt in einem Worktree — ein Dump, hochgeladene Dateien, lokale Einstellungen)", (await outside).map((x) => `- ${x}`)),
     ...section("Befehle, mit denen frühere Läufe in diesem Repo gearbeitet haben (neueste zuerst)", earlierCommands(v.repo, v.runId)),
     ...section("Was frühere Läufe an diesem Ticket geprüft haben (neueste zuerst — gilt nur für den Stand, auf dem sie liefen)", earlierChecks(v.ticket, v.runId)),
   ].join("\n");

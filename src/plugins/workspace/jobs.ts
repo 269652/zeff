@@ -1206,7 +1206,8 @@ export async function dispatchStage(rowId: number, deps?: JobDeps, opts: { extra
     // A merge request's review: no implementer — its checkers look at the merge request's newest commit, in a worktree of its own.
     const review = reviewOf(row.props);
     const jr = review ? await import("./job-review") : null;
-    const at = review && jr ? await jr.prepareReviewFolder(rowId, review) : null;
+    // (and its ticket read anew meanwhile: the checker's brief has its acceptance criteria as they stand)
+    const [at] = review && jr ? await Promise.all([jr.prepareReviewFolder(rowId, review), jr.freshReviewTicket(rowId, review)]) : [null];
     // (a job done before its board had a team: the run it names is the implementer's — unless a checker's)
     const implId = review ? null : (runOf(row.props[JOB.implRun]) ?? (gateOf(row.dbId!, String(row.props[JOB.stage] ?? ""), row.props) ? null : runOf(row.props[JOB.run])));
     if (implId && !runOf(row.props[JOB.implRun])) setCell(rowId, JOB.implRun, `W-${implId}`);

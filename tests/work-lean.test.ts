@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { setupTempData } from "./helpers";
 
@@ -34,6 +38,49 @@ test("the environment a checker built is kept for its repo apart from the test r
   assert.equal(recipeFor(repo), null, "the test recipe is another page");
   assert.equal(keepRecipe(repo, 301, "## Umgebungsrezept\n- `curl -H 'Authorization: Bearer x'`"), false, "nothing with a secret in it");
   assert.equal(envRecipeFor(repo)!.runId, 300, "the good one stays");
+});
+
+test("a recipe kept under a review's own folder (before it counted as its repo's) is found for the repo", async () => {
+  const { recipeFor } = await import("@/lib/work/known");
+  const { getSqlite } = await import("@/db");
+  const db = getSqlite();
+  db.exec("create table if not exists work_test_recipes (repo text primary key, text text not null, run_id integer, at text not null)");
+  const old = path.resolve("C:/Coding/SHOP3/.zeff-worktrees/shop-three-review-gitlab-4");
+  db.prepare("insert into work_test_recipes (repo, text, run_id, at) values (?, ?, ?, ?)").run(process.platform === "win32" ? old.toLowerCase() : old, "- `npm test` — Tests", 77, "2026-12-01T10:00:00.000Z");
+  assert.equal(recipeFor("C:/Coding/SHOP3/shop-three")?.runId, 77);
+  assert.equal(recipeFor("C:/Coding/SHOP3/.zeff-worktrees/shop-three-w9")?.runId, 77, "and for another worktree of it");
+});
+
+test("what Zeff knows about a review's folder: the environments running for it (with their address), a project name shared with the main checkout, what the main checkout has that git doesn't", async () => {
+  const known = await import("@/lib/work/known");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-known-"));
+  const main = path.join(root, "shop-four");
+  fs.mkdirSync(path.join(main, ".ddev"), { recursive: true });
+  fs.writeFileSync(path.join(main, ".ddev", "config.yaml"), "name: shop-four\ntype: typo3\n");
+  fs.writeFileSync(path.join(main, ".gitignore"), ".local.resources/\n");
+  const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
+  sh(main, "init", "-q", "-b", "main");
+  sh(main, "-c", "user.email=t@example.test", "-c", "user.name=T", "add", ".");
+  sh(main, "-c", "user.email=t@example.test", "-c", "user.name=T", "commit", "-qm", "start");
+  fs.mkdirSync(path.join(main, ".local.resources"));
+  fs.writeFileSync(path.join(main, ".local.resources", "dump.sql.gz"), "");
+  const review = path.join(root, ".zeff-worktrees", "shop-four-review-gitlab-5");
+  sh(main, "worktree", "add", "-q", "--detach", review, "HEAD");
+  const was = known.ddevProbe.list;
+  known.ddevProbe.list = async () => `{"level":"info","msg":"…","raw":[{"name":"shop-four","status":"running","status_desc":"running","approot":${JSON.stringify(main)},"primary_url":"https://shop-four.example.test:33001"},{"name":"elsewhere","status":"running","approot":${JSON.stringify(path.join(root, "other"))},"primary_url":"https://elsewhere.example.test"}]}`;
+  try {
+    const text = await known.knownAbout({ cwd: review, repo: review, ticket: "ABC-1", runId: 99999 });
+    assert.match(text, /DDEV-Projekt „shop-four“ \(der Haupt-Checkout\): running — https:\/\/shop-four\.example\.test:33001/);
+    assert.doesNotMatch(text, /elsewhere/, "only this repo's");
+    assert.match(text, /heißt als DDEV-Projekt wie der Haupt-Checkout/, "the name both share");
+    assert.match(text, /nicht im Git[\s\S]*`\.local\.resources\/` \(`dump\.sql\.gz`\)/);
+    // its own name (a local file git doesn't track): no clash
+    fs.writeFileSync(path.join(review, ".ddev", "config.zzz-qa.yaml"), "name: shop-four-qa\n");
+    assert.equal(known.ddevName(review), "shop-four-qa");
+    assert.doesNotMatch(await known.knownAbout({ cwd: review, repo: review, ticket: "ABC-1", runId: 99999 }), /heißt als DDEV-Projekt wie/);
+  } finally {
+    known.ddevProbe.list = was;
+  }
 });
 
 test("a round from the job's chat: its instruction first, the job in a few lines — no plan, no earlier reports on the page", async () => {

@@ -143,24 +143,36 @@ export async function keyReviewRow(rowId: number, r: ReviewTarget): Promise<void
     break;
   }
   // (a ticket Zeff has not read — not on your boards: asked of Jira on its own, in the background, so the card knows it and doesn't offer to create it)
-  const { getJiraTicket, insertTitleOnlyTickets } = await import("@/lib/jira/store");
-  if (!getJiraTicket(key)) {
-    void (async () => {
-      try {
-        const { jiraRestClient, jiraRestAuth } = await import("@/lib/jira/connection");
-        const client = jiraRestClient();
-        if (!client) return;
-        const { normalizeIssue } = await import("@/lib/jira/normalize");
-        const t = normalizeIssue(await client.call("jira_get_issue", { issue_key: key }), jiraRestAuth()?.base);
-        if (t) {
-          insertTitleOnlyTickets([t]);
-          jobLog(rowId, `${key} read from Jira: ${t.summary}`);
-        }
-      } catch (e) {
-        jobLog(rowId, `${key} couldn't be read from Jira (${(e instanceof Error ? e.message : String(e)).slice(0, 160)})`);
-      }
-    })();
+  const { getJiraTicket } = await import("@/lib/jira/store");
+  if (!getJiraTicket(key)) void readTicket(rowId, key);
+}
+
+/** A ticket read from Jira as it is now (its description whole — the acceptance criteria) and kept — whether it was. */
+async function readTicket(rowId: number, key: string): Promise<boolean> {
+  try {
+    const { jiraRestClient, jiraRestAuth } = await import("@/lib/jira/connection");
+    const client = jiraRestClient();
+    if (!client) return false;
+    const { normalizeIssue } = await import("@/lib/jira/normalize");
+    const t = normalizeIssue(await client.call("jira_get_issue", { issue_key: key }), jiraRestAuth()?.base);
+    if (!t) return false;
+    (await import("@/lib/jira/store")).insertTitleOnlyTickets([t]);
+    jobLog(rowId, `${key} read from Jira: ${t.summary}`);
+    return true;
+  } catch (e) {
+    jobLog(rowId, `${key} couldn't be read from Jira (${(e instanceof Error ? e.message : String(e)).slice(0, 160)})`);
+    return false;
   }
+}
+
+/**
+ * Before a review's checker starts: its ticket read anew, so its brief has the acceptance criteria as they stand now and whole (a ticket
+ * not on your boards is never synced again; one kept earlier may be cut short). Waits at most a few seconds — Jira slow: the one kept.
+ */
+export async function freshReviewTicket(rowId: number, r: ReviewTarget, waitMs = 10000): Promise<void> {
+  const key = reviewTicket(r);
+  if (!key) return;
+  await Promise.race([readTicket(rowId, key), new Promise((resolve) => setTimeout(resolve, waitMs).unref?.())]);
 }
 
 
@@ -268,6 +280,8 @@ export function reviewBrief(r: ReviewTarget, at: { folder: string; sha: string; 
     `[${r.title}](${r.url})`,
     `- Branch \`${r.source ?? "?"}\`${r.target ? ` → \`${r.target}\`` : ""}; geprüft wird Commit \`${at.sha.slice(0, 12)}\`, der neueste des ${r.host === "github" ? "PR" : "MR"}.`,
     `- Du bist im Ordner \`${at.folder}\`, genau auf diesem Stand (ohne Branch — nichts committen). Die Änderung: ${diff}.`,
+    // (the folder is this review's own: setting up in it disturbs nobody's work)
+    `- Der Ordner gehört nur diesem Review: Was die Prüfung braucht (installieren, eine eigene Umgebung unter eigenem Namen, Testdaten), richtest du darin ein.`,
     ...(r.approvedBy?.length ? [`- Im ${r.host === "github" ? "PR" : "MR"} schon freigegeben von: ${r.approvedBy.join(", ")}.`] : []),
     // (what isn't in git — a database dump, uploaded files — is in the main checkout; the project's README says what the setup needs)
     ...(at.repo ? [`- Was nicht im Git liegt (ein Datenbank-Dump, hochgeladene Dateien, etwa in \`.local.resources/\`), liegt im Haupt-Checkout \`${at.repo}\`.`] : []),

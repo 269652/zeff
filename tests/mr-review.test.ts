@@ -158,6 +158,10 @@ test("a merge request reviewed: Code Review at its newest commit → its 'change
     assert.match(calls.instructions[1], /Testanleitung/, "QA, the last: how to test it locally");
     assert.match(calls.instructions[1], /Screenshots vom Testlauf/);
     assert.match(calls.instructions[1], /tabItems/, "the reports before it are its context");
+    assert.match(calls.instructions[1], /Der Ordner gehört nur diesem Review/, "it may set up in the review's own folder");
+    assert.match(calls.instructions[1], /die Umgebung dafür richtest du selbst ein/);
+    assert.doesNotMatch(calls.instructions[1], /Umgebung geht nicht/, "an environment still to build is no reason to be blocked");
+    assert.match(calls.instructions[1], /denselben Projektnamen/, "the pitfalls of a worktree's environment");
 
     // QA: approved, with a screenshot of its test run
     const qa = Number(/^W-(\d+)$/.exec(String(w.getPage(id)!.props[JOB.run]))![1]);
