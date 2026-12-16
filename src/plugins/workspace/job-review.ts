@@ -248,7 +248,7 @@ export async function prepareReviewFolder(rowId: number, r: ReviewTarget): Promi
 }
 
 /** What a checker of a review is told about the merge request: where it is, what changed, who wrote it, what its description says. */
-export function reviewBrief(r: ReviewTarget, at: { folder: string; sha: string; base: string | null }): string[] {
+export function reviewBrief(r: ReviewTarget, at: { folder: string; sha: string; base: string | null; repo?: string }): string[] {
   const ticket = reviewTicket(r);
   const diff = at.base ? `\`git diff ${at.base}...HEAD\`, seine Commits: \`git log --oneline ${at.base}..HEAD\`` : "gegen seinen Ziel-Branch (`git log` zeigt, wo er abzweigt)";
   return [
@@ -258,6 +258,8 @@ export function reviewBrief(r: ReviewTarget, at: { folder: string; sha: string; 
     `- Branch \`${r.source ?? "?"}\`${r.target ? ` → \`${r.target}\`` : ""}; geprüft wird Commit \`${at.sha.slice(0, 12)}\`, der neueste des ${r.host === "github" ? "PR" : "MR"}.`,
     `- Du bist im Ordner \`${at.folder}\`, genau auf diesem Stand (ohne Branch — nichts committen). Die Änderung: ${diff}.`,
     ...(r.approvedBy?.length ? [`- Im ${r.host === "github" ? "PR" : "MR"} schon freigegeben von: ${r.approvedBy.join(", ")}.`] : []),
+    // (what isn't in git — a database dump, uploaded files — is in the main checkout; the project's README says what the setup needs)
+    ...(at.repo ? [`- Das Setup steht in der README des Projekts (und der geänderten Pakete) — folge ihr, statt zu raten. Was nicht im Git liegt (etwa \`.local.resources/\` mit dem Datenbank-Dump und den Dateien), liegt im Haupt-Checkout \`${at.repo}\`: Kopier es von dort in deinen Ordner, wo die README es verlangt. Braucht die Änderung Seiten, Site-Konfiguration, Testdaten oder einen Index, die der Dump nicht hat, leg sie selbst an, wie es die README oder die Dokumentation der Änderung beschreibt — bevor du die Akzeptanzkriterien prüfst. Gelingt etwas nicht: sag genau, woran es scheitert (BLOCKIERT), statt es zu überspringen.`] : []),
     ...(ticket ? [`- Das Ticket dazu: ${ticket} — seine Akzeptanzkriterien mit todo_context oder search_context und dem Schlüssel ${ticket}.`] : []),
     ...(r.description?.trim() ? ["", `#### Beschreibung des ${r.host === "github" ? "PR" : "MR"}`, r.description.trim().slice(0, 4000)] : []),
   ];
