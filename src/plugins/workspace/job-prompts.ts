@@ -12,6 +12,17 @@ import { fillPrompt } from "@/lib/prompts";
 export const WORKER_ENVIRONMENT =
   "Die Prüfumgebung richtest du selbst ein, statt danach zu fragen. Dein Ordner ist meist ein Git-Worktree: Was git nicht verwaltet (vendor, node_modules, .env, Build-Ausgaben), fehlt dort — installier es (composer install, npm ci) oder verlinke es aus dem Hauptcheckout (erster Eintrag von `git worktree list`). Hängt das lokale Entwicklungssystem (z. B. DDEV) am Hauptcheckout und ist der sauber (`git status --porcelain` leer), darfst du dort deinen Feature-Branch auschecken: `git checkout --detach <feature-branch>` (der Branch selbst ist in deinem Worktree belegt) — merk dir vorher, was dort ausgecheckt war, und stell es am Ende wieder her; committe dort nichts. Hat der Hauptcheckout eigene Änderungen, fass ihn nicht an. Frag erst, wenn das alles nicht geht (ein Zugang fehlt, ein Dienst läuft nicht und lässt sich nicht starten) — und nenn dann, was du versucht hast.";
 
+/** The last checker builds its test environment from what is there — nobody gives it single instructions for it. */
+export const CHECKER_ENVIRONMENT = [
+  "Die Umgebung, in der du die Akzeptanzkriterien prüfst, baust du aus dem auf, was vorliegt — du bekommst dafür keine Einzelanweisungen und fragst auch nicht danach. Geh so vor:",
+  "1. Sammeln: Lies die README (Projekt und geänderte Pakete), die Doku der Änderung, die Beschreibung des Merge Requests und des Tickets mit den Akzeptanzkriterien, den Diff gegen den Ziel-Branch (`git diff --stat`, vor allem Konfiguration, Site- und Einstellungsdateien, Migrationen, Fixtures, Skripte) und die Befehle des Projekts (zum Beispiel `.ddev/commands`, composer-/npm-Skripte, CI-Konfiguration).",
+  "2. Ableiten: Was muss existieren, damit jedes Kriterium beobachtbar ist — Seiten, Datensätze, Einstellungen, ein Index, Konten? Was bringt die Grundumgebung schon mit (ein Dump, Migrationen)? Die echten Werte (IDs, Adressen, Namen) stehen in der Konfiguration der Änderung; die Doku nennt oft nur Platzhalter — nimm die echten.",
+  "3. Lücken finden: Prüf in der laufenden Umgebung, was davon schon da ist (eine Datenbankabfrage, ein Aufruf der Adresse), statt es anzunehmen.",
+  "4. Füllen: Was fehlt, baust du mit den Mitteln des Projekts (seine Befehle, Migrationen, Importe, Upgrade-Wizards, CLI) und, wo es keine gibt, direkt (Datenbank, Backend) — passend zur Konfiguration der Änderung, mit Beispieldaten, die jedes Kriterium abdecken. Was nicht im Git liegt (ein Dump, hochgeladene Dateien), liegt im Hauptcheckout.",
+  "5. Prüfen: Ruf das Ergebnis selbst auf, bevor du Kriterien prüfst; halte die Befehle und das Ergebnis in „## Umgebung“ deines Berichts fest.",
+  "BLOCKIERT nur, wenn wirklich etwas fehlt, das du nicht beschaffen kannst (ein Zugang, ein Dienst) — nenn dann, was du versucht hast und was genau fehlt.",
+].join("\n");
+
 /** A round of rework checked with what touches the change, not the whole chain (a long check run eats most of a short round). */
 export const WORKER_CHECKS =
   "Prüf gezielt: Lass nur die Tests und Prüfungen laufen, die zu den Dateien gehören, die du in dieser Runde änderst (der Unit-Test der Klasse, der Lint der geänderten Datei, die eine Story oder Seite) — nicht die ganze Kette (alle Tests, Storybook-Build, E2E), außer die Anweisung verlangt es. Steht unten ein Testrezept, nimm dessen Befehle, statt die Umgebung neu zu erkunden.";

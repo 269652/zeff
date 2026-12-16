@@ -6,7 +6,7 @@ import { splitOptions } from "@/lib/work/question-options";
 import { skipsChecks } from "./job-chat";
 import { checkedBy, forgetChecked, givenToCheck, lastChecked, roundNote } from "./checker-rounds";
 import { newShotsDir, shotsInstruction } from "./job-shots";
-import { asBullet, CHECKER_RULES, CHECKER_TEST_GUIDE, JOB_PLAN, JOB_ROUND_RULES, JOB_RULES, REVIEW_RULES, rulesOf } from "./job-prompts";
+import { asBullet, CHECKER_ENVIRONMENT, CHECKER_RULES, CHECKER_TEST_GUIDE, JOB_PLAN, JOB_ROUND_RULES, JOB_RULES, REVIEW_RULES, rulesOf } from "./job-prompts";
 import { DEFAULT_TEAM as TEAM_OF_TWO_CHECKERS } from "./team-presets";
 import { cachedStatement, getSqlite } from "@/db";
 import { addEarlierResult, earlierResults, packEarlierResults } from "./earlier-results";
@@ -1183,7 +1183,7 @@ async function stageInstruction(rowId: number, gate: TeamAgent, gates: TeamAgent
     "- Setz im selben Aufruf wie deinen Bericht das Feld „Urteil“ auf genau „FREIGEGEBEN“ (es kann weiter), „ÄNDERUNGEN NÖTIG“ oder „BLOCKIERT“.",
     rulesOf("checker-rules", CHECKER_RULES, { row: String(rowId), branch: branch ? ` (Branch ${branch})` : "", report: reportName }),
     ...(review ? [rulesOf("review-rules", REVIEW_RULES, { report: reportName })] : []),
-    ...(last ? [asBullet(rulesOf("checker-test-guide", CHECKER_TEST_GUIDE))] : []),
+    ...(last ? [asBullet(rulesOf("checker-test-guide", CHECKER_TEST_GUIDE)), asBullet(rulesOf("checker-environment", CHECKER_ENVIRONMENT))] : []),
   ]
     .join("\n")
     .trim();
