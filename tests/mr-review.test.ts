@@ -308,3 +308,14 @@ test("posting in the background: the click returns, the card knows it runs, a fa
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(p.postingOf(4242), null, "done: nothing left to show");
 });
+
+test("a row's suggested action through its route (not a server action the board's reading holds up): a foreign page is refused, a failure comes back as an answer", async () => {
+  const { rowActionRoute: POST } = await import("@/plugins/workspace/row-action-route");
+  const ask = (body: unknown, headers: Record<string, string> = {}) => POST(new Request("http://127.0.0.1:9333/api/workspace/row-action", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) }));
+  assert.equal((await ask({ rowId: 1, op: { type: "teams-message" } }, { origin: "https://evil.example" })).status, 403);
+  const bad = await ask({ rowId: 987654, op: { type: "no-such-action" } }, { origin: "http://127.0.0.1:9333" });
+  assert.equal(bad.status, 400);
+  const r = (await bad.json()) as { ok: boolean; error?: string };
+  assert.equal(r.ok, false);
+  assert.ok(r.error, "what went wrong, said");
+});

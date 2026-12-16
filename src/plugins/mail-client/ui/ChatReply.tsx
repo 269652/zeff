@@ -4,7 +4,8 @@ import { useState } from "react";
 import { confirmAction } from "@/components/confirm";
 import { toast } from "@/components/Toaster";
 import { useT } from "@/components/I18nProvider";
-import { draftRowReplyAction, rowActionAction } from "@/plugins/workspace/actions/rows";
+import { draftRowReplyAction } from "@/plugins/workspace/actions/rows";
+import { postJson } from "@/plugins/workspace/ui/job/post-json";
 import { inboxDraftReplyAction, inboxReplyAction } from "@/app/mail/actions";
 
 /**
@@ -21,7 +22,8 @@ export function ChatReply({ rowId, conv, channel, chat, onSent, bar = false }: {
     if (!body || !confirmAction(t("Send to “{chat}” via {channel}?", { chat, channel }))) return;
     setBusy(true);
     const op = channel === "Teams" ? { type: "teams-message", to: chat, body } : channel === "WhatsApp" ? { type: "whatsapp-message", chat, body } : { type: "signal-message", chat, body };
-    const r = rowId != null ? await rowActionAction(rowId, op) : await inboxReplyAction(conv?.id ?? "", conv?.mailKey ?? "", op);
+    // (a row's: through a route — a message through the automation Chrome takes up to minutes, a server action waited behind the page's own reading)
+    const r = rowId != null ? await postJson("/api/workspace/row-action", { rowId, op }) : await inboxReplyAction(conv?.id ?? "", conv?.mailKey ?? "", op);
     setBusy(false);
     if (!r.ok) return void toast(r.error, { tone: "error" });
     setText("");

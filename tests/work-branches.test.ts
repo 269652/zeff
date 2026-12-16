@@ -151,6 +151,18 @@ test("a board's git reads are kept a few seconds, and forgotten when Zeff's own 
     const now = git(repo, "rev-parse", "HEAD");
     assert.equal((await w.headCommitAsync(repo))!.sha, now, "forgotten: Zeff's own commit shows at once");
     assert.deepEqual(await w.pushStateAsync(repo, "main"), { onRemote: false, ahead: 0 });
+    {
+      // renamed after the delivery was proposed, pushed under the new name: found under that one, not "not on the remote" under the old
+      const remote = path.join(base, "remote.git");
+      git(base, "init", "-q", "--bare", remote);
+      git(repo, "remote", "add", "origin", remote);
+      git(repo, "push", "-q", "origin", "main:refs/heads/feature/ABC-1-new-name");
+      const got = await w.pushedUnder(repo, ["", "feature/ABC-1-old-name", "origin/feature/ABC-1-new-name"]);
+      assert.equal(got?.branch, "feature/ABC-1-new-name");
+      assert.equal(got?.state.onRemote, true);
+      assert.equal((await w.pushedUnder(repo, ["feature/ABC-1-old-name", "feature/none"]))?.branch, "feature/ABC-1-old-name", "none there: the first name");
+      assert.equal(await w.pushedUnder(repo, ["", ""]), null);
+    }
     fs.writeFileSync(path.join(repo, "a.txt"), "uncommitted");
     w.git(repo, ["branch", "-q", "scratch"]);
     assert.deepEqual(await w.uncommittedFilesAsync(repo), ["M a.txt"]);

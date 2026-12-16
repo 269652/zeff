@@ -5,7 +5,8 @@ import { confirmAction } from "@/components/confirm";
 import { toast } from "@/components/Toaster";
 import { useT } from "@/components/I18nProvider";
 import { actionOf } from "@/plugins/actions/catalog";
-import { actionRecipientsAction, dismissRowSuggestionAction, rowActionAction } from "../actions/rows";
+import { actionRecipientsAction, dismissRowSuggestionAction } from "../actions/rows";
+import { postJson } from "./job/post-json";
 
 type Kept = { ops: Record<string, unknown>[]; titles: string[]; why?: string };
 
@@ -83,7 +84,8 @@ export function SuggestedActions({ rowId, value, onDone }: { rowId: number; valu
     if (!message && !OPENS.has(String(op.type)) && !confirmAction(`${title}\n\n${typeof op.body === "string" ? op.body : ""}`.trim())) return;
     setBusy(key);
     const to = message ? picked(key) : null;
-    const r = await rowActionAction(rowId, message ? { ...(to ? sendTo(op, to) : op), body } : op, undefined, op);
+    // (through a route: a message through the automation Chrome takes up to minutes — a server action waited behind the board's own reading)
+    const r = await postJson<{ href: string | null; what: string | null }>("/api/workspace/row-action", { rowId, op: message ? { ...(to ? sendTo(op, to) : op), body } : op, from: op });
     setBusy(null);
     if (!r.ok) return void toast(r.error, { tone: "error" });
     if (r.href) return void window.open(r.href, "_blank");

@@ -6,7 +6,8 @@ import { toast } from "@/components/Toaster";
 import { useT } from "@/components/I18nProvider";
 import { useGrant } from "@/components/PluginFlags";
 import { gmailRowChangeAction } from "@/plugins/gmail/server-actions";
-import { draftRowReplyAction, rowActionAction } from "@/plugins/workspace/actions/rows";
+import { draftRowReplyAction } from "@/plugins/workspace/actions/rows";
+import { postJson } from "@/plugins/workspace/ui/job/post-json";
 import { inboxDraftReplyAction, inboxGmailChangeAction, inboxReplyAction } from "@/app/mail/actions";
 import { IMAP_ACCOUNT } from "@/lib/mail/shared";
 
@@ -42,7 +43,8 @@ export function MailReply({ rowId, conv, account, to: to0, subject: subject0, fr
     if (mode === "send" && !confirmAction(t("Send this mail to {to} now?", { to }))) return;
     setBusy(true);
     const op = { type: account === "Gmail" ? "gmail-compose" : imap ? "imap-send" : "mail-compose", to, subject, body, ...(imap && from ? { account: from } : {}) };
-    const r = rowId != null ? await rowActionAction(rowId, op, mode) : await inboxReplyAction(conv?.id ?? "", conv?.mailKey ?? "", op, mode);
+    // (a row's: through a route — a server action waited behind the page's own reading)
+    const r = rowId != null ? await postJson<{ href: string | null; what: string | null }>("/api/workspace/row-action", { rowId, op, mode }) : await inboxReplyAction(conv?.id ?? "", conv?.mailKey ?? "", op, mode);
     setBusy(false);
     if (!r.ok) return void toast(r.error, { tone: "error" });
     if (r.href) window.open(r.href, "_blank");

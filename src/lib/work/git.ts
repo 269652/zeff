@@ -144,6 +144,17 @@ export async function pushStateAsync(folder: string, branch: string): Promise<{ 
   if (!sha) return { onRemote: false, ahead: 0 };
   return { onRemote: true, ahead: Number((await keptRead(folder, ["rev-list", "--count", `origin/${branch}..HEAD`])).trim()) || 0, sha, ...(at ? { at } : {}) };
 }
+/**
+ * Of the names a branch may go by (the merge request's, the one the delivery proposed, the run's), the first that is on the remote, with
+ * its push state — none there: the first name. A worker that renamed its branch after the delivery was proposed pushed it under the new one.
+ */
+export async function pushedUnder(folder: string, names: string[]): Promise<{ branch: string; state: { onRemote: boolean; ahead: number; sha?: string; at?: string } } | null> {
+  const list = [...new Set(names.map((b) => b.replace(/^origin\//, "")).filter(Boolean))];
+  if (!list.length) return null;
+  const states = await Promise.all(list.map((b) => pushStateAsync(folder, b)));
+  const at = Math.max(0, states.findIndex((s) => s.onRemote));
+  return { branch: list[at], state: states[at] };
+}
 /** uncommittedFiles, without blocking (kept a few seconds). */
 export async function uncommittedFilesAsync(folder: string): Promise<string[]> {
   return (await keptRead(folder, ["status", "--porcelain", "--untracked-files=no"]))

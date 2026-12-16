@@ -702,10 +702,15 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
       if (cwd) {
         // (the branch the delivery is for — the run's own may be an older one: the delivery's steps and the merge request say which)
         const ofTodo = todo?.ops.flatMap((o) => (o.type === "git-push" ? [o.remote] : o.type === "gitlab-open-mr" || o.type === "gitlab-merge" ? [o.source] : []))[0];
-        const branch = (ofTodo ?? workRun?.branch ?? run.branch ?? "").replace(/^origin\//, "");
+        // (the names it may go by: the merge request's own branch first — a worker that renamed its branch after Zeff proposed the delivery
+        // pushed it under the new name, and the old one is on no remote: the card said "not on GitLab yet" beside the open merge request)
+        const names = [links.mr ? links.branch?.name : null, ofTodo, workRun?.branch, run.branch].map((b) => b ?? "");
         gitWork.push(
           (async () => {
-            const [head, push] = await Promise.all([gitReads.headCommitAsync(cwd, branch), branch ? gitReads.pushStateAsync(cwd, branch) : Promise.resolve(null)]);
+            const found = await gitReads.pushedUnder(cwd, names);
+            const branch = found?.branch ?? "";
+            const push = found?.state ?? null;
+            const head = await gitReads.headCommitAsync(cwd, branch);
             if (head) panel.head = head;
             if (branch && push) panel.git = { branch, ...push };
             if (head || push) out[r.id] = panel;
