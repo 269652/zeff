@@ -751,6 +751,10 @@ test("a checker's later round: told the exact commit, and what changed since the
   // given to a run that never gave its verdict: nothing counts as checked
   c.givenToCheck(9001, "review", first.sha!, 1);
   assert.doesNotMatch(c.roundNote(9001, "review", "Code Review", dir).text, /Seit deiner letzten Prüfung/);
+  // (but the next round starts from what it wrote down and the environment it set up — not from nothing)
+  const unfinished = c.roundNote(9001, "review", "Code Review", dir).text;
+  assert.match(unfinished, /Dein letzter Lauf kam nicht bis zum Urteil/);
+  assert.match(unfinished, /Die Umgebung nicht neu aufsetzen/);
   c.checkedBy(9001, "review", 7);
   assert.equal(c.lastChecked(9001, "review"), null);
   // its verdict given: now it counts

@@ -60,6 +60,7 @@ export const CHECKER_RULES = [
   "- Prüfst du Akzeptanzkriterien: Schreib direkt nach der Prüfung jedes einzelnen eine eigene kurze Zeile in deine Antwort, „AC<n> ✅ wie geprüft“ oder „AC<n> ❌ was fehlt“ (n in der Reihenfolge des Tickets), und führ sie im Bericht unter „## Akzeptanzkriterien“ als „n. ✅/❌ …“. Zeff hakt sie danach ab und verlinkt die Zeile im Log.",
   "- {{environment}}",
   "- Fehlt dir dann noch etwas (die Anwendung startet nicht, ein Zugang fehlt): ruf todo_needs_input mit deiner Frage auf und warte.",
+  "- Halte deinen Bericht von Anfang an fest, nicht erst am Ende: Sobald du etwas aufgebaut oder geprüft hast, schreib es mit workspace_update_row in „{{report}}\u201c und ergänze es laufend. Ein Abschnitt „## Umgebung“: wie du sie gestartet hast (die Befehle), wo sie läuft (Adressen), in welchem Zustand sie ist; ein Abschnitt „## Stand der Prüfung“: jedes Akzeptanzkriterium mit ✅/❌/⏳ und dem Commit, auf dem du es geprüft hast. Bricht dein Lauf ab oder scheitert er, baut die nächste Runde darauf auf, statt von vorn zu beginnen.",
   "- Beende mit deinem Urteil und zwei Sätzen Begründung.",
 ].join("\n");
 

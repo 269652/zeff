@@ -28,6 +28,11 @@ export function lastChecked(rowId: number, gate: string): string | null {
   return (table().prepare("select sha from ws_checked where row_id = ? and gate = ?").get(rowId, gate) as { sha: string } | undefined)?.sha ?? null;
 }
 
+/** The commit a checker run was given and has not (yet) given a verdict on — a run that failed or was stopped (null: none). */
+export function lastGiven(rowId: number, gate: string): string | null {
+  return lastChecked(rowId, `${gate}:given`);
+}
+
 export function keepChecked(rowId: number, gate: string, sha: string, run: number | null): void {
   table().prepare("insert into ws_checked (row_id, gate, sha, run) values (?, ?, ?, ?) on conflict(row_id, gate) do update set sha = excluded.sha, run = excluded.run").run(rowId, gate, sha, run);
 }
@@ -83,6 +88,19 @@ export function roundNote(rowId: number, gate: string, gateName: string, folder:
       "- Prüf zuerst jeden Befund aus deinem letzten Bericht: behoben, teilweise oder nicht — mit Datei und Zeile.",
       "- Prüf dann nur, was sich seitdem geändert hat (die Dateien oben) und was davon abhängt. Was du letztes Mal geprüft hast und was sich nicht geändert hat, gilt weiter — prüf es nicht noch einmal und schreib es mit „unverändert, in Runde davor geprüft“ in den Bericht.",
       "- Die Umgebung (DDEV, Storybook, Tests) hast du letztes Mal schon zum Laufen gebracht: nimm dieselben Befehle, statt neu zu suchen.",
+    );
+  } else if (!before && lastGiven(rowId, gate)) {
+    // (a run that failed or was stopped before its verdict: it checked nothing for sure — but what it wrote down on the way, and the environment it set up, are the start)
+    const given = lastGiven(rowId, gate)!;
+    const known = given !== sha && git(folder, ["cat-file", "-e", `${given}^{commit}`]) !== null;
+    const stat = known ? git(folder, ["diff", "--stat", `${given}..${sha}`]) : null;
+    lines.push(
+      "",
+      "### Dein letzter Lauf kam nicht bis zum Urteil",
+      `Du hast diesen Auftrag schon begonnen (Commit ${given.slice(0, 8)}${given === sha ? ", derselbe wie jetzt" : known ? "" : ", in diesem Ordner nicht mehr da"}), aber der Lauf ist abgebrochen oder gescheitert. Was er in „Dein eigener Bericht aus der letzten Runde“ festhielt (Umgebung, Befehle, geprüfte Punkte), ist dein Ausgangspunkt:`,
+      "- Die Umgebung nicht neu aufsetzen: Prüf, ob sie noch läuft (zum Beispiel `ddev describe`, ein Aufruf der Adresse), und nimm sie, wie sie ist; fehlt etwas, ergänze nur das.",
+      "- Punkte, die dort als geprüft stehen und deren Code sich nicht geändert hat, übernimm; prüf, was fehlt oder offen blieb.",
+      ...(stat ? ["Geänderte Dateien seit dem damaligen Commit:", "```", cut(stat, 2500), "```"] : []),
     );
   } else if (before === sha) {
     lines.push("", "Du hast genau diesen Commit schon einmal geprüft (dein Bericht steht oben unter „Dein eigener Bericht aus der letzten Runde“). Prüf nur, was dein letzter Bericht offen ließ oder was in der Rückfrage geklärt wurde, und übernimm den Rest. Steht dort kein Bericht, prüf alles.");
