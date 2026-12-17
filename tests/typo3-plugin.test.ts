@@ -136,6 +136,7 @@ test("the TYPO3 plugin: its kit and sign-in only for a TYPO3 backend — a Next.
   const told = viaMcp[0].lines(ctx).join("\n");
   assert.match(told, /mit den Werkzeugen des TYPO3-MCP \(ext-typo3-mcp-typo3\)/);
   assert.match(told, /typo3_write/);
+  assert.match(told, /`mcp__ext-typo3-mcp-typo3__typo3_write`/);
   assert.match(told, /nicht mit eigenem Playwright-Code/);
   assert.match(told, /Nur wenn der Server nicht antwortet: .*typo3-data\.cjs/, "the helper only as the fallback");
   assert.doesNotMatch(told, /typo3-data\.cjs" write daten\.json/);

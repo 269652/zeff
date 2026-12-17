@@ -166,12 +166,15 @@ export function stageView(rowId: number, dbId: number, state: string | null | un
     back: "In Arbeit",
     steps: x.stage.steps.map((step) => {
       const st = all[keyOf(x.stage, step)];
+      // (being started — the test system looked at, the briefing, the QA browser signed in: that takes a while; said so meanwhile, not shown
+      // as if nothing happened)
+      const begun = (!st || st.s === "open" || st.s === "waiting") && starting.has(`${rowId}:${keyOf(x.stage, step)}`);
       return {
         key: keyOf(x.stage, step),
         name: step.name,
         kind: step.kind,
-        s: st?.s ?? "open",
-        ...(st?.note ? { note: st.note } : {}),
+        s: begun ? "running" : (st?.s ?? "open"),
+        ...(begun ? { note: t("Starting — the test system, the project's briefing and the QA browser are made ready …") } : st?.note ? { note: st.note } : {}),
         ...(st?.run ? { run: st.run } : {}),
         ...(st?.todo ? { todo: st.todo } : {}),
         ...(st?.suggest ? { suggest: st.suggest, instruction: st.instruction ?? "" } : {}),
@@ -1053,11 +1056,29 @@ async function askLogin(rowId: number, stage: AfterStage, step: StageStep, st: S
   const named = (wants[3] ?? "").replace(/[).,;*_`]+$/, "");
   // (a sign-in on the backend — its address, a CMS's login page: TYPO3's /typo3/login … — is the CMS login, whatever the agent called it)
   const kind = backendSignIn(wants[2]?.toLowerCase() ?? "backend", named, sys);
-  // (missing, but kept for the project: it wasn't given to this run — run again with it, once, instead of asking you)
-  if (wants[1].toLowerCase() === "fehlt" && !open && !st.loginRetried && (kind === "backend" ? !!(await loginsOf(sys)).cms?.password : kind === "basic-backend" ? !!sys.backend?.password : kind === "basic-frontend" ? !!sys.password : false)) {
-    setStep(rowId, keyOf(stage, step), { s: "open", note: t("The login ({kind}) is kept for the project — the step runs again with it.", { kind }), loginRetried: true });
-    jobs.jobLog(rowId, `${stage.name}: ${step.name} — said its login (${kind}) is missing, but it is kept: runs again with it`);
-    return true;
+  // Missing or "wrong", but kept for the project: it wasn't given to this run, or the QA browser lost its sign-in (a restart of Zeff ends
+  // that browser — the agent then stands before the login form). Once, instead of asking you: an ended run starts again (its start signs
+  // the QA browser in anew and checks the basic auth — a login really refused is asked for there); a session that waits is given the
+  // browser signed in anew and goes on where it was.
+  const kept = kind === "backend" ? !!(await loginsOf(sys)).cms?.password : kind === "basic-backend" ? !!sys.backend?.password : kind === "basic-frontend" ? !!sys.password : false;
+  if (kept && !st.loginRetried) {
+    const said = wants[1].toLowerCase() === "fehlt" ? "is missing" : "is wrong";
+    if (!open) {
+      setStep(rowId, keyOf(stage, step), { s: "open", note: t("The login ({kind}) is kept for the project — the step runs again with it.", { kind }), loginRetried: true });
+      jobs.jobLog(rowId, `${stage.name}: ${step.name} — said its login (${kind}) ${said}, but it is kept: runs again with it`);
+      return true;
+    }
+    if (kind === "backend") {
+      const asked: StepState = { ...st, s: "waiting", asked: true, loginRetried: true, login: { repo: sys.repoId, env: sys.envId ?? "", kind, url: named } };
+      setStep(rowId, keyOf(stage, step), asked);
+      const went = await resumeAsked(rowId, stage, step, asked, ticket, await jobs.jobDeps());
+      if (went) {
+        // (the kept one refused by the CMS too: the card asks for it — resumeAsked said so)
+        const on = stepStates(rowId)[keyOf(stage, step)]?.s === "running";
+        jobs.jobLog(rowId, `${stage.name}: ${step.name} — said its login (${kind}) ${said}${on ? ", but it is kept: the QA browser signed in anew, it goes on" : "; the CMS refuses the kept one too"}`);
+        return true;
+      }
+    }
   }
   // (a basic auth: the address it is in front of — the backend's, the test system's — when the agent named none)
   const url = named || (kind === "basic-backend" ? (sys.backend?.url ?? "") : kind === "basic-frontend" ? sys.url : kind === "backend" ? (sys.backend?.url ?? "") : "");

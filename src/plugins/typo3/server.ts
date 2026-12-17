@@ -1,4 +1,5 @@
 import path from "node:path";
+import { toolNamesLine } from "@/lib/ext/work";
 import { signInFormsPoint } from "@/lib/sign-in-forms";
 import { testKitsPoint, type TestKitContext } from "@/plugins/workspace/test-kits";
 
@@ -89,6 +90,7 @@ testKitsPoint.contribute("typo3", [
         "- `typo3_write` ({data, cmd} wie TYPO3s DataHandler: neue Datensätze heißen NEW…, ein NEW-Schlüssel kann als pid eines anderen stehen) — anlegen und ändern; es liest danach zurück und nennt, was TYPO3 nicht übernommen hat",
         "- `typo3_hide_page`, `typo3_delete` (nur eigene Datensätze), `typo3_clear_cache` (nach dem Anlegen, bevor du die Seite ansiehst)",
         "Welche Felder ein Inhaltselement hat und welche Werte es braucht, liest du in der Codebase nach (TCA, Content-Block-Configs, FlexForms, Templates) und mit `typo3_record`. Meldet ein Werkzeug „TYPO3 refused …“ oder einen 500: Daten korrigieren und erneut schreiben, statt auf die Formulare auszuweichen. Nicht angemeldet: „Zugang falsch: backend <Adresse>“ (siehe unten).",
+        toolNamesLine(key, ["typo3_status", "typo3_find_pages", "typo3_children", "typo3_content", "typo3_record", "typo3_write", "typo3_hide_page", "typo3_delete", "typo3_clear_cache"]),
         "Den QA-Browser nimmst du danach nur zum Ansehen und für Screenshots der fertigen Seiten.",
         `Nur wenn der Server nicht antwortet: dasselbe mit dem Hilfsprogramm \`node "${typo3DataScript()}" <befehl>\` (pages, children, content, record, write <datei.json>, hide-page, delete, clear-cache) — schreib das in den Bericht.`,
       ],

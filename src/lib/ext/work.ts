@@ -74,6 +74,15 @@ export function workerServerKey(name: string): string | undefined {
   return Object.keys(extWorkerMcpServers()).find((k) => k.endsWith(`-${name}`));
 }
 
+/**
+ * The line that tells an agent the full names of a server's tools — agents guessed them wrong (without "ext-") and didn't find them:
+ * mcp__<server>__<tool>, and how to load them when they aren't loaded yet.
+ */
+export function toolNamesLine(server: string, tools: string[]): string {
+  const full = tools.map((t) => `mcp__${server}__${t}`);
+  return `Ihre vollen Namen: ${full.map((f) => `\`${f}\``).join(", ")} — nicht geladen? Mit ToolSearch „select:${full.join(",")}“ holen (genau so geschrieben, mit „${server}“).`;
+}
+
 const cut = (s: string | null | undefined, n: number) => (s && s.length > n ? `${s.slice(0, n)}…` : (s ?? null));
 
 /** What a run is for plugins: a row of the run table, or a run as Work's pages have it. */

@@ -27,6 +27,8 @@ test("the QA browser and screenshots: scripts without a browser server; with one
   assert.match(tools, /schreib KEINE eigenen Playwright- oder Browser-Skripte/);
   for (const t of ["browser_open", "browser_text", "browser_find", "browser_click", "browser_fill", "browser_select", "browser_options", "browser_screenshot"]) assert.match(tools, new RegExp(t));
   assert.doesNotMatch(tools, /connectOverCDP/);
+  assert.match(tools, /`mcp__ext-browser-mcp-browser__browser_open`/, "the tools by their full names");
+  assert.match(tools, /ToolSearch „select:mcp__ext-browser-mcp-browser__browser_open,/);
   assert.match(tools, /Melde dich NICHT selbst an/, "the sign-in rule stays");
   assert.match(tools, /als „redakteur“ angemeldet/);
   const shots = shotsInstruction("C:\\shots\\1", "ext-browser-mcp-browser");

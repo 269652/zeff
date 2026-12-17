@@ -519,6 +519,22 @@ test("a login the agent says is missing but the project keeps: the step runs aga
     await j.settleJobs(deps);
     assert.equal(st.stepStates(id)["testing.look"]?.s, "waiting");
     assert.equal(st.stepStates(id)["testing.look"]?.login?.kind, "backend");
+    // you start it again; being started it shows so (not as if nothing happened)
+    const starts = (globalThis as { __zeffStepStarts?: Set<string> }).__zeffStepStarts!;
+    starts.add(`${id}:testing.look`);
+    const view = st.stageView(id, dbId, "Testing")!.steps[0];
+    starts.delete(`${id}:testing.look`);
+    assert.equal(view.s, "running");
+    assert.match(view.note ?? "", /^Starting/);
+    await st.stepAction(id, "testing.look", "retry");
+    for (let i = 0; i < 1000 && calls.instructions.length < 3; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(calls.instructions.length, 3);
+    // then the kept login said to be wrong (the QA browser lost its sign-in — Zeff restarted): run again with it, not asked of you
+    w.setCell(id, j.stepProp("testing", "look"), `Zugang falsch: backend ${front}typo3/login\n\nUrteil: BLOCKIERT`);
+    runs.get(st.stepStates(id)["testing.look"]!.run!)!.status = "done";
+    await j.settleJobs(deps);
+    assert.equal(st.stepStates(id)["testing.look"]?.s, "open", "wrong, but kept: runs again");
+    assert.match(st.stepStates(id)["testing.look"]?.note ?? "", /kept for the project/);
   } finally {
     j.useJobDeps(undefined);
     server.closeAllConnections();

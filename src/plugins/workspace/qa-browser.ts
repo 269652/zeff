@@ -1,5 +1,5 @@
 import { t } from "@/lib/i18n/server";
-import { workerServerKey } from "@/lib/ext/work";
+import { toolNamesLine, workerServerKey } from "@/lib/ext/work";
 
 /** The QA browser's MCP server for the workers, when a plugin that is on gives one ("browser"). */
 const browserServer = () => workerServerKey("browser");
@@ -94,6 +94,7 @@ export function qaBrowserLines(cdp: string, cms: QaCms, browser: string | undefi
       "- `browser_click`, `browser_fill`, `browser_select`, `browser_press` — bedienen (Selector oder sichtbarer Text)",
       "- `browser_options`, `browser_links` — welche Auswahlen und Links es gibt",
       "- `browser_screenshot` — Screenshots (siehe unten); `browser_eval` nur für das, was die anderen nicht können",
+      toolNamesLine(browser, ["browser_open", "browser_text", "browser_find", "browser_click", "browser_fill", "browser_select", "browser_press", "browser_options", "browser_links", "browser_screenshot", "browser_eval"]),
       "Der Tab bleibt zwischen den Aufrufen offen: ein Klick wirkt auf die zuletzt geöffnete Seite.",
       ...signedIn,
       "E2E-Tests der Codebase starten ihre eigenen Browser — für sie gelten die Basic-Auth-Variablen (ZEFF_TEST_* / ZEFF_BACKEND_*).",
