@@ -272,6 +272,10 @@ export const VIEW_TAGS: Record<string, TagDef> = {
   // A draft to send on your click — a Jira comment, a Teams or mail message, any action a click may do (do=): its text to read and change,
   // whom it pings (people=), the action's other input (with=), the text going in as field= (default body). See the help: DRAFTS.
   draft: T({ do: "text", with: "text", field: "text", text: "text", people: "text", label: "text", title: "text", rows: "int", done: "text", emit: "text", confirm: "text", /** The first channel's name (default: do='s first word — jira). */ via: "text", /** Other ways to send it, picked on the fly: [{"label":"Teams","do":"teams.send","with":"…","field":"body"}] — the first is do=/with= itself. */ channels: "code" }, true),
+  // An adaptive slot (docs/adaptive-slots.md): a named place whose candidates — its <candidate>s and what plugins offer for it — show by
+  // relevance now and arrange themselves from use. See the help: ADAPTIVE.
+  adaptive: T({ name: "text", about: "text", max: "int", layout: { oneOf: ["stack", "tabs", "grid", "one", "rotate"] }, empty: "text", title: "text" }),
+  candidate: T({ id: "text", block: "text", when: "text", weight: "num", why: "text", about: "text", at: "text", days: "text" }),
   // What can be improved about a part — the RSI layer's offers (rsi.offers), each with its button (rsi.act, your click). See the help: IMPROVE.
   improve: T({ subject: "text", title: "text", empty: "text", limit: "int" }),
   // A free text with what it names as <ref>s: <reftext text="{{ note }}"/> (or its words inside) — ticket keys, T-37, !168, and people
@@ -433,6 +437,8 @@ type Ctx = {
   decls: SettingDecl[];
   /** The blocks of your own, by name — null: not known yet (a <use> draws nothing, and says nothing). */
   blocks: Map<string, BlockDef> | null;
+  /** What plugins offer for adaptive slots (contributes.slotItems). */
+  slotItems?: SlotItemDef[];
   /** Inside a block: its use's own state's prefix ("_b3_"), its parameters, what goes into its slots, the blocks it stands in. */
   prefix: string;
   block: { name: string; props: Record<string, unknown>; slots: Map<string, { nodes: TNode[]; ctx: Ctx }> } | null;
@@ -1206,9 +1212,81 @@ export function dateBucket(v: unknown, by: string, locale = "de-DE"): { key: str
   return { key: `${m[1]}-${m[2]}-${m[3]}`, label: date.toLocaleDateString(locale, { day: "numeric", month: "short" }) };
 }
 
+/** A candidate for an adaptive slot that a plugin offers (contributes.slotItems — src/rsi/slots.ts). */
+export type SlotItemDef = { slot: string; id: string; block: string; when?: string; weight?: number; why?: string; about?: string; at?: string; days?: string; plugin: string };
+
+const DAY_NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+/** "mon-fri", "sat,sun", "mo-fr": whether today is one of them (empty: every day). */
+function onDay(days: string | undefined, now: Date): boolean {
+  const s = (days ?? "").trim().toLowerCase();
+  if (!s) return true;
+  const idx = (w: string) => DAY_NAMES.findIndex((d) => d.startsWith(w.trim().slice(0, 2)));
+  const today = now.getDay();
+  return s.split(",").some((part) => {
+    const [a, b] = part.split("-").map(idx);
+    if (a < 0) return false;
+    if (b === undefined || b < 0) return a === today;
+    return a <= b ? today >= a && today <= b : today >= a || today <= b;
+  });
+}
+
+/** "08:30-10:00": whether now is in it (empty: any time). */
+function inHours(at: string | undefined, now: Date): boolean {
+  const m = /^\s*(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\s*$/.exec(at ?? "");
+  if (!m) return true;
+  const t = now.getHours() * 60 + now.getMinutes();
+  const from = Number(m[1]) * 60 + Number(m[2]);
+  const to = Number(m[3]) * 60 + Number(m[4]);
+  return from <= to ? t >= from && t < to : t >= from || t < to;
+}
+
+/** <adaptive>: the candidates relevant now (their when=, hours, days, context), each drawn — the page ranks and arranges them (it knows what was learned). */
+function drawAdaptive(n: Extract<TNode, { k: "tag" }>, ctx: Ctx): VNode[] {
+  const a = attrsOf(n, ctx);
+  const err = (line: number, message: string) => (ctx.errors.push({ line, message }), [] as VNode[]);
+  if (!a.name) return err(n.line, '<adaptive> needs name="…" — the slot it is (today.side, ticket.top …).');
+  const now = ctx.data.now ?? new Date();
+  const fits = (c: { when?: string; about?: string; at?: string; days?: string }, line: number): boolean => {
+    if (c.about && c.about !== (a.about ?? "")) return false;
+    if (!inHours(c.at, now) || !onDay(c.days, now)) return false;
+    const w = (c.when ?? "").trim().replace(/^\{\{([\s\S]*)\}\}$/, "$1").trim();
+    return !w || truthy(pipe(w, ctx, line));
+  };
+  const tagUse = (block: string, line: number): Extract<TNode, { k: "tag" }> => ({ k: "tag", name: "use", attrs: [["block", block]], kids: [], line });
+  const out: VNode[] = [];
+  const ids = new Set<string>();
+  for (const k of n.kids) {
+    if (k.k === "text" && !k.v.trim()) continue;
+    if (k.k !== "tag" || k.name !== "candidate") {
+      err("line" in k ? k.line : n.line, "<adaptive> holds <candidate>s only — put what it shows inside one.");
+      continue;
+    }
+    const raw = Object.fromEntries(k.attrs);
+    const c = attrsOf({ ...k, attrs: k.attrs.filter(([x]) => x !== "when") }, ctx);
+    if (!c.id) {
+      err(k.line, '<candidate> needs id="…" (stable: what the slot learns is kept by it).');
+      continue;
+    }
+    if (ids.has(c.id)) err(k.line, `Two candidates are called “${c.id}”.`);
+    ids.add(c.id);
+    if (!fits({ ...c, when: raw.when }, k.line)) continue;
+    out.push({ t: "candidate", a: { id: c.id, weight: String(Number(c.weight) >= 0 ? Number(c.weight || 1) : 1), why: c.why ?? "" }, c: c.block ? drawUse(tagUse(c.block, k.line), ctx) : drawList(k.kids, ctx) });
+  }
+  for (const it of (ctx.slotItems ?? []).filter((x) => x.slot === a.name && !ids.has(x.id))) {
+    ids.add(it.id);
+    if (!fits(it, n.line)) continue;
+    out.push({ t: "candidate", a: { id: it.id, weight: String(it.weight ?? 1), why: it.why ?? "", from: it.plugin }, c: drawUse(tagUse(it.block, n.line), ctx) });
+  }
+  return [{ t: "adaptive", a: { name: a.name, ...(a.about ? { about: a.about } : {}), max: a.max ?? "3", layout: a.layout ?? "stack", ...(a.empty ? { empty: a.empty } : {}), ...(a.title ? { title: a.title } : {}) }, c: out }];
+}
+
 function drawTag(n: Extract<TNode, { k: "tag" }>, ctx: Ctx): VNode[] {
   // (A block's parameters are its own: a collection isn't interpolated as a text first.)
   if (n.name === "use") return drawUse(n, ctx);
+  // (An adaptive slot's candidates are drawn only while they are relevant — their when= is a condition, not a text.)
+  if (n.name === "adaptive") return drawAdaptive(n, ctx);
+  if (n.name === "candidate") return (ctx.errors.push({ line: n.line, message: "<candidate> stands inside <adaptive>." }), []);
   const a = attrsOf(n, ctx);
   const err = (message: string) => ctx.errors.push({ line: n.line, message });
   const kids = () => drawList(n.kids, ctx);
@@ -2049,7 +2127,7 @@ export function parseView(src: string): ReturnType<typeof parseTemplate> {
  * take — card-template.ts attrWarnings), and the state after it (the defaults its <state>, <tabs>, <select> set).
  * `parts`/`actions`: what the app adds.
  */
-export function renderView(src: string, data: ViewData, opts: { parts?: PartMeta[]; actions?: ActionMeta[]; /** null: not read yet. */ blocks?: BlockDef[] | null } = {}): { nodes: VNode[]; errors: TplError[]; warnings: TplError[]; state: Record<string, string> } {
+export function renderView(src: string, data: ViewData, opts: { parts?: PartMeta[]; actions?: ActionMeta[]; /** null: not read yet. */ blocks?: BlockDef[] | null; /** Candidates plugins offer for adaptive slots. */ slotItems?: SlotItemDef[] } = {}): { nodes: VNode[]; errors: TplError[]; warnings: TplError[]; state: Record<string, string> } {
   const parsed = parseView(src);
   const ctx: Ctx = {
     data,
@@ -2067,6 +2145,7 @@ export function renderView(src: string, data: ViewData, opts: { parts?: PartMeta
     budget: { calls: 0, depth: 0 },
     decls: [],
     blocks: opts.blocks === null ? null : new Map((opts.blocks ?? []).map((b) => [b.name, b])),
+    slotItems: opts.slotItems ?? [],
     prefix: "",
     block: null,
     stack: [],
@@ -2124,6 +2203,7 @@ export function viewReference(parts: PartMeta[] = [], actions: ActionMeta[] = []
     "DATA: <list source=\"rows | …\" select=true open=true spacing=roomy empty=\"…\">item template</list>, <cards source=\"…\" cols=3>item template</cards>, <table source=\"rows | …\" columns=\"title, Status, [Due]\" sum=\"Amount\" empty=\"…\"/>, <chart kind=bar|column|line|pie source=\"rows\" group=\"Status\" value=\"Amount\" calc=count|sum|avg/> (group a date field by=day|week|month|year: in time's order; series=\"Category\": a part per value of a second field — stacked columns and bars, a line each, a legend), <selected empty=\"…\">template of the row picked (a list with select=true picks)</selected>, <field name=\"Status\"/> (a row's property, editable), <datatable source=\"app.list | …\" empty=\"…\"><column label=\"…\" align=right nowrap=true foot=\"{{ … }}\">cell template (the item's fields by name)</column>…</datatable> (a table of any list; sort=true: a click on a column's head sorts by it, again the other way — <column sort=\"{{ Amount }}\"> sorts by that instead of what the cell says, and only such columns sort when the table hasn't sort=true; sorted=\"2:desc\" how it starts).",
     "FUNCTIONS: <def name=\"fact\" args=\"n\" value=\"if(n <= 1, 1, n * fact(n - 1))\"/> makes a function of your own (from there on, also inside what follows): its value is a formula, or a pipe when it has a | ({{ x | trim | upper }}). Call it in a formula — {{ fact(5) }} — or as a filter: {{ 5 | fact }} (the piped value is its first argument). It may call itself, within a budget of calls (a function that calls itself needs a case where it stops). With lists: {{ 10 | range | map('double') | keep('even') }}, {{ rows | reduce('add', 0) }}. A list or an object in the state is kept as JSON text: {{ state.todo | fromjson | push(state.new) | tojson }} (also drop(i), put(key, value), get(key), at(i), first, last, keys, len).",
     "RICH TEXT: <markdown value=\"{{ state.note }}\"/> — Markdown (# headings, **bold**, *italic*, `code`, [text](https://…), - lists, > quotes, ``` code blocks, ---) as the view's own nodes; no HTML.",
+    "ADAPTIVE (a place that arranges itself — docs/adaptive-slots.md): <adaptive name=\"ticket.top\" about=\"ticket\" max=\"3\" layout=\"stack\" empty=\"Nothing needs you here.\"><candidate id=\"qa\" when=\"data.qa.failed\" weight=\"3\" why=\"The check on test failed\">…what it shows…</candidate><candidate id=\"mr\" block=\"mr-status\" when=\"data.mr.open\"/></adaptive> — each candidate (its content, or block= one of your blocks) shows only while when= holds (an expression over the data), in its hours at=\"08:30-10:00\" and days=\"mon-fri\", and where the slot's about= is its about=; plugins add candidates under contributes.slotItems. The relevant ones are ranked: weight= × what the slot learned from use (moved up when used nearly always, down when never used or closed — rules of the RSI language) — your 📌 pins first, what you hid never; up to max= (default 3), as layout= stack | tabs | grid | one | rotate. Each says why it is there (ⓘ). rsi.slot reads a slot's order; rsi.slot.pin / hide / reset change it on a click.\n",
     "IMPROVE (self-improvement, for any part — docs/rsi.md): <improve subject=\"flow:{{ page.id }}:*\"/> shows what is going on with the part (it fails, is slow, a routine done by hand, taken back right after …) and what Zeff can do about it, each a button: Repair (one Undo), Automate it / Build a tool / Propose (a proposal you apply under Review), Look. subject= a part: flow:<page>:<name>, lambda:<name>, view:<db>:<view>, tool:<plugin>/<tool>, action:<name>, or * patterns (empty: all); title=, empty= (shown when nothing is going on), limit= (default 5). The same as data: <data name=\"offers\" do=\"rsi.offers\" with=\"subject=flow:*\"/>; the rules that decide are in the RSI language (rsi.rules, rsi.check, rsi.rules.save — when flow:* fails 3 times => repair) and a plugin's own under contributes.rules.\n",
     "DRAFTS (something to send that waits for your click — shown only in the situation it is for: wrap it in {{#if …}}): <draft do=\"jira.comment\" with=\"ticket={{ key }}\" text=\"{{ data.findings.text }}\" people=\"{{ data.people.names }}\" title=\"Findings for {{ key }}\" label=\"Post to Jira\"/> — its text in a box to read and change (text=, or the words inside), the people it may ping as chips to pick (people= a comma list or a JSON list; picked: @Name before the text — Jira makes them mentions), and a button (label=) that does the action do= (one a click may do — the rights say which) with with= and the text as field= (default body). done= what is said after, emit= an event then (<on event=…> reloads). Nothing is sent by itself: only your click sends it. Other channels to pick on the fly: channels='[{\"label\":\"Teams\",\"do\":\"teams.send\"}]' (label, do, with, field — the first channel is do=/with= itself, its name label of do=); a message without its own to= goes to the people picked (one each).\n",
     "REFERENCES (what a text names — a ticket, a person, another todo, a page, a merge request — as a link with its hover card): <ref kind=\"ticket\" id=\"PROJ-12\" href=\"{{ url }}\">PROJ-12</ref> — the words inside are the link (href; none: where its card says — and a card with a place of its own, its href, opens there once loaded: a ticket on a Workspace board its row or its job), and on hover or keyboard focus its card comes, loaded the first time (the kernel read refs.card — <data name=\"c\" do=\"refs.card\" with=\"kind=ticket, id=PROJ-12\"/> reads the same: { title, eyebrow, subtitle, badges, facts, excerpt, items, links, href, actions }) and kept for the session; a card's actions are buttons on it (an action a click may do, with its input: a ticket's \"🤖 Send to agent\" — workspace.send-ticket with start=true: sent and its agent starts, one click; with the switch \"🤖 Send-to-agent button\" off, \"🤖 Send to the agents board\" without start), their answer said under them, the card read again after. Kinds: ticket (a Jira key: summary, status, assignee, priority, the last comment; its row and job in the Workspace, sending it to the agents board), person (a person's id, or a name People knows: role, last contact, open promises), todo (37 or T-37: its words, status, due, ticket, last note), page (a page's or a row's id: icon, title, fields, how it begins), mr (!168, project!168 or its URL) — and any kind a plugin adds; a kind nobody knows stays a plain link. tone= looks as <ink>'s (mono, link, code). A free text: <reftext text=\"{{ note }}\"/> (or <reftext>{{ note }}</reftext>) makes the ticket keys, T-37, !168 and the people it names into <ref>s by itself — people=names (every name and alias, default) | tags (only @Name) | none, tickets=false / todos=false / mrs=false leave those plain, links='{\"PROJ-12\": \"https://…\"}' gives their links.",

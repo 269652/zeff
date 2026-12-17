@@ -17,7 +17,11 @@ when routine 4 times => automate
 when back-and-forth 3 times => propose
 when undone 2 times => learn
 when retried 2 times => repair, look
-when off-goal => repair`;
+when off-goal => repair
+# Adaptive slots (docs/adaptive-slots.md): what is never used moves down, what is used nearly always moves up.
+when slot:* ignored 10 times => demote
+when slot:* favoured => promote
+when slot:* closed 2 times => demote`;
 
 export const RULES_PREF = "rsi.rules";
 

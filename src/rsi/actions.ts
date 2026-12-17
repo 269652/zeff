@@ -17,6 +17,15 @@ const said = async (fn: () => Promise<Said>): Promise<Said> => {
   }
 };
 
+/** What the plugins offer for adaptive slots (contributes.slotItems) — the views draw them (src/rsi/slots.ts). */
+export async function slotItemsAction(): Promise<import("./slots").SlotItem[]> {
+  try {
+    return await (await import("./slots")).slotItems();
+  } catch {
+    return [];
+  }
+}
+
 export async function keepRepairAction(problemId: number): Promise<Said> {
   return said(async () => {
     await (await import("./auto-fix")).keepRepair(Number(problemId));

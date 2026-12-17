@@ -2464,6 +2464,70 @@
             ]
           }
         },
+        "slotItems": {
+          "default": [],
+          "description": "Candidates for adaptive slots (docs/adaptive-slots.md): blocks that offer themselves to a named place on a page — the slot shows what is relevant now and learns its order from use.",
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "slot": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "description": "The adaptive slot it is for (today.side, ticket.top, or any page's <adaptive name=…>)"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "pattern": "^[\\w.:-]+$"
+              },
+              "block": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "description": "The block it shows (one of the plugin's package's blocks), by name"
+              },
+              "when": {
+                "description": "When it is relevant — an expression of the view language over the page's data (data.mr.open, rows | count > 0)",
+                "type": "string",
+                "maxLength": 300
+              },
+              "weight": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "why": {
+                "description": "Why it is there, in words (ⓘ Why here?)",
+                "type": "string",
+                "maxLength": 200
+              },
+              "about": {
+                "description": "The context it is for (ticket, person, mr, page) — shown only where the slot's for= is that",
+                "type": "string",
+                "maxLength": 30
+              },
+              "at": {
+                "description": "Hours it belongs to: 08:30-10:00",
+                "type": "string",
+                "maxLength": 20
+              },
+              "days": {
+                "description": "Days it belongs to: mon-fri, sat,sun",
+                "type": "string",
+                "maxLength": 40
+              }
+            },
+            "required": [
+              "slot",
+              "id",
+              "block"
+            ]
+          }
+        },
         "rules": {
           "default": [],
           "description": "Its rules for self-improvement, in the RSI language (docs/rsi.md), one a line: “when flow:my-plugin* fails 2 times => repair”, “when routine 4 times => automate”, “goal tool:my-plugin/* fails < 10%”. They come after yours and before Zeff's own; a line that doesn't compile is left out (rsi.rules says which).",

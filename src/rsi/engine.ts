@@ -70,6 +70,8 @@ export async function act(key: string): Promise<{ message: string; href?: string
   switch (o.intent.name) {
     case "look":
     case "notify":
+    case "promote":
+    case "demote":
       return { message: s.title, ...(s.href ? { href: s.href } : {}) };
     case "repair": {
       const id = await problemOf(s);

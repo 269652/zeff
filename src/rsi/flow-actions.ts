@@ -79,6 +79,40 @@ export const RSI_FLOW_ACTIONS: FlowAction[] = [
     },
   },
   {
+    name: "rsi.slot",
+    group: "rsi",
+    label: "An adaptive slot's order",
+    summary: "What an adaptive slot (<adaptive name=…>) shows first: the candidates you pinned, those you hid, what it learned from use (a factor each — moved up ×2, down ×½ by the rules) and why. Reads only.",
+    input: [{ name: "name", type: "text", required: true, help: "The slot's name (today.side, ticket.top …)" }],
+    output: "{ slot, pinned, hidden, learned: { <id>: factor }, why: { <id>: [lines] } }",
+    view: "auto",
+    run: async (i) => (await import("./slots")).slotView(String(i.name ?? "")),
+  },
+  ...(["pin", "hide", "reset"] as const).map(
+    (what): FlowAction => ({
+      name: `rsi.slot.${what}`,
+      group: "rsi",
+      label: what === "pin" ? "Pin in a slot" : what === "hide" ? "Hide in a slot" : "Reset a slot",
+      summary:
+        what === "pin"
+          ? "📌 A candidate of an adaptive slot shown first, always (on: false takes the pin off). Your say wins over what it learned. A view only on your click."
+          : what === "hide"
+            ? "A candidate of an adaptive slot never shown there (on: false shows it again). A view only on your click."
+            : "An adaptive slot forgets: no pins, nothing hidden, and what it learned counts from now. A view only on your click.",
+      input: [{ name: "name", type: "text", required: true }, ...(what === "reset" ? [] : [{ name: "id", type: "text" as const, required: true }, { name: "on", type: "boolean" as const }])],
+      output: "{ pinned, hidden }",
+      writes: true,
+      view: "click",
+      run: async (i, ctx) => {
+        if (ctx.dryRun) return { dryRun: true };
+        const s = await import("./slots");
+        const name = String(i.name ?? "");
+        const o = what === "reset" ? s.resetSlot(name) : (what === "pin" ? s.pinSlotItem : s.hideSlotItem)(name, String(i.id ?? ""), i.on !== false);
+        return { pinned: o.pinned, hidden: o.hidden };
+      },
+    }),
+  ),
+  {
     name: "rsi.attempt",
     group: "rsi",
     label: "Try, and make it work",

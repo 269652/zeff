@@ -551,6 +551,23 @@ const contributes = z.object({
   setupSteps: z.array(setupStepDecl).max(10).default([]).describe("Steps of the setup assistant, for what only this plugin knows how to set up (a sign-in, what to follow): each a block of its packages. A setup template names the ones it wants in its guide."),
   todayCards: z.array(todayCardDecl).max(5).default([]).describe("Cards in Today's side column (a way in for someone new): each a block of its packages, shown while its check holds."),
   ticketPanels: z.array(ticketPanelDecl).max(3).default([]).describe("Panels in a ticket's detail view (its workbench and its focus view), under its next step: each a block of its packages, given the ticket (params ticket and row) — it shows what it has about the ticket, nothing when it has none."),
+  slotItems: z
+    .array(
+      z.object({
+        slot: z.string().min(1).max(80).describe("The adaptive slot it is for (today.side, ticket.top, or any page's <adaptive name=…>)"),
+        id: z.string().min(1).max(60).regex(/^[\w.:-]+$/),
+        block: z.string().min(1).max(80).describe("The block it shows (one of the plugin's package's blocks), by name"),
+        when: z.string().max(300).optional().describe("When it is relevant — an expression of the view language over the page's data (data.mr.open, rows | count > 0)"),
+        weight: z.number().min(0).max(10).optional(),
+        why: z.string().max(200).optional().describe("Why it is there, in words (ⓘ Why here?)"),
+        about: z.string().max(30).optional().describe("The context it is for (ticket, person, mr, page) — shown only where the slot's for= is that"),
+        at: z.string().max(20).optional().describe("Hours it belongs to: 08:30-10:00"),
+        days: z.string().max(40).optional().describe("Days it belongs to: mon-fri, sat,sun"),
+      }),
+    )
+    .max(30)
+    .default([])
+    .describe("Candidates for adaptive slots (docs/adaptive-slots.md): blocks that offer themselves to a named place on a page — the slot shows what is relevant now and learns its order from use."),
   rules: z
     .array(z.string().max(300))
     .max(30)

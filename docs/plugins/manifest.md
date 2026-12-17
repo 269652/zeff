@@ -291,6 +291,20 @@ tickets ticked on a Jira board become one collective ticket with a sub-task per 
 ]
 ```
 
+### `slotItems`
+
+Candidates for adaptive slots (docs/adaptive-slots.md): blocks of the plugin's package that offer themselves to a named place on
+a page. A slot shows a candidate while its `when` holds (an expression of the view language over the page's data), in its hours
+(`at`) and days (`days`), and where the slot's `about` is the candidate's. The slot ranks the candidates by `weight` and by what
+it learned from use; the person's pins and hides always win. `why` is what "ⓘ Why here?" says.
+
+```json
+"slotItems": [
+  { "slot": "ticket.top", "id": "deploy", "block": "deploy-state", "when": "data.deploy.running", "about": "ticket", "why": "A deploy is running" },
+  { "slot": "today.side", "id": "standup", "block": "standup-notes", "at": "08:30-10:00", "days": "mon-fri" }
+]
+```
+
 ### `rules`
 
 Rules for self-improvement in the RSI language (docs/rsi.md), one a line. They say what Zeff does when one of the plugin's parts

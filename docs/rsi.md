@@ -129,6 +129,7 @@ becomes a problem. The next time it works, that problem is over.
 
 ## Later
 
+- Adaptive slots: places on a page that arrange themselves from use (docs/adaptive-slots.md).
 - An "✨ Improve" entry on every button, flow, view and app, without `<improve>` written for it.
 - `learn` writing rules in the language itself: a rule derived from a correction, proposed for review.
 - Measuring the intents: whether a situation went away after its intent ran. Rules that don't help lose their weight.

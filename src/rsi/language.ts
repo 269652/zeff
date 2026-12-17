@@ -17,7 +17,7 @@
 // ---- the words
 
 /** What can be going on with a part. Aliases: `doesnt-work`, `broken` = fails; `stuck`, `facing obstacle` = obstacle. */
-export const SITUATIONS = ["fails", "hangs", "slow", "tool-fails", "step-failed", "obstacle", "routine", "back-and-forth", "undone", "retried", "off-goal"] as const;
+export const SITUATIONS = ["fails", "hangs", "slow", "tool-fails", "step-failed", "obstacle", "routine", "back-and-forth", "undone", "retried", "off-goal", "ignored", "favoured", "closed"] as const;
 export type SituationKind = (typeof SITUATIONS)[number];
 
 const SITUATION_ALIASES: Record<string, SituationKind> = { "doesnt-work": "fails", "doesn't-work": "fails", broken: "fails", failing: "fails", fail: "fails", stuck: "obstacle", blocked: "obstacle", hung: "hangs", "back-forth": "back-and-forth" };
@@ -26,12 +26,12 @@ const SITUATION_ALIASES: Record<string, SituationKind> = { "doesnt-work": "fails
  * What can be done about it. `make-it-work` and `improve` are made of the others: make-it-work tries again, then the fallback, then
  * repairs (attempt.ts); improve picks the intent that fits the situation (IMPROVE_BY).
  */
-export const INTENTS = ["look", "notify", "retry", "fallback", "repair", "propose", "automate", "build-tool", "learn", "escalate", "make-it-work", "improve"] as const;
+export const INTENTS = ["look", "notify", "promote", "demote", "retry", "fallback", "repair", "propose", "automate", "build-tool", "learn", "escalate", "make-it-work", "improve"] as const;
 export type IntentName = (typeof INTENTS)[number];
 
 /**
  * How far an intent may go by itself:
- * - none: shows or tells only (look, notify);
+ * - none: shows or tells only (look, notify), or moves a candidate up or down in an adaptive slot (promote, demote);
  * - trial: changes what was built in Zeff (a view, a flow, a function) as one undo entry, rolled back when it fails again (repair);
  * - review: a proposal in the review queue — nothing changes until a person takes it (propose, automate, build-tool, learn);
  * - click: only on a person's click (escalate — a report for the developer; retry and fallback of a recorded situation).
@@ -41,6 +41,9 @@ export type Safety = "none" | "trial" | "review" | "click";
 export const SAFETY: Record<IntentName, Safety> = {
   look: "none",
   notify: "none",
+  // (an adaptive slot's order — worked out each time it is read, your pins and hides over it: docs/adaptive-slots.md)
+  promote: "none",
+  demote: "none",
   retry: "click",
   fallback: "click",
   repair: "trial",
@@ -66,10 +69,13 @@ export const IMPROVE_BY: Record<SituationKind, IntentName> = {
   undone: "learn",
   retried: "repair",
   "off-goal": "repair",
+  ignored: "demote",
+  favoured: "promote",
+  closed: "demote",
 };
 
 /** The kinds of part a rule may be about ("flow:*"). `*` alone: any part. */
-export const SUBJECT_KINDS = ["flow", "lambda", "view", "widget", "page", "action", "tool", "task", "job", "step", "plugin", "probe", "sync", "routine", "pages"] as const;
+export const SUBJECT_KINDS = ["flow", "lambda", "view", "widget", "page", "action", "tool", "task", "job", "step", "plugin", "probe", "sync", "routine", "pages", "slot"] as const;
 
 // ---- what the compiler makes
 

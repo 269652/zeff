@@ -33,11 +33,12 @@ export function fromProblems(list: Problem[]): Situation[] {
 export function fromTotals(totals: UseTotal[], known: Set<string> = new Set()): Situation[] {
   const out: Situation[] = [];
   for (const t of totals) {
-    if (t.kind === "page" || t.kind === "undo" || t.kind === "error") continue;
+    if (t.kind === "page" || t.kind === "undo" || t.kind === "error" || t.kind === "slot") continue;
     const subject = `${t.kind}:${t.ref || t.name}`;
     if (t.fails >= 3 && t.fails / Math.max(1, t.n) >= 0.2 && !known.has(subject)) out.push({ kind: "fails", subject, title: `${t.name} failed ${t.fails} of ${t.n} times`, n: t.fails, of: t.n, days: t.days, data: { name: t.name } });
     const avg = t.n ? t.ms / t.n : 0;
-    if (t.n >= 3 && avg >= 3000) out.push({ kind: "slow", subject, title: `${t.name} takes ${(avg / 1000).toFixed(1)} s on average`, n: t.n, of: t.n, ms: Math.round(avg), days: t.days, data: { name: t.name } });
+    // (slow is what someone waits for — an action, a click's; what runs in the background by the clock may take its time)
+    if (t.kind === "action" && t.n >= 3 && avg >= 3000) out.push({ kind: "slow", subject, title: `${t.name} takes ${(avg / 1000).toFixed(1)} s on average`, n: t.n, of: t.n, ms: Math.round(avg), days: t.days, data: { name: t.name } });
   }
   return out;
 }
@@ -70,7 +71,9 @@ export async function situations(opts: { days?: number } = {}): Promise<{ situat
     const usage = await import("@/lib/usage");
     totals = usage.usageTotals({ days, limit: 2000 });
     out.push(...fromTotals(totals, new Set(out.map((s) => s.subject))));
-    out.push(...fromTrail(usage.usesSince(days)));
+    const recent = usage.usesSince(Math.max(days, 30));
+    out.push(...fromTrail(recent.filter((u) => u.at >= new Date(Date.now() - days * 864e5).toISOString())));
+    out.push(...(await import("./slots")).slotSituations(recent.filter((u) => u.kind === "slot")));
   } catch (e) {
     console.error("[rsi] the uses:", e instanceof Error ? e.message : e);
   }

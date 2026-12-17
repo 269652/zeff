@@ -28,6 +28,7 @@ import { RefLink } from "@/components/RefLink";
 import { REF_LOOK, RefText } from "./ref-text";
 import { DraftBox } from "./draft-box";
 import { ImproveBox } from "./improve-box";
+import { AdaptiveBox, useSlotItems } from "./adaptive-box";
 import { INK } from "./view-blocks-list";
 import { toggleTaskAction } from "../actions/rows";
 import { askWorkspace } from "./chat-client";
@@ -231,10 +232,12 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
   const texts = useMemo(() => Object.fromEntries(Object.entries(previews ?? {}).map(([id, lines]) => [id, lines.map((l) => (l.kind === "task" ? `${l.checked ? "☑" : "☐"} ${l.text}` : l.text)).join("\n")])), [previews]);
   // The time the view is drawn at: a <tick every=…> draws it again every so many seconds, now with it.
   const [nowAt, setNowAt] = useState(() => Date.now());
+  // (what plugins offer for adaptive slots — contributes.slotItems)
+  const slotItems = useSlotItems();
   const r = useMemo(
-    () => renderView(src, { rows: props.rows, props: schema.properties, titleName: schema.titleName, state, app: app.data, data: flowData, db: { id: props.data.id, title: props.data.title }, labels, locale: typeof navigator !== "undefined" ? navigator.language : "de-DE", current, texts, outputs, settings, tr: lang === "en" ? undefined : t, now: new Date() }, { parts: meta.parts, actions: meta.actions, blocks }),
+    () => renderView(src, { rows: props.rows, props: schema.properties, titleName: schema.titleName, state, app: app.data, data: flowData, db: { id: props.data.id, title: props.data.title }, labels, locale: typeof navigator !== "undefined" ? navigator.language : "de-DE", current, texts, outputs, settings, tr: lang === "en" ? undefined : t, now: new Date() }, { parts: meta.parts, actions: meta.actions, blocks, slotItems }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- nowAt: a <tick> draws it again (now is read inside)
-    [src, props.rows, schema, state, app.data, flowData, props.data.id, props.data.title, labels, meta, current, texts, blocks, outputs, settings, lang, t, nowAt],
+    [src, props.rows, schema, state, app.data, flowData, props.data.id, props.data.title, labels, meta, current, texts, blocks, slotItems, outputs, settings, lang, t, nowAt],
   );
   // <dialog reset="ee_, ec_">: the fields of a dialog start afresh whenever what opens it changes (another row, closed).
   const watched = useRef<Record<string, string>>({});
@@ -1028,6 +1031,18 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
           />
         );
       }
+      case "adaptive":
+        return (
+          <AdaptiveBox
+            key={key}
+            name={a.name}
+            layout={a.layout || "stack"}
+            max={Number(a.max) || 3}
+            empty={a.empty}
+            title={a.title}
+            items={n.c.filter((x): x is Exclude<typeof x, string> => typeof x !== "string" && x.t === "candidate").map((x) => ({ id: x.a.id, weight: Number(x.a.weight) || 1, why: x.a.why ?? "", ...(x.a.from ? { from: x.a.from } : {}), body: kids(x.c) }))}
+          />
+        );
       case "improve":
         return <ImproveBox key={key} subject={a.subject || undefined} title={a.title} empty={a.empty} limit={Number(a.limit) || 5} />;
       case "reftext":

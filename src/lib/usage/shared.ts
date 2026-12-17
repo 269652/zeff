@@ -13,7 +13,7 @@
  *  - ai      an AI step: the task's name
  *  - error   a page or request that failed: its route; via: where (page, render, route, action …)
  */
-export const USE_KINDS = ["page", "flow", "lambda", "action", "tool", "ai", "error", "undo"] as const;
+export const USE_KINDS = ["page", "flow", "lambda", "action", "tool", "ai", "error", "undo", "slot"] as const;
 export type UseKind = (typeof USE_KINDS)[number];
 export const isUseKind = (v: unknown): v is UseKind => (USE_KINDS as readonly unknown[]).includes(v);
 
