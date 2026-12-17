@@ -126,6 +126,12 @@ export const REVIEW_RULES = [
   "- Zu jedem Screenshot gehört eine Zeile in „## Screenshots“: `01-name.png — was zu sehen ist` (ein Satz, der auch ohne das Bild verständlich ist, mit dem Ergebnis: was es belegt oder wo es scheitert).",
 ].join("\n");
 
+/** A step after the merge that runs only when something holds ({{when}}): judged first, from the ticket and its chats. The „Urteil: ENTFÄLLT“ line is the code's. */
+export const STAGE_STEP_WHEN = [
+  "Dieser Schritt gilt nur, wenn: {{when}}",
+  "Prüf das zuerst — am Ticket (Beschreibung, Akzeptanzkriterien), an den Nachrichten aus dem Team-Chat und an den Berichten oben. Eine Anweisung eines Kollegen im Chat (z. B. welche Seiten auf Test anzulegen sind) zählt wie das Ticket.",
+].join("\n");
+
 /** A step after the merge (on the test system): its rules besides the report's contract (in the code). */
 export const STAGE_STEP_RULES = [
   "- Du änderst keinen Code, committest nichts und pushst nicht.",

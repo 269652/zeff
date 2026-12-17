@@ -12,7 +12,7 @@ import { getPref, setPref } from "@/lib/prefs";
 import { getDatabase, getPage, setCell, updateSchema, type PageHead } from "./store";
 import { dbMemo } from "@/kernel/storage/memo";
 import * as jobs from "./jobs";
-import { CMS_TEST_CONTENT, CMS_TEST_FLOW, JIRA_DRAFT, JIRA_DRAFT_RULES, rulesOf, STAGE_STEP_RULES } from "./job-prompts";
+import { CMS_TEST_CONTENT, CMS_TEST_FLOW, JIRA_DRAFT, JIRA_DRAFT_RULES, rulesOf, STAGE_STEP_RULES, STAGE_STEP_WHEN } from "./job-prompts";
 
 /**
  * The stages after your review (schema.agents.after): once its delivery is merged a job goes on from "Zur Prüfung" into the first of them —
@@ -213,10 +213,25 @@ function fill(text: string, v: { ticket: string; branch: string }): string {
   return text.replaceAll("{ticket}", v.ticket).replaceAll("{branch}", v.branch);
 }
 
-/** The ticket's code project (none: no repo known for it). */
-async function repoOfTicket(ticket: string): Promise<{ id: number; name: string } | null> {
+/**
+ * A review job's repo (Code → Repos): the one its checkers worked in, else its merge request's project (GitLab's project of a repo, else
+ * its origin's address). None: not a review, or its project isn't one of the repos.
+ */
+async function reviewRepo(rowId: number | undefined): Promise<import("@/lib/repos").RepoView | null> {
+  const rv = rowId ? jobs.reviewOf(getPage(rowId)?.props) : null;
+  if (!rv) return null;
+  const { reviewRepoPath } = await import("./job-review");
+  const at = await reviewRepoPath(rv).catch(() => null);
+  const norm = (p: string) => path.resolve(p).toLowerCase();
+  return at ? (listRepos().find((r) => norm(r.path) === norm(at)) ?? null) : null;
+}
+
+/** The job's code project: a review's merge request's, else the ticket's (none: no repo known for it). */
+async function repoOfTicket(ticket: string, rowId?: number): Promise<{ id: number; name: string } | null> {
+  const own = await reviewRepo(rowId);
+  if (own) return { id: own.id, name: own.name };
   if (!ticket) return null;
-  const { listRepos, repoForTicket } = await import("@/lib/repos");
+  const { repoForTicket } = await import("@/lib/repos");
   const repo = repoForTicket(ticket, listRepos())?.repo;
   return repo ? { id: repo.id, name: repo.name } : null;
 }
@@ -228,8 +243,8 @@ type TestAccess = { url: string; user: string | null; password: string | null; r
  * The test system of the ticket's repo: the project's own test environment (with its login) — else the address the knowledge plugin
  * picked for it. None: not known.
  */
-async function testSystem(ticket: string): Promise<TestAccess | null> {
-  const repo = await repoOfTicket(ticket);
+async function testSystem(ticket: string, rowId?: number): Promise<TestAccess | null> {
+  const repo = await repoOfTicket(ticket, rowId);
   if (!repo) return null;
   const { environmentAccess } = await import("@/lib/repo-environments");
   const env = environmentAccess(repo.id, "test");
@@ -244,8 +259,8 @@ async function testSystem(ticket: string): Promise<TestAccess | null> {
 }
 
 /** The login for an address: the project's test login when the address is on that system. */
-async function loginFor(url: string, ticket: string): Promise<TestAccess> {
-  const sys = await testSystem(ticket);
+async function loginFor(url: string, ticket: string, rowId?: number): Promise<TestAccess> {
+  const sys = await testSystem(ticket, rowId);
   const on = (base: string | undefined) => {
     try {
       return !!base && new URL(base).host === new URL(url).host;
@@ -407,6 +422,7 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
     return text ? ["", `#### ${x.name}`, text] : st?.note ? ["", `#### ${x.name}`, st.note] : [];
   });
   const draft = step.kind === "jira-draft";
+  const chats = await chatLines(rowId, ticket.key);
   // (the environment's other logins — the CMS backend's …: given like the basic auth, never to be written down)  const { logins, cms } = await loginsOf(sys);
   const envNotes = sys?.repoId && sys.envId ? (listEnvironments(sys.repoId).find((e) => e.id === sys.envId)?.notes?.trim() ?? "") : "";
   const rest = logins.filter((l) => !cms || l.kind !== "backend" || l.user !== cms.user);
@@ -420,6 +436,7 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
       `## ${stage.name}: ${step.name} — Auftrag aus dem Workspace „${db.page.title}“, Zeile ${rowId}`,
       `**${row.title}**`,
       ...ticket.lines,
+      ...chats,
       "",
       "Geprüft ist schon — es geht nur noch um einen kurzen Jira-Kommentar, dass getestet werden kann.",
       ...(sys ? ["", ...testSystemLines(sys, null).filter((l) => !/^\s*Wofür:/.test(l))] : []),
@@ -442,6 +459,7 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
     `## ${stage.name}: ${step.name} — Auftrag aus dem Workspace „${db.page.title}“, Zeile ${rowId}`,
     `**${row.title}**`,
     ...ticket.lines,
+    ...chats,
     "",
     "Die Umsetzung ist geprüft und gemergt — es geht jetzt um den Stand auf dem Testsystem, nicht um den Code.",
     // (the briefing first — the addresses after it: what they say counts, the briefing may be older)
@@ -458,6 +476,8 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
     ...(before.length ? ["", `### Was die Schritte vor dir in „${stage.name}“ ergeben haben`, ...before] : []),
     "",
     `### Deine Aufgabe: ${step.name}`,
+    // (a step only when something holds: judged first — not asked for, it ends there, skipped)
+    ...(step.when?.trim() && step.kind === "agent" ? [rulesOf("stage-step-when", STAGE_STEP_WHEN, { when: step.when.trim() }), "Gilt er nicht: tu nichts weiter, schreib als Bericht nur eine Zeile „Urteil: ENTFÄLLT — <warum>“ und ende. Gilt er: dann so —", ""] : []),
     step.instruction || (draft ? DEFAULT_DRAFT() : "Erledige den Schritt gründlich."),
     // (a CMS: the test content made in its backend first, then looked at on the website)
     ...(sys && (cms || (sys.backend && sys.backend.url !== sys.url)) ? ["", ...cmsFlow(!!qaCdp, makeContent)] : []),
@@ -473,6 +493,23 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
   ]
     .join("\n")
     .trim();
+}
+
+/** An agent step's report saying it doesn't apply here („Urteil: ENTFÄLLT — …“). */
+export const notAsked = (report: string) => /^[\s*#>-]*Urteil\s*:?\s*\**\s*(ENTF(Ä|AE|A)LLT|N\/A|NOT ASKED|SKIPPED)/im.test(report);
+
+/**
+ * What was said in the team's chats about it: messages naming the ticket, one of its branches — or, for a review, its merge request (its
+ * branch, its address) — newest first, in full up to a page each. A colleague's instruction (which pages to make on test …) is there.
+ */
+async function chatLines(rowId: number, key: string): Promise<string[]> {
+  const rv = jobs.reviewOf(getPage(rowId)?.props);
+  const { chatsNaming, ticketBranches } = await import("@/lib/work/ticket-brief");
+  const names = [...(key ? [key, ...ticketBranches(key)] : []), ...(rv?.source && rv.source.length >= 6 ? [rv.source] : []), ...(rv ? [`merge_requests/${rv.iid}`] : [])];
+  const chats = names.length ? chatsNaming(names, 8) : [];
+  if (!chats.length) return [];
+  const flat = (s: string) => (s.length > 1500 ? `${s.slice(0, 1500)} …` : s).replace(/\s*\n\s*/g, " ");
+  return ["", "### Aus dem Team-Chat dazu (neueste zuerst — eine Anweisung eines Kollegen gilt wie das Ticket)", ...chats.map((c) => `- ${c.sent_at.slice(0, 16).replace("T", " ")} ${c.sender_name ?? "?"}: ${flat(c.text)}`)];
 }
 
 /** A Jira draft step's task when it has none of its own: System → Prompts → Agents board → "Jira draft" (job-prompts.ts). */
@@ -585,6 +622,9 @@ async function merged(rowId: number): Promise<boolean> {
 async function branchOf(rowId: number): Promise<string> {
   const row = getPage(rowId);
   if (!row) return "";
+  // (a review: its merge request's branch)
+  const rv = jobs.reviewOf(row.props);
+  if (rv?.source) return rv.source;
   return String((await jobs.jobPanels([{ id: row.id, cells: row.props }]))[row.id]?.links?.branch?.name ?? "");
 }
 
@@ -596,7 +636,9 @@ async function codeHostsOf(rowId: number, ticket: string): Promise<{ host: "gitl
   const runRepo = runId ? (await import("@/lib/work/store")).getRun(runId)?.repo : null;
   const picked = [repoForTicket(ticket, all)?.repo, all.find((r) => r.path === runRepo)].filter((r): r is NonNullable<typeof r> => !!r);
   const { githubRepoOf } = await import("@/lib/github/deploy-state");
-  const out: { host: "gitlab" | "github"; project: string }[] = [];
+  // (a review: its merge request's own project first — whether a repo names it or not)
+  const rv = jobs.reviewOf(getPage(rowId)?.props);
+  const out: { host: "gitlab" | "github"; project: string }[] = rv ? [{ host: rv.host, project: rv.project }] : [];
   for (const r of picked) {
     const gh = r.gitlabProject ? null : githubRepoOf(r.path);
     const h = r.gitlabProject ? { host: "gitlab" as const, project: r.gitlabProject } : gh ? { host: "github" as const, project: gh } : null;
@@ -661,8 +703,10 @@ async function deployOf(rowId: number, ticket: string): Promise<{ wait: boolean;
   const branch = await branchOf(rowId);
   const errors: string[] = [];
   // (every project asked at once — a few seconds each; looked at in their order as before)
+  // (a review: its merge request by its number in its project)
+  const rv = jobs.reviewOf(getPage(rowId)?.props);
   const reads = hosts.map(({ host, project }) =>
-    readDeployState(host, project, { branches: branch ? [branch] : [], ticket }).then(
+    readDeployState(host, project, { branches: branch ? [branch] : [], ticket, ...(rv && rv.host === host && rv.project === project ? { iid: rv.iid } : {}) }).then(
       (s) => ({ s, error: null as string | null }),
       (e: unknown) => ({ s: null, error: (e as Error)?.message || String(e) }),
     ),
@@ -686,7 +730,7 @@ async function deployOf(rowId: number, ticket: string): Promise<{ wait: boolean;
     if (s.env && s.deployed && s.contained === false) return { wait: true, view, note: t("{env} still runs {sha} ({at}) — the merge isn't deployed there yet.", { env: s.env.name, sha: s.deployed.sha.slice(0, 8), at: s.deployed.at.slice(0, 16).replace("T", " ") }) };
     if (s.env && s.contained) return { wait: false, view, note: t("!{iid} merged and deployed to {env}", { iid: mr.iid, env: s.env.name }) };
     // GitLab doesn't know the deploy (it runs elsewhere — hourly from main …): the test system itself says when it was deployed last
-    const sys = await testSystem(ticket);
+    const sys = await testSystem(ticket, rowId);
     if (sys && mr.mergedAt) {
       const at = await rolledOutAt(sys);
       view.rollout = { done: !!at && at >= mr.mergedAt, at, url: sys.url };
@@ -720,15 +764,15 @@ async function moveStep(rowId: number, stage: AfterStage, step: StageStep, st: S
         return st?.s !== (gl.failed ? "failed" : "waiting") || st?.note !== gl.note;
       }
       const branch = /\{branch\}/.test(`${step.url ?? ""}${step.expect ?? ""}`) ? await branchOf(rowId) : "";
-      const sys = step.url ? await loginFor(fill(step.url, { ticket, branch }), ticket) : await testSystem(ticket);
+      const sys = step.url ? await loginFor(fill(step.url, { ticket, branch }), ticket, rowId) : await testSystem(ticket, rowId);
       if (!sys) {
         // (no test system known: the card asks for it — its address and login, kept for the project)
-        if (st?.s !== "failed") setStep(rowId, key, { s: "failed", setup: true, repo: (await repoOfTicket(ticket))?.id, note: t("No test system known for this ticket's project — enter it (address and login).") });
+        if (st?.s !== "failed") setStep(rowId, key, { s: "failed", setup: true, repo: (await repoOfTicket(ticket, rowId))?.id, note: t("No test system known for this ticket's project — enter it (address and login).") });
         return st?.s !== "failed";
       }
       const r = await reachable(sys.url, step.expect ? fill(step.expect, { ticket, branch }) : "", sys);
       // (an address on the backend refusing its login: the backend's basic auth is asked for, not the test system's)
-      const onBackend = r.needsLogin && !!sys.repoId && !!sys.envId && !!sys.backend && sameHost(sys.url, sys.backend.url) && !sameHost(sys.url, (await testSystem(ticket))?.url ?? "");
+      const onBackend = r.needsLogin && !!sys.repoId && !!sys.envId && !!sys.backend && sameHost(sys.url, sys.backend.url) && !sameHost(sys.url, (await testSystem(ticket, rowId))?.url ?? "");
       const ask = !r.needsLogin ? {} : onBackend ? { login: { repo: sys.repoId!, env: sys.envId!, kind: "basic-backend", url: sys.backend!.url } } : { setup: true, ...(sys.repoId ? { repo: sys.repoId } : {}) };
       setStep(rowId, key, { s: r.ok ? "done" : "waiting", note: gl.note ? `${gl.note} · ${r.note}` : r.note, ...(gl.view ? { deploy: gl.view } : {}), ...ask });
       // (a login wanted: the knowledge asked for it in the background — what it found, tried, is offered on the card)
@@ -787,14 +831,14 @@ async function startOnce(rowId: number, stage: AfterStage, step: StageStep, tick
   if (step.kind === "jira-draft" && ticket && (await quickDraft(rowId, stage, step, ticket))) return true;
   const row = getPage(rowId)!;
   const db = getDatabase(row.dbId!)!;
-  const sys = await testSystem(ticket);
+  const sys = await testSystem(ticket, rowId);
   // (a basic auth in front of the test system missing or wrong: asked for first — an agent can't do anything there without it)
   if (sys?.repoId && sys.envId && process.env.NODE_ENV !== "test") {
     let refused = await basicAuthRefused(sys);
     // (the kept one refused, the knowledge holds one that opens the address — tried just now: taken, and looked at again — nothing to ask)
     if (refused && !took && (await takeWorkingBasic(refused, sys.repoId, sys.envId))) {
       jobs.jobLog(rowId, `${stage.name}: ${step.name} — the ${refused.kind} login refused; the one from the knowledge that opens it taken`);
-      const again = await testSystem(ticket);
+      const again = await testSystem(ticket, rowId);
       refused = again ? await basicAuthRefused(again) : refused;
       if (!refused) return start(rowId, stage, step, ticket, d, true);
     }
@@ -917,6 +961,12 @@ async function follow(rowId: number, stage: AfterStage, step: StageStep, st: Ste
   // A login it needs: the card asks you for it (kept for the project's environment), then it runs again
   if (await askLogin(rowId, stage, step, st, ticket, report, false)) return true;
   if (step.kind === "agent") {
+    // (a step only when something holds, judged not to: skipped — the next one goes on)
+    if (step.when?.trim() && notAsked(report)) {
+      setStep(rowId, key, { s: "skipped", note: firstLine(report.replace(/^[\s*#>-]*Urteil:?\s*\**\s*/im, "")) || t("Not asked for."), run: st.run });
+      jobs.jobLog(rowId, `${stage.name}: ${step.name} — not asked for, skipped (W-${st.run})`);
+      return true;
+    }
     const verdict = jobs.verdictOf(report);
     // (only its "Urteil: FREIGEGEBEN" passes it — a report without a verdict is an agent that didn't finish: cut off, or unsure)
     const ok = verdict === "pass";
@@ -975,7 +1025,7 @@ async function quickDraft(rowId: number, stage: AfterStage, step: StageStep, tic
 async function askLogin(rowId: number, stage: AfterStage, step: StageStep, st: StepState, ticket: string, report: string, open: boolean): Promise<boolean> {
   const wants = /^[\s*>-]*Zugang (?:fehlt|falsch):?\s*(basic-frontend|basic-backend|backend|frontend|app|other)?\s*(https?:\/\/\S+)?/im.exec(report);
   if (!wants) return false;
-  const sys = await testSystem(ticket);
+  const sys = await testSystem(ticket, rowId);
   if (!sys?.repoId) return false;
   const env = sys.envId ?? listEnvironments(sys.repoId).find((e) => e.kind === "test")?.id ?? "";
   const kind = wants[1]?.toLowerCase() ?? "backend";
@@ -1006,7 +1056,7 @@ async function askLogin(rowId: number, stage: AfterStage, step: StageStep, st: S
 async function resumeAsked(rowId: number, stage: AfterStage, step: StageStep, st: StepState, ticket: string, d: jobs.JobDeps): Promise<string | false> {
   const run = st.run ? d.run(st.run) : undefined;
   if (!run || (run.status !== "queued" && run.status !== "running")) return false;
-  const sys = await testSystem(ticket);
+  const sys = await testSystem(ticket, rowId);
   const { cms } = await loginsOf(sys);
   let browser = "";
   // (the browser of the worker's place it is on — none: it signs in itself)
@@ -1266,8 +1316,8 @@ export async function stepAction(rowId: number, key: string, what: StepWhat, v: 
   if (what === "logins") {
     // (its worker stopped; the test system's addresses and logins shown to change — the step runs again when you say so)
     const ticket = jiraOfJob(rowId)?.ticket ?? (await jobs.linkedTicket(rowId)).key?.trim().toUpperCase() ?? "";
-    const sys = await testSystem(ticket);
-    const repo = sys?.repoId ?? (await repoOfTicket(ticket))?.id;
+    const sys = await testSystem(ticket, rowId);
+    const repo = sys?.repoId ?? (await repoOfTicket(ticket, rowId))?.id;
     if (!repo) throw new Error(t("No code project known for this ticket — its environments can't be shown."));
     const env = sys?.envId ?? listEnvironments(repo).find((e) => e.kind === "test")?.id ?? "";
     setStep(rowId, key, { s: "waiting", note: t("Check the test system's addresses and logins — then run the step again."), login: { repo, env, kind: "all", url: sys?.url ?? "" }, ...(st?.run ? { run: st.run } : {}) });

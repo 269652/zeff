@@ -408,6 +408,92 @@ test("the test system behind a login: the project's test environment with its HT
   }
 });
 
+test("a step only when asked for: told the condition and the team's chat about its merge request; judged not asked — skipped, the next one goes on", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const st = await import("@/plugins/workspace/after-stages");
+  const { getSqlite } = await import("@/db");
+  getSqlite()
+    .prepare("insert into teams_messages (key, kind, conversation_id, message_id, place, sender_name, sent_at, html, text, link, synced_at) values ('m-when', 'pm', 'c', 'm-when', 'Chat', 'Ana Weber', '2026-12-16T09:00:00Z', '', ?, 'https://teams/x', 'x')")
+    .run("Nach dem Merge von https://gitlab.example/web/when-site/-/merge_requests/41 bitte auf Test die Seiten Suche und Meldungen anlegen.");
+  const dbId = j.createJobsDatabase(null, "Nur wenn");
+  j.ensureJobStates(dbId, { review: true });
+  const d0 = w.getDatabase(dbId)!;
+  w.updateSchema(dbId, { ...d0.schema, agents: { parallel: 1, perDay: 20, ...(d0.schema.agents ?? {}), after: [{ id: "testing", name: "Testing", steps: [
+    { id: "content", kind: "agent", name: "Content anlegen", instruction: "Leg die Seiten an.", when: "Das Ticket oder der Chat verlangt Seiten auf Test." },
+    { id: "look", kind: "agent", name: "Auf Test prüfen", instruction: "Schau es dir an." },
+  ] }] } });
+  j.ensureJobStates(dbId, { review: true });
+  const { deps, runs, calls } = fakeDeps();
+  j.useJobDeps(deps);
+  try {
+    const id = j.addJob(dbId, { title: "Review !41", instruction: "x" });
+    w.setCell(id, j.JOB.review, JSON.stringify({ host: "gitlab", url: "https://gitlab.example/web/when-site/-/merge_requests/41", project: "web/when-site", iid: 41, title: "Suche", source: "feature/suche-x" }));
+    j.setState(id, "Testing");
+    await tick(() => calls.instructions.length === 1);
+    const told = calls.instructions[0];
+    assert.match(told, /Dieser Schritt gilt nur, wenn: Das Ticket oder der Chat verlangt Seiten auf Test\./);
+    assert.match(told, /Urteil: ENTFÄLLT/);
+    assert.match(told, /Aus dem Team-Chat dazu[\s\S]*Ana Weber: Nach dem Merge von .*Suche und Meldungen anlegen/, "the colleague's instruction about its merge request");
+    // judged not asked for: skipped — the check after it starts
+    w.setCell(id, j.stepProp("testing", "content"), "Urteil: ENTFÄLLT — nichts anzulegen verlangt.");
+    runs.get(st.stepStates(id)["testing.content"]!.run!)!.status = "done";
+    await j.settleJobs(deps);
+    assert.equal(st.stepStates(id)["testing.content"]?.s, "skipped");
+    assert.match(st.stepStates(id)["testing.content"]?.note ?? "", /nichts anzulegen/);
+    await tick(() => calls.instructions.length === 2);
+    assert.match(calls.instructions[1], /Testing: Auf Test prüfen/);
+    assert.doesNotMatch(calls.instructions[1], /Dieser Schritt gilt nur/, "a step without a condition is just done");
+  } finally {
+    j.useJobDeps(undefined);
+  }
+});
+
+test("a merge request's review in Testing finds the test system of its merge request's project — its ticket names no repo", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const st = await import("@/plugins/workspace/after-stages");
+  const { saveRepo } = await import("@/lib/repos");
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const envs = await import("@/lib/repo-environments");
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end("<html>Suche v3</html>");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-repo-"));
+  fs.mkdirSync(path.join(dir, ".git"));
+  // (the repo knows its GitLab project, not the ticket's key or board)
+  const repo = saveRepo({ name: "review-site", path: dir, gitlabProject: "web/review-site", boards: [], tickets: [], instructions: "", delivery: "mr" });
+  envs.saveEnvironment(repo.id, { kind: "test", label: "Test", url }, undefined);
+  const dbId = j.createJobsDatabase(null, "Reviews");
+  j.ensureJobStates(dbId, { review: true });
+  const d0 = w.getDatabase(dbId)!;
+  w.updateSchema(dbId, { ...d0.schema, properties: [...d0.schema.properties, { id: "ticketkey", name: "Key", type: "text" }], agents: { parallel: 1, perDay: 20, after: [{ id: "testing", name: "Testing", steps: [{ id: "up", kind: "reachable", name: "Auf Test deployt", expect: "Suche v3" }] }] } });
+  j.ensureJobStates(dbId, { review: true });
+  const { deps } = fakeDeps();
+  j.useJobDeps(deps);
+  // (GitLab not read here — its merge request's state is no part of this)
+  const env = process.env.NODE_ENV;
+  (process.env as Record<string, string>).NODE_ENV = "test";
+  try {
+    const id = j.addJob(dbId, { title: "Review !7", instruction: "x" });
+    w.setCell(id, j.JOB.review, JSON.stringify({ host: "gitlab", url: "https://gitlab.example/web/review-site/-/merge_requests/7", project: "web/review-site", iid: 7, title: "Resolve ZZ-77 search", source: "feature/zz-77" }));
+    w.setCell(id, "ticketkey", "ZZ-77");
+    j.setState(id, "Testing");
+    for (let i = 0; i < 1000 && st.stepStates(id)["testing.up"]?.s !== "done"; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(st.stepStates(id)["testing.up"]?.s, "done", st.stepStates(id)["testing.up"]?.note);
+  } finally {
+    (process.env as Record<string, string | undefined>).NODE_ENV = env;
+    j.useJobDeps(undefined);
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
 test("a test system whose backend has its own address and basic auth: an agent is told each with its own login; without its own, the frontend's", async () => {
   const envs = await import("@/lib/repo-environments");
   const st = await import("@/plugins/workspace/after-stages");

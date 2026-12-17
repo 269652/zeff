@@ -182,7 +182,7 @@ export type StepAi = { provider?: "copilot" | "claude" | "codex"; model?: string
  * suggested, changed by you before it goes), the feedback is waited for (`feedback` — Jira comments, Teams, mails read by the AI: on or back,
  * suggested to you).
  */
-export type StageStep = { id: string; kind: "reachable" | "agent" | "jira-draft" | "manual" | "handoff" | "feedback"; name: string; /** handoff: who it goes to as suggested (a Jira name). */ assignee?: string; /** handoff: what goes with it on the ticket as a comment. */ comment?: string; instruction?: string; /** reachable: the URL ({ticket}, {branch} filled in); none: the repo's test system. */ url?: string; /** reachable: text the page must contain ({ticket}, {branch}). */ expect?: string; provider?: "copilot" | "claude" | "codex"; /** agent steps: its model (StepAi). */ model?: string };
+export type StageStep = { id: string; kind: "reachable" | "agent" | "jira-draft" | "manual" | "handoff" | "feedback"; name: string; /** handoff: who it goes to as suggested (a Jira name). */ assignee?: string; /** handoff: what goes with it on the ticket as a comment. */ comment?: string; instruction?: string; /** reachable: the URL ({ticket}, {branch} filled in); none: the repo's test system. */ url?: string; /** reachable: text the page must contain ({ticket}, {branch}). */ expect?: string; provider?: "copilot" | "claude" | "codex"; /** agent steps: its model (StepAi). */ model?: string; /** agent steps: only when this holds (in words — the agent judges it from the ticket, its chats, the steps before); else it is skipped (its report „Urteil: ENTFÄLLT“). */ when?: string };
 export type AfterStage = { id: string; name: string; steps: StageStep[] };
 /** One agent of a team: its column's name, what it is told on top of the job, and (optionally) its own AI. */
 export type TeamAgent = { id: string; name: string; instruction: string; provider?: "copilot" | "claude" | "codex"; /** Its model (StepAi). */ model?: string; /** The preset it was made from ("fullstack", "reviewer" …). */ preset?: string; /** What it is called ("Full-Stack Developer") — its column is `name`. */ title?: string; /** A worker: how many tasks it takes at once (its places, 1–4). */ count?: number; /** A worker: keeps a browser per place, signed in to the test system (basic auths, CMS backend). */ browser?: true };
@@ -491,8 +491,9 @@ function afterOf(raw: unknown): AfterStage[] | undefined {
       const expect = str(st.expect, 200);
       const assignee = str(st.assignee, 120);
       const comment = str(st.comment, 4000);
+      const when = kind === "agent" ? str(st.when, 1000) : "";
       const model = modelOf(st.model);
-      steps.push({ id: sid, kind, name: sname, ...(instruction ? { instruction } : {}), ...(url ? { url } : {}), ...(expect ? { expect } : {}), ...(provider ? { provider } : {}), ...(model ? { model } : {}), ...(assignee ? { assignee } : {}), ...(comment ? { comment } : {}) });
+      steps.push({ id: sid, kind, name: sname, ...(instruction ? { instruction } : {}), ...(when ? { when } : {}), ...(url ? { url } : {}), ...(expect ? { expect } : {}), ...(provider ? { provider } : {}), ...(model ? { model } : {}), ...(assignee ? { assignee } : {}), ...(comment ? { comment } : {}) });
       if (steps.length >= 10) break;
     }
     out.push({ id, name, steps });

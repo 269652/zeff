@@ -89,8 +89,9 @@ dbTogglesPoint.contribute("workspace", [
 ]);
 
 /** The kinds of step a stage after review is put together from, each a preset (in every stage). */
-const STEP_PRESETS = (): { id: string; kind: StageStep["kind"]; label: string; icon: string; instruction?: string }[] => [
+const STEP_PRESETS = (): { id: string; kind: StageStep["kind"]; label: string; icon: string; instruction?: string; when?: string }[] => [
   { id: "reachable", kind: "reachable", label: t("Reachable on the test system"), icon: "🌐" },
+  { id: "content", kind: "agent", label: t("Agent: make the content on test (when asked for)"), icon: "📄", instruction: CONTENT, when: CONTENT_WHEN },
   { id: "verify", kind: "agent", label: t("Agent: check on the test system"), icon: "🔎", instruction: VERIFY },
   { id: "agent", kind: "agent", label: t("Agent step"), icon: "🤖" },
   { id: "jira", kind: "jira-draft", label: t("Test guide for Jira (draft)"), icon: "📝", instruction: DRAFT },
@@ -102,6 +103,9 @@ const STEP_PRESETS = (): { id: string; kind: StageStep["kind"]; label: string; i
 ];
 const VERIFY =
   "Prüf auf dem Testsystem, ob die Änderung dort angekommen ist und funktioniert: je Akzeptanzkriterium die Seite öffnen, tun, was es verlangt, und sehen, ob es stimmt (Mobil-Ansicht, wo es darum geht). Was nicht stimmt, beschreibst du genau (Link, was du siehst, was du erwartest).";
+const CONTENT_WHEN = "Das Ticket oder eine Anweisung im Team-Chat verlangt, dass auf dem Testsystem Seiten, Inhalte oder Datensätze angelegt werden (z. B. die Seiten des Features, damit es dort getestet werden kann).";
+const CONTENT =
+  "Leg auf dem Testsystem alles an, was das Ticket und die Anweisungen im Team-Chat verlangen — jede genannte Seite mit ihren Inhaltselementen, Unterseiten und Datensätzen, benannt und eingestellt wie verlangt (die Werte der Plugins/Elemente so, dass jede Variante sichtbar ist). Nimm dafür die Werkzeuge des CMS, die du hast (z. B. die TYPO3-Werkzeuge typo3_*), sonst das Backend im QA-Browser. Prüf nach dem Anlegen, dass alles gespeichert ist (die Werkzeuge melden, was nicht übernommen wurde — das korrigierst du). Verbirg und lösch nichts davon: der nächste Schritt prüft es. Im Bericht: je Seite eine Zeile mit Titel, ID und vollständiger Frontend-Adresse, darunter, was darauf liegt; dann je Seite ein Screenshot. Urteil: FREIGEGEBEN, wenn alles angelegt ist; sonst ÄNDERUNGEN NÖTIG mit dem, was fehlt.";
 const DRAFT =
   "Schreib die Testanleitung für das Jira-Ticket, geprüft auf dem Testsystem: Beginne mit „*Bereit zum Testen auf dem Testsystem.*“, dann je Akzeptanzkriterium eine Zeile mit dem Link zur Seite auf dem Testsystem (vollständige URL als Markdown-Link), was man dort tut und was man sieht, wenn es stimmt. Öffne jeden Link selbst und prüf, dass es dort so ist — was nicht stimmt, schreib dazu. Mach dabei Screenshots vom Testsystem (siehe unten) und führ sie im Feld unter „## Screenshots“ mit je einer Zeile auf, was sie zeigen.";
 
@@ -351,8 +355,9 @@ dbFormsPoint.contribute("workspace", [
         st.steps.map((x) => ({
           key: x.id,
           slot: st.id,
-          preset: `${st.id}~${presets.find((p) => p.kind === x.kind && (p.id === x.id || p.kind !== "manual"))?.id ?? x.kind}`,
-          values: { title: x.name, instruction: x.instruction ?? "", url: x.url ?? "", expect: x.expect ?? "", provider: x.provider ?? "", model: x.model ?? "", assignee: x.assignee ?? "", comment: x.comment ?? "" },
+          // (its own preset by its id first — else the kind's: an agent step made from "Agent step" isn't the content one)
+          preset: `${st.id}~${(presets.find((p) => p.kind === x.kind && p.id === x.id) ?? presets.find((p) => p.kind === x.kind && p.kind !== "manual" && p.id !== "content" && p.id !== "verify") ?? presets.find((p) => p.kind === x.kind))?.id ?? x.kind}`,
+          values: { title: x.name, instruction: x.instruction ?? "", when: x.when ?? "", url: x.url ?? "", expect: x.expect ?? "", provider: x.provider ?? "", model: x.model ?? "", assignee: x.assignee ?? "", comment: x.comment ?? "" },
         })),
       );
       return {
@@ -367,11 +372,12 @@ dbFormsPoint.contribute("workspace", [
             type: "composer",
             value: JSON.stringify(items),
             composer: {
-              presets: after.flatMap((st) => presets.map((p) => ({ id: `${st.id}~${p.id}`, label: p.label, icon: p.icon, slot: st.id, values: { title: p.label, ...(p.instruction ? { instruction: p.instruction } : {}) } }))),
+              presets: after.flatMap((st) => presets.map((p) => ({ id: `${st.id}~${p.id}`, label: p.label, icon: p.icon, slot: st.id, values: { title: p.label, ...(p.instruction ? { instruction: p.instruction } : {}), ...(p.when ? { when: p.when } : {}) } }))),
               slots: after.map((st) => ({ id: st.id, label: st.name, hint: t("its steps, in order") })),
               fields: [
                 { name: "title", label: t("Name"), type: "text" },
                 { name: "instruction", label: t("What the agent is told (agent steps)"), type: "textarea" },
+                { name: "when", label: t("Only when (agent steps, optional — the agent judges it from the ticket and the chats; else skipped)"), type: "textarea" },
                 { name: "url", label: t("URL (reachability check; empty: the repo's test system)"), type: "text", placeholder: "https://test.example.org/{ticket}" },
                 { name: "expect", label: t("The page must show (reachability check, optional)"), type: "text", placeholder: "{branch}" },
                 { name: "provider", label: t("AI (agent steps)"), type: "select", options: AI() },
@@ -421,7 +427,7 @@ dbFormsPoint.contribute("workspace", [
             const v = (k: string) => (it.values[k] ?? "").trim();
             const provider = v("provider");
             const model = kind === "agent" || kind === "jira-draft" ? stepAiIn(undefined, v("model"))?.model : undefined;
-            return { id: sid, kind, name: sname, ...(model ? { model } : {}), ...(v("instruction") && kind !== "manual" && kind !== "reachable" ? { instruction: v("instruction") } : {}), ...(v("url") && kind === "reachable" ? { url: v("url") } : {}), ...(v("expect") && kind === "reachable" ? { expect: v("expect") } : {}), ...(provider === "copilot" || provider === "claude" || provider === "codex" ? { provider } : {}), ...(v("assignee") && kind === "handoff" ? { assignee: v("assignee") } : {}), ...(v("comment") && kind === "handoff" ? { comment: v("comment") } : {}) };
+            return { id: sid, kind, name: sname, ...(model ? { model } : {}), ...(v("instruction") && kind !== "manual" && kind !== "reachable" ? { instruction: v("instruction") } : {}), ...(v("when") && kind === "agent" ? { when: v("when").slice(0, 1000) } : {}), ...(v("url") && kind === "reachable" ? { url: v("url") } : {}), ...(v("expect") && kind === "reachable" ? { expect: v("expect") } : {}), ...(provider === "copilot" || provider === "claude" || provider === "codex" ? { provider } : {}), ...(v("assignee") && kind === "handoff" ? { assignee: v("assignee") } : {}), ...(v("comment") && kind === "handoff" ? { comment: v("comment") } : {}) };
           });
         return { id, name, steps };
       });

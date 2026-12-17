@@ -223,6 +223,7 @@ export function originPath(url: string): string | null {
 }
 
 /** The repo of the merge request's project, as Zeff knows it (Code → Repos): GitLab's project of a repo, else its origin's address. */
+export const reviewRepoPath = (r: ReviewTarget) => repoFor(r);
 async function repoFor(r: ReviewTarget): Promise<string | null> {
   if (r.repo && fs.existsSync(/*turbopackIgnore: true*/ path.join(r.repo, ".git"))) return r.repo;
   const { listRepos } = await import("@/lib/repos");

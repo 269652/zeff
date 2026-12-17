@@ -17,15 +17,16 @@ type Steps = NonNullable<JobPanelData["planSteps"]>;
 function PlanSteps({ steps, clamp, numbered }: { steps: Steps; clamp?: 1 | 2; numbered?: boolean }) {
   const t = useT();
   const reportedTitle = t("Reported done by the agent — not ticked off yet");
+  const dismissedTitle = t("Dismissed — not done");
   return (
     <ol className="space-y-1">
       {steps.map((st, i) => (
-        <li key={st.todoId ?? i} className="flex min-w-0 items-start gap-1.5 text-xs" title={st.reported ? `${st.text}\n\n${reportedTitle}` : st.text}>
+        <li key={st.todoId ?? i} className="flex min-w-0 items-start gap-1.5 text-xs" title={st.reported ? `${st.text}\n\n${reportedTitle}` : st.dismissed ? `${st.text}\n\n${dismissedTitle}` : st.text}>
           {/* (reported done by the agent but not ticked off: a grey tick) */}
           <span aria-hidden className={`mt-px shrink-0 ${st.done ? "text-emerald-600 dark:text-emerald-400" : st.reported ? "text-amber-500" : "text-zinc-400"}`}>
-            {st.done || st.reported ? "☑" : "☐"}
+            {st.dismissed ? "☒" : st.done || st.reported ? "☑" : "☐"}
           </span>
-          <span className={`min-w-0 [overflow-wrap:anywhere] ${clamp === 1 ? "line-clamp-1" : clamp === 2 ? "line-clamp-2" : ""} ${st.done ? "text-zinc-500 line-through" : ""}`}>
+          <span className={`min-w-0 [overflow-wrap:anywhere] ${clamp === 1 ? "line-clamp-1" : clamp === 2 ? "line-clamp-2" : ""} ${st.done || st.dismissed ? "text-zinc-500 line-through" : ""}`}>
             {numbered && <span className="mr-1 font-medium text-zinc-500">{i + 1}.</span>}
             {st.text}
           </span>
@@ -40,12 +41,14 @@ export function PlanProgress({ panel, rowId }: { panel: JobPanelData; rowId?: nu
   const t = useT();
   const [sending, setSending] = useState(false);
   if (panel.plan !== undefined || !panel.planSteps?.length) return null;
-  const open = panel.planSteps.filter((x) => !x.done).length;
-  // (steps not ticked off and the agent not at it: back to work with them — its checkers then check what changed)
-  const canSend = !!rowId && open > 0 && !!panel.state && !["In Arbeit", "Planung", "Plan prüfen"].includes(panel.state);
+  const open = panel.planSteps.filter((x) => !x.done && !x.dismissed).length;
+  const dismissed = panel.planSteps.filter((x) => x.dismissed).length;
+  // (steps not ticked off and the agent not at it: back to work with them — its checkers then check what changed; none open, but
+  // dismissed ones: taken up again, on your click)
+  const canSend = !!rowId && (open > 0 || dismissed > 0) && !!panel.state && !["In Arbeit", "Planung", "Plan prüfen"].includes(panel.state);
   const send = async () => {
     setSending(true);
-    const r = await postJson<{ steps: number }>(PLAN_ROUTE, { rowId, what: "open-steps" });
+    const r = await postJson<{ steps: number }>(PLAN_ROUTE, { rowId, what: "open-steps", ...(open ? {} : { dismissed: true }) });
     setSending(false);
     if (!r.ok) return toast(r.error, { tone: "error" });
     toast(t("Back to work with the {n} open steps of the plan.", { n: r.steps }), { tone: "ok" });
@@ -55,6 +58,7 @@ export function PlanProgress({ panel, rowId }: { panel: JobPanelData; rowId?: nu
     <Notice tone="sky" className="overflow-hidden">
       <div className={`font-medium ${HEAD.sky}`}>
         📝 {t("The plan")} · {panel.planSteps.filter((x) => x.done).length}/{panel.planSteps.length}
+        {dismissed > 0 && <span className="ml-1.5 text-xs font-normal text-zinc-500">{t("{n} dismissed", { n: dismissed })}</span>}
         {panel.planSteps.some((x) => x.reported) && <span className="ml-1.5 text-xs font-normal text-amber-700 dark:text-amber-400">{t("{n} reported done, not ticked off", { n: panel.planSteps.filter((x) => x.reported).length })}</span>}
       </div>
       <div className="mt-1">
@@ -62,7 +66,7 @@ export function PlanProgress({ panel, rowId }: { panel: JobPanelData; rowId?: nu
       </div>
       {canSend && (
         <button type="button" className="btn btn-sm mt-1.5" disabled={sending} aria-busy={sending || undefined} title={t("The agent goes on in its session and finishes the steps not ticked off; the checkers then check what changed")} onClick={() => void send()} data-open-steps>
-          {sending ? t("Sending back …") : `↺ ${t("Back to work: finish the {n} open steps", { n: open })}`}
+          {sending ? t("Sending back …") : open ? `↺ ${t("Back to work: finish the {n} open steps", { n: open })}` : `↺ ${t("Back to work: take up the {n} dismissed steps", { n: dismissed })}`}
         </button>
       )}
     </Notice>

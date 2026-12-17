@@ -1230,7 +1230,17 @@ test("an implementer whose round ends with steps of the plan still open goes on 
     assert.match(told, new RegExp(`Die offenen Schritte des freigegebenen Plans fertig umsetzen[\\s\\S]*- T-${b}: 2\\. URL-Parameter lesen \\(als erledigt gemeldet, nicht abgehakt\\)[\\s\\S]*- T-${c}: 3\\. Leere Treffer erklären[\\s\\S]*tick: true`));
     assert.doesNotMatch(told, new RegExp(`- T-${a}:`), "a ticked one isn't handed back");
     store.tickAgentTodo(second.ids[1]);
-    await assert.rejects(() => j.openStepsToWork(second.job, f.deps), /Every step of the plan is ticked off or dismissed/);
+    await assert.rejects(() => j.openStepsToWork(second.job, f.deps), /No step of the plan is open — the rest were dismissed/);
+    // the card shows the dismissed one as such (not as open), and offers to take it up again: opened again, handed back marked so
+    const panel = (await j.jobPanels([{ id: second.job, cells: w.getPage(second.job)!.props }]))[second.job];
+    assert.deepEqual(panel?.planSteps?.map((x) => [x.done, !!x.dismissed]), [[true, false], [true, false], [false, true]]);
+    f.runs.get(runOfRow(second.job))!.status = "done";
+    j.setState(second.job, "Zur Prüfung");
+    assert.equal((await j.openStepsToWork(second.job, f.deps, { dismissed: true })).steps, 1);
+    assert.match(f.calls.instructions.at(-1)!, new RegExp(`- T-${second.ids[2]}: .*\\(war verworfen`));
+    assert.equal(store.getTodo(second.ids[2])?.status, "open");
+    store.tickAgentTodo(second.ids[2]);
+    await assert.rejects(() => j.openStepsToWork(second.job, f.deps, { dismissed: true }), /Every step of the plan is ticked off\./);
   } finally {
     j.useJobDeps(undefined);
   }

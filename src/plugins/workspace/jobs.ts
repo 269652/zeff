@@ -330,7 +330,7 @@ export type JobPanel = {
   /** Its session's turn ended on something said to you (a question, a status) — your reply goes in from the card. */
   said?: string;
   /** The plan's steps: each a todo on the ticket once approved (the agent ticks them off), before that as the plan lists them. */
-  planSteps?: { text: string; done: boolean; /** Open, but reported done by the agent (a grey tick: not ticked off). */ reported?: boolean; todoId?: number }[];
+  planSteps?: { text: string; done: boolean; /** Open, but reported done by the agent (a grey tick: not ticked off). */ reported?: boolean; /** Dismissed (by the agent, with its reason, or by you): not open, not done. */ dismissed?: boolean; todoId?: number }[];
   /** What its worker did last (its log's last steps: files read, tools called) — while it plans or works. */
   activity?: import("./worker-activity").ActivityStep[];
   /** The agent's plan (planning step): shown while it is made and while you check it — edit it, plan again, or approve. */
@@ -529,7 +529,7 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
       if (ids.length) {
         const steps = ids.flatMap((id) => {
           const td = planned.get(id);
-          return td ? [{ text: td.text, done: td.status === "done", ...(td.reported ? { reported: true } : {}), todoId: id }] : [];
+          return td ? [{ text: td.text, done: td.status === "done", ...(td.reported ? { reported: true } : {}), ...(td.status === "dismissed" ? { dismissed: true } : {}), todoId: id }] : [];
         });
         if (steps.length) panel.planSteps = steps;
       } else if (state === "Plan prüfen" || state === "Planung") {
@@ -1860,15 +1860,19 @@ export function moveJob(rowId: number, column: string): void {
  * which — a checker at work is stopped first. Its checkers then check what changed since their last check (as after a round from the chat).
  * → its run and how many steps it got.
  */
-export async function openStepsToWork(rowId: number, deps?: JobDeps): Promise<{ run: number; steps: number }> {
+export async function openStepsToWork(rowId: number, deps?: JobDeps, opts: { /** The dismissed steps too: opened again, to be done after all (your call — none is open). */ dismissed?: boolean } = {}): Promise<{ run: number; steps: number }> {
   const row = getPage(rowId);
   if (!row?.dbId || !getDatabase(row.dbId)?.schema.jobs) throw new Error("Not a job.");
   const ids = planTodoIds(row.props[JOB.planTodos]);
-  const states = (await import("@/lib/todos/store")).todoStates(ids);
-  const open = ids.filter((id) => states.get(id)?.status === "open");
-  if (!open.length) throw new Error("Every step of the plan is ticked off or dismissed.");
+  const todoStore = await import("@/lib/todos/store");
+  const states = todoStore.todoStates(ids);
+  const taken = ids.filter((id) => states.get(id)?.status === "dismissed");
+  const open = ids.filter((id) => states.get(id)?.status === "open" || (opts.dismissed && states.get(id)?.status === "dismissed"));
+  if (!open.length) throw new Error(taken.length ? "No step of the plan is open — the rest were dismissed (take them up again with the plan's button)." : "Every step of the plan is ticked off.");
   const state = stateOf(rowId);
   if (state === "Planung" || state === "Plan prüfen") throw new Error("The plan isn't approved yet.");
+  // (the dismissed ones open again: the agent ticks them off as it goes)
+  if (opts.dismissed) for (const id of taken) todoStore.setTodoStatus(id, "open");
   const d = deps ?? (await jobDeps());
   const runId = runOf(row.props[JOB.run]);
   if (runId && liveRun(row.props[JOB.run], d.run)) {
@@ -1882,7 +1886,7 @@ export async function openStepsToWork(rowId: number, deps?: JobDeps): Promise<{ 
     if (run) d.closeTodo(run.todoId);
     setCell(rowId, JOB.stage, null);
   }
-  const steps = open.map((id) => `- T-${id}: ${states.get(id)!.text}${states.get(id)!.reported ? " (als erledigt gemeldet, nicht abgehakt)" : ""}`).join("\n");
+  const steps = open.map((id) => `- T-${id}: ${states.get(id)!.text}${states.get(id)!.reported ? " (als erledigt gemeldet, nicht abgehakt)" : states.get(id)!.status === "dismissed" ? " (war verworfen — der Nutzer will ihn doch umgesetzt)" : ""}`).join("\n");
   const r = await dispatchJob(rowId, d, { chat: true, extra: rulesOf("job-plan-open-by-you", JOB_PLAN_OPEN_BY_YOU, { steps }) });
   jobLog(rowId, `back to work by you: the plan's open steps (${open.map((id) => `T-${id}`).join(", ")})`);
   return { run: r.run, steps: open.length };

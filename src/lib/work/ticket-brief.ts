@@ -60,7 +60,12 @@ export function ticketBranches(key: string): string[] {
 
 /** Teams messages that name the ticket or one of its branches, newest first (a colleague's instruction about its merge request …). */
 export function ticketChats(key: string, limit = 20): { key: string; sender_name: string | null; sent_at: string; text: string; place: string | null; link: string | null }[] {
-  const names = [key, ...ticketBranches(key)];
+  return chatsNaming([key, ...ticketBranches(key)], limit);
+}
+
+/** Teams messages naming any of these (a key, a branch, a merge request's address), newest first. */
+export function chatsNaming(names: string[], limit = 20): { key: string; sender_name: string | null; sent_at: string; text: string; place: string | null; link: string | null }[] {
+  if (!names.length) return [];
   return getSqlite()
     .prepare(`select key, sender_name, sent_at, text, place, link from teams_messages where ${names.map(() => "text like ?").join(" or ")} order by sent_at desc limit ?`)
     .all(...names.map((n) => `%${n}%`), limit) as { key: string; sender_name: string | null; sent_at: string; text: string; place: string | null; link: string | null }[];
