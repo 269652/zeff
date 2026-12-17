@@ -79,7 +79,7 @@ export type DeployView = {
 /** A stage's steps on the card. */
 export type StageView = {
   stage: string;
-  steps: { key: string; name: string; kind: StageStep["kind"]; s: StepStatus; note?: string; run?: number; todo?: number; suggest?: "on" | "back"; instruction?: string; heard?: StepState["heard"]; assignee?: string; comment?: string; people?: string[]; /** reachable: the test system's address or login wanted — the form for it. */ setup?: ReturnType<typeof setupOf>; /** reachable: the merge request and its pipeline. */ deploy?: DeployView; /** An agent's step at work: what it does (its log's last steps). */ activity?: import("./worker-activity").ActivityStep[]; /** An agent's step that ended: its whole report (the note is its first line). */ report?: string; /** A step that failed: what 🩹 does — "back": its findings into implementation; "repair": Zeff looks into why it failed and repairs that. */ fix?: "back" | "repair"; /** A login the agent (or Zeff before it) asked for — the form for it, the project's environments to keep it in; a basic auth: who is kept for it (no password). */ login?: NonNullable<StepState["login"]> & { envs: { id: string; label: string; kind: string }[]; basic?: { user: string; hasPassword: boolean }; /** kind "all": the environment as kept (no password). */ env?: import("@/lib/repo-environments").RepoEnvView } }[];
+  steps: { key: string; name: string; kind: StageStep["kind"]; s: StepStatus; note?: string; run?: number; todo?: number; suggest?: "on" | "back"; instruction?: string; heard?: StepState["heard"]; assignee?: string; comment?: string; people?: string[]; /** reachable: the test system's address or login wanted — the form for it. */ setup?: ReturnType<typeof setupOf>; /** reachable: the merge request and its pipeline. */ deploy?: DeployView; /** An agent's step at work: what it does (its log's last steps). */ activity?: import("./worker-activity").ActivityStep[]; /** An agent's step that ended: its whole report (the note is its first line). */ report?: string; /** A step for a situation (its `if`) that doesn't hold now: shown as waiting for it. */ situation?: boolean; /** A step that failed: what 🩹 does — "back": its findings into implementation; "repair": Zeff looks into why it failed and repairs that. */ fix?: "back" | "repair"; /** A login the agent (or Zeff before it) asked for — the form for it, the project's environments to keep it in; a basic auth: who is kept for it (no password). */ login?: NonNullable<StepState["login"]> & { envs: { id: string; label: string; kind: string }[]; basic?: { user: string; hasPassword: boolean }; /** kind "all": the environment as kept (no password). */ env?: import("@/lib/repo-environments").RepoEnvView } }[];
   next: string;
   /** Where a job goes back into implementation (feedback asking for changes). */
   back: string;
@@ -156,12 +156,27 @@ export function staleAfterStages(rowId: number): void {
 /** The column after a stage: the next stage, after the last one "Fertig". */
 const nextOf = (x: { at: number; stages: AfterStage[] }) => x.stages[x.at + 1]?.name ?? "Fertig";
 
+/** A step's situation ("look failed", "look passed"): the step it is about and how that one ended — null: it has none (or it can't be read). */
+export function situationOf(step: StageStep): { id: string; is: "failed" | "passed" } | null {
+  const m = /^\s*([\w-]+)\s+(failed|passed)\s*$/i.exec(step.if ?? "");
+  return m ? { id: m[1], is: m[2].toLowerCase() as "failed" | "passed" } : null;
+}
+
+/** Whether a step's situation holds now: the step it names ended so. */
+function situationHolds(stage: AfterStage, step: StageStep, all: Record<string, StepState>): boolean {
+  const at = situationOf(step);
+  const of = at && stage.steps.find((s) => s.id === at.id);
+  if (!at || !of) return false;
+  const s = all[keyOf(stage, of)]?.s;
+  return at.is === "failed" ? s === "failed" : s === "done";
+}
+
 /** What the card shows of the stage it is in. */
 export function stageView(rowId: number, dbId: number, state: string | null | undefined): StageView | null {
   const x = afterStageOf(dbId, state);
   if (!x) return null;
   const all = stepStates(rowId);
-  const people = x.stage.steps.some((s) => s.kind === "handoff") ? handoffPeople(rowId) : [];
+  const people = x.stage.steps.some((s) => s.kind === "handoff" || s.kind === "jira-draft") ? handoffPeople(rowId) : [];
   const props = getPage(rowId)?.props ?? {};
   return {
     stage: x.stage.name,
@@ -188,6 +203,10 @@ export function stageView(rowId: number, dbId: number, state: string | null | un
         ...(st?.deploy ? { deploy: st.deploy } : {}),
         ...(st?.login && st.s !== "done" ? { login: loginView(st.login) } : {}),
         ...(step.kind === "handoff" ? { assignee: st?.assignee ?? step.assignee ?? "", comment: step.comment ?? "", people } : {}),
+        // (a Jira draft: whom its comment may ping — the people of the ticket's project)
+        ...(step.kind === "jira-draft" ? { people } : {}),
+        // (a step for a situation that doesn't hold: when it would run)
+        ...(step.if && !st ? { note: t("Only when “{step}” {is}.", { step: x.stage.steps.find((s) => s.id === situationOf(step)?.id)?.name ?? step.if, is: situationOf(step)?.is === "passed" ? t("passed") : t("failed") }), situation: true } : {}),
         ...(report ? { report } : {}),
         ...(st?.s === "failed" && !begun && step.kind !== "manual" && step.kind !== "feedback" && step.kind !== "handoff" ? { fix: report && (st.verdict === undefined ? jobs.verdictOf(report) : st.verdict) === "changes" ? ("back" as const) : ("repair" as const) } : {}),
       };
@@ -600,9 +619,25 @@ export async function settleAfter(rowId: number, dbId: number, d: jobs.JobDeps):
     }
     const x = afterStageOf(dbId, state);
     if (!x) return false;
-    // (a step that got done goes straight on to the next one — a check that passes starts the agent after it at once)
     let moved = false;
+    // (the steps for a situation — "look failed": their time is when it holds, after the other steps moved; started then, taken back
+    // when it doesn't hold any more)
+    const situations = async () => {
+      for (const step of x.stage.steps.filter((s) => s.if)) {
+        const key = keyOf(x.stage, step);
+        const st = stepStates(rowId)[key];
+        if (situationHolds(x.stage, step, stepStates(rowId))) {
+          if (st?.s !== "done" && st?.s !== "skipped") moved = (await moveStep(rowId, x.stage, step, st, d)) || moved;
+        } else if (st) {
+          setStep(rowId, key, null);
+          moved = true;
+        }
+      }
+    };
+    // (a step that got done goes straight on to the next one — a check that passes starts the agent after it at once)
     for (const step of x.stage.steps) {
+      // (a situation's step never holds the stage up)
+      if (step.if) continue;
       const key = keyOf(x.stage, step);
       const st = stepStates(rowId)[key];
       // (a test check passed before it looked at GitLab/GitHub — only "it answers": looked at once more, the merge and its pipeline too)
@@ -621,8 +656,12 @@ export async function settleAfter(rowId: number, dbId: number, d: jobs.JobDeps):
       if (st?.s === "done" || st?.s === "skipped") continue;
       moved = (await moveStep(rowId, x.stage, step, st, d)) || moved;
       const now = stepStates(rowId)[key]?.s;
-      if (now !== "done" && now !== "skipped") return moved;
+      if (now !== "done" && now !== "skipped") {
+        await situations();
+        return moved;
+      }
     }
+    await situations();
     // Every step done: on.
     const next = nextOf(x);
     jobs.setState(rowId, next);
@@ -827,7 +866,7 @@ async function moveStep(rowId: number, stage: AfterStage, step: StageStep, st: S
         const { getTodo } = await import("@/lib/todos/store");
         const todo = getTodo(st.todo);
         if (!todo || todo.status !== "open" || !todo.ops.some((o) => o.type === "jira-report")) {
-          setStep(rowId, key, { s: todo?.status === "dismissed" ? "skipped" : "done", note: todo?.status === "dismissed" ? t("Dismissed — not posted.") : t("Posted to the ticket."), todo: st.todo });
+          setStep(rowId, key, { s: todo?.status === "dismissed" ? "skipped" : "done", note: todo?.status === "dismissed" ? t("Dismissed — not posted.") : t("Sent — the draft went out (Jira or Teams)."), todo: st.todo });
           jobs.jobLog(rowId, `${stage.name}: ${step.name} ✓ (the comment went to ${ticket})`);
           return true;
         }
@@ -856,8 +895,20 @@ async function start(rowId: number, stage: AfterStage, step: StageStep, ticket: 
 }
 
 async function startOnce(rowId: number, stage: AfterStage, step: StageStep, ticket: string, d: jobs.JobDeps, took: boolean): Promise<boolean> {
+  // (the Jira draft for a check that failed: its findings, at once — no agent, unless the step says what to write)
+  if (step.kind === "jira-draft" && ticket && step.if && !step.instruction?.trim()) {
+    const at = situationOf(step);
+    const failed = at ? stage.steps.find((s) => s.id === at.id) : undefined;
+    const report = failed ? String(getPage(rowId)?.props[jobs.stepProp(stage.id, failed.id)] ?? "").trim() : "";
+    if (report) {
+      const body = [`*${failed!.name}: ${at!.is === "failed" ? "Änderungen nötig" : "bestanden"}*`, "", report.replace(/^[\s*#>-]*Urteil:?[^\n]*$/gim, "").trim()].join("\n");
+      setCell(rowId, jobs.stepProp(stage.id, step.id), body);
+      await offerDraft(rowId, stage, step, ticket, body);
+      return true;
+    }
+  }
   // (the Jira draft: the check before it gave the test link and made the screenshots — written by Zeff at once, no agent)
-  if (step.kind === "jira-draft" && ticket && (await quickDraft(rowId, stage, step, ticket))) return true;
+  if (step.kind === "jira-draft" && ticket && !step.if && (await quickDraft(rowId, stage, step, ticket))) return true;
   const row = getPage(rowId)!;
   const db = getDatabase(row.dbId!)!;
   const sys = await testSystem(ticket, rowId);

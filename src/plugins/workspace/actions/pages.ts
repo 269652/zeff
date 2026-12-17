@@ -240,7 +240,7 @@ export async function fixStateAction(rowId: number, kind: import("../fix-session
 }
 
 /** The delivery proposed under a job, run now: push the branch, open the merge request (the todo's actions). `expect`: what the button you clicked showed. */
-export async function runJobDeliveryAction(rowId: number, only?: number[], /** What the button you clicked showed. */ expect?: { todoId?: number; type: string }) {
+export async function runJobDeliveryAction(rowId: number, only?: number[], /** What the button you clicked showed. */ expect?: { todoId?: number; type: string }, /** People the Jira comment pings (@Name before it: Jira mentions as it is posted). */ mention: string[] = [], /** "teams": the draft goes as a Teams message to each of them instead (its pictures stay behind). */ via: "jira" | "teams" = "jira") {
   return run(async () => {
     const row = store.getPage(Number(rowId));
     if (!row) throw new Error(t("No such row."));
@@ -264,6 +264,24 @@ export async function runJobDeliveryAction(rowId: number, only?: number[], /** W
       const old = todo.ops[at] as Extract<(typeof todo.ops)[number], { type: "jira-report" }>;
       const fresh = await (await import("../job-shots")).jobReportOp(row.id, old.ticket, old.removed ?? []);
       if (fresh) setTodoOps(todo.id, todo.ops.map((o, i) => (i === at ? { ...fresh, to: old.to } : o)), undefined, true);
+    }
+    // (the people you picked to ping: named first, as @Name — the post makes them Jira mentions)
+    const ping = [...new Set(mention.map((n) => String(n).trim()).filter(Boolean))].slice(0, 10);
+    // (Teams instead of Jira: the draft as a message to each one picked — in place of the comment)
+    if (via === "teams" && at >= 0) {
+      if (!ping.length) throw new Error(t("Pick whom the Teams message goes to."));
+      const now = getTodo(Number(todoId))!;
+      const op = now.ops[at] as Extract<(typeof now.ops)[number], { type: "jira-report" }>;
+      const text = op.body.replace(/!\[[^\]]*\]\([^)]*\)\s*/g, "").trim();
+      const msgs = ping.map((to) => ({ type: "teams-message" as const, to, body: text }));
+      setTodoOps(now.id, [...now.ops.slice(0, at), ...msgs, ...now.ops.slice(at + 1)], undefined, true);
+      const sent = await runTodoOpsNow(Number(todoId), { only: msgs.map((_, i) => at + i) });
+      return { done: sent.done };
+    }
+    if (ping.length && at >= 0) {
+      const now = getTodo(Number(todoId));
+      const op = now?.ops[at] as Extract<NonNullable<typeof now>["ops"][number], { type: "jira-report" }> | undefined;
+      if (now && op?.type === "jira-report") setTodoOps(now.id, now.ops.map((o, i) => (i === at ? { ...op, body: `${ping.map((n) => `@${n}`).join(" ")}\n\n${op.body}` } : o)), undefined, true);
     }
     const r = await runTodoOpsNow(Number(todoId), { only: picked });
     return { done: r.done };

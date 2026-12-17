@@ -22,6 +22,11 @@ export function JiraDraft({ rowId, panel }: { rowId: number; panel: JobPanelData
   const t = useT();
   const [posting, setPosting] = useState(false);
   const [posted, setPosted] = useState<string[] | null>(null);
+  // (whom the comment pings: picked from the ticket's project's people — @Name before it, a Jira mention)
+  const [ping, setPing] = useState<string[]>([]);
+  // (where it goes: Jira's ticket — or Teams, to the people picked)
+  const [via, setVia] = useState<"jira" | "teams">("jira");
+  const people = panel.after?.steps.find((s) => s.kind === "jira-draft" && s.s === "waiting")?.people ?? [];
   const at = panel.delivery?.status === "open" ? panel.delivery.ops.find((o) => o.type === "jira-report")?.at : undefined;
   // (posted: where it went — the comment on Jira, its link)
   const done = posted || (panel.after?.steps.some((s) => s.kind === "jira-draft" && s.s === "done") && panel.jira?.reported);
@@ -37,7 +42,7 @@ export function JiraDraft({ rowId, panel }: { rowId: number; panel: JobPanelData
   // (through its route, not a server action: the board's own reads keep that line full — the button turned long after the comment was there)
   const post = async () => {
     setPosting(true);
-    const r = await postJson<{ done: string[] }>("/api/workspace/job-deliver", { rowId, only: [at], expect: { type: "jira-report" } });
+    const r = await postJson<{ done: string[] }>("/api/workspace/job-deliver", { rowId, only: [at], expect: { type: "jira-report" }, mention: ping, via });
     if (!r.ok) toast(r.error, { tone: "error" });
     else {
       setPosted(r.done);
@@ -49,8 +54,28 @@ export function JiraDraft({ rowId, panel }: { rowId: number; panel: JobPanelData
   return (
     <span className="mt-1 block space-y-1.5 rounded-md bg-white p-2 text-xs text-zinc-700 ring-1 ring-indigo-200 dark:bg-zinc-950 dark:text-zinc-200 dark:ring-indigo-900">
       <JiraShots rowId={rowId} jira={jira} />
+      <span className="inline-flex overflow-hidden rounded-md ring-1 ring-zinc-300 dark:ring-zinc-700" role="radiogroup" aria-label={t("Send via")} data-draft-channels>
+        {(["jira", "teams"] as const).map((v) => (
+          <button key={v} type="button" role="radio" aria-checked={via === v} className={`px-2 py-0.5 ${via === v ? "bg-indigo-600 text-white" : "hover:bg-zinc-50 dark:hover:bg-zinc-900"}`} onClick={() => setVia(v)}>
+            {v === "jira" ? "Jira" : "Teams"}
+          </button>
+        ))}
+      </span>
+      {people.length > 0 && (
+        <span className="flex flex-wrap items-center gap-1" data-draft-ping>
+          <span className="text-zinc-500">{t("Ping:")}</span>
+          {people.slice(0, 12).map((p) => {
+            const on = ping.includes(p);
+            return (
+              <button key={p} type="button" aria-pressed={on} className={`rounded-full px-2 py-0.5 ring-1 ${on ? "bg-indigo-600 text-white ring-indigo-600" : "ring-zinc-300 hover:bg-zinc-50 dark:ring-zinc-700 dark:hover:bg-zinc-900"}`} onClick={() => setPing(on ? ping.filter((x) => x !== p) : [...ping, p])}>
+                @{p}
+              </button>
+            );
+          })}
+        </span>
+      )}
       <button type="button" className="btn btn-primary btn-sm" disabled={posting} aria-busy={posting || undefined} onClick={() => void post()}>
-        {posting ? t("Posting …") : `🎫 ${t("Post to {ticket}", { ticket: jira.ticket })}`}
+        {posting ? t("Posting …") : via === "teams" ? `💬 ${t("Send in Teams to {who}", { who: ping.join(", ") || "…" })}` : `🎫 ${t("Post to {ticket}", { ticket: jira.ticket })}`}
       </button>
     </span>
   );

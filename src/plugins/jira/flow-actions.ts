@@ -221,6 +221,8 @@ export const JIRA_FLOW_ACTIONS: FlowAction[] = [
     output: "{ done } — what happened, in words",
     needs: ["send"],
     writes: true,
+    // (a view's <draft> or button posts it on your click — nothing by itself)
+    view: "click",
     run: (i, ctx) => change({ type: "jira-comment", ticket: ticketOf(i.ticket), body: String(i.body ?? "").trim() || (() => { throw new Error("The comment is empty."); })() }, ctx),
   },
   {

@@ -122,3 +122,30 @@ test("an agent may write itself a tool — an MCP server, no hooks — saved swi
   assert.match(rules, /„ext-shop-tools-shop“/, "every worker is told the tools it has");
   assert.match(rules, /mcp__zeff__workspace_save_plugin[\s\S]*ausgeschaltet, bis der Nutzer es einschaltet/);
 });
+
+test("a draft in a view: shown in its situation, its text, whom it pings and the action a click sends it with — a Jira comment is a click's to post", async () => {
+  await setup();
+  const { setInstalled } = await import("@/plugins/state");
+  for (const id of ["jira", "teams"]) setInstalled(id, true);
+  await import("@/plugins/contributions");
+  const { renderView, parseView, viewReference } = await import("@/plugins/workspace/view-template");
+  const base = { rows: [], props: [], titleName: "Name", app: {}, db: { id: 1, title: "T" } };
+  const src = '{{#if data.check.failed}}<draft do="jira.comment" with="ticket={{ data.check.key }}" text="{{ data.check.findings }}" people="Ana Weber, Ben Ott" title="Findings" label="Post to Jira"/>{{/if}}';
+  assert.deepEqual(parseView(src).errors, []);
+  const failed = renderView(src, { ...base, state: {}, data: { check: { failed: true, key: "SIT-7", findings: "Der Filter fehlt." } } } as never);
+  assert.deepEqual(failed.errors, []);
+  assert.match(JSON.stringify(failed), /"draft"[\s\S]*"do":"jira.comment"[\s\S]*Der Filter fehlt\.[\s\S]*Ana Weber, Ben Ott/);
+  const passed = renderView(src, { ...base, state: {}, data: { check: { failed: false } } } as never);
+  assert.doesNotMatch(JSON.stringify(passed), /"draft"/, "not its situation: not shown");
+  assert.match(viewReference(), /DRAFTS[\s\S]*only your click sends it/);
+  const { viewActions } = await import("@/os/rights");
+  assert.ok(viewActions("click").includes("jira.comment"), "a click may post a Jira comment");
+  assert.ok(!viewActions("view").includes("jira.comment"), "a view by itself never");
+  // (the channel picked on the fly: Teams instead of Jira — a message, a click's too)
+  const withTeams = renderView('<draft do="jira.comment" with="ticket=SIT-7" text="x" channels=\'[{"label":"Teams","do":"teams.send"}]\'/>', { ...base, state: {}, data: {} } as never);
+  assert.deepEqual(withTeams.errors, []);
+  assert.match(JSON.stringify(withTeams), /teams\.send/);
+  assert.ok(viewActions("click").includes("teams.send"));
+  assert.ok(!viewActions("view").includes("teams.send"));
+  assert.match(viewReference(), /channels=/);
+});

@@ -357,7 +357,7 @@ dbFormsPoint.contribute("workspace", [
           slot: st.id,
           // (its own preset by its id first — else the kind's: an agent step made from "Agent step" isn't the content one)
           preset: `${st.id}~${(presets.find((p) => p.kind === x.kind && p.id === x.id) ?? presets.find((p) => p.kind === x.kind && p.kind !== "manual" && p.id !== "content" && p.id !== "verify") ?? presets.find((p) => p.kind === x.kind))?.id ?? x.kind}`,
-          values: { title: x.name, instruction: x.instruction ?? "", when: x.when ?? "", url: x.url ?? "", expect: x.expect ?? "", provider: x.provider ?? "", model: x.model ?? "", assignee: x.assignee ?? "", comment: x.comment ?? "" },
+          values: { title: x.name, instruction: x.instruction ?? "", when: x.when ?? "", if: x.if ?? "", url: x.url ?? "", expect: x.expect ?? "", provider: x.provider ?? "", model: x.model ?? "", assignee: x.assignee ?? "", comment: x.comment ?? "" },
         })),
       );
       return {
@@ -378,6 +378,7 @@ dbFormsPoint.contribute("workspace", [
                 { name: "title", label: t("Name"), type: "text" },
                 { name: "instruction", label: t("What the agent is told (agent steps)"), type: "textarea" },
                 { name: "when", label: t("Only when (agent steps, optional — the agent judges it from the ticket and the chats; else skipped)"), type: "textarea" },
+                { name: "if", label: t("Only in this situation (optional): “<step id> failed” or “<step id> passed” — then it runs, else it waits without holding the stage up"), type: "text" },
                 { name: "url", label: t("URL (reachability check; empty: the repo's test system)"), type: "text", placeholder: "https://test.example.org/{ticket}" },
                 { name: "expect", label: t("The page must show (reachability check, optional)"), type: "text", placeholder: "{branch}" },
                 { name: "provider", label: t("AI (agent steps)"), type: "select", options: AI() },
@@ -427,7 +428,7 @@ dbFormsPoint.contribute("workspace", [
             const v = (k: string) => (it.values[k] ?? "").trim();
             const provider = v("provider");
             const model = kind === "agent" || kind === "jira-draft" ? stepAiIn(undefined, v("model"))?.model : undefined;
-            return { id: sid, kind, name: sname, ...(model ? { model } : {}), ...(v("instruction") && kind !== "manual" && kind !== "reachable" ? { instruction: v("instruction") } : {}), ...(v("when") && kind === "agent" ? { when: v("when").slice(0, 1000) } : {}), ...(v("url") && kind === "reachable" ? { url: v("url") } : {}), ...(v("expect") && kind === "reachable" ? { expect: v("expect") } : {}), ...(provider === "copilot" || provider === "claude" || provider === "codex" ? { provider } : {}), ...(v("assignee") && kind === "handoff" ? { assignee: v("assignee") } : {}), ...(v("comment") && kind === "handoff" ? { comment: v("comment") } : {}) };
+            return { id: sid, kind, name: sname, ...(model ? { model } : {}), ...(v("instruction") && kind !== "manual" && kind !== "reachable" ? { instruction: v("instruction") } : {}), ...(v("when") && kind === "agent" ? { when: v("when").slice(0, 1000) } : {}), ...(v("if") ? { if: v("if").slice(0, 80) } : {}), ...(v("url") && kind === "reachable" ? { url: v("url") } : {}), ...(v("expect") && kind === "reachable" ? { expect: v("expect") } : {}), ...(provider === "copilot" || provider === "claude" || provider === "codex" ? { provider } : {}), ...(v("assignee") && kind === "handoff" ? { assignee: v("assignee") } : {}), ...(v("comment") && kind === "handoff" ? { comment: v("comment") } : {}) };
           });
         return { id, name, steps };
       });

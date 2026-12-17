@@ -760,3 +760,61 @@ test("every login asked for is looked for in the knowledge: the backend's basic 
     kl.useLoginDeps();
   }
 });
+
+test("a step for a situation: a Jira draft only when the check failed — its findings at once, whom to ping offered; it doesn't hold the stage up and goes when the check runs again", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const st = await import("@/plugins/workspace/after-stages");
+  const dbId = j.createJobsDatabase(null, "Befunde");
+  j.ensureJobStates(dbId, { review: true });
+  const d0 = w.getDatabase(dbId)!;
+  w.updateSchema(dbId, { ...d0.schema, properties: [...d0.schema.properties, { id: "ticketkey", name: "Key", type: "text" }], agents: { parallel: 1, perDay: 20, ...(d0.schema.agents ?? {}), after: [{ id: "testing", name: "Testing", steps: [
+    { id: "look", kind: "agent", name: "Auf Test prüfen", instruction: "Schau es dir an." },
+    { id: "findings", kind: "jira-draft", name: "Befunde in Jira", if: "look failed" },
+    { id: "done", kind: "manual", name: "Getestet" },
+  ] }] } });
+  j.ensureJobStates(dbId, { review: true });
+  const { deps, runs, calls } = fakeDeps();
+  j.useJobDeps(deps);
+  try {
+    const id = j.addJob(dbId, { title: "Facetten", instruction: "x" });
+    w.setCell(id, "ticketkey", "SIT-7");
+    j.setState(id, "Testing");
+    await tick(() => calls.instructions.length === 1);
+    const view = () => st.stageView(id, dbId, "Testing")!.steps.find((s) => s.key === "testing.findings")!;
+    assert.equal(st.stepStates(id)["testing.findings"], undefined, "not its situation: it doesn't start");
+    assert.match(view().note ?? "", /Only when “Auf Test prüfen” failed/);
+    assert.equal(view().situation, true);
+
+    // the check fails: the draft is written from its findings at once — no agent
+    w.setCell(id, j.stepProp("testing", "look"), "## Befunde\n- Der Filter „Rede“ zeigt nichts.\n\nUrteil: ÄNDERUNGEN NÖTIG");
+    runs.get(st.stepStates(id)["testing.look"]!.run!)!.status = "done";
+    await j.settleJobs(deps);
+    assert.equal(st.stepStates(id)["testing.look"]?.s, "failed");
+    await tick(() => st.stepStates(id)["testing.findings"]?.s === "waiting");
+    assert.ok(!calls.instructions.some((x) => /Befunde in Jira/.test(x)), "no agent for it");
+    const draft = String(w.getPage(id)!.props[j.stepProp("testing", "findings")]);
+    assert.match(draft, /^\*Auf Test prüfen: Änderungen nötig\*[\s\S]*Der Filter „Rede“ zeigt nichts\./);
+    assert.doesNotMatch(draft, /Urteil/);
+    const { getTodo } = await import("@/lib/todos/store");
+    const todo = getTodo(st.stepStates(id)["testing.findings"]!.todo!)!;
+    assert.equal(todo.ops[0].type, "jira-report");
+    assert.ok(Array.isArray(view().people), "whom to ping: offered on the card");
+    assert.equal(st.stepStates(id)["testing.done"], undefined, "the stage still stops at the failed check");
+
+    // the check runs again: the situation is over — its draft goes
+    await st.stepAction(id, "testing.look", "retry");
+    await tick(() => calls.instructions.length === 2);
+    await j.settleJobs(deps);
+    assert.equal(st.stepStates(id)["testing.findings"], undefined);
+    // … and passes: the stage goes on past the draft — a situation's step never holds it up
+    w.setCell(id, j.stepProp("testing", "look"), "Alles da.\n\nUrteil: FREIGEGEBEN");
+    runs.get(st.stepStates(id)["testing.look"]!.run!)!.status = "done";
+    await j.settleJobs(deps);
+    assert.equal(st.stepStates(id)["testing.look"]?.s, "done");
+    assert.equal(st.stepStates(id)["testing.done"]?.s, "open");
+    assert.equal(st.stepStates(id)["testing.findings"], undefined);
+  } finally {
+    j.useJobDeps(undefined);
+  }
+});

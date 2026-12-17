@@ -26,6 +26,7 @@ import { ChannelLogo } from "@/components/ChannelLogo";
 import { HoverCard } from "@/components/HoverCard";
 import { RefLink } from "@/components/RefLink";
 import { REF_LOOK, RefText } from "./ref-text";
+import { DraftBox } from "./draft-box";
 import { INK } from "./view-blocks-list";
 import { toggleTaskAction } from "../actions/rows";
 import { askWorkspace } from "./chat-client";
@@ -983,6 +984,47 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
           <RefLink key={key} kind={a.kind} id={a.id} href={a.href || undefined} className={look} title={a.tip || undefined}>
             {kids(n.c)}
           </RefLink>
+        );
+      }
+      case "draft": {
+        // Something to send on your click (a Jira comment, a message): its text to change, whom it pings, the action that sends it.
+        const people = (() => {
+          const raw = (a.people ?? "").trim();
+          const list = raw.startsWith("[") ? json<unknown[]>(raw, []) : raw.split(",");
+          return [...new Set(list.map((x) => String(x ?? "").trim()).filter(Boolean))].slice(0, 20);
+        })();
+        const text = a.text ?? n.c.map((c) => (typeof c === "string" ? c : "")).join("").trim();
+        // (the ways to send it: do=/with= itself first, then channels= — picked on the fly)
+        const channels = [
+          { label: a.via || (a.do ?? "").split(".")[0] || "—", do: a.do ?? "", with: a.with ?? "", field: a.field || "body" },
+          ...json<{ label?: string; do?: string; with?: string; field?: string }[]>(a.channels, [])
+            .filter((c) => c && typeof c.do === "string" && c.do)
+            .slice(0, 5)
+            .map((c) => ({ label: String(c.label ?? c.do).slice(0, 30), do: String(c.do), with: String(c.with ?? ""), field: String(c.field ?? "body") })),
+        ].filter((c) => c.do);
+        return (
+          <DraftBox
+            key={key}
+            title={a.title}
+            text={text}
+            rows={Number(a.rows) || 6}
+            people={people}
+            label={a.label || t("Send")}
+            confirm={a.confirm}
+            channels={channels.map((c) => c.label)}
+            send={async (body, ping, at) => {
+              const c = channels[at] ?? channels[0];
+              const input = parseWith(c.with);
+              const text = (mention: boolean) => `${mention && ping.length ? `${ping.map((p) => `@${p}`).join(" ")}\n\n` : ""}${body}`;
+              // (a message with nobody to go to: to each one picked — the mentions are then whom it goes to)
+              if (!input.to && !input.chat && c.do !== (a.do ?? "") && ping.length) {
+                let ok: boolean | void = true;
+                for (const p of ping) ok = (await run({ ...a, do: c.do, action: "do", with: JSON.stringify({ ...input, to: p, [c.field]: text(false) }) })) !== false && ok;
+                return ok;
+              }
+              return run({ ...a, do: c.do, action: "do", with: JSON.stringify({ ...input, [c.field]: text(true) }) });
+            }}
+          />
         );
       }
       case "reftext":

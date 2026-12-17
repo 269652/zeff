@@ -10,7 +10,9 @@ export async function POST(req: Request) {
   await connection();
   const why = foreignRequest(req);
   if (why) return refused(why);
-  const body = ((await req.json().catch(() => null)) ?? {}) as { rowId?: unknown; only?: unknown; expect?: { todoId?: unknown; type?: unknown } };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { rowId?: unknown; only?: unknown; expect?: { todoId?: unknown; type?: unknown }; mention?: unknown };
+  const mention = Array.isArray(body.mention) ? body.mention.map(String).slice(0, 10) : [];
+  const via = (body as { via?: unknown }).via === "teams" ? "teams" : "jira";
   const only = Array.isArray(body.only) ? body.only.map(Number).filter(Number.isInteger) : undefined;
   const { runJobDeliveryAction } = await import("@/plugins/workspace/actions/pages");
   const expect = typeof body.expect?.type === "string" ? { type: body.expect.type, todoId: Number(body.expect.todoId) || undefined } : undefined;
@@ -18,9 +20,9 @@ export async function POST(req: Request) {
   if ((body as { background?: unknown }).background === true) {
     const { startPosting, clearPosting } = await import("@/plugins/workspace/job-posting");
     clearPosting(Number(body.rowId));
-    const started = startPosting(Number(body.rowId), () => runJobDeliveryAction(Number(body.rowId), only, expect));
+    const started = startPosting(Number(body.rowId), () => runJobDeliveryAction(Number(body.rowId), only, expect, mention, via));
     return Response.json(started ? { ok: true, done: [], started: true } : { ok: false, error: "It is being posted already." }, { status: started ? 200 : 400 });
   }
-  const r = await runJobDeliveryAction(Number(body.rowId), only, expect);
+  const r = await runJobDeliveryAction(Number(body.rowId), only, expect, mention, via);
   return Response.json(r, { status: r.ok ? 200 : 400 });
 }

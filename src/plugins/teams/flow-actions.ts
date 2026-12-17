@@ -7,6 +7,33 @@ import type { FlowAction } from "@/plugins/workspace/flows/actions";
  */
 export const TEAMS_FLOW_ACTIONS: FlowAction[] = [
   {
+    name: "teams.send",
+    group: "teams",
+    label: "Send a Teams message",
+    summary: "Sends a message in Teams — to a person (their name: a chat with them, a new one if there is none) or to a group chat (its id). Changes Teams: the flow needs “send”; a view only on your click (a <draft>, a button).",
+    input: [
+      { name: "to", type: "text", help: "The person, by name (or the chat's name, with chat)" },
+      { name: "chat", type: "text", help: "A group chat's id, instead of a person" },
+      { name: "body", type: "text", required: true, help: "The message" },
+    ],
+    output: "{ done } — what happened, in words",
+    needs: ["send"],
+    writes: true,
+    view: "click",
+    run: async (i, ctx) => {
+      ctx.may("send");
+      const to = String(i.to ?? "").trim();
+      const chat = String(i.chat ?? "").trim();
+      const body = String(i.body ?? "").trim();
+      if (!body) throw new Error("The message is empty.");
+      if (!to && !chat) throw new Error("Whom to? Give a person (to) or a chat (chat).");
+      const op = { type: "teams-message" as const, to, body, ...(chat ? { chat } : {}) };
+      if (ctx.dryRun) return { dryRun: true, would: op };
+      const r = await (await import("./run")).runTeamsMessage(op);
+      return { done: r.what };
+    },
+  },
+  {
     name: "teams.settings",
     group: "teams",
     label: "How Teams is read",
