@@ -449,6 +449,64 @@ test("a step only when asked for: told the condition and the team's chat about i
   }
 });
 
+test("a login the agent says is missing but the project keeps: the step runs again with it, once — a sign-in on the backend counts as the CMS login", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const st = await import("@/plugins/workspace/after-stages");
+  const { saveRepo } = await import("@/lib/repos");
+  const envs = await import("@/lib/repo-environments");
+  assert.equal(st.backendSignIn("other", "https://red.kept.example.org/typo3/login", { backend: { url: "https://red.kept.example.org/typo3/" } }), "backend");
+  assert.equal(st.backendSignIn("other", "https://www.kept.example.org/typo3", null), "backend", "a CMS's own login page");
+  assert.equal(st.backendSignIn("other", "https://www.kept.example.org/shop/login", null), "other");
+  assert.equal(st.backendSignIn("basic-frontend", "https://red.kept.example.org/typo3/login", null), "basic-frontend", "a kind it named on purpose stays");
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end("<html>ok</html>");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  const front = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-repo-"));
+  fs.mkdirSync(path.join(dir, ".git"));
+  const repo = saveRepo({ name: "kept-login", path: dir, gitlabProject: null, boards: [], tickets: ["KEPT-1"], instructions: "", delivery: "mr" });
+  const env = envs.saveEnvironment(repo.id, { kind: "test", label: "Test", url: front, cms: "TYPO3" }, undefined);
+  envs.saveEnvironmentLogin(repo.id, env.id, { kind: "backend", label: "TYPO3", url: `${front}typo3`, user: "redakteur" }, "r1");
+  const dbId = j.createJobsDatabase(null, "Kept");
+  const d0 = w.getDatabase(dbId)!;
+  w.updateSchema(dbId, { ...d0.schema, properties: [...d0.schema.properties, { id: "ticketkey", name: "Key", type: "text" }], agents: { parallel: 1, perDay: 20, after: [{ id: "testing", name: "Testing", steps: [{ id: "look", kind: "agent", name: "Auf Test prüfen", instruction: "Prüf es." }] }] } });
+  j.ensureJobStates(dbId);
+  const { deps, runs, calls } = fakeDeps();
+  j.useJobDeps(deps);
+  try {
+    const id = j.addJob(dbId, { title: "Login", instruction: "x" });
+    w.setCell(id, "ticketkey", "KEPT-1");
+    j.setState(id, "Testing");
+    for (let i = 0; i < 1000 && !st.stepStates(id)["testing.look"]?.run; i++) await new Promise((r) => setTimeout(r, 10));
+    const missing = `Zugang fehlt: other ${front}typo3/login\n\nUrteil: BLOCKIERT`;
+    w.setCell(id, j.stepProp("testing", "look"), missing);
+    runs.get(st.stepStates(id)["testing.look"]!.run!)!.status = "done";
+    await j.settleJobs(deps);
+    assert.equal(st.stepStates(id)["testing.look"]?.s, "open");
+    // (the board's next turn starts it again)
+    await j.settleJobs(deps);
+    for (let i = 0; i < 1000 && calls.instructions.length < 2; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(calls.instructions.length, 2, "run again with the kept login — not asked of you");
+    assert.match(calls.instructions[1], /redakteur/, "the CMS login is in its instruction");
+    // said again: asked of you, as the backend's login
+    w.setCell(id, j.stepProp("testing", "look"), missing);
+    runs.get(st.stepStates(id)["testing.look"]!.run!)!.status = "done";
+    await j.settleJobs(deps);
+    assert.equal(st.stepStates(id)["testing.look"]?.s, "waiting");
+    assert.equal(st.stepStates(id)["testing.look"]?.login?.kind, "backend");
+  } finally {
+    j.useJobDeps(undefined);
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
 test("a merge request's review in Testing finds the test system of its merge request's project — its ticket names no repo", async () => {
   const w = await import("@/plugins/workspace/store");
   const j = await import("@/plugins/workspace/jobs");

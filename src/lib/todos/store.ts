@@ -843,8 +843,8 @@ export function todoByRef(ref: string): TodoView | undefined {
   return r ? toTodo(r) : undefined;
 }
 
-export function addManualTodo(v: { ticket: string; text: string }): Gated {
-  const g = gateTodo({ ticket: v.ticket, text: v.text, byWorker: false, source: "From you", actor: "you" });
+export function addManualTodo(v: { ticket: string; text: string }, opts: { /** A worker's own todo (an agents board's run, a stage's step): always its own — never merged into an open todo that reads alike (closing it when the run ends would close yours). */ own?: boolean } = {}): Gated {
+  const g = opts.own ? null : gateTodo({ ticket: v.ticket, text: v.text, byWorker: false, source: "From you", actor: "you" });
   if (g) return g;
   const now = new Date().toISOString();
   const row = getDb()

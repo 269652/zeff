@@ -58,6 +58,8 @@ export type StepState = {
   slot?: number;
   /** agent: every place of the QA worker taken — it waits its turn (since `at`). */
   queued?: boolean;
+  /** agent: said a login kept for the project was missing — run again with it once (not asked of you). */
+  loginRetried?: boolean;
 };
 /** A ticket's change on its way to test, as the card shows it: the merge request (merge it there while it is open) and its pipeline. */
 export type DeployView = {
@@ -272,6 +274,18 @@ async function loginFor(url: string, ticket: string, rowId?: number): Promise<Te
   // (an address on its backend: the backend's basic auth)
   if (sys?.backend && on(sys.backend.url)) return { ...sys, url, user: sys.backend.user, password: sys.backend.password };
   return { url, user: null, password: null, repoId: sys?.repoId ?? null };
+}
+
+/** The kind of login an agent asked for — a sign-in on the backend (its address, a CMS's login page) is the CMS login ("backend"), whatever it called it. */
+export function backendSignIn(kind: string, url: string, sys: { backend?: { url: string } | null } | null): string {
+  if (kind !== "other" && kind !== "app") return kind;
+  let path = "";
+  try {
+    path = new URL(url).pathname;
+  } catch {
+    return kind;
+  }
+  return (sys?.backend?.url && sameHost(url, sys.backend.url)) || /^\/(typo3|wp-admin|wp-login\.php|user\/login|admin)(\/|$)/i.test(path) ? "backend" : kind;
 }
 
 const sameHost = (a: string, b: string) => {
@@ -913,7 +927,9 @@ ${step.kind === "jira-draft" ? "Hier schreibst du nur den Kommentar — die Prü
   // (its model: the one chosen on the card, else the step's own, else its worker's)
   const { model } = (await import("./job-model")).chosenForStep(rowId, step.model ?? worker?.model);
   const run = d.dispatch(todo.id, { instruction, readOnly: true, setup: true, ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(folder ? { folder } : {}), ...((step.provider ?? worker?.provider) ? { provider: step.provider ?? worker?.provider } : {}), ...(model ? { model } : {}) });
-  setStep(rowId, key, { s: "running", run: run.id, todo: todo.id, ...(worker && slot ? { worker: worker.id, slot } : {}) });
+  // (run again with a login it said was missing: once — asked of you if it says so again)
+  const retried = stepStates(rowId)[key]?.loginRetried;
+  setStep(rowId, key, { s: "running", run: run.id, todo: todo.id, ...(worker && slot ? { worker: worker.id, slot } : {}), ...(retried ? { loginRetried: true } : {}) });
   jobs.jobLog(rowId, `${stage.name}: ${step.name} → worker W-${run.id} (todo T-${todo.id})${worker && slot ? ` — ${worker.title ?? worker.name}, place ${slot}` : ""}`);
   return true;
 }
@@ -1023,14 +1039,21 @@ async function quickDraft(rowId: number, stage: AfterStage, step: StageStep, tic
  * knowledge looked in). `open`: its session still runs — it waits for the login and goes on (resumeAsked), else the step starts anew.
  */
 async function askLogin(rowId: number, stage: AfterStage, step: StageStep, st: StepState, ticket: string, report: string, open: boolean): Promise<boolean> {
-  const wants = /^[\s*>-]*Zugang (?:fehlt|falsch):?\s*(basic-frontend|basic-backend|backend|frontend|app|other)?\s*(https?:\/\/\S+)?/im.exec(report);
+  const wants = /^[\s*>-]*Zugang (fehlt|falsch):?\s*(basic-frontend|basic-backend|backend|frontend|app|other)?\s*(https?:\/\/\S+)?/im.exec(report);
   if (!wants) return false;
   const sys = await testSystem(ticket, rowId);
   if (!sys?.repoId) return false;
   const env = sys.envId ?? listEnvironments(sys.repoId).find((e) => e.kind === "test")?.id ?? "";
-  const kind = wants[1]?.toLowerCase() ?? "backend";
   // (Markdown around it — "**…/login**", "`…`" — is not part of the address)
-  const named = (wants[2] ?? "").replace(/[).,;*_`]+$/, "");
+  const named = (wants[3] ?? "").replace(/[).,;*_`]+$/, "");
+  // (a sign-in on the backend — its address, a CMS's login page: TYPO3's /typo3/login … — is the CMS login, whatever the agent called it)
+  const kind = backendSignIn(wants[2]?.toLowerCase() ?? "backend", named, sys);
+  // (missing, but kept for the project: it wasn't given to this run — run again with it, once, instead of asking you)
+  if (wants[1].toLowerCase() === "fehlt" && !open && !st.loginRetried && (kind === "backend" ? !!(await loginsOf(sys)).cms?.password : kind === "basic-backend" ? !!sys.backend?.password : kind === "basic-frontend" ? !!sys.password : false)) {
+    setStep(rowId, keyOf(stage, step), { s: "open", note: t("The login ({kind}) is kept for the project — the step runs again with it.", { kind }), loginRetried: true });
+    jobs.jobLog(rowId, `${stage.name}: ${step.name} — said its login (${kind}) is missing, but it is kept: runs again with it`);
+    return true;
+  }
   // (a basic auth: the address it is in front of — the backend's, the test system's — when the agent named none)
   const url = named || (kind === "basic-backend" ? (sys.backend?.url ?? "") : kind === "basic-frontend" ? sys.url : kind === "backend" ? (sys.backend?.url ?? "") : "");
   const what = `${kind}${url ? ` ${url}` : ""}`;

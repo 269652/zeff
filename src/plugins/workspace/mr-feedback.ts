@@ -106,6 +106,8 @@ export async function openFeedback(rowId: number, opts: { me?: Set<string>; cell
 let running: Promise<number> | null = null;
 let last = 0;
 const lastError = new Map<number, string>();
+/** Where the last pass stopped (a job's row id): the next goes on after it — every job comes round, not only the board's first. */
+let after = 0;
 
 /** One job's merge requests read from GitLab now and kept (its comments with them). How many were read. */
 export async function readJobMrs(rowId: number): Promise<number> {
@@ -140,13 +142,21 @@ export function watchMrFeedback(force = false): Promise<number> {
     try {
       const db = getSqlite();
       const dbs = (db.prepare("select id from ws_pages where kind = 'database' and archived_at is null").all() as { id: number }[]).filter((x) => getDatabase(x.id)?.schema.jobs);
+      const watched: number[] = [];
       for (const { id: dbId } of dbs)
-        for (const r of db.prepare("select id from ws_pages where db_id = ? and archived_at is null and template = 0").all(dbId) as { id: number }[]) {
-          if (n >= PER_PASS) return n;
+        for (const r of db.prepare("select id from ws_pages where db_id = ? and archived_at is null and template = 0 order by id").all(dbId) as { id: number }[]) {
           const state = jobs.stateOf(r.id) ?? "";
-          if (!state || NOT_WATCHED.includes(state)) continue;
-          n += await readJobMrs(r.id);
+          if (state && !NOT_WATCHED.includes(state)) watched.push(r.id);
         }
+      watched.sort((a, b) => a - b);
+      // (on from where the last pass stopped, round again at the end)
+      const from = watched.findIndex((id) => id > after);
+      const order = from < 0 ? watched : [...watched.slice(from), ...watched.slice(0, from)];
+      for (const id of order) {
+        if (n >= PER_PASS) break;
+        after = id;
+        n += await readJobMrs(id);
+      }
     } finally {
       running = null;
     }

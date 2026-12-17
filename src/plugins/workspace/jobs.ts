@@ -905,7 +905,8 @@ async function realDeps(): Promise<JobDeps> {
   if (override) return override;
   const [{ addManualTodo, setTodoStatus, getTodo, setTodoNeedsInput, deliveryTodo }, runner, { getRun, runsForTodos }, { providerAvailable }] = await Promise.all([import("@/lib/todos/store"), import("@/lib/work/runner"), import("@/lib/work/store"), import("@/plugins/state")]);
   return {
-    addTodo: (v) => addManualTodo(v),
+    // (its own todo, always: one merged into an open todo of yours that reads alike was closed with the run — yours with it)
+    addTodo: (v) => addManualTodo(v, { own: true }),
     dispatch: (todoId, v) => runner.dispatchTodo(todoId, { instruction: v.instruction, ...(v.lean ? { lean: true } : {}), ...(v.continueRun ? { continueRun: v.continueRun } : {}), ...(v.folder ? { repoPath: v.folder, workspace: "checkout" as const } : v.repo ? { repoPath: v.repo, ...(v.branch ? { branch: v.branch, workspace: "branch" as const } : { workspace: "worktree" as const }) } : {}), ...(v.provider ? { provider: v.provider } : {}),...(v.autopilot || v.readOnly || v.model ? { session: { ...(v.model ? { model: v.model } : {}), ...(v.autopilot ? { permissionMode: "autopilot" } : {}), ...(v.readOnly ? { readOnly: true } : {}), ...(v.setup ? { setup: true } : {}) } } : {}) }),
     run: (id) => getRun(id),
     newestRun: (todoId) => {
