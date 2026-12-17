@@ -91,10 +91,23 @@ export const COPILOT_MAX_PROMPT = 28000;
  * answer printed (-s), never asking back, no tools allowed (without --allow-all-tools it can't
  * use any) — in an empty folder. Signed in as the CLI is (`copilot` → /login, or GH_TOKEN).
  */
-export function runCopilot<T>(prompt: string, schema: object, opts: { model?: string; timeoutMs?: number } = {}): Promise<AiAnswer<T>> {
+export function runCopilot<T>(
+  prompt: string,
+  schema: object,
+  opts: {
+    model?: string;
+    timeoutMs?: number;
+    /** Files given with the prompt (a picture, a PDF): the CLI reads them itself — still no tool, no other file. */
+    attachments?: string[];
+    /** No schema: the answer is the model's own text, as `{ text }` (a transcription is too long and too free for a field). */
+    plain?: boolean;
+  } = {},
+): Promise<AiAnswer<T>> {
   const cli = findCopilotCli();
   if (!cli) return Promise.reject(new Error("The Copilot CLI wasn't found — install it (npm install -g @github/copilot), sign in once (copilot → /login), or set COPILOT_CLI."));
-  const full = `${prompt}
+  const full = opts.plain
+    ? prompt
+    : `${prompt}
 
 Antworte ausschließlich mit einem einzigen JSON-Objekt nach diesem JSON-Schema — ohne Markdown, ohne Erklärung davor oder danach:
 ${JSON.stringify(schema)}`;
@@ -103,6 +116,7 @@ ${JSON.stringify(schema)}`;
   // The prompt on stdin (piped, Copilot runs it and exits): no command-line length limit.
   const args = [...cli.args, "-s", "--no-ask-user"];
   if (opts.model) args.push("--model", opts.model);
+  for (const a of opts.attachments ?? []) args.push("--attachment", a);
   const started = Date.now();
 
   return new Promise((resolve, reject) => {
@@ -145,7 +159,8 @@ ${JSON.stringify(schema)}`;
           return;
         }
         try {
-          resolve({ output: jsonIn(stdout) as T, model: opts.model || "Copilot (Standard)", costUsd: null, durationMs: Date.now() - started });
+          const output = opts.plain ? ({ text: stdout.trim() } as T) : (jsonIn(stdout) as T);
+          resolve({ output, model: opts.model || "Copilot (Standard)", costUsd: null, durationMs: Date.now() - started });
         } catch (e) {
           // The whole answer kept, to see what went wrong.
           const kept = path.join(cwd, `bad-answer-${Date.now()}.txt`);

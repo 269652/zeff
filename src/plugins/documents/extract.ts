@@ -3,8 +3,8 @@
  *   text      read as it is (HTML, RTF stripped to text)
  *   office    docx / xlsx / pptx / odt / ods / odp — their XML read out of the zip (no library)
  *   pdf       the text in it (simple, text-based PDFs — read here); a scan or a complex one: the
- *             Claude CLI reads it (it needs Poppler's pdftoppm on this machine for that)
- *   image     the Claude CLI reads it: the text visible in it, then what it shows
+ *             AI reads it — Copilot (the file attached) or Claude (it needs Poppler's pdftoppm on this machine for that)
+ *   image     the AI reads it (Copilot or Claude, whichever you chose and is there): the text visible in it, then what it shows
  *   audio     a transcriber command you set (e.g. Whisper) — none set: not read
  * A file this can't read: an Unsupported error saying what would make it work. Server only.
  */
@@ -255,15 +255,27 @@ export function pdfText(buf: Buffer): string {
 }
 
 // ---------------------------------------------------------------------------
-// The Claude CLI: pictures, scanned PDFs
+// The AI: pictures, scanned PDFs — Copilot or Claude (neither is required: the one you chose, else the one there is)
 // ---------------------------------------------------------------------------
 
 /** How a file is read into text by the AI ({{file}}: its copy's path) — a page of System → Prompts. */
 export const DOC_READ_INSTRUCTIONS = "Lies die Datei {{file}} mit dem Read-Werkzeug (ein PDF mit mehr als 20 Seiten in Abschnitten). Antworte NUR mit dem Inhalt der Datei als Text — ohne Einleitung, ohne Kommentar, ohne Nachwort, in der Sprache des Dokuments, ohne etwas zu kürzen oder zusammenzufassen: bei einem Dokument sein vollständiger Text, Seite für Seite (Tabellen als Markdown-Tabellen); bei einem Bild erst der darin sichtbare Text (OCR), dann in zwei, drei Sätzen, was es zeigt. Kannst du die Datei nicht lesen, antworte genau mit „UNREADABLE: “ und dem Grund.";
 
-async function readWithClaude(file: string, name: string, extraPath?: string, timeoutMs = CLAUDE_READ_MS): Promise<string> {
+/** Which AI reads a picture or a scan: the one chosen under Settings → AI when it can (Copilot, Claude), else the other one found. */
+export async function aiReader(): Promise<"copilot" | "claude" | null> {
+  const { aiChoice } = await import("@/lib/ai");
+  const { findCopilotCli } = await import("@/plugins/copilot-cli/cli");
+  const { findClaudeCli } = await import("@/plugins/claude-cli/cli");
+  const has = { copilot: !!findCopilotCli(), claude: !!findClaudeCli() };
+  const chosen = aiChoice().provider;
+  if ((chosen === "copilot" || chosen === "claude") && has[chosen]) return chosen;
+  return has.copilot ? "copilot" : has.claude ? "claude" : null;
+}
+
+async function readWithAi(file: string, name: string, reader: "copilot" | "claude", extraPath?: string, timeoutMs = CLAUDE_READ_MS): Promise<string> {
   const { findClaudeCli, runClaude } = await import("@/plugins/claude-cli/cli");
-  if (!findClaudeCli()) throw new UnsupportedError(t("The Claude CLI isn't installed — it reads pictures and scanned PDFs."));
+  const { runCopilot } = await import("@/plugins/copilot-cli/cli");
+  if (reader === "claude" && !findClaudeCli()) throw new UnsupportedError(t("Pictures and scanned PDFs are read by the AI: install the Copilot CLI or the Claude CLI and sign in."));
   // A folder of its own for the one file: the AI may read there, nowhere else.
   // (Beside the stored document, not in the system's temp folder: a Claude CLI in the Docker container sees Zeff's documents folder, not that.)
   const dir = (() => {
@@ -278,11 +290,12 @@ async function readWithClaude(file: string, name: string, extraPath?: string, ti
   try {
     const copy = path.join(dir, `file${path.extname(name).toLowerCase()}`);
     fs.copyFileSync(file, copy);
-    const r = await runClaude<{ text?: string }>(
-      fillPrompt("doc-read", DOC_READ_INSTRUCTIONS, { file: copy }),
-      { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
-      { readDir: dir, timeoutMs, maxBudgetUsd: 1, extraPath, plain: true },
-    );
+    const schema = { type: "object", properties: { text: { type: "string" } }, required: ["text"] };
+    // (Copilot: the file attached to the prompt — no tool, no folder opened to it; Claude: its Read tool on this one folder)
+    const r =
+      reader === "copilot"
+        ? await runCopilot<{ text?: string }>(fillPrompt("doc-read", DOC_READ_INSTRUCTIONS, { file: `${path.basename(copy)} (angehängt)` }), schema, { attachments: [copy], timeoutMs, plain: true })
+        : await runClaude<{ text?: string }>(fillPrompt("doc-read", DOC_READ_INSTRUCTIONS, { file: copy }), schema, { readDir: dir, timeoutMs, maxBudgetUsd: 1, extraPath, plain: true });
     const text = (r.output?.text ?? "").trim();
     // The CLI was not allowed to read (or could not reach) the copy: that is not the document's fault — a failure to try again, not "unreadable".
     if (/^UNREADABLE:.*(nicht gewährt|permission|not granted|denied|Freigabe|Zugriff|access)/i.test(text)) throw new Error(t("The AI was not allowed to read the file — click “Read again”."));
@@ -329,7 +342,7 @@ function transcribe(file: string, name: string, command: string): Promise<string
 
 /**
  * A document's text, by its kind. Throws UnsupportedError for what can't be read here (yet), any other error for a failure.
- * `lane` "fast": only what is read right here (text, Office, a PDF with text) — what needs the Claude CLI or a
+ * `lane` "fast": only what is read right here (text, Office, a PDF with text) — what needs the AI or a
  * transcriber throws NeedsSlowLane. "slow": everything. (Default "slow".)
  */
 export async function extractText(file: string, name: string, kind: DocKind, opts: { lane?: "fast" | "slow"; timeoutMs?: number } = {}): Promise<string> {
@@ -339,21 +352,27 @@ export async function extractText(file: string, name: string, kind: DocKind, opt
   else if (kind === "office") text = officeFile(name, fs.readFileSync(file));
   else if (kind === "pdf") {
     text = pdfText(fs.readFileSync(file));
-    // Nothing sensible in it (a scan, fonts without a plain text mapping): the Claude CLI looks.
+    // Nothing sensible in it (a scan, fonts without a plain text mapping): the AI looks.
     if (text.length < 40 || wordish(text) < 0.8) {
       if (fast) throw new NeedsSlowLane();
-      // The CLI's Read tool renders PDF pages with Poppler's pdftoppm: found, or installed now (if allowed).
-      let dir: string;
-      try {
-        dir = await ensurePoppler();
-      } catch (e) {
-        throw new UnsupportedError(e instanceof Error ? e.message : String(e));
+      const reader = await aiReader();
+      if (!reader) throw new UnsupportedError(t("Pictures and scanned PDFs are read by the AI: install the Copilot CLI or the Claude CLI and sign in."));
+      // Claude's Read tool renders PDF pages with Poppler's pdftoppm: found, or installed now (if allowed). Copilot takes the PDF itself.
+      let dir: string | undefined;
+      if (reader === "claude") {
+        try {
+          dir = await ensurePoppler();
+        } catch (e) {
+          throw new UnsupportedError(e instanceof Error ? e.message : String(e));
+        }
       }
-      text = await readWithClaude(file, name, dir, opts.timeoutMs);
+      text = await readWithAi(file, name, reader, dir, opts.timeoutMs);
     }
   } else if (kind === "image") {
     if (fast) throw new NeedsSlowLane();
-    text = await readWithClaude(file, name, undefined, opts.timeoutMs);
+    const reader = await aiReader();
+    if (!reader) throw new UnsupportedError(t("Pictures and scanned PDFs are read by the AI: install the Copilot CLI or the Claude CLI and sign in."));
+    text = await readWithAi(file, name, reader, undefined, opts.timeoutMs);
   }
   else if (kind === "audio") {
     const command = documentSettings().transcriber.trim();

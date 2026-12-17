@@ -43,8 +43,9 @@ mail attachments in (off until you say so), the drop zone, and the link to the s
    (up to 50 MB each; the same content twice is kept once).
 3. Optional, under **Settings → Documents** (`/settings/documents`): add **local folders**, set an **audio
    transcriber**, and decide whether Poppler may be installed by itself.
-4. For pictures and scanned PDFs, the Claude CLI must be installed and signed in (see
-   [AI backends](ai-backends.md)).
+4. For pictures and scanned PDFs, an AI CLI must be installed and signed in: the Copilot CLI or the Claude CLI (see
+   [AI backends](ai-backends.md)). The one chosen under Settings → AI reads them when it can; otherwise the other one found.
+   Neither is required.
 
 ![Documents settings: Local folders with the mode "Wait for my confirmation", Choose a folder … and a field to paste a path; below, the Audio transcriber with the Whisper example command and the "Install Poppler by itself" switch](img/documents-settings.png)
 
@@ -94,8 +95,9 @@ and by type — the same entries as a sidebar in its view.
 
 ### Tips & limits
 
-- **What leaves the machine:** plain reading happens locally. Pictures and scanned PDFs are sent to Claude through
-  the Claude CLI. Document review and matching send documents' text (or the start of it) to the AI backend chosen
+- **What leaves the machine:** plain reading happens locally. Pictures and scanned PDFs are sent to the AI that reads
+  them: attached to the prompt through the Copilot CLI (no tool, no folder opened to it), or through the Claude CLI (its Read
+  tool on one folder). Document review and matching send documents' text (or the start of it) to the AI backend chosen
   for those tasks. The knowledge server runs locally.
 - Use **Wait for my confirmation** for folders with sensitive papers: nothing reaches the AI before you confirm.
 - One document per content (SHA-256): the same file dropped twice is "Already there."
@@ -139,7 +141,7 @@ flowchart LR
 | category | `app` |
 | order | 190 |
 | defaultInstalled | `false` |
-| requires | Claude CLI for pictures and scanned PDFs (plus Poppler's pdftoppm); a transcriber command for audio |
+| requires | the Copilot CLI or the Claude CLI for pictures and scanned PDFs (Claude also needs Poppler's pdftoppm for scans); a transcriber command for audio |
 | settings | `/settings/documents` — "Local folders read in by themselves, the audio transcriber" |
 | apps | `/documents` — "Drop documents, images, audio" |
 | routes | `/documents`, `/api/documents` |
@@ -196,8 +198,8 @@ A todo keeps a document as the ref `doc:<id>`.
 Background: `process.ts` reading lanes (also resumed at server start by `instrumentation.ts`), abstract polling.
 
 AI tasks ([llm-tasks.ts](../../src/plugins/documents/llm-tasks.ts)): `doc-todos` — "Finds what you have to do in new
-and changed documents"; `doc-relations` — "Matches each todo with the documents it is about". The Claude CLI reads
-pictures and scans directly (not an LLM task).
+and changed documents"; `doc-relations` — "Matches each todo with the documents it is about". The Copilot CLI or the
+Claude CLI reads pictures and scans directly (not an LLM task; `aiReader` in extract.ts picks it).
 
 ### MCP tools & actions
 

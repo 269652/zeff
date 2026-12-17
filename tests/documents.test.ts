@@ -98,7 +98,11 @@ test("documents: a simple text PDF is read here; audio without a transcriber is 
   const pdf = `%PDF-1.4\n4 0 obj<</Filter/FlateDecode/Length ${compressed.length}>>stream\n${compressed}\nendstream\nendobj\n%%EOF`;
   assert.equal(pdfText(Buffer.from(pdf, "latin1")), "Mietvertrag Stockmattenweg 5\nKündigungsfrist drei Monate");
   assert.match(await extractText(tmp("v.pdf", Buffer.from(pdf, "latin1")), "v.pdf", "pdf"), /^Mietvertrag Stockmattenweg 5/);
-  // Too little to trust (a scan's few stray strings): handed to the Claude CLI — a stand-in here (no Claude, no cost).
+  // Too little to trust (a scan's few stray strings): handed to the AI you chose — Claude first here, a stand-in (no Claude, no cost).
+  const { setInstalled } = await import("@/plugins/state");
+  const { updateAppSettings } = await import("@/lib/ai");
+  for (const id of ["claude-cli", "copilot-cli"]) setInstalled(id, true);
+  updateAppSettings({ aiProvider: "claude" });
   const stray = zlib.deflateSync(Buffer.from("BT (Hi) Tj ET", "latin1")).toString("latin1");
   const scan = tmp("s.pdf", Buffer.from(`%PDF-1.4\n4 0 obj<</Filter/FlateDecode>>stream\n${stray}\nendstream\nendobj`, "latin1"));
   process.env.CLAUDE_CLI = path.join(process.cwd(), "tests", "fake-claude-json.mjs");
@@ -107,6 +111,23 @@ test("documents: a simple text PDF is read here; audio without a transcriber is 
   // …and what it reads is the text (a picture: the OCR text and what it shows).
   process.env.FAKE_CLAUDE_OUTPUT = JSON.stringify({ text: "Rechnung Nr. 4711\nBetrag: 186,83 EUR" });
   assert.equal(await extractText(tmp("r.png", "x"), "r.png", "image"), "Rechnung Nr. 4711\nBetrag: 186,83 EUR");
+  // Copilot chosen: Claude isn't needed — the file is attached to the prompt (no tool, no folder opened), a scan needs no Poppler.
+  updateAppSettings({ aiProvider: "copilot" });
+  const argsDir = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-copilot-args-"));
+  made.push(argsDir);
+  process.env.COPILOT_CLI = path.join(process.cwd(), "tests", "fake-copilot-text.mjs");
+  process.env.FAKE_COPILOT_ARGS_FILE = path.join(argsDir, "args.txt");
+  process.env.FAKE_COPILOT_OUTPUT = "Quittung 12\nSumme: 9,50 EUR\n";
+  process.env.CLAUDE_CLI = path.join(process.cwd(), "tests", "fake-cli-fail.mjs");
+  assert.equal(await extractText(tmp("q.jpg", "x"), "q.jpg", "image"), "Quittung 12\nSumme: 9,50 EUR");
+  const args = fs.readFileSync(process.env.FAKE_COPILOT_ARGS_FILE, "utf8").split("\n");
+  assert.ok(args.includes("--attachment") && /file\.jpg$/.test(args[args.indexOf("--attachment") + 1]), "the picture attached");
+  assert.ok(!args.some((x) => /allow-all|add-dir|allow-tool/.test(x)), "no tool, no folder");
+  assert.equal(await extractText(scan, "s.pdf", "pdf"), "Quittung 12\nSumme: 9,50 EUR", "a scan: read by Copilot, without Poppler");
+  const { aiReader } = await import("@/plugins/documents/extract");
+  updateAppSettings({ aiProvider: "claude" });
+  process.env.CLAUDE_CLI = path.join(process.cwd(), "tests", "fake-claude-json.mjs");
+  assert.equal(await aiReader(), "claude", "Claude chosen and there: Claude");
   await assert.rejects(() => extractText(tmp("s.mp3", "x"), "s.mp3", "audio"), /transcriber/i);
 });
 

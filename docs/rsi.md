@@ -151,7 +151,8 @@ A repair is judged outside the AI, and what Zeff does about its situations is we
 - **The repair benchmark** (`bench.ts`). Known faults are planted in an account of their own: a view with an element the
   language doesn't have, a function that doesn't load, a flow with an action that isn't there. Each is handed to the repair
   on trial and measured: reproduced, repaired, tries, taken back, flagged by the guard, regressed (a healthy part beside it
-  broken), time.
+  broken), time. With a real AI: `npx tsx scripts/rsi-bench.mts --provider copilot` (or claude, codex, local; `--variant <file>`
+  compares a repair prompt). It runs in a throwaway data folder; no AI is required over another.
 - **The repairer improves itself** (`harness.ts`). The current repair prompt and a variant repair the same planted faults. If the
   variant does better (more repaired and not regressed, then fewer flagged, then fewer tries), it becomes a proposal to change
   the prompt "problem-fix". Only a person applies it, under Review.
