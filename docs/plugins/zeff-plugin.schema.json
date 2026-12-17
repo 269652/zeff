@@ -2369,7 +2369,7 @@
         },
         "todayCards": {
           "default": [],
-          "description": "Cards in Today's side column (a way in for someone new): each a block of its packages, shown while its check holds.",
+          "description": "Cards in Today's side column (a way in for someone new): each a block of its packages, shown while its check holds. The same as slotItems for the slot today.cards — use those (they arrange themselves).",
           "maxItems": 5,
           "type": "array",
           "items": {
@@ -2440,7 +2440,7 @@
         },
         "ticketPanels": {
           "default": [],
-          "description": "Panels in a ticket's detail view (its workbench and its focus view), under its next step: each a block of its packages, given the ticket (params ticket and row) — it shows what it has about the ticket, nothing when it has none.",
+          "description": "Panels in a ticket's detail view (its workbench and its focus view), under its next step: each a block of its packages, given the ticket (params ticket and row) — it shows what it has about the ticket, nothing when it has none. The same as slotItems for the slot ticket.panels — use those (they arrange themselves).",
           "maxItems": 3,
           "type": "array",
           "items": {
@@ -2476,7 +2476,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 80,
-                "description": "The adaptive slot it is for (today.side, ticket.top, or any page's <adaptive name=…>)"
+                "description": "The adaptive slot it is for: Zeff's own — today.cards (Today's side column), ticket.panels (a ticket's detail view, given ticket and row) — or any page's <adaptive name=…>"
               },
               "id": {
                 "type": "string",
@@ -2486,12 +2486,57 @@
               },
               "block": {
                 "type": "string",
-                "minLength": 1,
                 "maxLength": 80,
-                "description": "The block it shows (one of the plugin's package's blocks), by name"
+                "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z0-9_-]+)+$",
+                "description": "The block of its packages it shows, by name"
+              },
+              "show": {
+                "description": "While it holds it is a candidate (none: always) — a kernel action a view may do by itself, asked on the server: what Zeff's own slots use",
+                "type": "object",
+                "properties": {
+                  "do": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$",
+                    "description": "A kernel action a view may do by itself (it only reads — <data do=…> names the same)."
+                  },
+                  "with": {
+                    "default": {},
+                    "description": "What it is asked with.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 60
+                    },
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 500
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        }
+                      ]
+                    }
+                  },
+                  "is": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "pattern": "^!?[A-Za-z_]\\w*(\\.\\w+)*(\\s*(&&|\\|\\|)\\s*!?[A-Za-z_]\\w*(\\.\\w+)*)*$",
+                    "description": "Where in its answer it holds: true, a text, a number other than 0, a list with something in it."
+                  }
+                },
+                "required": [
+                  "do",
+                  "is"
+                ]
               },
               "when": {
-                "description": "When it is relevant — an expression of the view language over the page's data (data.mr.open, rows | count > 0)",
+                "description": "In a page's <adaptive>: when it is relevant — an expression of the view language over the page's data (data.mr.open, rows | count > 0)",
                 "type": "string",
                 "maxLength": 300
               },

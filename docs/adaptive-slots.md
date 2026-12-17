@@ -113,7 +113,17 @@ works on one ticket helps on the next.
   Default rules as above.
 - What it learned is worked out from the rules each time a slot is read (×2 promoted, ×½ demoted, between ¼ and 4). It is never
   stored, so it can't run away, and a reset only sets when counting starts.
-- Next: the first slots in use (Today's side, a ticket's top), filled by the plugins that already show something there.
+
+## Phase 2b (the first slots in use)
+
+- Zeff's own pages: Today's side column is the slot `today.cards`, a ticket's detail view is `ticket.panels` (both drawn by
+  the same box as `<adaptive>`). Their candidates come from `hostCandidates(slot)` in src/rsi/slots.ts: the plugins'
+  `slotItems` for the slot, with the old `todayCards` and `ticketPanels` counted the same, each shown while its `show` check
+  holds and in its hours and days.
+- Plugins: team-setup's agents board card is a candidate of `today.cards`, todos-ext's ticket news one of `ticket.panels`.
+  The Self Improvement page (introspection-ext) puts what it found into `<adaptive name="self-improvement.insights">`: what
+  Zeff can make better (`<improve/>`) first, then where it hurts, what you use, what you never open, routines, ways and hours.
+- App list views (cases, finances, news …) stay as they are: a list is not a place for candidates.
 
 ## Later
 

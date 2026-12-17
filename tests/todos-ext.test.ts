@@ -471,7 +471,9 @@ test("Activity, the omnibar's chips, the briefing and its tickets, the recap, To
   assert.deepEqual(bare.tickets.map((x) => [x.key, x.attLabel, x.todos.map((t) => t.text)]), [["ABC-7", "", ["Answer the reviewer"]]]);
   assert.equal((await call<Lage>("todos.lage", { ticket: "NONE-1" })).tickets.length, 0);
   const plugin = (await import("@/lib/ext/registry")).enabledPlugins().find((p) => p.id === "todos-ext");
-  assert.deepEqual(plugin?.manifest.contributes.ticketPanels, [{ id: "news", block: "todos-ext.ticket-news" }]);
+  // (its panel is a candidate of a ticket's adaptive slot ticket.panels — src/rsi/slots.ts)
+  assert.deepEqual(plugin?.manifest.contributes.slotItems.map((c) => [c.slot, c.id, c.block]), [["ticket.panels", "news", "todos-ext.ticket-news"]]);
+  assert.deepEqual((await (await import("@/rsi/slots")).hostCandidates("ticket.panels")).map((c) => [c.id, c.block]), [["todos-ext.news", "todos-ext.ticket-news"]]);
   const def = (JSON.parse(fs.readFileSync(path.join(repoPlugin("todos-ext"), "todos.package.json"), "utf8")).blocks as { def: { name: string; template: string } }[]).find((b) => b.def.name === "todos-ext.ticket-news")!.def;
   assert.deepEqual((await import("@/plugins/workspace/block-check")).checkBlock(def).errors, []);
   // (it does only what the screen does: the same flows and lambdas)

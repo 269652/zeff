@@ -11,7 +11,11 @@ export type TodayCard = { plugin: string; id: string; block: string };
 
 /** The cards to show now — one whose check fails is left out (Today is never broken by a card). */
 export async function shownTodayCards(): Promise<TodayCard[]> {
-  const all = enabledPlugins().flatMap((p) => p.manifest.contributes.todayCards.map((c) => ({ plugin: p.id, ...c })));
+  // Today draws them through its adaptive slot today.cards (src/rsi/slots.ts hostCandidates); a plugin's slotItems for it count the same.
+  const all = enabledPlugins().flatMap((p) => [
+    ...p.manifest.contributes.todayCards.map((c) => ({ plugin: p.id, ...c })),
+    ...(p.manifest.contributes.slotItems ?? []).filter((c) => c.slot === "today.cards").map((c) => ({ plugin: p.id, id: c.id, block: c.block, show: c.show })),
+  ]);
   if (!all.length) return [];
   const { checkHolds } = await import("@/plugins/workspace/flows/view-actions");
   const shown = await Promise.all(all.map(async (c) => (!c.show || (await checkHolds(c.show, `today card ${c.id}`, c.plugin)) ? { plugin: c.plugin, id: c.id, block: c.block } : null)));

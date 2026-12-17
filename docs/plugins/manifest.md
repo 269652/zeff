@@ -296,10 +296,17 @@ tickets ticked on a Jira board become one collective ticket with a sub-task per 
 Candidates for adaptive slots (docs/adaptive-slots.md): blocks of the plugin's package that offer themselves to a named place on
 a page. A slot shows a candidate while its `when` holds (an expression of the view language over the page's data), in its hours
 (`at`) and days (`days`), and where the slot's `about` is the candidate's. The slot ranks the candidates by `weight` and by what
-it learned from use; the person's pins and hides always win. `why` is what "ⓘ Why here?" says.
+it learned from use; the person's pins and hides always win. `why` is what "ⓘ Why here?" says (a text of the plugin's
+translations).
+
+Zeff's own pages have two slots: `today.cards` (Today's side column) and `ticket.panels` (a ticket's detail view; its block
+gets the params `ticket` and `row`). Their candidates are asked on the server, so they use `show` instead of `when`: a kernel
+action a view may do by itself, and the candidate shows while its answer holds (`{ "do": "workspace.agents-board", "is": "team && !seen" }`).
+`todayCards` and `ticketPanels` still work and are the same as `slotItems` for these two slots.
 
 ```json
 "slotItems": [
+  { "slot": "today.cards", "id": "agents-board", "block": "team-setup.agents-board-card", "show": { "do": "workspace.agents-board", "is": "team && !seen" }, "weight": 2, "why": "Your team has an agents board you haven't looked at yet" },
   { "slot": "ticket.top", "id": "deploy", "block": "deploy-state", "when": "data.deploy.running", "about": "ticket", "why": "A deploy is running" },
   { "slot": "today.side", "id": "standup", "block": "standup-notes", "at": "08:30-10:00", "days": "mon-fri" }
 ]

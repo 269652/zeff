@@ -57,7 +57,7 @@ export function AdaptiveBox({ name, layout, max, empty, title, items }: { name: 
     return n;
   }, [layout, name]);
   const limit = layout === "one" && !more ? 1 : Math.max(1, max);
-  const visible = layout === "rotate" && order.length ? [order[turn % order.length]] : order.slice(0, limit);
+  const visible = useMemo(() => (layout === "rotate" && order.length ? [order[turn % order.length]] : order.slice(0, limit)), [layout, order, turn, limit]);
   // What is on screen a moment: noted once per visit.
   const noted = useRef(new Set<string>());
   useEffect(() => {
@@ -86,7 +86,7 @@ export function AdaptiveBox({ name, layout, max, empty, title, items }: { name: 
   if (!visible.length) return empty ? <p className="text-xs text-zinc-500" data-adaptive={name}>{empty}</p> : null;
   const tools = (c: Candidate) => {
     const pinned = view.pinned.includes(c.id);
-    const reasons = [c.why, ...(view.why[c.id] ?? []), pinned ? t("📌 You pinned it.") : "", c.from ? t("Offered by {plugin}.", { plugin: c.from }) : ""].filter(Boolean);
+    const reasons = [c.why ? t(c.why) : "", ...(view.why[c.id] ?? []), pinned ? t("📌 You pinned it.") : "", c.from ? t("Offered by {plugin}.", { plugin: c.from }) : ""].filter(Boolean);
     return (
       <span className="ml-auto flex shrink-0 items-center gap-1 text-[11px] text-zinc-400 opacity-60 group-hover:opacity-100">
         <button type="button" className="hover:text-zinc-700" title={t("Why here?")} aria-label={t("Why here?")} onClick={() => setWhyOf(whyOf === c.id ? "" : c.id)}>
@@ -125,7 +125,7 @@ export function AdaptiveBox({ name, layout, max, empty, title, items }: { name: 
           <div className="flex gap-1 text-xs" role="tablist">
             {visible.map((id, i) => (
               <button key={id} type="button" role="tab" aria-selected={i === open} className={`rounded px-2 py-0.5 ${i === open ? "bg-zinc-200 dark:bg-zinc-800" : "hover:bg-zinc-100 dark:hover:bg-zinc-900"}`} onClick={() => setOpen(i)}>
-                {byId.get(id)!.why || id}
+                {byId.get(id)!.why ? t(byId.get(id)!.why) : id}
               </button>
             ))}
           </div>

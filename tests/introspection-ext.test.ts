@@ -293,6 +293,11 @@ test("the overview's view renders — with what the function gives, and with not
   const flat: { t: string; a: Record<string, string> }[] = [];
   const walk = (ns: unknown[]) => ns.forEach((n) => typeof n !== "string" && (flat.push(n as never), walk((n as { c: unknown[] }).c)));
   walk(full.nodes);
+  // (what it found is an adaptive slot — docs/adaptive-slots.md: each part a candidate that arranges itself; what Zeff can make better first)
+  const slot = flat.find((n) => n.t === "adaptive");
+  assert.equal(slot?.a.name, "self-improvement.insights");
+  assert.deepEqual(flat.filter((n) => n.t === "candidate").map((n) => [n.a.id, n.a.weight]), [["improve", "3"], ["hurts", "2"], ["used", "1"], ["unused", "1"], ["routines", "1"], ["ways", "1"], ["hours", "1"]]);
+  assert.ok(flat.some((n) => n.t === "improve"), "<improve/> among them");
   const pitch = flat.find((n) => n.t === "button" && n.a.label === "Pitch it …" && n.a.run === "introspection.decide")!;
   assert.deepEqual([pitch.a.with, pitch.a.fill, pitch.a.emit, pitch.a.row], ["id=41, verdict=accepted", "selected=row", "decided", undefined]);
   assert.ok(flat.some((n) => n.t === "button" && n.a.label === "Have it repaired …" && n.a.with === "id=42, verdict=accepted" && n.a.fill === "selected=row"));

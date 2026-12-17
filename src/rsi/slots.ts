@@ -14,7 +14,62 @@ export const SLOTS_PREF = "rsi.slots";
 export type SlotOwn = { pinned: string[]; hidden: string[]; /** What it learned counts only from then (a reset). */ since?: string };
 
 /** What a plugin offers for a slot (contributes.slotItems). */
-export type SlotItem = { slot: string; id: string; block: string; when?: string; weight?: number; why?: string; about?: string; at?: string; days?: string; plugin: string };
+export type SlotItem = { slot: string; id: string; block: string; show?: { do: string; with?: Record<string, unknown>; is: string }; when?: string; weight?: number; why?: string; about?: string; at?: string; days?: string; plugin: string };
+
+/** Zeff's own adaptive slots — the places its pages have, filled by plugins (contributes.slotItems; todayCards and ticketPanels as before). */
+export const HOST_SLOTS = { today: "today.cards", ticket: "ticket.panels" } as const;
+
+const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+function fitsTime(it: { at?: string; days?: string }, now: Date): boolean {
+  const d = (it.days ?? "").trim().toLowerCase();
+  if (d) {
+    const idx = (w: string) => DAYS.findIndex((x) => x.startsWith(w.trim().slice(0, 2)));
+    const today = now.getDay();
+    const on = d.split(",").some((part) => {
+      const [a, b] = part.split("-").map(idx);
+      if (a < 0) return false;
+      if (b === undefined || b < 0) return a === today;
+      return a <= b ? today >= a && today <= b : today >= a || today <= b;
+    });
+    if (!on) return false;
+  }
+  const m = /^\s*(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\s*$/.exec(it.at ?? "");
+  if (!m) return true;
+  const t = now.getHours() * 60 + now.getMinutes();
+  const from = Number(m[1]) * 60 + Number(m[2]);
+  const to = Number(m[3]) * 60 + Number(m[4]);
+  return from <= to ? t >= from && t < to : t >= from || t < to;
+}
+
+/** A candidate of one of Zeff's own slots, ready to draw: its block, how much it weighs, why it is there, whose it is. */
+export type HostCandidate = { id: string; block: string; weight: number; why: string; plugin: string };
+
+/**
+ * The candidates of one of Zeff's own slots now: what plugins offer for it (slotItems; for today.cards also their todayCards, for
+ * ticket.panels their ticketPanels — the same, as before) — those whose check (show) holds, in their hours and days. One whose check
+ * fails is left out: the page is never broken by a candidate.
+ */
+export async function hostCandidates(slot: string, now = new Date()): Promise<HostCandidate[]> {
+  const { enabledPlugins } = await import("@/lib/ext/registry");
+  const items: SlotItem[] = enabledPlugins().flatMap((p) => [
+    ...(p.manifest.contributes.slotItems ?? []).filter((x) => x.slot === slot).map((x) => ({ ...x, plugin: p.id })),
+    ...(slot === HOST_SLOTS.today ? p.manifest.contributes.todayCards.map((c) => ({ slot, id: c.id, block: c.block, ...(c.show ? { show: c.show } : {}), plugin: p.id })) : []),
+    ...(slot === HOST_SLOTS.ticket ? (p.manifest.contributes.ticketPanels ?? []).map((c) => ({ slot, id: c.id, block: c.block, plugin: p.id })) : []),
+  ]);
+  if (!items.length) return [];
+  const { checkHolds } = await import("@/plugins/workspace/flows/view-actions");
+  const seen = new Set<string>();
+  const out = await Promise.all(
+    items.map(async (it) => {
+      const id = `${it.plugin}.${it.id}`;
+      if (seen.has(id) || !fitsTime(it, now)) return null;
+      seen.add(id);
+      if (it.show && !(await checkHolds(it.show as never, `${slot} ${it.id}`, it.plugin).catch(() => false))) return null;
+      return { id, block: it.block, weight: it.weight ?? 1, why: it.why ?? "", plugin: it.plugin };
+    }),
+  );
+  return out.filter((x): x is HostCandidate => !!x);
+}
 
 const clean = (s: unknown, n = 80) =>
   String(s ?? "")

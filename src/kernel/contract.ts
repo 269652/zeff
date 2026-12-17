@@ -35,6 +35,9 @@ export const KERNEL_CONTRACT = {
     // The launcher's desktop notifications are the kernel's own surface (what the built-ins bring); a plugin reaches you
     // proactively through its hooks (and its clock work through schedules).
     "core.notificationItems": { form: "kernel", via: "hooks" },
+    // What the layers above the OS add to the 🔔 (the RSI layer's problems, trials, offers — src/rsi/attention.ts); a plugin's own is
+    // its manifest's offers.
+    "os.attentionSources": { form: "kernel", via: "offers" },
     // The built-ins' per-account clock work (a backup due, automations due); a plugin's is its manifest's schedules.
     "core.scheduledTasks": { form: "covered", by: "schedules" },
     // The built-ins' periodic syncs (each plugin's sync-job.ts); a plugin's sync is its package's flow marked as one — a step of the Sync
@@ -96,7 +99,7 @@ export const KERNEL_CONTRACT = {
   },
 
   /** What a plugin's manifest may bring (`contributes` in zeff-plugin.json, lib/ext/manifest.ts). */
-  manifestContributes: ["aiTasks", "apps", "appViews", "chats", "compute", "docGenerators", "fieldTypes", "flowActions", "formulaFunctions", "functions", "headerItems", "hooks", "knowledgeDocs", "lambdas", "language", "locales", "lookups", "metrics", "oauth", "offers", "pageNav", "personFormulas", "probes", "prompts", "reviewLinks", "reviewSources", "rowActions", "rowBadges", "schedules", "seriesProviders", "services", "settings", "setupSteps", "sources", "stores", "tabMenus", "ticketPanels", "todayCards", "tools", "widgets", "workCommands", "workPanels", "workerMcpServers", "workerRules", "workspacePackages"],
+  manifestContributes: ["aiTasks", "apps", "appViews", "chats", "compute", "docGenerators", "fieldTypes", "flowActions", "formulaFunctions", "functions", "headerItems", "hooks", "knowledgeDocs", "lambdas", "language", "locales", "lookups", "metrics", "oauth", "offers", "pageNav", "personFormulas", "probes", "prompts", "reviewLinks", "reviewSources", "rowActions", "rowBadges", "rules", "schedules", "seriesProviders", "services", "settings", "setupSteps", "slotItems", "sources", "stores", "tabMenus", "ticketPanels", "todayCards", "tools", "widgets", "workCommands", "workerMcpServers", "workerRules", "workPanels", "workspacePackages"],
 
   /** What a server function or a Notebook cell may ask Zeff for (`zeff.*` in Python and Node.js; notebook/zeff-access.ts). */
   functionCalls: ["add_row", "ai", "api", "call", "database", "databases", "delete_row", "meta", "metric", "metrics", "output", "outputs", "publish", "table", "tables", "update_row"],
@@ -112,10 +115,10 @@ export const KERNEL_CONTRACT = {
 
   /** The elements of the view language (workspace/view-template.ts). */
   viewElements: [
-    "a", "actioncard", "ask", "avatar", "b", "badge", "bar", "board", "box", "bubble", "button", "calendar", "callout", "caption", "card", "cardaction", "cards", "cardtools", "case", "changes",
+    "a", "actioncard", "adaptive", "ask", "avatar", "b", "badge", "bar", "board", "box", "bubble", "button", "calendar", "callout", "candidate", "caption", "card", "cardaction", "cards", "cardtools", "case", "changes",
     "chart", "chat", "check", "checklist", "checkrow", "chip", "clamp", "code", "codewidget", "col", "column", "copy", "copytext", "cover", "data", "datatable", "datepick", "def",
-    "dialog", "diff", "divider", "dock", "dossier", "dot", "drag", "drop", "edit", "empty", "entry", "facets", "field", "fill", "fold", "form", "frame", "gallery", "gauge", "girocode",
-    "graph", "grid", "groups", "grow", "header", "heading", "heatmap", "hover", "hoverbar", "hovercard", "hr", "i", "iconbtn", "img", "ink", "input", "inset", "item", "know", "kv",
+    "dialog", "diff", "divider", "dock", "dossier", "draft", "dot", "drag", "drop", "edit", "empty", "entry", "facets", "field", "fill", "fold", "form", "frame", "gallery", "gauge", "girocode",
+    "graph", "grid", "groups", "grow", "header", "heading", "heatmap", "hover", "hoverbar", "hovercard", "hr", "i", "iconbtn", "img", "improve", "ink", "input", "inset", "item", "know", "kv",
     "let", "line", "list", "listrow", "loading", "logo", "lookup", "markdown", "media", "menu", "mono", "muted", "nav", "noprint", "on", "optgroup", "option", "otherwise", "pair",
     "pane", "panes", "part", "pill", "pivot", "popover", "printonly", "progress", "qr", "quickadd", "quote", "rating", "ref", "reftext", "row", "rows", "rowtimeline", "sbody", "scell",
     "schedule", "scroller", "search", "searchfield", "section", "segmented", "select", "selected", "setting", "settings", "sfoot", "shead", "sheet", "sidebar", "sidebarframe", "slider",

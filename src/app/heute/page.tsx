@@ -27,7 +27,8 @@ import { TodayDayLists } from "./TodayDayLists";
 import { peopleHome, personHref } from "@/plugins/workspace/people-database";
 import { inDaysText, upcomingTitle } from "@/plugins/people/shared";
 import { isInstalled } from "@/plugins/state";
-import { shownTodayCards } from "@/lib/today/cards";
+import { hostCandidates, HOST_SLOTS } from "@/rsi/slots";
+import { AdaptiveBox } from "@/plugins/workspace/ui/adaptive-box";
 import { BlockSeedProvider } from "@/plugins/workspace/ui/block-seed";
 import { PageBlock } from "@/plugins/workspace/ui/page-block";
 import { RepairsOnTrial } from "@/components/problems/RepairsOnTrial";
@@ -279,7 +280,7 @@ export default async function HeutePage({ searchParams }: { searchParams: Promis
   if (!isInstalled("todos")) return <PluginNotInstalled id="todos" />;
   const sp = await searchParams;
   // The review queue and the open loops are parts of Today (/review and /loops lead here).
-  const [review, { run, asking, reportedDone, waiting, meetings, appointments, day, unanswered, hours, problems, sourceIssues, reminders, loopNudges, next, today, now }, cards] = await Promise.all([reviewItems(), heuteData(), shownTodayCards()]);
+  const [review, { run, asking, reportedDone, waiting, meetings, appointments, day, unanswered, hours, problems, sourceIssues, reminders, loopNudges, next, today, now }, cards] = await Promise.all([reviewItems(), heuteData(), hostCandidates(HOST_SLOTS.today)]);
 
   const problem = problemLabels();
   const phase = phaseOf(now);
@@ -363,12 +364,16 @@ export default async function HeutePage({ searchParams }: { searchParams: Promis
             <span className="block text-zinc-600 dark:text-zinc-300">{t("What Zeff found in your last 30 days — forgotten promises, what falls due, unbooked time.")}</span>
           </Link>
         )}
-        {/* What plugins put here for you (lib/today/cards.ts) — a block of their package each: the agents board and how a ticket gets there, for someone new. */}
+        {/* What plugins put here for you — the adaptive slot today.cards (docs/adaptive-slots.md): a block of their package each (contributes.slotItems,
+            todayCards as before), arranged by your pins, what you closed and what you use: the agents board and how a ticket gets there, for someone new. */}
         {cards.length > 0 && (
           <BlockSeedProvider blocks={(await import("@/plugins/workspace/block-store")).listBlocks()}>
-            {cards.map((c) => (
-              <PageBlock key={`${c.plugin}.${c.id}`} block={c.block} params={{}} pageId={0} />
-            ))}
+            <AdaptiveBox
+              name={HOST_SLOTS.today}
+              layout="stack"
+              max={cards.length}
+              items={cards.map((c) => ({ id: c.id, weight: c.weight, why: c.why, from: c.plugin, body: <PageBlock block={c.block} params={{}} pageId={0} /> }))}
+            />
           </BlockSeedProvider>
         )}
         {/* What Zeff repaired by itself, on trial (src/rsi/auto-fix.ts): Keep or Roll back. */}

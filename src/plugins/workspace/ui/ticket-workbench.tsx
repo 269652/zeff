@@ -22,6 +22,7 @@ import { AgentDocs, RepoBriefing, RepoEnvironments, TicketStyle } from "./repo-e
 import { useLiveJobs } from "./live-jobs";
 import { TicketTodos } from "./ticket-todos";
 import { PageBlock } from "./page-block";
+import { AdaptiveBox } from "./adaptive-box";
 
 /**
  * A ticket's workbench (ticket-workbench.ts): the way from Ready to done as one line of stages, the one thing to do next (its job's panel —
@@ -145,16 +146,18 @@ export function TicketWorkbench({ rowId }: { rowId: number }) {
   );
 }
 
-/** What plugins put into a ticket's detail view (manifest ticketPanels): a block of their packages each, given the ticket — the news on it, say. */
+/**
+ * What plugins put into a ticket's detail view — the adaptive slot ticket.panels (manifest slotItems; ticketPanels as before): a block of
+ * their packages each, given the ticket — the news on it, say — arranged by your pins, what you closed and what you use.
+ */
 export function TicketPanels({ wb, rowId }: { wb: Workbench; rowId: number }) {
-  if (!wb.key || !wb.panels.length) return null;
-  return (
-    <>
-      {wb.panels.map((p) => (
-        <PageBlock key={p.key} block={p.block} params={{ ticket: wb.key!, row: String(rowId) }} pageId={0} />
-      ))}
-    </>
+  const key = wb.key;
+  const items = useMemo(
+    () => wb.panels.map((p) => ({ id: p.key, weight: p.weight ?? 1, why: p.why ?? "", from: p.plugin, body: <PageBlock block={p.block} params={{ ticket: key ?? "", row: String(rowId) }} pageId={0} /> })),
+    [wb.panels, key, rowId],
   );
+  if (!key || !items.length) return null;
+  return <AdaptiveBox name="ticket.panels" layout="stack" max={items.length} items={items} />;
 }
 
 /** The small round button beside a heading (check again, check comments …) and the base of the filter pills. */

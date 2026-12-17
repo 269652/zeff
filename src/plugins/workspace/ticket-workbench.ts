@@ -49,7 +49,7 @@ export type Workbench = {
    */
   merge: { todo: number; index: number; ref: string; text: string; then: string | null } | null;
   /** What plugins put into a ticket's detail view (their manifests' ticketPanels): a block of their packages each, given the ticket. */
-  panels: { key: string; block: string }[];
+  panels: { key: string; block: string; weight: number; why: string; plugin: string }[];
   booked: number;
   /** How many time bookings those minutes are. */
   bookings: number;
@@ -546,7 +546,8 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
     criteria,
     checks,
     merge: key || jobInfo ? await mergeOffer(key, jobInfo) : null,
-    panels: key ? (await import("@/lib/ext/registry")).enabledPlugins().flatMap((p) => (p.manifest.contributes.ticketPanels ?? []).map((c) => ({ key: `${p.id}.${c.id}`, block: c.block }))) : [],
+    // The adaptive slot ticket.panels (docs/adaptive-slots.md): plugins' slotItems for it and their ticketPanels, as before.
+    panels: key ? (await (await import("@/rsi/slots")).hostCandidates("ticket.panels")).map((c) => ({ key: c.id, block: c.block, weight: c.weight, why: c.why, plugin: c.plugin })) : [],
     booked,
     bookings: times.length,
     timeline: items.slice(0, 200),

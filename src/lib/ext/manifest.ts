@@ -549,15 +549,16 @@ const contributes = z.object({
   oauth: z.array(oauthDecl).max(5).default([]).describe("Signing in to a service with an OAuth client of the user's own (authorization code with PKCE): the kernel serves the way there and back (/api/ext/oauth/<plugin>/<id>/connect and /callback), keeps the tokens encrypted and refreshes them. Its lambdas ask for a fresh access token (the read action oauth.token); its flows call the service as the user (oauth.fetch, oauth.upload, oauth.download). The client id and secret are its settings."),
   reviewLinks: z.array(reviewLinkDecl).max(10).default([]).describe("Things waiting on a page of their own: the review queue shows how many and links there."),
   setupSteps: z.array(setupStepDecl).max(10).default([]).describe("Steps of the setup assistant, for what only this plugin knows how to set up (a sign-in, what to follow): each a block of its packages. A setup template names the ones it wants in its guide."),
-  todayCards: z.array(todayCardDecl).max(5).default([]).describe("Cards in Today's side column (a way in for someone new): each a block of its packages, shown while its check holds."),
-  ticketPanels: z.array(ticketPanelDecl).max(3).default([]).describe("Panels in a ticket's detail view (its workbench and its focus view), under its next step: each a block of its packages, given the ticket (params ticket and row) — it shows what it has about the ticket, nothing when it has none."),
+  todayCards: z.array(todayCardDecl).max(5).default([]).describe("Cards in Today's side column (a way in for someone new): each a block of its packages, shown while its check holds. The same as slotItems for the slot today.cards — use those (they arrange themselves)."),
+  ticketPanels: z.array(ticketPanelDecl).max(3).default([]).describe("Panels in a ticket's detail view (its workbench and its focus view), under its next step: each a block of its packages, given the ticket (params ticket and row) — it shows what it has about the ticket, nothing when it has none. The same as slotItems for the slot ticket.panels — use those (they arrange themselves)."),
   slotItems: z
     .array(
       z.object({
-        slot: z.string().min(1).max(80).describe("The adaptive slot it is for (today.side, ticket.top, or any page's <adaptive name=…>)"),
+        slot: z.string().min(1).max(80).describe("The adaptive slot it is for: Zeff's own — today.cards (Today's side column), ticket.panels (a ticket's detail view, given ticket and row) — or any page's <adaptive name=…>"),
         id: z.string().min(1).max(60).regex(/^[\w.:-]+$/),
-        block: z.string().min(1).max(80).describe("The block it shows (one of the plugin's package's blocks), by name"),
-        when: z.string().max(300).optional().describe("When it is relevant — an expression of the view language over the page's data (data.mr.open, rows | count > 0)"),
+        block: blockName.describe("The block of its packages it shows, by name"),
+        show: checkDecl.optional().describe("While it holds it is a candidate (none: always) — a kernel action a view may do by itself, asked on the server: what Zeff's own slots use"),
+        when: z.string().max(300).optional().describe("In a page's <adaptive>: when it is relevant — an expression of the view language over the page's data (data.mr.open, rows | count > 0)"),
         weight: z.number().min(0).max(10).optional(),
         why: z.string().max(200).optional().describe("Why it is there, in words (ⓘ Why here?)"),
         about: z.string().max(30).optional().describe("The context it is for (ticket, person, mr, page) — shown only where the slot's for= is that"),
@@ -622,7 +623,7 @@ export const manifestSchema = z
       .describe("Where newer versions of it are: a GitHub repository (one repository may hold many plugins, each in a folder with its own zeff-plugin.json and version). Plugins → Sources checks it and updates on a click."),
     apiVersion: z.number().int().min(1).max(API_VERSION).describe(`The extension API version it was written for (this Zeff speaks up to ${API_VERSION}).`),
     permissions: z.array(permissionId).max(30).default([]).describe("What it may do (granted by you): exec, network, prompt, and the permissions plugins bring (work.read, todos.write, workspace.write …)."),
-    contributes: contributes.default({ workerRules: [], workCommands: [], workerMcpServers: {}, workPanels: [], apps: [], hooks: {}, workspacePackages: [], functions: [], flowActions: [], lookups: [], sources: [], fieldTypes: [], chats: [], schedules: [], locales: {}, formulaFunctions: [], metrics: [], personFormulas: [], docGenerators: [], knowledgeDocs: [], aiTasks: [], stores: [], appViews: [], rowBadges: [], seriesProviders: [], tabMenus: [], widgets: [], pageNav: [], reviewSources: [], reviewLinks: [], setupSteps: [], todayCards: [], ticketPanels: [], headerItems: [], rowActions: [], offers: [], probes: [], tools: [], settings: [], services: [], oauth: [], prompts: [] }),
+    contributes: contributes.default({ workerRules: [], workCommands: [], workerMcpServers: {}, workPanels: [], apps: [], hooks: {}, workspacePackages: [], functions: [], flowActions: [], lookups: [], sources: [], fieldTypes: [], chats: [], schedules: [], locales: {}, formulaFunctions: [], metrics: [], personFormulas: [], docGenerators: [], knowledgeDocs: [], aiTasks: [], stores: [], appViews: [], rowBadges: [], seriesProviders: [], tabMenus: [], widgets: [], pageNav: [], reviewSources: [], reviewLinks: [], setupSteps: [], todayCards: [], ticketPanels: [], headerItems: [], rowActions: [], offers: [], probes: [], tools: [], settings: [], services: [], oauth: [], prompts: [], rules: [], slotItems: [] }),
   })
   .superRefine((m, ctx) => {
     const has = (p: Permission) => m.permissions.includes(p);
@@ -706,7 +707,8 @@ export const manifestSchema = z
     dup(m.contributes.rowActions, "rowActions");
     dup(m.contributes.probes, "probes");
     dup(m.contributes.offers, "offers");
-    for (const key of ["setupSteps", "todayCards", "ticketPanels", "headerItems", "rowActions"] as const)
+    dup(m.contributes.slotItems, "slotItems");
+    for (const key of ["setupSteps", "todayCards", "ticketPanels", "headerItems", "rowActions", "slotItems"] as const)
       if (m.contributes[key].length && !m.contributes.workspacePackages.length) ctx.addIssue({ code: "custom", path: ["contributes", key], message: `${key} are blocks of its packages, but it has no workspacePackages` });
     m.contributes.apps.forEach((a, i) => {
       if (!a.panel === !a.page) ctx.addIssue({ code: "custom", path: ["contributes", "apps", i], message: "an app opens a panel or a page — one of the two" });

@@ -85,7 +85,9 @@ test("a team's template: valid, a work template, Self Improvement and Team setup
     if (s.next?.from) assert.ok(viewMay(s.next.from.do, "view"), `${s.id}: ${s.next.from.do}`);
     if (s.start) assert.ok(viewMay(s.start.do, "click"), `${s.id}: ${s.start.do}`);
   }
-  for (const c of parsed.manifest.contributes.todayCards) if (c.show) assert.ok(viewMay(c.show.do, "view"), c.show.do);
+  for (const c of [...parsed.manifest.contributes.todayCards, ...parsed.manifest.contributes.slotItems]) if (c.show) assert.ok(viewMay(c.show.do, "view"), c.show.do);
+  // (its card in Today is a candidate of Today's adaptive slot — src/rsi/slots.ts)
+  assert.deepEqual(parsed.manifest.contributes.slotItems.map((c) => [c.slot, c.id]), [["today.cards", "agents-board"]]);
   // (its probes — what the clock checks on what it set up: src/rsi/probes.ts — ask only what a view may read by itself)
   const probes = parsed.manifest.contributes.probes;
   assert.ok(probes.length >= 7, "Jira, its boards and their databases, GitLab, the projects, the agents board, Jira's sync");
@@ -94,9 +96,9 @@ test("a team's template: valid, a work template, Self Improvement and Team setup
 
 test("Team setup's blocks: in its package, drawn without an error, and what their buttons and reads do is allowed for a view", { skip: skipTeam }, async () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(repoPlugin("team-setup"), "team-setup.package.json"), "utf8")) as { blocks: { def: { name: string; template: string } }[] };
-  const manifest = JSON.parse(fs.readFileSync(path.join(repoPlugin("team-setup"), "zeff-plugin.json"), "utf8")) as { contributes: { setupSteps: { block: string }[]; todayCards: { block: string }[] } };
+  const manifest = JSON.parse(fs.readFileSync(path.join(repoPlugin("team-setup"), "zeff-plugin.json"), "utf8")) as { contributes: { setupSteps: { block: string }[]; todayCards?: { block: string }[]; slotItems?: { block: string }[] } };
   const names = pkg.blocks.map((b) => b.def.name);
-  for (const b of [...manifest.contributes.setupSteps, ...manifest.contributes.todayCards]) assert.ok(names.includes(b.block), `no block ${b.block}`);
+  for (const b of [...manifest.contributes.setupSteps, ...(manifest.contributes.todayCards ?? []), ...(manifest.contributes.slotItems ?? [])]) assert.ok(names.includes(b.block), `no block ${b.block}`);
   // (the package carries what blocks/*.html say — build.mjs was run)
   for (const b of pkg.blocks) assert.equal(b.def.template, fs.readFileSync(path.join(repoPlugin("team-setup"), "blocks", `${b.def.name.split(".")[1]}.html`), "utf8").replace(/\r\n/g, "\n").trimEnd() + "\n", `${b.def.name}: run build.mjs`);
   const { renderView } = await import("@/plugins/workspace/view-template");
@@ -204,6 +206,7 @@ test("the agents board: made once when the template is taken (a favorite, at /wo
   const { getDatabase } = await import("@/plugins/workspace/store");
   const { guidedSteps, startSteps, stepDone, stepNext } = await import("@/lib/setup/steps");
   const { shownTodayCards } = await import("@/lib/today/cards");
+  const { hostCandidates } = await import("@/rsi/slots");
   const { doViewAction } = await import("@/plugins/workspace/flows/view-actions");
   const [step] = guidedSteps(["agents-board"]);
   assert.equal(agentsBoard(), null);
@@ -227,8 +230,11 @@ test("the agents board: made once when the template is taken (a favorite, at /wo
   assert.deepEqual(await stepNext(step), { href: "/workspace/agents-board", label: "Open the agents board" });
 
   assert.deepEqual(await shownTodayCards(), [{ plugin: "team-setup", id: "agents-board", block: "team-setup.agents-board-card" }]);
+  // (Today draws it through its adaptive slot: the same card, with its weight and why)
+  assert.deepEqual((await hostCandidates("today.cards")).map((c) => [c.id, c.block, c.weight]), [["team-setup.agents-board", "team-setup.agents-board-card", 2]]);
   await doViewAction("workspace.agents-board-seen");
   assert.deepEqual(await shownTodayCards(), [], "Got it");
+  assert.deepEqual(await hostCandidates("today.cards"), [], "Got it — in the slot too");
 });
 
 test("GitLab's address: this account's, else GITLAB_URL from .env (used as it is, the file read anew), else GitLab.com; saving one makes it the account's", async () => {
