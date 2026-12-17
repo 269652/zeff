@@ -1094,7 +1094,9 @@ async function quickDraft(rowId: number, stage: AfterStage, step: StageStep, tic
   const shots = latestShots(rowId);
   if (!link || !shots.length) return false;
   const shotsSection = reports.map((r) => /\n?##\s*Screenshots[^\n]*\n[\s\S]*?(?=\n##\s|$)/i.exec(r)?.[0]?.trim()).find(Boolean);
-  const report = ["*Bereit zum Testen auf dem Testsystem.*", "", `Testseite: [${link}](${link})`, ...(shotsSection ? ["", shotsSection] : [])].join("\n");
+  // (the checks' approved result first: what was checked, freigegeben)
+  const passed = checks.filter((x) => jobs.verdictOf(String(row.props[jobs.stepProp(stage.id, x.id)] ?? "")) === "pass").map((x) => `✅ *${x.name}: freigegeben*`);
+  const report = [...passed, ...(passed.length ? [""] : []), "*Bereit zum Testen auf dem Testsystem.*", "", `Testseite: [${link}](${link})`, ...(shotsSection ? ["", shotsSection] : [])].join("\n");
   setCell(rowId, jobs.stepProp(stage.id, step.id), report);
   await offerDraft(rowId, stage, step, ticket, report);
   return true;

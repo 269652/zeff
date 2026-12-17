@@ -771,6 +771,7 @@ test("a step for a situation: a Jira draft only when the check failed — its fi
   w.updateSchema(dbId, { ...d0.schema, properties: [...d0.schema.properties, { id: "ticketkey", name: "Key", type: "text" }], agents: { parallel: 1, perDay: 20, ...(d0.schema.agents ?? {}), after: [{ id: "testing", name: "Testing", steps: [
     { id: "look", kind: "agent", name: "Auf Test prüfen", instruction: "Schau es dir an." },
     { id: "findings", kind: "jira-draft", name: "Befunde in Jira", if: "look failed" },
+    { id: "guide", kind: "jira-draft", name: "Testanleitung in Jira" },
     { id: "done", kind: "manual", name: "Getestet" },
   ] }] } });
   j.ensureJobStates(dbId, { review: true });
@@ -807,12 +808,15 @@ test("a step for a situation: a Jira draft only when the check failed — its fi
     await tick(() => calls.instructions.length === 2);
     await j.settleJobs(deps);
     assert.equal(st.stepStates(id)["testing.findings"], undefined);
-    // … and passes: the stage goes on past the draft — a situation's step never holds it up
-    w.setCell(id, j.stepProp("testing", "look"), "Alles da.\n\nUrteil: FREIGEGEBEN");
+    // … and passes: the stage goes on past the draft — a situation's step never holds it up; the passing draft says it was approved
+    const shots = (await import("@/plugins/workspace/job-shots")).newShotsDir(id);
+    (await import("node:fs")).writeFileSync((await import("node:path")).join(shots, "01-seite.png"), "png");
+    w.setCell(id, j.stepProp("testing", "look"), "Alles da.\nTestlink: https://test.example.org/suche\n\nUrteil: FREIGEGEBEN");
     runs.get(st.stepStates(id)["testing.look"]!.run!)!.status = "done";
     await j.settleJobs(deps);
     assert.equal(st.stepStates(id)["testing.look"]?.s, "done");
-    assert.equal(st.stepStates(id)["testing.done"]?.s, "open");
+    await tick(() => st.stepStates(id)["testing.guide"]?.s === "waiting");
+    assert.match(String(w.getPage(id)!.props[j.stepProp("testing", "guide")]), /^✅ \*Auf Test prüfen: freigegeben\*\n\n\*Bereit zum Testen auf dem Testsystem\.\*[\s\S]*Testseite: \[https:\/\/test\.example\.org\/suche\]/);
     assert.equal(st.stepStates(id)["testing.findings"], undefined);
   } finally {
     j.useJobDeps(undefined);

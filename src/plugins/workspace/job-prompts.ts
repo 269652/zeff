@@ -156,7 +156,7 @@ export const CMS_TEST_CONTENT =
 
 /** The Jira comment that it can be tested — a draft step's task when the step has none of its own. */
 export const JIRA_DRAFT =
-  "Schreib einen kurzen Jira-Kommentar, dass getestet werden kann: „*Bereit zum Testen auf dem Testsystem.*“, darunter „Testseite: <Link>“ (die Seite mit den Testinhalten — aus dem Bericht der Prüfung oben, sonst die Seite, auf der man das Geänderte sieht). Prüf nichts erneut. Gibt es noch keine Screenshots, mach 2–4 von der Testseite (siehe unten) und führ sie unter „## Screenshots“ mit je einer Zeile auf, was sie zeigen. Mehr nicht — keine Anleitung je Akzeptanzkriterium.";
+  "Schreib einen kurzen Jira-Kommentar, dass getestet werden kann: zuerst je bestandener Prüfung oben „✅ *<Name der Prüfung>: freigegeben*“, dann „*Bereit zum Testen auf dem Testsystem.*“, darunter „Testseite: <Link>“ (die Seite mit den Testinhalten — aus dem Bericht der Prüfung oben, sonst die Seite, auf der man das Geänderte sieht). Prüf nichts erneut. Gibt es noch keine Screenshots, mach 2–4 von der Testseite (siehe unten) und führ sie unter „## Screenshots“ mit je einer Zeile auf, was sie zeigen. Mehr nicht — keine Anleitung je Akzeptanzkriterium.";
 
 /** A Jira draft step's rules besides where the draft goes (in the code). */
 export const JIRA_DRAFT_RULES = [
