@@ -1087,6 +1087,39 @@ async function resumeAsked(rowId: number, stage: AfterStage, step: StageStep, st
 let FEEDBACK_MS = 5 * 60_000;
 
 /** What came about the ticket since `since`, not from you: its Jira comments, Teams messages and mails that name it — or come from whom it went to. */
+/**
+ * The job back into implementation with feedback (a stage's feedback step, the card's "Implement the feedback"): "In Arbeit" at once, what
+ * the stages after review checked stale; the round follows in the background — told the instruction, the open threads of its merge
+ * requests (resolved by Zeff once the round's own merge request is there), and, its merge request merged already, to land in a new one.
+ * `notes`: the threads it answers (none: every open thread on the ticket's merge requests). `from`: where the feedback came from, said.
+ */
+export async function backWithFeedback(rowId: number, instruction: string, opts: { from: string; skip?: boolean; notes?: import("./mr-rework").MrNote[] }): Promise<string> {
+  const ticket = jiraOfJob(rowId)?.ticket ?? (await jobs.linkedTicket(rowId)).key?.trim().toUpperCase() ?? "";
+  const rw = await import("./mr-rework");
+  // (the merge request it has — read before it moves: after its merge the round needs its own; the GitLab threads it answers, resolved once that is there)
+  const me = [...(await myNames())];
+  // (every thread still open on its merge requests — however old: what the round answers)
+  const notes = opts.notes ?? (ticket ? (await rw.mrNotesSince(ticket, new Date(0).toISOString(), me)).filter((n) => n.resolvable && n.url) : []);
+  const resolvable = notes.filter((n) => n.resolvable && n.url);
+  // At once: "In Arbeit", what the stages after review checked stale — the round (its merge request read, its worker started) follows in the background.
+  const was = jobs.stateOf(rowId);
+  staleAfterStages(rowId);
+  jobs.setState(rowId, "In Arbeit");
+  void (async () => {
+    const oldMr = await rw.mergedMrOf(rowId);
+    if (oldMr || resolvable.length) rw.noteRework(rowId, { oldMr, notes: resolvable.map((n) => n.url) });
+    const threads = resolvable.length ? `\n\nDie offenen Threads im Merge-Request (Zeff löst sie auf, sobald deine Änderungen in einem neuen Merge-Request sind — du musst sie nicht selbst auflösen):\n${resolvable.map((n) => `- ${n.by}: ${n.url}`).join("\n")}` : "";
+    const branch = oldMr ? `\n\n${oldMr} ist schon gemergt: arbeite auf dem aktuellen Stand von main weiter (hol ihn auf deinen Branch), damit die Änderungen in einem neuen Merge-Request landen.` : "";
+    const { sendJobChat } = await import("./job-chat");
+    await sendJobChat(rowId, { text: `${instruction}${threads}${branch}\n\n(${opts.from}${ticket ? ` zum Ticket ${ticket}` : ""} — der bisherige Stand bleibt die Grundlage: ändere, was die Rückmeldung verlangt, und schreib im Ergebnis, was du für jeden Punkt getan hast)`, mode: "work", ...(opts.skip ? { skip: true } : {}) });
+  })().catch((e) => {
+    // (back where it was, unless the round moved it on already)
+    if (was && jobs.stateOf(rowId) === "In Arbeit") jobs.setState(rowId, was);
+    jobs.jobLog(rowId, `⚠ Zurück in die Umsetzung ging nicht: ${e instanceof Error ? e.message : String(e)}`);
+  });
+  return opts.skip ? t("Back into implementation with the feedback — without code review and QA.") : t("Back into implementation with the feedback.");
+}
+
 async function myNames(): Promise<Set<string>> {
   const me = new Set<string>();
   try {
@@ -1260,30 +1293,8 @@ export async function stepAction(rowId: number, key: string, what: StepWhat, v: 
     if (what === "back") {
       const instruction = (v.instruction ?? st?.instruction ?? "").trim();
       if (!instruction) throw new Error(t("What should be changed? Write it in."));
-      const ticket = jiraOfJob(rowId)?.ticket ?? (await jobs.linkedTicket(rowId)).key?.trim().toUpperCase() ?? "";
-      const rw = await import("./mr-rework");
-      // (the merge request it has — read before it moves: after its merge the round needs its own; the GitLab threads it answers, resolved once that is there)
-      const me = [...(await myNames())];
-      // (every thread still open on its merge requests — however old: what the round answers)
-      const notes = ticket ? (await rw.mrNotesSince(ticket, new Date(0).toISOString(), me)).filter((n) => n.resolvable && n.url) : [];
-      // At once: "In Arbeit", what the stages after review checked stale — the round (its merge request read, its worker started) follows in the background.
-      const was = jobs.stateOf(rowId);
-      staleAfterStages(rowId);
-      jobs.setState(rowId, "In Arbeit");
       jobs.jobLog(rowId, `${x.stage.name}: ${step.name} — back into implementation${v.skip ? " without code review and QA" : ""} (by you); the later stages' checks start over`);
-      void (async () => {
-        const oldMr = await rw.mergedMrOf(rowId);
-        if (oldMr || notes.length) rw.noteRework(rowId, { oldMr, notes: notes.map((n) => n.url) });
-        const threads = notes.length ? `\n\nDie offenen Threads im Merge-Request (Zeff löst sie auf, sobald deine Änderungen in einem neuen Merge-Request sind — du musst sie nicht selbst auflösen):\n${notes.map((n) => `- ${n.by}: ${n.url}`).join("\n")}` : "";
-        const branch = oldMr ? `\n\n${oldMr} ist schon gemergt: arbeite auf dem aktuellen Stand von main weiter (hol ihn auf deinen Branch), damit die Änderungen in einem neuen Merge-Request landen.` : "";
-        const { sendJobChat } = await import("./job-chat");
-        await sendJobChat(rowId, { text: `${instruction}${threads}${branch}\n\n(aus der Rückmeldung in „${x.stage.name}“${ticket ? ` zum Ticket ${ticket}` : ""} — der bisherige Stand bleibt die Grundlage: ändere, was die Rückmeldung verlangt, und schreib im Ergebnis, was du für jeden Punkt getan hast)`, mode: "work", ...(v.skip ? { skip: true } : {}) });
-      })().catch((e) => {
-        // (back where it was, unless the round moved it on already)
-        if (was && jobs.stateOf(rowId) === "In Arbeit") jobs.setState(rowId, was);
-        jobs.jobLog(rowId, `⚠ Zurück in die Umsetzung ging nicht: ${e instanceof Error ? e.message : String(e)}`);
-      });
-      return v.skip ? t("Back into implementation with the feedback — without code review and QA.") : t("Back into implementation with the feedback.");
+      return backWithFeedback(rowId, instruction, { from: `aus der Rückmeldung in „${x.stage.name}“`, ...(v.skip ? { skip: true } : {}) });
     }
     setStep(rowId, key, { ...(st ?? { s: "waiting" }), s: "done", suggest: undefined, note: st?.note ?? t("Ticked off by you.") });
     jobs.jobLog(rowId, `${x.stage.name}: ${step.name} — on (by you)`);

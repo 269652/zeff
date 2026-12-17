@@ -21,6 +21,22 @@ export function JobCard({ rowId, panel, todosShown = false }: { rowId?: number; 
   const [jiraBusy, setJiraBusy] = useState(false);
   const [jiraDone, setJiraDone] = useState<string | null>(null);
   const offer = panel.jiraMove && jiraDone !== JSON.stringify(panel.jiraMove) ? panel.jiraMove : null;
+  const [fbBusy, setFbBusy] = useState(false);
+  const [fbDone, setFbDone] = useState<string | null>(null);
+  const feedback = panel.mrFeedback && fbDone !== panel.mrFeedback.text ? panel.mrFeedback : null;
+  // "Implement the feedback" (a click on it, not on the card): the merge request's open comments to the agent.
+  const takeFeedback = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (!rowId || !feedback) return;
+    setFbBusy(true);
+    const r = await postJson<{ said: string }>("/api/workspace/job-move", { rowId, what: "mr-feedback" }, t("That didn't reach Zeff — try again."));
+    setFbBusy(false);
+    if (!r.ok) return toast(r.error, { tone: "error" });
+    setFbDone(feedback.text);
+    toast(r.said, { tone: "ok" });
+    notifyChanged();
+  };
   // The offer on the card itself (a click on it, not on the card): Jira follows the board.
   const takeJira = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -115,7 +131,7 @@ export function JobCard({ rowId, panel, todosShown = false }: { rowId?: number; 
         </div>
       )}
       {/* What wants something: yours (amber, a failure red), the Jira move offered, what it waits for outside (sky, dashed) */}
-      {(yours.length > 0 || waitsOutside || (!!offer && !!rowId)) && (
+      {(yours.length > 0 || waitsOutside || (!!offer && !!rowId) || (!!feedback && !!rowId)) && (
         <div className="flex flex-wrap items-center gap-1 pr-4">
           {yours.map((b) => (
             <span
@@ -130,6 +146,19 @@ export function JobCard({ rowId, panel, todosShown = false }: { rowId?: number; 
             <span className={`${chip} bg-sky-50 text-sky-800 ring-1 ring-sky-200 ring-dashed dark:bg-sky-950/40 dark:text-sky-300 dark:ring-sky-800`} title={waitStep?.note}>
               <span aria-hidden>⏳</span> {waitLabel(waits!, t)}
             </span>
+          )}
+          {feedback && rowId && (
+            <button
+              type="button"
+              disabled={fbBusy}
+              aria-busy={fbBusy || undefined}
+              onClick={(e) => void takeFeedback(e)}
+              title={`${t("New comments on its merge request — the agent goes back to work with them")}\n\n${feedback.text}`}
+              className={`${chip} cursor-pointer bg-violet-100 text-violet-900 ring-1 ring-violet-300 hover:bg-violet-200 disabled:cursor-wait disabled:opacity-60 dark:bg-violet-950 dark:text-violet-200 dark:ring-violet-800`}
+              data-mr-feedback
+            >
+              {!fbBusy && <span aria-hidden>💬</span>} {t("Implement the feedback ({n})", { n: feedback.n })}
+            </button>
           )}
           {offer && rowId && (
             <button

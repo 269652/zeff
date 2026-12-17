@@ -301,6 +301,32 @@ export async function mrDetails(project: string, iid: number): Promise<import(".
   };
 }
 
+/** One merge request's comments, thread by thread (no system notes) — as the sync keeps them (kind "comment", its MR as parent). */
+export async function mrNotes(project: string, iid: number): Promise<GitlabItemInput[]> {
+  const mr = (await get(mrBase(project, iid))) as Mr;
+  const p = { project: String(mr.references?.full ?? "").replace(/!\d+$/, "") || project, projectUrl: String(mr.web_url).split("/-/")[0] };
+  const out: GitlabItemInput[] = [];
+  for (const d of await list<Discussion>(`${mrBase(project, iid)}/discussions`, 5))
+    for (const n of (d.notes ?? []).filter((x) => !x.system))
+      out.push({
+        thread: String(d.id),
+        key: `note:${n.id}`,
+        kind: "comment",
+        ...p,
+        ref: `!${mr.iid}`,
+        title: mr.title,
+        body: notePlace(n.position) ? `${notePlace(n.position)}\n\n${n.body || ""}` : n.body || "",
+        author: n.author?.name ?? null,
+        state: n.resolvable ? (n.resolved ? "resolved" : "unresolved") : null,
+        createdAt: n.created_at,
+        updatedAt: n.updated_at,
+        url: `${mr.web_url}#note_${n.id}`,
+        branch: mr.source_branch,
+        parent: `mr:${p.project}!${mr.iid}`,
+      } as GitlabItemInput);
+  return out;
+}
+
 /** The thread a comment is in (on its merge request). */
 async function discussionOf(project: string, iid: number, noteId: string): Promise<Discussion> {
   for (const d of await list<Discussion>(`${mrBase(project, iid)}/discussions`, 20)) if ((d.notes ?? []).some((n) => String(n.id) === noteId)) return d;

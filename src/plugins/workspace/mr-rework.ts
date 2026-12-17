@@ -98,6 +98,13 @@ export async function mergedMrOf(rowId: number): Promise<string | null> {
   const jobs = await import("./jobs");
   const row = getPage(rowId);
   if (!row) return null;
+  // (a review: its merge request, as the sync has it)
+  const rv = jobs.reviewOf(row.props);
+  if (rv) {
+    const { gitlabItemsByKeys } = await import("@/lib/gitlab/store");
+    const it = gitlabItemsByKeys([`mr:${rv.project}!${rv.iid}`]).get(`mr:${rv.project}!${rv.iid}`);
+    if (it) return /merged/i.test(it.state ?? "") ? `!${rv.iid}` : null;
+  }
   const mr = (await jobs.jobPanels([{ id: row.id, cells: row.props }]))[row.id]?.links?.mr;
   return mr && /merged/i.test(mr.state ?? "") ? mr.label : null;
 }

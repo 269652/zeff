@@ -220,7 +220,7 @@ async function readGitlab({ sinceIso, branchSinceIso, teamProjects = [] }) {
 }
 
 /** Runs IN a GitLab tab: one merge request as a review needs it (GET only). */
-async function mrViaApi({ project, iid }) {
+async function mrViaApi({ project, iid, notes: withNotes = false }) {
   const base = `/api/v4/projects/${encodeURIComponent(project)}/merge_requests/${iid}`;
   try {
     const r = await fetch(base, { credentials: "same-origin", headers: { accept: "application/json" } });
@@ -234,7 +234,28 @@ async function mrViaApi({ project, iid }) {
     } catch {
       // no approvals to read
     }
+    // Its comments, asked for (notes): thread by thread, no system notes — a comment on the code with its file and line(s) first.
+    let notes;
+    if (withNotes) {
+      notes = [];
+      for (let page = "1", i = 0; page && i < 5; i++) {
+        const d = await fetch(`${base}/discussions?per_page=100&page=${page}`, { credentials: "same-origin", headers: { accept: "application/json" } });
+        if (!d.ok) return { error: `GitLab answered ${d.status} for the threads of !${iid}` };
+        for (const th of (await d.json()) || [])
+          for (const n of (th.notes || []).filter((x) => !x.system)) {
+            const pos = n.position && n.position.position_type !== "image" ? n.position : null;
+            const range = pos && pos.line_range;
+            const from = range && range.start ? (range.start.new_line ?? range.start.old_line) : null;
+            const to = range && range.end ? (range.end.new_line ?? range.end.old_line) : null;
+            const line = pos ? (pos.new_line ?? pos.old_line ?? null) : null;
+            const place = pos && (pos.new_path || pos.old_path) ? `${pos.new_path || pos.old_path}${from && to && from !== to ? `:${from}-${to}` : line ? `:${line}` : ""}${pos.new_line == null && pos.old_line != null ? " (removed line)" : ""}` : "";
+            notes.push({ id: n.id, thread: String(th.id), body: place ? `${place}\n\n${n.body || ""}` : n.body || "", author: n.author?.name ?? null, state: n.resolvable ? (n.resolved ? "resolved" : "unresolved") : null, createdAt: n.created_at, updatedAt: n.updated_at });
+          }
+        page = d.headers.get("x-next-page") || "";
+      }
+    }
     return {
+      ...(notes ? { notes } : {}),
       project: (mr.references?.full || "").replace(/!\d+$/, "") || project,
       projectUrl: String(mr.web_url).split("/-/")[0],
       iid: mr.iid,
@@ -256,13 +277,13 @@ async function mrViaApi({ project, iid }) {
   }
 }
 
-async function gitlabMr({ baseUrl, project, iid } = {}) {
+async function gitlabMr({ baseUrl, project, iid, notes = false } = {}) {
   const base = String(baseUrl || "").replace(/\/+$/, "");
   if (!project || !Number(iid)) throw new Error("project and iid are needed.");
   const browser = await connectToChrome(CDP, { launchUrls: [`${base}/`] });
   try {
     const { page, signIn } = await gitlabPage(browser, base, true);
-    const r = await page.evaluate(mrViaApi, { project, iid: Number(iid) });
+    const r = await page.evaluate(mrViaApi, { project, iid: Number(iid), notes: !!notes });
     if (r.signin || isSignIn(page.url())) throw new Error(signIn);
     if (r.error) throw new Error(r.error);
     return JSON.stringify(r);
@@ -745,10 +766,10 @@ const TOOLS = [
   },
   {
     name: "gitlab_mr",
-    description: "One merge request, read only — its branches (source, target), the commit it is at, who wrote it and who approved it. Through GitLab's API from a GitLab tab in the automation Chrome. Returns JSON { project, iid, title, description, author, source, target, sha, url, state, draft, approvedBy }.",
+    description: "One merge request, read only — its branches (source, target), the commit it is at, who wrote it and who approved it; with notes: true its comments too. Through GitLab's API from a GitLab tab in the automation Chrome. Returns JSON { project, iid, title, description, author, source, target, sha, url, state, draft, approvedBy, notes?: [{ id, thread, body, author, state, createdAt, updatedAt }] }.",
     inputSchema: {
       type: "object",
-      properties: { baseUrl: { type: "string" }, project: { type: "string", description: "group/sub/project" }, iid: { type: "number" } },
+      properties: { baseUrl: { type: "string" }, project: { type: "string", description: "group/sub/project" }, iid: { type: "number" }, notes: { type: "boolean", description: "Its comments too (thread by thread, no system notes)." } },
       required: ["baseUrl", "project", "iid"],
     },
   },

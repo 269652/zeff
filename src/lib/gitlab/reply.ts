@@ -47,6 +47,21 @@ export async function gitlabMr(project: string, iid: number): Promise<MrDetails>
   return { project: r.project || project, projectUrl: r.projectUrl ?? "", iid: Number(r.iid), title: r.title ?? "", description: r.description ?? "", author: r.author ?? null, source: r.source ?? "", target: r.target ?? null, sha: r.sha ?? null, url: r.url, state: r.state ?? "", draft: !!r.draft, approvedBy: Array.isArray(r.approvedBy) ? r.approvedBy.map(String) : [], createdAt: r.createdAt ?? null, updatedAt: r.updatedAt ?? null };
 }
 
+/**
+ * One merge request's comments read now (project, !iid), thread by thread, no system notes — shaped as the sync keeps them, to be kept
+ * with keepGitlabItems. Through the API when GitLab is connected so, else the automation Chrome (gitlab_mr with notes).
+ */
+export async function gitlabMrNotes(project: string, iid: number): Promise<import("./store").GitlabItemInput[]> {
+  if (driverOf("gitlab") === "api") return (await import("./api")).mrNotes(project, iid);
+  const base = getGitlabSettings().baseUrl.replace(/\/+$/, "");
+  const { resultToPayload } = await import("@/lib/mcp/stdio");
+  const out = await runDriver("gitlab", "GitLab", async (call) => resultToPayload(await call("gitlab_mr", { baseUrl: base, project, iid, notes: true })), 120000);
+  const r = answerOf(out) as Partial<MrDetails> & { notes?: { id: string | number; thread: string; body: string; author: string | null; state: string | null; createdAt: string; updatedAt: string }[] };
+  if (!r?.url || !Array.isArray(r.notes)) throw new Error(typeof out === "string" ? out.slice(0, 300) : t("GitLab gave no answer."));
+  const proj = r.project || project;
+  return r.notes.map((n) => ({ thread: String(n.thread), key: `note:${n.id}`, kind: "comment" as const, project: proj, projectUrl: r.projectUrl ?? "", ref: `!${iid}`, title: r.title ?? "", body: n.body ?? "", author: n.author ?? null, state: n.state ?? null, createdAt: n.createdAt, updatedAt: n.updatedAt, url: `${r.url}#note_${n.id}`, branch: r.source ?? null, parent: `mr:${proj}!${iid}`, resolvedAt: null }));
+}
+
 /** The pictures of a comment, read for their upload (png, jpg, webp — at most 12, each up to 10 MB). */
 function picturesOf(paths: string[]): { name: string; data: Buffer; type: string }[] {
   const out: { name: string; data: Buffer; type: string }[] = [];

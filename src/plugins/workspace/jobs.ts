@@ -380,6 +380,8 @@ export type JobPanel = {
   git?: { branch: string; onRemote: boolean; ahead: number; /** The remote branch's newest commit (short hash) and when it was made. */ sha?: string; at?: string };
   /** New requests on its ticket (a comment asking for more, comment-triage.ts): offered as a todo whose actions send it back into implementation. */
   requests?: { todoId: number; text: string; by: string | null; instruction: string }[];
+  /** Comments on its merge request not handed to its agent yet (mr-feedback.ts, read every minute): "Implement the feedback" on its card. */
+  mrFeedback?: { n: number; by: string[]; text: string };
   /** In a stage after review: its steps as they stand. */
   after?: import("./after-stages").StageView;
   /** Jira doesn't follow the board yet: the move offered (Jira behind the column the board maps the job's to), and/or taking the ticket over (being worked on, not yours); not in Jira at all: creating it. */
@@ -726,9 +728,14 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
     // (a comment on its ticket asking for more: offered — the job back into implementation)
     const requests = await jobRequests(r.id);
     if (requests.length) panel.requests = requests;
+    // (comments on its merge request, not handed to its agent yet — not while the agent is at it, nor before a merge request can be there)
+    if (state && !["Eingang", "Planung", "Plan prüfen", "Ready", "Fertig"].includes(state) && !(state === "In Arbeit" && run && (run.status === "queued" || run.status === "running"))) {
+      const fb = await (await import("./mr-feedback")).openFeedback(r.id, { cells: r.cells }).catch(() => []);
+      if (fb.length) panel.mrFeedback = { n: fb.length, by: [...new Set(fb.map((x) => x.by))], text: fb.map((x) => `${x.by}: ${x.text.replace(/\s+/g, " ").slice(0, 200)}`).join("\n") };
+    }
     const rework = reworkOf(r.id);
     if (rework) panel.stale = { oldMr: rework.oldMr };
-    if (panel.review || panel.stale || panel.after ||panel.jiraMove || panel.jiraAt || panel.requests || panel.uncommitted || panel.question || panel.delivery || panel.todos || panel.links || panel.plan !== undefined || panel.planSteps || panel.activity || panel.team || panel.recheck || panel.worker || panel.waiting || panel.permission || panel.said || panel.replyDrafts || panel.suggested) out[r.id] = panel;
+    if (panel.review || panel.stale || panel.after ||panel.jiraMove || panel.jiraAt || panel.requests || panel.mrFeedback || panel.uncommitted || panel.question || panel.delivery || panel.todos || panel.links || panel.plan !== undefined || panel.planSteps || panel.activity || panel.team || panel.recheck || panel.worker || panel.waiting || panel.permission || panel.said || panel.replyDrafts || panel.suggested) out[r.id] = panel;
   }
   await Promise.all(gitWork);
   return out;
@@ -859,7 +866,7 @@ export type JobDeps = {
   /** A todo for the job (the worker's handle on it) — its id. */
   addTodo: (v: { ticket: string; text: string }) => { id: number };
   /** The todo handed to a worker with this instruction — its run's id. */
-  dispatch: (todoId: number, v: { instruction: string; /** Go on in this run's session (its folder, branch and everything it knows) instead of starting from scratch. */ continueRun?: number; /** No permission prompts (the board's agents on auto). */ autopilot?: boolean; /** Only reads (the planning step, a checker): no file written, nothing committed. */ readOnly?: boolean; /** With readOnly: may check out branches and install packages to try the thing (a checker). */ setup?: boolean; /** Work in this folder as it is (a team's checker: the implementer's worktree, its branch). */ folder?: string; /** This AI (a team agent's own). */ provider?: "copilot" | "claude" | "codex"; /** The model chosen on the job (job-model.ts). */ model?: string; /** One instruction from the chat: the brief without the ticket's other open todos. */ lean?: boolean }) => { id: number };
+  dispatch: (todoId: number, v: { instruction: string; /** Go on in this run's session (its folder, branch and everything it knows) instead of starting from scratch. */ continueRun?: number; /** No permission prompts (the board's agents on auto). */ autopilot?: boolean; /** Only reads (the planning step, a checker): no file written, nothing committed. */ readOnly?: boolean; /** With readOnly: may check out branches and install packages to try the thing (a checker). */ setup?: boolean; /** Work in this folder as it is (a team's checker: the implementer's worktree, its branch). */ folder?: string; /** This AI (a team agent's own). */ provider?: "copilot" | "claude" | "codex"; /** The model chosen on the job (job-model.ts). */ model?: string; /** One instruction from the chat: the brief without the ticket's other open todos. */ lean?: boolean; /** In this repo (its path) whatever the ticket says — on `branch` itself when given, else on a new branch from its default (a review's merge request: no implementer's folder to go on in). */ repo?: string; branch?: string }) => { id: number };
   /** A run as it stands. */
   run: (id: number) => { status: string; todoId: number; summary: string | null; error: string | null; result: string | null; cwd?: string | null; branch?: string | null; repo?: string | null } | undefined;
   /** The todo not needed any more. */
@@ -899,7 +906,7 @@ async function realDeps(): Promise<JobDeps> {
   const [{ addManualTodo, setTodoStatus, getTodo, setTodoNeedsInput, deliveryTodo }, runner, { getRun, runsForTodos }, { providerAvailable }] = await Promise.all([import("@/lib/todos/store"), import("@/lib/work/runner"), import("@/lib/work/store"), import("@/plugins/state")]);
   return {
     addTodo: (v) => addManualTodo(v),
-    dispatch: (todoId, v) => runner.dispatchTodo(todoId, { instruction: v.instruction, ...(v.lean ? { lean: true } : {}), ...(v.continueRun ? { continueRun: v.continueRun } : {}), ...(v.folder ? { repoPath: v.folder, workspace: "checkout" as const } : {}), ...(v.provider ? { provider: v.provider } : {}),...(v.autopilot || v.readOnly || v.model ? { session: { ...(v.model ? { model: v.model } : {}), ...(v.autopilot ? { permissionMode: "autopilot" } : {}), ...(v.readOnly ? { readOnly: true } : {}), ...(v.setup ? { setup: true } : {}) } } : {}) }),
+    dispatch: (todoId, v) => runner.dispatchTodo(todoId, { instruction: v.instruction, ...(v.lean ? { lean: true } : {}), ...(v.continueRun ? { continueRun: v.continueRun } : {}), ...(v.folder ? { repoPath: v.folder, workspace: "checkout" as const } : v.repo ? { repoPath: v.repo, ...(v.branch ? { branch: v.branch, workspace: "branch" as const } : { workspace: "worktree" as const }) } : {}), ...(v.provider ? { provider: v.provider } : {}),...(v.autopilot || v.readOnly || v.model ? { session: { ...(v.model ? { model: v.model } : {}), ...(v.autopilot ? { permissionMode: "autopilot" } : {}), ...(v.readOnly ? { readOnly: true } : {}), ...(v.setup ? { setup: true } : {}) } } : {}) }),
     run: (id) => getRun(id),
     newestRun: (todoId) => {
       const r = runsForTodos([todoId]).get(todoId)?.find((x) => x.provider !== "zeff");
@@ -933,7 +940,7 @@ async function realDeps(): Promise<JobDeps> {
 }
 
 /** Whether a worker named in a job's row is still at it (queued or running). */
-function liveRun(text: unknown, get: (id: number) => { status: string } | undefined): boolean {
+export function liveRun(text: unknown, get: (id: number) => { status: string } | undefined): boolean {
   const id = runOf(text);
   if (!id) return false;
   const run = get(id);
@@ -1092,7 +1099,11 @@ export async function dispatchJob(rowId: number, deps?: JobDeps, opts: { extra?:
     // A new session knows nothing of the round before: what that one touched and ran, from its log.
     const handover = !goOn && !planning && earlierId ? (await import("./worker-activity")).handoverOf(await recentActivity(earlierId, 200, 200_000)) : "";
     const todo = goOn ? { id: goOn.todoId } : d.addTodo({ ticket: (await linkedTicket(rowId)).key, text: row.title });
-    const run = d.dispatch(todo.id, { instruction: handover ? `${told}\n\n### Übergabe aus der letzten Runde (W-${earlierId})\n${handover}` : told, ...(lean ? { lean: true } : {}),...(goOn ? { continueRun: earlierId! } : {}), ...(folder ? { folder } : {}), ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(planning ? { readOnly: true } : {}), ...(stepAi?.provider && !goOn ? { provider: stepAi.provider } : {}), ...chosenForStep(rowId, stepAi?.model) });
+    // (a review's merge request worked on — its feedback taken: in its repo, on its branch while it is open, else on a new one from main)
+    const rv = !goOn && !folder && !planning ? reviewOf(row.props) : null;
+    const rvRepo = rv ? await (await import("./job-review")).reviewRepoPath(rv).catch(() => null) : null;
+    const rvOpen = rv && rvRepo ? !(await (await import("./mr-rework")).mergedMrOf(rowId)) : false;
+    const run = d.dispatch(todo.id, { instruction: handover ? `${told}\n\n### Übergabe aus der letzten Runde (W-${earlierId})\n${handover}` : told, ...(lean ? { lean: true } : {}),...(goOn ? { continueRun: earlierId! } : {}), ...(folder ? { folder } : rvRepo ? { repo: rvRepo, ...(rvOpen && rv?.source ? { branch: rv.source } : {}) } : {}), ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(planning ? { readOnly: true } : {}), ...(stepAi?.provider && !goOn ? { provider: stepAi.provider } : {}), ...chosenForStep(rowId, stepAi?.model) });
     setCell(rowId, JOB.run, `W-${run.id}`);
     setCell(rowId, JOB.question, null);
     if (implementer) {
@@ -1701,6 +1712,8 @@ export async function settleJobs(deps?: JobDeps): Promise<number> {
   }
   // New comments on the resting jobs' tickets read (the AI's, in the background — not with test deps): what asks for more is offered.
   if (!deps) void import("./comment-triage").then((m) => m.triageNewRequests()).catch((e) => console.error("[jobs] new requests", e));
+  // Their merge requests' comments read from GitLab (every minute): what colleagues wrote there is offered on the card.
+  if (!deps) void import("./mr-feedback").then((m) => m.watchMrFeedback()).catch((e) => console.error("[jobs] merge request feedback", e));
   return n;
 }
 
