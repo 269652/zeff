@@ -27,7 +27,9 @@ export type UndoExtra =
    */
   | { kind: "flow-grants"; pageId: number; permissions: unknown; requested: unknown }
   /** A lambda as it was stored before (null: it wasn't — a new one, or a built-in as Zeff ships it). */
-  | { kind: "lambda"; name: string; before: { manifest: string; files: string; builtin: number; held: number } | null };
+  | { kind: "lambda"; name: string; before: { manifest: string; files: string; builtin: number; held: number } | null }
+  /** A plugin folder as it was kept before (plugin-versions.ts; null: it wasn't there — Undo takes it away). */
+  | { kind: "plugin"; id: string; version: number | null };
 type Scope = { before: Map<number, Raw>; made: Set<number>; extra: Map<string, UndoExtra> };
 
 const scope = new AsyncLocalStorage<Scope>();
@@ -245,6 +247,9 @@ async function undoExtra(x: UndoExtra): Promise<void> {
     }
     case "lambda":
       (await import("./lambdas/store")).putStoredLambda(x.name, x.before);
+      return;
+    case "plugin":
+      (await import("./plugin-versions")).putPluginVersion(x.id, x.version, "undo");
       return;
   }
 }

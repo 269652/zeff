@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { t } from "@/lib/i18n/server";
 import { checkPluginFolder } from "@/lib/ext/check";
+import { keepPluginVersion } from "./plugin-versions";
+import { rememberUndo } from "./undo";
 import { pluginsRoot, scanPlugins } from "@/lib/ext/registry";
 import { checkBlock } from "./block-check";
 import { deleteBlock, listBlocks, saveBlock } from "./block-store";
@@ -237,6 +239,8 @@ export function metaRun(op: string, a: Record<string, unknown>): unknown {
       const id = str(a.id, 60).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
       const dir = path.join(pluginsRoot(), id);
       if (id.length < 2 || !fs.existsSync(path.join(dir, "zeff-plugin.json"))) throw new Error(`There is no plugin “${str(a.id, 60)}” in the plugins folder.`);
+      // (kept first: deleting it can be undone, and its state brought back — plugin-versions.ts)
+      keptBeforeChange(id, "delete");
       fs.rmSync(dir, { recursive: true, force: true });
       scanPlugins(true);
       return { id };
@@ -252,7 +256,17 @@ export function metaRun(op: string, a: Record<string, unknown>): unknown {
  * A plugin written to the plugins folder: its manifest (zeff-plugin.json) and its files. Checked as a plugin folder is; a plugin that
  * does not pass is not kept (a plugin that was there stays as it was). It comes switched off — what it may do is the user's to turn on.
  */
-function savePlugin(a: Record<string, unknown>): { id: string; version: string; warnings: string[] } {
+/** The plugin's state now kept as a version and named for Undo (none there: Undo takes the new one away). */
+function keptBeforeChange(id: string, by: string): void {
+  const version = keepPluginVersion(id, by);
+  rememberUndo(`plugin:${id}`, { kind: "plugin", id, version });
+}
+
+/**
+ * opts.keep: the files it had and that aren't given stay as they were (a translation changed without sending the whole plugin; pictures
+ * stay) — except those named in opts.remove. Without it, what isn't given is gone.
+ */
+export function savePlugin(a: Record<string, unknown>, by = "code", opts: { keep?: boolean; remove?: string[] } = {}): { id: string; version: string; warnings: string[] } {
   const id = str(a.id, 60).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
   if (id.length < 2) throw new Error("A plugin's id is letters, digits and - (at least 2).");
   const manifest = a.manifest && typeof a.manifest === "object" && !Array.isArray(a.manifest) ? (a.manifest as Record<string, unknown>) : null;
@@ -262,6 +276,8 @@ function savePlugin(a: Record<string, unknown>): { id: string; version: string; 
   const dir = path.join(pluginsRoot(), id);
   const bak = `${dir}.bak`;
   const had = fs.existsSync(dir);
+  // (what it was is kept before anything is written: the change can be undone, the earlier state brought back)
+  keptBeforeChange(id, by);
   fs.rmSync(bak, { recursive: true, force: true });
   if (had) fs.renameSync(dir, bak);
   const restore = () => {
@@ -278,6 +294,20 @@ function savePlugin(a: Record<string, unknown>): { id: string; version: string; 
       if (typeof content !== "string" || content.length > 1_000_000) throw new Error(`“${clean}” is not a text, or is over 1 MB.`);
       fs.mkdirSync(path.dirname(path.join(dir, clean)), { recursive: true });
       fs.writeFileSync(path.join(dir, clean), content);
+    }
+    if (opts.keep && had) {
+      const gone = new Set((opts.remove ?? []).map((x) => x.replace(/\\/g, "/")));
+      const copy = (rel: string) => {
+        for (const e of fs.readdirSync(path.join(bak, rel), { withFileTypes: true })) {
+          const r = rel ? `${rel}/${e.name}` : e.name;
+          if (e.isDirectory()) copy(r);
+          else if (e.isFile() && !gone.has(r) && !fs.existsSync(path.join(dir, r))) {
+            fs.mkdirSync(path.dirname(path.join(dir, r)), { recursive: true });
+            fs.copyFileSync(path.join(bak, r), path.join(dir, r));
+          }
+        }
+      };
+      copy("");
     }
     const r = checkPluginFolder(dir);
     if (!r.ok) throw new Error(`The plugin does not pass the check: ${r.errors.join("; ")}`);

@@ -292,6 +292,66 @@ test("a view: the change card, and the assistant's button that says what it did"
   assert.match(viewReference(), /changes[^\n]*the change card/);
 });
 
+test("a plugin the assistant writes — manifest, translations — is checked, kept as a version, switched off; Undo and an earlier state bring it back; no exec", async () => {
+  const { call } = await setup();
+  process.env.ZEFF_PLUGINS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-plugins-"));
+  const { undoable, undo } = await import("@/plugins/workspace/undo");
+  const { isEnabled, setEnabled, pluginsRoot } = await import("@/lib/ext/registry");
+  const { metaRun } = await import("@/plugins/workspace/meta");
+  const dir = path.join(pluginsRoot(), "lab-notes");
+  const de = () => JSON.parse(fs.readFileSync(path.join(dir, "i18n", "de.json"), "utf8")) as Record<string, string>;
+  const manifest = { id: "lab-notes", name: "Lab notes", version: "1.0.0", apiVersion: 1, contributes: { locales: { de: "i18n/de.json" } } };
+
+  // exec isn't the AI's to write
+  const exec = await call("workspace_save_plugin", { id: "lab-notes", manifest: { ...manifest, permissions: ["exec"] } });
+  assert.equal(exec.isError, true);
+  assert.match(text(exec), /isn't the AI's to write/);
+  assert.ok(!fs.existsSync(dir));
+
+  // new: checked, switched off
+  const first = await undoable("AI chat: a plugin", async () => text(await call("workspace_save_plugin", { id: "lab-notes", manifest, files: { "i18n/de.json": '{ "Hello": "Hallo" }', "README.md": "# Lab notes" } })), "ai");
+  assert.match(first.value, /Saved the plugin “lab-notes” 1\.0\.0 \(new\)[\s\S]*SWITCHED OFF/);
+  assert.equal(de().Hello, "Hallo");
+  assert.equal(isEnabled("lab-notes"), false);
+
+  // a translation changed without the rest: the README stays; one that was on goes off
+  setEnabled("lab-notes", true);
+  const second = await undoable("AI chat: a word", async () => text(await call("workspace_save_plugin", { id: "lab-notes", manifest, files: { "i18n/de.json": '{ "Hello": "Servus" }' } })), "ai");
+  assert.match(second.value, /changed — what it was is kept as a version[\s\S]*\(it was on\)/);
+  // what the answer changed, on its card: the file that differs, what it was, what it is
+  const { undoChanges } = await import("@/plugins/workspace/undo-changes");
+  const card = (await undoChanges(second.undoId!))!.changes.find((c) => c.kind === "plugin")!;
+  assert.equal(card.how, "changed");
+  assert.deepEqual(card.diffs.map((d) => d.label), ["i18n/de.json"]);
+  assert.match(card.diffs[0].before, /Hallo/);
+  assert.match(card.diffs[0].after, /Servus/);
+  assert.ok(card.parts.some((x) => /switched off/.test(x)), card.parts.join(" | "));
+  assert.equal((await undoChanges(first.undoId!))!.changes.find((c) => c.kind === "plugin")!.how, "made");
+  assert.equal(de().Hello, "Servus");
+  assert.ok(fs.existsSync(path.join(dir, "README.md")), "keep: what isn't sent stays");
+  assert.equal(isEnabled("lab-notes"), false);
+  const src = text(await call("workspace_plugin_source", { id: "lab-notes" }));
+  assert.match(src, /--- zeff-plugin\.json ---[\s\S]*--- i18n\/de\.json ---\n\{ "Hello": "Servus" \}/);
+  const versions = /Earlier states \(newest first\): (\d+)/.exec(src);
+  assert.ok(versions, src);
+  assert.match(text(await call("workspace_plugin_source", { id: "lab-notes", version: Number(versions![1]) })), /"Hello": "Hallo"/, "the state before, readable");
+
+  // Undo: the word back, then the plugin gone
+  await undo(second.undoId!);
+  assert.equal(de().Hello, "Hallo");
+  await undo(first.undoId!);
+  assert.ok(!fs.existsSync(dir), "undoing the new one takes it away");
+
+  // an earlier state brought back; a delete undone
+  const back = text(await call("workspace_restore_plugin", { id: "lab-notes", version: Number(versions![1]) }));
+  assert.match(back, /as it was in state/);
+  assert.equal(de().Hello, "Hallo");
+  const del = await undoable("a flow: away with it", () => metaRun("plugin.delete", { id: "lab-notes" }), "ai");
+  assert.ok(!fs.existsSync(dir));
+  await undo(del.undoId!);
+  assert.equal(de().Hello, "Hallo", "a deleted plugin comes back with Undo");
+});
+
 test("an app wrapped as a plugin: its package, the functions of yours it calls, what it asks for — checked, versioned, switched off", async () => {
   const { w } = await setup();
   process.env.ZEFF_PLUGINS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-plugins-"));

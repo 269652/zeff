@@ -141,6 +141,14 @@ brings (`"page": "@introspection-ext.i1"`).
   and export `handler`; it is kept with a version of what was there before and belongs to the answer's Undo — and it is **held**:
   nothing runs it (no flow, no view, no lookup) until you switch it on, on the card under the answer or in the Studio, where a banner
   says what it may reach. Saved by you in the Studio it is on: you looked at it. The AI writes no driver.
+- **A plugin the AI writes is switched off too.** `workspace_plugin_source`, `workspace_save_plugin` and `workspace_restore_plugin`
+  read and write a plugin of the plugins folder — its manifest, its translations, its packages — so a feature can be made or changed as a
+  plugin while you watch. It is checked like any plugin folder; one asking for `exec` is not written; the state before is kept as a
+  version ([plugin-versions.ts](../src/plugins/workspace/plugin-versions.ts)) and belongs to the answer's Undo; and it is switched off
+  until you switch it on under Menu → Plugins, where its permissions are granted. A builder may save a plugin; bringing an earlier state
+  back is not a builder's (versions stay out of its hands, [rights.ts](../src/os/rights.ts)).
+- **A view's mistakes are seen.** A view whose template has mistakes records them as a problem when it is drawn — the assistant finds it
+  on the Problems page, with the view it came from, without anyone pressing Repair.
 - **What is built can be seen.** A database the assistant makes under a still empty page is shown on that page
   (`workspace_create_database`; a page with text of its own is left as it is, and the assistant is told how to show it there). A
   field that "title" or the title column's name would mean is refused — it could never be addressed. And a flow's order says nothing

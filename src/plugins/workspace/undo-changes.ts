@@ -10,7 +10,7 @@ import type { UndoExtra } from "./undo";
  */
 
 export type ChangeDiff = { label: string; before: string; after: string };
-export type ChangeKind = "page" | "database" | "rows" | "flow" | "fields" | "routine" | "form" | "function" | "lambda" | "block" | "mod";
+export type ChangeKind = "page" | "database" | "rows" | "flow" | "fields" | "routine" | "form" | "function" | "lambda" | "block" | "mod" | "plugin";
 export type Change = {
   kind: ChangeKind;
   how: "made" | "changed" | "removed";
@@ -253,6 +253,23 @@ export async function undoChanges(id: number): Promise<ChangeSet | null> {
           diffs: [{ label: "function", before: x.before ? files(x.before.manifest, x.before.files) : "", after: stored ? files(JSON.stringify(cur!.manifest), JSON.stringify(cur!.files)) : "" }],
           ...(cur?.held ? { held: { what: "lambda" as const, name: x.name, reach: lambdaReach(cur.manifest) } } : {}),
         });
+      } else if (x.kind === "plugin") {
+        // (a plugin folder: each file that differs from the state kept before — its manifest, its translations — what it was, what it is)
+        const pv = await import("./plugin-versions");
+        const before = x.version ? (pv.pluginVersionFiles(x.version)?.files ?? {}) : {};
+        const after = pv.pluginFilesNow(x.id);
+        const text = (v: string | null | undefined): string => (v === undefined ? "" : v === null ? "(not text)" : clip(v));
+        const files = [...new Set([...Object.keys(before), ...Object.keys(after ?? {})])].sort((a, b) => (a === "zeff-plugin.json" ? -1 : b === "zeff-plugin.json" ? 1 : a.localeCompare(b))).filter((f) => before[f] !== after?.[f]);
+        const { getPlugin } = await import("@/lib/ext/registry");
+        const p = after ? getPlugin(x.id) : undefined;
+        changes.push({
+          kind: "plugin",
+          how: x.version === null ? "made" : after ? "changed" : "removed",
+          title: p?.manifest.name && p.manifest.name !== x.id ? `${p.manifest.name} (${x.id})` : x.id,
+          href: "/plugins",
+          parts: [...(after && !p?.enabled ? ["switched off — you switch it on under Plugins"] : []), ...files.slice(0, 8)],
+          diffs: files.slice(0, 12).map((f) => ({ label: f, before: text(before[f]), after: text(after?.[f]) })),
+        });
       }
     } catch {
       // (one that can't be read doesn't hide the others)
@@ -267,7 +284,7 @@ export async function undoChanges(id: number): Promise<ChangeSet | null> {
     newerEdits = 0;
   }
   // Code and what acts first, then what was made, then the rest — as they came.
-  const weight = (c: Change): number => (c.held ? 0 : c.kind === "mod" || c.kind === "lambda" || c.kind === "function" ? 1 : c.kind === "flow" || c.kind === "routine" ? 2 : c.how === "made" ? 3 : 4);
+  const weight = (c: Change): number => (c.held ? 0 : c.kind === "mod" || c.kind === "lambda" || c.kind === "function" || c.kind === "plugin" ? 1 : c.kind === "flow" || c.kind === "routine" ? 2 : c.how === "made" ? 3 : 4);
   const sorted = changes.map((c, i) => ({ c, i })).sort((a, b) => weight(a.c) - weight(b.c) || a.i - b.i).map((x) => x.c);
   return { ...head, newerEdits, changes: sorted.slice(0, MAX_CHANGES), more: Math.max(0, sorted.length - MAX_CHANGES) };
 }

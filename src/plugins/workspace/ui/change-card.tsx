@@ -16,7 +16,7 @@ import type { Change, ChangeSet } from "../undo-changes";
  * a view as <changes undo="…"/>.
  */
 
-const ICON: Record<Change["kind"], string> = { page: "📄", database: "🗂", rows: "▤", flow: "⚡", fields: "▦", routine: "⏱", form: "📝", function: "ƒ", lambda: "ƒ", block: "▣", mod: "🧩" };
+const ICON: Record<Change["kind"], string> = { page: "📄", database: "🗂", rows: "▤", flow: "⚡", fields: "▦", routine: "⏱", form: "📝", function: "ƒ", lambda: "ƒ", block: "▣", mod: "🧩", plugin: "🔌" };
 
 /** A function the AI wrote: what it may reach, and the switch that lets it run. */
 export function HeldLambda({ name, reach, onChange }: { name: string; reach: string[]; onChange?: () => void }) {

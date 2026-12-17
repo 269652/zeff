@@ -31,6 +31,8 @@ const builderWrites = new Set([
   "workspace_create_database", "workspace_update_database", "workspace_set_lifecycle",
   "workspace_save_block", "workspace_save_flow", "workspace_save_lambda", "workspace_save_function",
   "workspace_widget", "workspace_propose_change", "workspace_kit_gap", "workspace_problem_for_developer",
+  // (a plugin's manifest and translations — kit; saved switched off and versioned. Bringing a state back is not a builder's: versions stay out of its hands)
+  "workspace_save_plugin",
 ]);
 
 /** The names of the actions a view may do: by itself ("view") or on a click ("click" — which includes those it may do by itself). */

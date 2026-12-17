@@ -53,6 +53,7 @@ import { runFlowAction, runUserAction } from "../actions/flows";
 import { undoAction } from "../actions/rows";
 import { ChangeCard } from "./change-card";
 import { FixButton } from "@/components/problems/FixButton";
+import { reportProblemAction } from "@/app/problems/actions";
 import { PackageUpdateNote } from "./package-update-note";
 import { parseWith } from "../flows/with";
 import type { BlockDef } from "../blocks";
@@ -1975,12 +1976,20 @@ function tellOnce(id: string, send: () => Promise<unknown>): Promise<unknown> {
 
 /**
  * A view whose template has mistakes (while it isn't being edited — the editor shows them itself): said, with what they are, and the AI asked to
- * repair it — it reads the template, changes it, and can go back to an earlier version (every change is kept).
+ * repair it — it reads the template, changes it, and can go back to an earlier version (every change is kept). The mistakes are recorded as a
+ * problem by themselves when they are seen (once per page load; the same mistakes are the same problem), so the assistant and the Problems
+ * page know of them before anyone clicks.
  */
 function TemplateTrouble({ errors, view, dbId, dbTitle, reload }: { errors: { line: number; message: string }[]; view: string; dbId: number; dbTitle: string; reload: () => void }) {
   const t = useT();
   // (a problem of the view — lib/problems: on the Problems page too, and repaired the one way, with the change card under the answer)
   const list = errors.slice(0, 20).map((e) => `line ${e.line}: ${e.message}`).join("\n");
+  const report = { kind: "view" as const, ref: `${dbId}:${view}`, title: `View “${view}” of “${dbTitle}” has mistakes in its template`, href: `/workspace/${dbId}`, error: list };
+  const { ref, title } = report;
+  useEffect(() => {
+    // (the same fields as the button's report: one problem either way)
+    void tellOnce(`view|${ref}|${list}`, () => reportProblemAction({ kind: "view", ref, title, href: `/workspace/${dbId}`, error: list }).catch(() => null));
+  }, [ref, title, dbId, list]);
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 print:hidden dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
       <details className="min-w-0 flex-1">
@@ -1991,7 +2000,7 @@ function TemplateTrouble({ errors, view, dbId, dbTitle, reload }: { errors: { li
           ))}
         </ul>
       </details>
-      <FixButton label={t("Repair with the AI")} report={{ kind: "view", ref: `${dbId}:${view}`, title: `View “${view}” of “${dbTitle}” has mistakes in its template`, href: `/workspace/${dbId}`, error: list }} onDone={() => reload()} />
+      <FixButton label={t("Repair with the AI")} report={report} onDone={() => reload()} />
     </div>
   );
 }

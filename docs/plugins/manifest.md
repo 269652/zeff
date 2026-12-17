@@ -70,6 +70,19 @@ plugins folder (the folder is named by the `id`). What happens then:
 To publish a new version: change the folder, raise `version` in its `zeff-plugin.json`, push. (`Save as plugin` on a page writes such a
 folder — commit it into your repository.)
 
+### Changed in Zeff: kept states and Undo
+
+A plugin can be written in Zeff itself: by the assistant (`workspace_save_plugin`: the manifest and the files by their path —
+`i18n/de.json`, a package, rules; with `keep` only the files sent change) or by a flow (`plugin.save`, `plugin.delete`, with
+`meta:plugins`). Before each change the folder as it was is kept as a state (the newest 30 per plugin, up to 20 MB a state; `node_modules`
+and `.git` are not kept — [plugin-versions.ts](../../src/plugins/workspace/plugin-versions.ts)). A change made in an assistant's answer
+belongs to that answer's Undo: a changed plugin comes back as it was, a new one goes again, a deleted one comes back.
+`workspace_plugin_source` reads a plugin with its states (`version`: one of them), `workspace_restore_plugin` brings one back.
+
+What the assistant writes is checked like any plugin folder (nothing is written when it doesn't pass) and **switched off** — one that was
+on too — until you switch it on under Menu → Plugins, where its permissions are granted. A plugin asking for `exec` is not the
+assistant's to write.
+
 ## Permissions
 
 You grant them when you turn the plugin on (the confirmation lists them). A permission the manifest doesn't name

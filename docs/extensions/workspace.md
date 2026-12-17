@@ -846,8 +846,15 @@ What an app is made of can be changed while Zeff runs, by you or the AI, and eve
   or changes one (the code must parse and export `handler`), `workspace_restore_lambda` goes back. Every state before a change is kept
   (the newest 30, [lambdas/store.ts](../../src/plugins/workspace/lambdas/store.ts)), by you or the AI — and what the **AI** writes is
   **switched off** until you switch it on (the card under its answer, or the banner in the Studio): nothing runs it before.
+- **A plugin** (its manifest, its translations `i18n/<lang>.json`, its packages and other files): `workspace_plugin_source` reads it with
+  its earlier states, `workspace_save_plugin` writes a new one or changes one (with `keep`, the default, only the files sent change;
+  checked like any plugin folder; one asking for `exec` is not the AI's to write), `workspace_restore_plugin` goes back. Every state
+  before a change — by the assistant, or a flow's `plugin.save` / `plugin.delete` — is kept (the newest 30, up to 20 MB a state,
+  [plugin-versions.ts](../../src/plugins/workspace/plugin-versions.ts)); made in an answer it belongs to the answer's Undo (a new plugin
+  goes again, a deleted one comes back). What the AI writes is **switched off** — one that was on too — until you switch it on under Menu → Plugins.
 - **Repair**: a view whose template has mistakes says so above itself, with **Repair with the AI** — the assistant reads the template and
-  the mistakes, fixes it or brings an earlier version back.
+  the mistakes, fixes it or brings an earlier version back. The mistakes are recorded as a problem by themselves when the view is drawn
+  (the same mistakes: one problem), so they are on the Problems page and before the assistant without anyone clicking.
 
 ### MCP tools & actions
 
@@ -864,6 +871,7 @@ What an app is made of can be changed while Zeff runs, by you or the AI, and eve
 | Flows & lifecycles | `workspace_flows`, `workspace_read_flow`, `workspace_save_flow`, `workspace_run_flow`, `workspace_flow_runs`, `workspace_flow_docs`, `workspace_set_lifecycle`, `workspace_transition` |
 | The kit | `workspace_kit` (what can be built from now — actions by group, steps, permissions, tags, fields, functions, apps, AIs, this computer; with `health: true` also what stands in the way) |
 | Lambdas (the Studio's functions) | `workspace_lambdas`, `workspace_lambda_docs`, `workspace_lambda_source`, `workspace_save_lambda` (saved switched off: you switch it on), `workspace_restore_lambda` |
+| Plugins | `workspace_plugin_source`, `workspace_save_plugin` (checked, kept as a version, switched off; no `exec`), `workspace_restore_plugin` |
 | Apps as plugins | `workspace_app_as_plugin` (a page and what is below it as a plugin folder with its lambdas, checked, versioned, switched off) |
 | Questions | `zeff_ask`, `zeff_ask_result` |
 | Kennzahlen | `metric_list`, `metric_get`, `metric_define` |
