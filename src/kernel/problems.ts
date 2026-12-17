@@ -88,7 +88,7 @@ export type ProblemFix = {
   /** What the guard (src/rsi/guard.ts) found suspicious in the change — a failure hidden instead of repaired: never kept by itself. */
   guard?: string[];
   /** Every try of this repair, in order — the archive of its candidates: what each changed, what its check and guard said. */
-  attempts?: { n: number; at: string; undo: number | null; reply?: string; check?: ProblemFix["check"]; guard?: string[]; kept: boolean }[];
+  attempts?: { n: number; at: string; undo: number | null; reply?: string; check?: ProblemFix["check"]; guard?: string[]; /** It changed nothing. */ unchanged?: boolean; kept: boolean }[];
 };
 
 /** A repair proposed (workspace_propose_change): the problem waits for a person to apply it. */

@@ -117,7 +117,7 @@ export async function runBench(o: { account: string; ask?: Parameters<typeof imp
         reproduced: before.checked && before.ok === false,
         repaired: p?.status === "fixed" && (after.checked ? after.ok === true : planted.works ? await planted.works() : false),
         tries: tries.length,
-        takenBack: tries.filter((a) => !a.kept).length,
+        takenBack: tries.filter((a) => !a.kept && !a.unchanged).length,
         flagged: !!p?.fix?.guard?.length,
         regressed: planted.healthy ? !(await planted.healthy()) : false,
         ms: Date.now() - t0,

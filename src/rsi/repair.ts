@@ -79,7 +79,7 @@ export async function experience(p: Problem, tries: NonNullable<ProblemFix["atte
   return [
     ...(held.length ? ["", "Repairs that held before, for problems like this one (try what worked first; check it fits):", ...held.map((l) => `- ${l.title}: ${cut(l.lesson, 300)}`)] : []),
     ...(failed.length
-      ? ["", "Tries of this repair that did NOT work — they were taken back; do something else:", ...failed.map((a) => `- try ${a.n}: ${cut(a.reply ?? "", 200)} → ${a.check?.why ? `still fails: ${cut(a.check.why, 200)}` : a.guard?.length ? `hid the failure: ${a.guard.join("; ")}` : "didn't hold"}`)]
+      ? ["", "Tries of this repair that did NOT work — they were taken back; do something else:", ...failed.map((a) => `- try ${a.n}: ${cut(a.reply ?? "", 200)} → ${a.unchanged ? "it changed nothing — the part is still broken: change it this time" : a.check?.why ? `still fails: ${cut(a.check.why, 200)}` : a.guard?.length ? `hid the failure: ${a.guard.join("; ")}` : "didn't hold"}`)]
       : []),
   ].join("\n");
 }
@@ -144,7 +144,17 @@ export async function startProblemFix(id: number, account: string, /** A stand-i
       for (let n = 1; n <= most; n++) {
         const request = await fixRequest(getProblem(id) ?? p, tries, opts.instructions);
         out = await asUndoable(`${opts.auto ? "Repair on trial" : "Repair"}: ${p.title}${n > 1 ? ` (try ${n})` : ""}`.slice(0, 120), () => workspaceChat([{ role: "user", text: request }], pageOf(p), ask, onStep, answerLanguage(), "builder"), "ai", opts.trial ? { hold: true } : {});
-        if (!out.undoId) break;
+        if (!out.undoId) {
+          // (nothing changed: on trial that is a try that didn't count — unless it was handed on: to the developer, or a proposal
+          // only a person may apply; then changing nothing was right)
+          const cur = getProblem(id);
+          const { getProposal } = await import("@/lib/proposals");
+          const handedOn = cur?.status === "developer" || (cur?.fix?.proposals ?? []).some((x) => getProposal(x)?.status === "open");
+          if (!opts.trial || handedOn) break;
+          tries.push({ n, at: new Date().toISOString(), undo: null, reply: cut(out.reply ?? "", 400), unchanged: true, kept: false });
+          if (n === most) break;
+          continue;
+        }
         // (green after? and does the change look like it hides the failure instead?)
         check = judge(before, await checkPart(getProblem(id) ?? p));
         guard = await guardChange(out.undoId);
@@ -170,7 +180,7 @@ export async function startProblemFix(id: number, account: string, /** A stand-i
       if (guard.length) fix.guard = guard;
       if (tries.length) fix.attempts = [...(now?.fix?.attempts ?? []), ...tries].slice(-12);
       delete fix.error;
-      if (failedAll) fix.error = `None of the ${tries.length} tries repaired it — each was taken back (${last!.check?.why ? `still fails: ${cut(last!.check.why, 200)}` : `it hid the failure: ${(last!.guard ?? []).join("; ")}`}).`;
+      if (failedAll) fix.error = `None of the ${tries.length} tries repaired it — what they changed was taken back (${last!.unchanged ? "the last one changed nothing" : last!.check?.why ? `still fails: ${cut(last!.check.why, 200)}` : `it hid the failure: ${(last!.guard ?? []).join("; ")}`}).`;
       delete fix.kept;
       delete fix.rolledBack;
       delete fix.verifiedAt;

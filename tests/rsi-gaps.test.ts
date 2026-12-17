@@ -180,3 +180,38 @@ test("the improver improves itself: a prompt that repairs more on the bench beco
   assert.equal(pr.status, "open", "proposed, not applied");
   assert.match(pr.why, /3\/3 repaired/);
 });
+
+test("on trial: a try that changes nothing doesn't end the repair — the next is told so; one handed to the developer isn't tried again", async () => {
+  await world();
+  const { runBench, FAULTS } = await import("@/rsi/bench");
+  const flow = FAULTS.filter((f) => f.id === "flow-missing-action");
+  const prompts: string[] = [];
+  // (a try: its calls, then its words — the first one only words: nothing changed)
+  let called = false;
+  const late = async (prompt: string) => {
+    if (called) {
+      called = false;
+      return { calls: [], reply: "Put the flow right." };
+    }
+    prompts.push(prompt);
+    if (prompts.length === 1) return { calls: [], reply: "Looked at it." };
+    called = true;
+    return { calls: [await repairCall()], reply: "" };
+  };
+  const r = await runBench({ account: "default", ask: late, faults: flow, tag: "late" });
+  assert.deepEqual([r.runs[0].repaired, r.runs[0].tries, r.runs[0].takenBack], [true, 2, 0]);
+  assert.match(prompts[1], /try 1: .* → it changed nothing/);
+
+  const p = await import("@/lib/problems");
+  const { startProblemFix } = await import("@/rsi/repair");
+  const id = p.recordProblem({ kind: "lambda", ref: "t.handed", title: "Function “t.handed” failed", error: "TypeError: z" })!;
+  let asked = 0;
+  const handOn = standIn(async () => {
+    asked++;
+    return [{ tool: "workspace_problem_for_developer", args: { problem: id, analysis: "Zeff's own code reads z too early.", where: "src/lib/z.ts", suggestion: "Wait for z." } }];
+  });
+  await startProblemFix(id, "default", handOn, { auto: true, trial: true });
+  for (let i = 0; i < 200 && p.getProblem(id)!.status === "fixing"; i++) await new Promise((res) => setTimeout(res, 20));
+  assert.equal(asked, 1, "handed on: not tried again");
+  assert.equal(p.getProblem(id)!.status, "developer");
+});

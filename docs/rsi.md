@@ -139,7 +139,8 @@ A repair is judged outside the AI, and what Zeff does about its situations is we
   error caught and dropped, going on after an error, a throw or assertion taken out, a check, probe or test taken out, more than
   half of a part taken out. A repair the guard names is never kept by itself after its quiet week (`fix.guard`); it waits for you.
 - **Up to three tries, each one archived** (`repair.ts`, `MAX_ATTEMPTS`). On trial, a try whose check still fails, or which the
-  guard names, is taken back at once. The next try is told what the earlier ones did and why they didn't count. If none
+  guard names, is taken back at once. A try that changes nothing doesn't count either, unless it handed the problem on (to the
+  developer, or as a proposal only a person applies). The next try is told what the earlier ones did and why they didn't count. If none
   counts, the last one is taken back too, and the problem waits for someone with all tries in `fix.attempts`.
 - **Repair memory** (`memory.ts`). A repair that is kept is remembered by the kind of part and the shape of its error (names and
   numbers taken out), with what the assistant said it changed. The next repair of a similar problem is told the closest ones.
