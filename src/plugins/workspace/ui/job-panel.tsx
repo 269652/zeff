@@ -71,7 +71,7 @@ export function JobPanel({ rowId, panel, todosShown = false, noStage = false }: 
       {panel.requests?.map((r) => <NewRequest key={r.todoId} r={r} />)}
       <QuestionBox rowId={rowId} panel={panel} job={job} />
       {panel.worker && <WorkerBar rowId={rowId} worker={panel.worker} job={job} />}
-      <PlanProgress panel={panel} />
+      <PlanProgress panel={panel} rowId={rowId} />
       <WorkingBox panel={panel} waitsFor={waitsFor} working={working} />
       <PermissionBox rowId={rowId} panel={panel} job={job} />
       <ReplyDrafts rowId={rowId} drafts={panel.replyDrafts} busy={job.busy} act={job.act} />

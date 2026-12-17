@@ -1217,6 +1217,20 @@ test("an implementer whose round ends with steps of the plan still open goes on 
     await roundEnds(second.job);
     assert.equal(j.stateOf(second.job), "Code Review");
     assert.ok(!f.calls.instructions.slice(sent).some((x) => /Noch offene Schritte/.test(x)));
+
+    // you send it back to the plan's open steps (its box): not while the agent is at it; from "Zur Prüfung" it goes on with the steps
+    // not ticked off — the one reported done said so — and nothing for a plan all ticked off or dismissed
+    await assert.rejects(() => j.openStepsToWork(job, f.deps), /at work on it now/);
+    f.runs.get(runOfRow(job))!.status = "done";
+    j.setState(job, "Zur Prüfung");
+    const r = await j.openStepsToWork(job, f.deps);
+    assert.equal(r.steps, 2);
+    assert.equal(j.stateOf(job), "In Arbeit");
+    const told = f.calls.instructions.at(-1)!;
+    assert.match(told, new RegExp(`Die offenen Schritte des freigegebenen Plans fertig umsetzen[\\s\\S]*- T-${b}: 2\\. URL-Parameter lesen \\(als erledigt gemeldet, nicht abgehakt\\)[\\s\\S]*- T-${c}: 3\\. Leere Treffer erklären[\\s\\S]*tick: true`));
+    assert.doesNotMatch(told, new RegExp(`- T-${a}:`), "a ticked one isn't handed back");
+    store.tickAgentTodo(second.ids[1]);
+    await assert.rejects(() => j.openStepsToWork(second.job, f.deps), /Every step of the plan is ticked off or dismissed/);
   } finally {
     j.useJobDeps(undefined);
   }

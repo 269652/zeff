@@ -6,7 +6,7 @@ import { splitOptions } from "@/lib/work/question-options";
 import { checksFromLast, skipsChecks } from "./job-chat";
 import { checkedBy, forgetChecked, givenToCheck, lastChecked, roundNote } from "./checker-rounds";
 import { newShotsDir, shotsInstruction } from "./job-shots";
-import { asBullet, CHECKER_ENVIRONMENT, CHECKER_PLAN_STEPS, CHECKER_RULES, CHECKER_TEST_GUIDE, JOB_PLAN, JOB_PLAN_OPEN, JOB_PLAN_PROGRESS, JOB_PLAN_STEPS, JOB_ROUND_RULES, JOB_RULES, REVIEW_RULES, rulesOf } from "./job-prompts";
+import { asBullet, CHECKER_ENVIRONMENT, CHECKER_PLAN_STEPS, CHECKER_RULES, CHECKER_TEST_GUIDE, JOB_PLAN, JOB_PLAN_OPEN, JOB_PLAN_OPEN_BY_YOU, JOB_PLAN_PROGRESS, JOB_PLAN_STEPS, JOB_ROUND_RULES, JOB_RULES, REVIEW_RULES, rulesOf } from "./job-prompts";
 import { DEFAULT_TEAM as TEAM_OF_TWO_CHECKERS } from "./team-presets";
 import { cachedStatement, getSqlite } from "@/db";
 import { addEarlierResult, earlierResults, packEarlierResults } from "./earlier-results";
@@ -1853,6 +1853,39 @@ export function moveJob(rowId: number, column: string): void {
   if (!stateId(row.dbId, column)) throw new Error(`The board has no column “${column}”.`);
   setState(rowId, column);
   jobLog(rowId, `→ ${column} (by you)`);
+}
+
+/**
+ * The plan's steps not ticked off yet handed back to the implementer by you (the plan's box): it goes on in its session, on its branch, told
+ * which — a checker at work is stopped first. Its checkers then check what changed since their last check (as after a round from the chat).
+ * → its run and how many steps it got.
+ */
+export async function openStepsToWork(rowId: number, deps?: JobDeps): Promise<{ run: number; steps: number }> {
+  const row = getPage(rowId);
+  if (!row?.dbId || !getDatabase(row.dbId)?.schema.jobs) throw new Error("Not a job.");
+  const ids = planTodoIds(row.props[JOB.planTodos]);
+  const states = (await import("@/lib/todos/store")).todoStates(ids);
+  const open = ids.filter((id) => states.get(id)?.status === "open");
+  if (!open.length) throw new Error("Every step of the plan is ticked off or dismissed.");
+  const state = stateOf(rowId);
+  if (state === "Planung" || state === "Plan prüfen") throw new Error("The plan isn't approved yet.");
+  const d = deps ?? (await jobDeps());
+  const runId = runOf(row.props[JOB.run]);
+  if (runId && liveRun(row.props[JOB.run], d.run)) {
+    if (state === "In Arbeit") throw new Error("The agent is at work on it now — tell it in the job's chat.");
+    const run = d.run(runId);
+    try {
+      d.cancel?.(runId);
+    } catch (e) {
+      jobLog(rowId, `W-${runId} couldn't be stopped`, e);
+    }
+    if (run) d.closeTodo(run.todoId);
+    setCell(rowId, JOB.stage, null);
+  }
+  const steps = open.map((id) => `- T-${id}: ${states.get(id)!.text}${states.get(id)!.reported ? " (als erledigt gemeldet, nicht abgehakt)" : ""}`).join("\n");
+  const r = await dispatchJob(rowId, d, { chat: true, extra: rulesOf("job-plan-open-by-you", JOB_PLAN_OPEN_BY_YOU, { steps }) });
+  jobLog(rowId, `back to work by you: the plan's open steps (${open.map((id) => `T-${id}`).join(", ")})`);
+  return { run: r.run, steps: open.length };
 }
 
 /**

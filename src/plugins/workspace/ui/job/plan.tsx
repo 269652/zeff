@@ -8,6 +8,8 @@ import { ActivityList } from "../activity-list";
 import { Notice, Fold, HEAD } from "./notice";
 import type { JobAct } from "./use-job-act";
 import { postJson, warmUp } from "./post-json";
+import { toast } from "@/components/Toaster";
+import { notifyChanged } from "./use-job-act";
 
 type Steps = NonNullable<JobPanelData["planSteps"]>;
 
@@ -34,9 +36,21 @@ function PlanSteps({ steps, clamp, numbered }: { steps: Steps; clamp?: 1 | 2; nu
 }
 
 /** The approved plan while the agent works through it: its steps and how far it is. */
-export function PlanProgress({ panel }: { panel: JobPanelData }) {
+export function PlanProgress({ panel, rowId }: { panel: JobPanelData; rowId?: number }) {
   const t = useT();
+  const [sending, setSending] = useState(false);
   if (panel.plan !== undefined || !panel.planSteps?.length) return null;
+  const open = panel.planSteps.filter((x) => !x.done).length;
+  // (steps not ticked off and the agent not at it: back to work with them — its checkers then check what changed)
+  const canSend = !!rowId && open > 0 && !!panel.state && !["In Arbeit", "Planung", "Plan prüfen"].includes(panel.state);
+  const send = async () => {
+    setSending(true);
+    const r = await postJson<{ steps: number }>(PLAN_ROUTE, { rowId, what: "open-steps" });
+    setSending(false);
+    if (!r.ok) return toast(r.error, { tone: "error" });
+    toast(t("Back to work with the {n} open steps of the plan.", { n: r.steps }), { tone: "ok" });
+    notifyChanged();
+  };
   return (
     <Notice tone="sky" className="overflow-hidden">
       <div className={`font-medium ${HEAD.sky}`}>
@@ -46,6 +60,11 @@ export function PlanProgress({ panel }: { panel: JobPanelData }) {
       <div className="mt-1">
         <PlanSteps steps={panel.planSteps} clamp={1} />
       </div>
+      {canSend && (
+        <button type="button" className="btn btn-sm mt-1.5" disabled={sending} aria-busy={sending || undefined} title={t("The agent goes on in its session and finishes the steps not ticked off; the checkers then check what changed")} onClick={() => void send()} data-open-steps>
+          {sending ? t("Sending back …") : `↺ ${t("Back to work: finish the {n} open steps", { n: open })}`}
+        </button>
+      )}
     </Notice>
   );
 }

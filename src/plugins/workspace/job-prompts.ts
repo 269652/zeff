@@ -29,6 +29,15 @@ export const JOB_PLAN_OPEN = [
   "Setz sie jetzt um und hak jeden ab, sobald er erledigt ist (complete_todo mit tick: true). Ist einer schon erledigt, hak ihn ab und nenn im Ergebnis, wo er umgesetzt ist. Entfällt einer (er gehört nicht zum Ticket, oder er geht nur mit einer Antwort des Nutzers), verwirf ihn mit complete_todo (dismiss: true, note: der Grund) und nenn ihn unter „## Offen“. Schreib das Feld „Ergebnis“ danach neu, für den ganzen Stand. Danach geht der Job an die Prüfer.",
 ].join("\n");
 
+/** You send the implementer back to the plan's steps not ticked off yet (the plan's box): {{steps}}. */
+export const JOB_PLAN_OPEN_BY_YOU = [
+  "### Die offenen Schritte des freigegebenen Plans fertig umsetzen",
+  "Der Nutzer schickt dich zurück: Diese Schritte des Plans sind noch nicht abgehakt.",
+  "{{steps}}",
+  "",
+  "Setz jeden davon jetzt fertig um und hak ihn ab, sobald er erledigt ist (complete_todo mit tick: true). Ist einer schon erledigt (als erledigt gemeldet, oder du findest ihn im Code), prüf das, hak ihn ab und nenn im Ergebnis, wo er umgesetzt ist. Entfällt einer (er gehört nicht zum Ticket, oder er geht nur mit einer Antwort des Nutzers), verwirf ihn mit complete_todo (dismiss: true, note: der Grund) und nenn ihn unter „## Offen“. Schreib das Feld „Ergebnis“ danach neu, für den ganzen Stand. Danach prüfen die Prüfer, was sich seit ihrer letzten Prüfung geändert hat.",
+].join("\n");
+
 /** What a checker is told below the plan's steps and their state when one isn't ticked off: it judges them itself. */
 export const CHECKER_PLAN_STEPS =
   "Jeden Schritt, der nicht abgehakt ist, prüfst du selbst — am Code und, wo es geht, in der laufenden Umgebung. Ist er erledigt, nennst du ihn so unter „## Stand der Prüfung“, mit Beleg (Datei, Test, was du gesehen hast). Fehlt er oder ist er nur halb gemacht, und begründet der Bericht des Umsetzers nicht nachvollziehbar, warum er entfällt, ist dein Urteil „ÄNDERUNGEN NÖTIG“, und der Schritt steht unter „## Befunde“. Begründet der Umsetzer den Wegfall, steht der Schritt mit dieser Begründung unter „## Stand der Prüfung“, und du sagst dort, ob sie trägt.";
