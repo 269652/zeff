@@ -662,6 +662,13 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
         ...(postingOf(r.id) ? { posting: { state: postingOf(r.id)!.state, error: postingOf(r.id)!.error } } : {}),
         ...(op && todo ? { draft: { body: op.body, edited: !!op.edited, at, todoId: todo.id, shots: shots.latestShots(r.id).map((p) => nodePath.basename(p)), removed: op.removed ?? [] } } : {}),
       };
+      // (a review in a stage after it — Testing …: its ticket's Jira draft and screenshots, as an implementer's job has them; merged, or it
+      // wouldn't be there)
+      const ticket = afterReview ? jr.reviewTicket(review) : "";
+      if (ticket) {
+        const report = todo?.status === "open" ? todo.ops.find((o): o is Extract<typeof o, { type: "jira-report" }> => o.type === "jira-report") : undefined;
+        panel.jira = { ticket, url: getJiraTicket(ticket)?.url ?? null, shots: shots.latestShots(r.id).map((p) => nodePath.basename(p)), merged: state !== "Zur Prüfung", reported: await shots.jiraReportState(ticket), ...(report ? { draft: { body: report.body, edited: !!report.edited }, removed: report.removed ?? [] } : {}) };
+      }
     }
     if (workRun && state && !review && (SHOWS_WORK.includes(state) || afterReview || gateIn(state))) {
       const run = workRun;

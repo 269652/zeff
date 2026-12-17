@@ -822,3 +822,37 @@ test("a step for a situation: a Jira draft only when the check failed — its fi
     j.useJobDeps(undefined);
   }
 });
+
+test("a merge request's review in a stage: its Jira draft is on the card as an implementer's job has it — the ticket its branch names", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const st = await import("@/plugins/workspace/after-stages");
+  const dbId = j.createJobsDatabase(null, "Review-Befunde");
+  j.ensureJobStates(dbId, { review: true });
+  const d0 = w.getDatabase(dbId)!;
+  w.updateSchema(dbId, { ...d0.schema, properties: [...d0.schema.properties, { id: "ticketkey", name: "Key", type: "text" }], agents: { parallel: 1, perDay: 20, ...(d0.schema.agents ?? {}), after: [{ id: "testing", name: "Testing", steps: [
+    { id: "look", kind: "agent", name: "Auf Test prüfen", instruction: "Schau es dir an." },
+    { id: "findings", kind: "jira-draft", name: "Befunde in Jira", if: "look failed" },
+    { id: "done", kind: "manual", name: "Getestet" },
+  ] }] } });
+  j.ensureJobStates(dbId, { review: true });
+  const { deps } = fakeDeps();
+  j.useJobDeps(deps);
+  try {
+    const id = j.addJob(dbId, { title: "Review !52", instruction: "x" });
+    w.setCell(id, j.JOB.review, JSON.stringify({ host: "gitlab", url: "https://gitlab.example/web/site/-/merge_requests/52", project: "web/site", iid: 52, title: "Suche", source: "feature/REV-8-suche" }));
+    w.setCell(id, "ticketkey", "REV-8");
+    // (its check on the test system failed — as the job on the board had it)
+    w.setCell(id, j.stepProp("testing", "look"), "## Befunde\n- Enter sucht nicht.\n\nUrteil: ÄNDERUNGEN NÖTIG");
+    w.setCell(id, j.JOB.steps, JSON.stringify({ "testing.look": { s: "failed", at: new Date().toISOString(), note: "Befunde" } }));
+    j.setState(id, "Testing");
+    await j.settleJobs(deps);
+    await tick(() => st.stepStates(id)["testing.findings"]?.s === "waiting");
+    const panel = (await j.jobPanels([{ id, cells: w.getPage(id)!.props }]))[id];
+    assert.equal(panel.jira?.ticket, "REV-8");
+    assert.match(panel.jira?.draft?.body ?? "", /Enter sucht nicht/);
+    assert.ok(panel.delivery?.ops.some((o) => o.type === "jira-report"), "the draft's step on the delivery — what the card's Post button sends");
+  } finally {
+    j.useJobDeps(undefined);
+  }
+});
