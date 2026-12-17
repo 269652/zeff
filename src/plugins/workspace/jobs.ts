@@ -1102,7 +1102,9 @@ export async function dispatchJob(rowId: number, deps?: JobDeps, opts: { extra?:
         setCell(rowId, JOB.rounds, null);
         if (row.props[JOB.planRounds] !== undefined) setCell(rowId, JOB.planRounds, null);
         setCell(rowId, JOB.verdicts, null);
-        forgetChecked(rowId);
+        // (a round from the chat — your feedback, a merge request's threads — builds on what was checked: each checker is told the commit
+        // it checked last and looks at what changed since, not at the whole branch again; only a start without the chat checks all anew)
+        if (!opts.chat) forgetChecked(rowId);
       }
     }
     setState(rowId, planning ? "Planung" : "In Arbeit");
