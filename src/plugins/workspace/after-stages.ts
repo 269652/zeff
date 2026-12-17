@@ -30,6 +30,8 @@ export type StepState = {
   /** An agent's step: the verdict its report ended with (null: none) — "changes" is fixed in implementation, the rest by repairing how it ran (🩹). */
   verdict?: "pass" | "changes" | "blocked" | null;
   at?: string;
+  /** Started anew by you ("Again"): its next run checks everything itself — its last report is only background, nothing of it taken over. */
+  again?: boolean;
   run?: number;
   todo?: number;
   /** feedback: since when it waits; the newest message already read. */
@@ -468,7 +470,19 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
   // (its own report from its last run — read before the start empties the field: a run goes on from what the last one made, it doesn't
   // make it again; a judgement that it didn't apply is no state to go on from)
   const mine = String(row.props[jobs.stepProp(stage.id, step.id)] ?? "").trim();
-  const prior = mine && !notAsked(mine) ? ["", "### Was dieser Schritt beim letzten Mal gemacht hat (sein Bericht — darauf baust du auf)", mine.length > 6000 ? `${mine.slice(0, 6000)} …` : mine] : [];
+  // (started anew by you — "Again": a check is done again, not copied; its last report only says where to look)
+  const again = !!stepStates(rowId)[keyOf(stage, step)]?.again;
+  const prior = mine && !notAsked(mine)
+    ? again
+      ? [
+          "",
+          "### Was dieser Schritt beim letzten Mal gemacht hat (sein Bericht — der Nutzer hat den Schritt neu gestartet)",
+          mine.length > 6000 ? `${mine.slice(0, 6000)} …` : mine,
+          "",
+          "Was dabei angelegt oder geändert wurde, steht noch: leg es nicht noch einmal an. Seine Befunde und sein Urteil aber prüfst du selbst neu, auf dem jetzigen Stand. Übernimm keinen Befund und kein Urteil ungeprüft: jeder kann falsch sein (auch ein Fehler des Werkzeugs) oder inzwischen behoben. Schreib nur, was du in diesem Lauf selbst gesehen hast.",
+        ]
+      : ["", "### Was dieser Schritt beim letzten Mal gemacht hat (sein Bericht — darauf baust du auf)", mine.length > 6000 ? `${mine.slice(0, 6000)} …` : mine]
+    : [];
   const chats = await chatLines(rowId, ticket.key);
   // (the environment's other logins — the CMS backend's …: given like the basic auth, never to be written down)  const { logins, cms } = await loginsOf(sys);
   const envNotes = sys?.repoId && sys.envId ? (listEnvironments(sys.repoId).find((e) => e.id === sys.envId)?.notes?.trim() ?? "") : "";
@@ -1505,7 +1519,7 @@ export async function stepAction(rowId: number, key: string, what: StepWhat, v: 
     const all = stepStates(rowId);
     all[key] = { ...st, s: "waiting", at: new Date(0).toISOString() };
     setCell(rowId, jobs.JOB.steps, JSON.stringify(all), { unlogged: true });
-  } else setStep(rowId, key, null);
+  } else setStep(rowId, key, what === "retry" && step.kind === "agent" ? { s: "open", again: true } : null);
   jobs.jobLog(rowId, `${x.stage.name}: ${step.name} — ${what} (by you)`);
   // (run again: the stage's later agent steps and drafts start over after it — they build on what it does, a check of the test system on the
   // content this one makes; their workers stopped. What you did yourself — a tick, a handoff — stays.)

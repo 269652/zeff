@@ -856,3 +856,41 @@ test("a merge request's review in a stage: its Jira draft is on the card as an i
     j.useJobDeps(undefined);
   }
 });
+
+test("a check started anew by you (Again) checks again: its last report is background only — not built on, nothing of it taken over", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const st = await import("@/plugins/workspace/after-stages");
+  const dbId = j.createJobsDatabase(null, "Nochmal");
+  j.ensureJobStates(dbId, { review: true });
+  const d0 = w.getDatabase(dbId)!;
+  w.updateSchema(dbId, { ...d0.schema, properties: [...d0.schema.properties, { id: "ticketkey", name: "Key", type: "text" }], agents: { parallel: 1, perDay: 20, ...(d0.schema.agents ?? {}), after: [{ id: "testing", name: "Testing", steps: [
+    { id: "look", kind: "agent", name: "Auf Test prüfen", instruction: "Schau es dir an." },
+    { id: "done", kind: "manual", name: "Getestet" },
+  ] }] } });
+  j.ensureJobStates(dbId, { review: true });
+  const { deps, runs, calls } = fakeDeps();
+  j.useJobDeps(deps);
+  try {
+    const id = j.addJob(dbId, { title: "Suche", instruction: "x" });
+    w.setCell(id, "ticketkey", "AGN-3");
+    j.setState(id, "Testing");
+    await tick(() => calls.instructions.length === 1);
+    w.setCell(id, j.stepProp("testing", "look"), "## Befunde\n- Enter im Suchfeld sucht nicht.\n\nUrteil: ÄNDERUNGEN NÖTIG");
+    runs.get(st.stepStates(id)["testing.look"]!.run!)!.status = "done";
+    await j.settleJobs(deps);
+    assert.equal(st.stepStates(id)["testing.look"]?.s, "failed");
+
+    await st.stepAction(id, "testing.look", "retry");
+    await tick(() => calls.instructions.length === 2);
+    const again = calls.instructions[1];
+    assert.match(again, /beim letzten Mal gemacht hat \(sein Bericht — der Nutzer hat den Schritt neu gestartet\)/);
+    assert.match(again, /leg es nicht noch einmal an/, "what it made stays");
+    assert.match(again, /Übernimm keinen Befund und kein Urteil ungeprüft/);
+    assert.match(again, /Enter im Suchfeld sucht nicht/, "the last report is there, as background");
+    assert.doesNotMatch(again, /darauf baust du auf/);
+    assert.equal(st.stepStates(id)["testing.look"]?.again, undefined, "running now — the mark is gone with the start");
+  } finally {
+    j.useJobDeps(undefined);
+  }
+});
