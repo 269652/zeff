@@ -894,3 +894,34 @@ test("a check started anew by you (Again) checks again: its last report is backg
     j.useJobDeps(undefined);
   }
 });
+
+test("the rail shows a step's end as its panel does: a failed check ✗ (where the stage stands), a dismissed draft skipped — not at work, not done", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const dbId = j.createJobsDatabase(null, "Schiene");
+  j.ensureJobStates(dbId, { review: true });
+  const d0 = w.getDatabase(dbId)!;
+  w.updateSchema(dbId, { ...d0.schema, agents: { parallel: 1, perDay: 20, ...(d0.schema.agents ?? {}), after: [{ id: "testing", name: "Testing", steps: [
+    { id: "look", kind: "agent", name: "Auf Test prüfen", instruction: "Schau es dir an." },
+    { id: "findings", kind: "jira-draft", name: "Befunde in Jira", if: "look failed" },
+    { id: "done", kind: "manual", name: "Getestet" },
+  ] }] } });
+  j.ensureJobStates(dbId, { review: true });
+  const { deps } = fakeDeps();
+  j.useJobDeps(deps);
+  try {
+    const id = j.addJob(dbId, { title: "Schiene", instruction: "x" });
+    const at = new Date().toISOString();
+    w.setCell(id, j.JOB.steps, JSON.stringify({ "testing.look": { s: "failed", at }, "testing.findings": { s: "skipped", at, note: "Dismissed — not posted." } }));
+    j.setState(id, "Testing");
+    const { ticketWorkbench } = await import("@/plugins/workspace/ticket-workbench");
+    const testing = (await ticketWorkbench(id)).groups.find((g) => g.name === "Testing")!;
+    assert.deepEqual(testing.steps.map((s) => [s.name, s.state, s.ended ?? ""]), [
+      ["Auf Test prüfen", "now", "failed"],
+      ["Befunde in Jira", "done", "skipped"],
+      ["Getestet", "next", ""],
+    ]);
+  } finally {
+    j.useJobDeps(undefined);
+  }
+});

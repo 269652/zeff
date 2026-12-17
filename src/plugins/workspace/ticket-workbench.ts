@@ -16,7 +16,7 @@ import { getDatabase, getPage } from "./store";
 
 export type TimelineKind = "comment" | "source" | "status" | "scope" | "agent" | "review" | "code" | "mr" | "todo" | "time" | "field";
 export type TimelineItem = { id: string; at: string; kind: TimelineKind; title: string; body?: string; by?: string; url?: string; verdict?: "pass" | "changes"; /** Code changed: its files with + / −. */ files?: { path: string; delta: string }[]; /** A Jira comment: its id and ticket, and whether it is marked done (resolved) in Zeff. */ comment?: { id: string; ticket: string; resolved: boolean }; /** What it is as a todo's source ("jira-comment:…", "gitlab:…": lib/todos/shared.ts sourceKey) — and the todos (their numbers) it led to. */ ref?: string; todos?: number[]; /** Its body is Markdown (shown formatted). */ markdown?: boolean };
-export type WorkStage = { name: string; state: "done" | "now" | "next"; verdict?: "pass" | "changes"; asking?: boolean; /** It waits on something outside (the pipeline, the deploy to test …) — or for your merge. */ waits?: import("./deploy-wait").DeployWait; /** The Jira column the board maps it to; `jiraHere`: Jira stands there now. */ jira?: string; jiraHere?: boolean };
+export type WorkStage = { name: string; state: "done" | "now" | "next"; verdict?: "pass" | "changes"; /** A stage's step that failed (where the stage stands, ✗) or was skipped — dismissed, not asked (past it, not done). */ ended?: "failed" | "skipped"; asking?: boolean; /** It waits on something outside (the pipeline, the deploy to test …) — or for your merge. */ waits?: import("./deploy-wait").DeployWait; /** The Jira column the board maps it to; `jiraHere`: Jira stands there now. */ jira?: string; jiraHere?: boolean };
 /** A stage of the way with its own steps: done (folded into one badge), now (its steps shown), next. */
 export type StageGroup = WorkStage & { steps: WorkStage[] };
 export type Workbench = {
@@ -395,7 +395,7 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
           const st = states[`${a.id}.${s.id}`];
           const x = st?.s;
           const waits = st ? deployWait({ kind: s.kind, s: st.s, deploy: st.deploy }) : null;
-          return { name: s.name, state: x === "done" || x === "skipped" ? "done" : x === "running" || x === "waiting" || x === "failed" ? "now" : "next", ...(waits ? { waits } : {}) };
+          return { name: s.name, state: x === "done" || x === "skipped" ? "done" : x === "running" || x === "waiting" || x === "failed" ? "now" : "next", ...(x === "failed" || x === "skipped" ? { ended: x } : {}), ...(waits ? { waits } : {}) };
         }),
       })),
       { name: "Fertig", state: finished ? "now" : "next", ...jiraOf("Fertig"), steps: [] },

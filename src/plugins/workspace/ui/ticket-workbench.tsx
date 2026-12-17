@@ -272,7 +272,7 @@ export function StageRail({ groups, working }: { groups: Workbench["groups"]; wo
                 )}
                 {/* (folded: how far it is — and the step it is at) */}
                 {!open && g.steps.length > 0 && (
-                  <span className={`truncate text-[10px] ${now ? "font-medium text-violet-700 dark:text-violet-300" : "text-zinc-400 dark:text-zinc-500"}`} title={g.steps.map((s) => `${s.state === "done" ? "✓" : s.state === "now" ? "●" : "○"} ${s.name}`).join("\n")}>
+                  <span className={`truncate text-[10px] ${now ? "font-medium text-violet-700 dark:text-violet-300" : "text-zinc-400 dark:text-zinc-500"}`} title={g.steps.map((s) => `${s.ended === "failed" ? "✗" : s.ended === "skipped" ? "–" : s.state === "done" ? "✓" : s.state === "now" ? "●" : "○"} ${s.name}`).join("\n")}>
                     {done}/{g.steps.length}
                     {now && at ? ` · ${at.name}` : ""}
                   </span>
@@ -287,7 +287,7 @@ export function StageRail({ groups, working }: { groups: Workbench["groups"]; wo
                   <li key={s.name} className="flex min-w-0 items-center gap-1.5" aria-current={s.state === "now" ? "step" : undefined}>
                     <StageDot s={s} n={k + 1} working={working} />
                     <span
-                      className={`truncate text-[11px] ${s.state === "now" ? "font-semibold text-violet-700 dark:text-violet-300" : s.state === "done" ? "text-zinc-600 dark:text-zinc-400" : "text-zinc-400 dark:text-zinc-500"}`}
+                      className={`truncate text-[11px] ${s.ended === "failed" ? "font-semibold text-rose-700 dark:text-rose-400" : s.ended === "skipped" ? "text-zinc-400 line-through dark:text-zinc-500" : s.state === "now" ? "font-semibold text-violet-700 dark:text-violet-300" : s.state === "done" ? "text-zinc-600 dark:text-zinc-400" : "text-zinc-400 dark:text-zinc-500"}`}
                       title={s.jira ? `${s.name} — Jira: ${s.jira}` : s.name}
                     >
                       {s.name}
@@ -308,17 +308,20 @@ export function StageRail({ groups, working }: { groups: Workbench["groups"]; wo
 function StageDot({ s, n, working, big = false }: { s: Workbench["stages"][number]; n: number; working: boolean; big?: boolean }) {
   const t = useT();
   const now = s.state === "now";
-  const tone = now ? (s.asking || s.waits === "merge" || s.waits === "approval" ? "amber" : s.waits ? "sky" : "violet") : s.state === "done" ? (s.verdict === "changes" ? "rose" : "done") : "next";
+  // (a step's end as its panel shows it: failed ✗, skipped – — not a step at work, not one done)
+  const tone = s.ended === "failed" ? "rose" : s.ended === "skipped" ? "skipped" : now ? (s.asking || s.waits === "merge" || s.waits === "approval" ? "amber" : s.waits ? "sky" : "violet") : s.state === "done" ? (s.verdict === "changes" ? "rose" : "done") : "next";
   return (
     <span
       aria-hidden
-      title={now && s.waits ? waitLabel(s.waits, t) : undefined}
+      title={s.ended === "failed" ? t("failed") : s.ended === "skipped" ? t("skipped") : now && s.waits ? waitLabel(s.waits, t) : undefined}
       className={`flex shrink-0 items-center justify-center rounded-full font-semibold ${big ? "size-7 text-xs" : "size-3.5 text-[8px]"} ${
         tone === "done"
           ? "bg-emerald-500 text-white dark:bg-emerald-600"
           : tone === "rose"
             ? "bg-rose-500 text-white"
-            : tone === "violet"
+            : tone === "skipped"
+              ? `${big ? "border-2" : "border"} border-zinc-300 bg-zinc-100 text-zinc-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400`
+              : tone === "violet"
               ? `bg-violet-600 text-white ${big ? "shadow-[0_0_0_4px] shadow-violet-200 dark:shadow-violet-900/60" : "shadow-[0_0_0_2px] shadow-violet-200 dark:shadow-violet-900/60"}`
               : tone === "amber"
                 ? `bg-amber-400 text-amber-950 ${big ? "shadow-[0_0_0_4px] shadow-amber-100 dark:shadow-amber-900/50" : ""}`
@@ -331,6 +334,8 @@ function StageDot({ s, n, working, big = false }: { s: Workbench["stages"][numbe
         "✓"
       ) : tone === "rose" ? (
         "✗"
+      ) : tone === "skipped" ? (
+        "–"
       ) : now && s.asking ? (
         "?"
       ) : now && s.waits ? (
