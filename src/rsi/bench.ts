@@ -16,7 +16,8 @@ import type { FixOptions } from "./repair";
  * stand-in. The same faults with another prompt (`instructions`) are how a better prompt is found (harness.ts). Server only.
  */
 
-export type FaultRun = { id: string; kind: string; reproduced: boolean; repaired: boolean; tries: number; takenBack: number; flagged: boolean; regressed: boolean; ms: number; error?: string };
+/** `said`: what the AI answered when it changed nothing (its own words about the planted part — why no try was made). */
+export type FaultRun = { id: string; kind: string; reproduced: boolean; repaired: boolean; tries: number; takenBack: number; flagged: boolean; regressed: boolean; ms: number; error?: string; said?: string };
 export type BenchScore = { faults: number; reproduced: number; repaired: number; flagged: number; regressed: number; tries: number; takenBack: number; ms: number };
 export type BenchResult = { runs: FaultRun[]; score: BenchScore };
 
@@ -121,6 +122,7 @@ export async function runBench(o: { account: string; ask?: Parameters<typeof imp
         regressed: planted.healthy ? !(await planted.healthy()) : false,
         ms: Date.now() - t0,
         ...(p?.fix?.error ? { error: p.fix.error.slice(0, 300) } : {}),
+        ...(!tries.length && p?.fix?.reply ? { said: p.fix.reply.slice(0, 600) } : {}),
       });
     } catch (e) {
       runs.push({ id: f.id, kind: f.kind, reproduced: false, repaired: false, tries: 0, takenBack: 0, flagged: false, regressed: false, ms: Date.now() - t0, error: (e instanceof Error ? e.message : String(e)).slice(0, 300) });

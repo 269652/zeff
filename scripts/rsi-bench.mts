@@ -2,7 +2,7 @@
  * The repair benchmark with a real AI (src/rsi/bench.ts): known faults planted in a throwaway Zeff data folder — never data/, no .env,
  * no Jira, no GitLab — and handed to the repair on trial; what came of it printed as JSON (kinds, checks, counts; no content).
  *
- *   npx tsx scripts/rsi-bench.mts [--provider copilot|claude|codex|local] [--model <name>] [--attempts 3] [--variant <file>]
+ *   npx tsx scripts/rsi-bench.mts [--provider copilot|claude|codex|local] [--model <name>] [--attempts 3] [--fault <id>] [--variant <file>]
  *
  * --provider: the AI that repairs (default: the first one found — none is required, Claude no more than another).
  * --variant: a file with another repair prompt ({{problem}}, {{look}}) — compared with the current one (harness.ts); a better one
@@ -62,8 +62,14 @@ if (variantFile) {
   const c = await compareRepairPrompts({ account: "default", variant: fs.readFileSync(variantFile, "utf8") });
   out = { current: summary(c.current), variant: summary(c.variant), better: c.better, proposal: c.proposal ?? null };
 } else {
-  const { runBench } = await import("@/rsi/bench");
-  out = summary(await runBench({ account: "default", attempts, timeoutMs: 15 * 60_000 }));
+  const { runBench, FAULTS } = await import("@/rsi/bench");
+  const only = arg("fault");
+  const faults = only ? FAULTS.filter((f) => f.id === only) : FAULTS;
+  if (!faults.length) {
+    console.error(`No fault “${only}” — there are: ${FAULTS.map((f) => f.id).join(", ")}.`);
+    process.exit(2);
+  }
+  out = summary(await runBench({ account: "default", attempts, faults, timeoutMs: 15 * 60_000 }));
 }
 console.log(JSON.stringify({ ai: aiChoice(), ms: Date.now() - t0, ...(out as object) }, null, 1));
 process.exit(0);
