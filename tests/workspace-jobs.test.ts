@@ -1079,6 +1079,55 @@ test("a plan approved: the job in Ready at once, each step a todo on the ticket 
   await assert.rejects(() => j.approvePlan(job), /Only a plan that is being checked/, "approved once: not again");
 });
 
+test("the plan's steps: the implementer ticks them off (tick: true), one only reported shows so on the card, and each checker gets them with their state — one not ticked off is its to judge", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const store = await import("@/lib/todos/store");
+  const { setInstalled } = await import("@/plugins/state");
+  setInstalled("todos", true);
+  const src = w.createPage({ kind: "database", title: "Tickets", schema: { titleName: "Summary", properties: [{ id: "ticketkey", name: "Key", type: "text" }], views: [] } });
+  const dbId = j.createJobsDatabase(null, "Plan-Schritte");
+  const d0 = w.getDatabase(dbId)!;
+  w.updateSchema(dbId, { ...d0.schema, agents: { parallel: 1, perDay: 20, ...(d0.schema.agents ?? {}), planning: true, team: j.DEFAULT_TEAM } as never });
+  j.ensureJobStates(dbId);
+  const { sendRow } = await import("@/plugins/workspace/links");
+  const job = sendRow(w.addRow(src, { title: "Suche", cells: { ticketkey: "PROJ-91" } }), dbId).row;
+  j.setState(job, "Plan prüfen");
+  w.setCell(job, j.JOB.plan, "1. Index anlegen\n2. Suchfeld bauen\n3. Treffer hervorheben");
+  await j.approvePlan(job);
+  const [a, b, c] = JSON.parse(String(w.getPage(job)!.props[j.JOB.planTodos])) as number[];
+
+  // the implementer is told to tick each off itself — reporting it only leaves it open
+  const told = await j.jobInstruction(job);
+  assert.match(told, new RegExp(`Todo am Ticket \\(T-${a}, T-${b}, T-${c}\\)[\\s\\S]*tick: true[\\s\\S]*„## Offen“`));
+
+  store.tickAgentTodo(a, "gemacht");
+  store.markWorkerDone(b, "W-1", "gemacht, glaube ich");
+  const steps = (await j.jobPanels([{ id: job, cells: w.getPage(job)!.props }]))[job].planSteps!;
+  assert.deepEqual(steps.map((s) => [s.done, !!s.reported]), [[true, false], [false, true], [false, false]], "ticked, reported (a grey tick), open");
+
+  // a checker: the steps with their state, and the open ones its to judge
+  const { deps, calls } = fakeDeps();
+  j.setState(job, "Code Review");
+  await j.dispatchStage(job, deps);
+  const checker = calls.instructions.at(-1)!;
+  assert.match(checker, /Die Schritte des Plans am Ticket \(Stand jetzt\)/);
+  assert.match(checker, new RegExp(`✅ abgehakt — T-${a}: 1\\. Index anlegen`));
+  assert.match(checker, new RegExp(`☑️ als erledigt gemeldet, nicht abgehakt — T-${b}: 2\\. Suchfeld bauen`));
+  assert.match(checker, new RegExp(`⬜ offen — T-${c}: 3\\. Treffer hervorheben`));
+  assert.match(checker, /Jeden Schritt, der nicht abgehakt ist, prüfst du selbst[\s\S]*„ÄNDERUNGEN NÖTIG“/);
+
+  // all ticked off: listed, nothing to judge
+  store.tickAgentTodo(b);
+  store.tickAgentTodo(c);
+  j.setState(job, "QA");
+  w.setCell(job, j.JOB.run, null);
+  await j.dispatchStage(job, deps);
+  const qa = calls.instructions.at(-1)!;
+  assert.match(qa, new RegExp(`✅ abgehakt — T-${c}`));
+  assert.doesNotMatch(qa, /Jeden Schritt, der nicht abgehakt ist/);
+});
+
 test("a plan the agent finished goes to „Plan prüfen“ — on the board's turn, or at your click before it; not while it still plans", async () => {
   const w = await import("@/plugins/workspace/store");
   const j = await import("@/plugins/workspace/jobs");

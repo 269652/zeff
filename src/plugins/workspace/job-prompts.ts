@@ -12,6 +12,14 @@ import { fillPrompt } from "@/lib/prompts";
 export const WORKER_ENVIRONMENT =
   "Die Prüfumgebung richtest du selbst ein, statt danach zu fragen. Dein Ordner ist meist ein Git-Worktree: Was git nicht verwaltet (vendor, node_modules, .env, Build-Ausgaben), fehlt dort — installier es (composer install, npm ci) oder verlinke es aus dem Hauptcheckout (erster Eintrag von `git worktree list`). Hängt das lokale Entwicklungssystem (z. B. DDEV) am Hauptcheckout und ist der sauber (`git status --porcelain` leer), darfst du dort deinen Feature-Branch auschecken: `git checkout --detach <feature-branch>` (der Branch selbst ist in deinem Worktree belegt) — merk dir vorher, was dort ausgecheckt war, und stell es am Ende wieder her; committe dort nichts. Hat der Hauptcheckout eigene Änderungen, fass ihn nicht an. Frag erst, wenn das alles nicht geht (ein Zugang fehlt, ein Dienst läuft nicht und lässt sich nicht starten) — und nenn dann, was du versucht hast.";
 
+/** The implementer's line on an approved plan's steps (todos on the ticket) — {{todos}}: their refs. */
+export const JOB_PLAN_STEPS =
+  "Jeder Schritt steht als Todo am Ticket ({{todos}}). Hak jeden ab, sobald er erledigt ist: complete_todo mit todo und tick: true — ohne tick ist er nur gemeldet, bleibt offen und zählt auf der Karte nicht als erledigt. Entfällt ein Schritt oder schaffst du ihn nicht, lässt du ihn offen und nennst ihn mit Grund im Ergebnis unter „## Offen“. Die Prüfer nach dir bekommen die Schritte mit ihrem Stand und prüfen jeden, der nicht abgehakt ist.";
+
+/** What a checker is told below the plan's steps and their state when one isn't ticked off: it judges them itself. */
+export const CHECKER_PLAN_STEPS =
+  "Jeden Schritt, der nicht abgehakt ist, prüfst du selbst — am Code und, wo es geht, in der laufenden Umgebung. Ist er erledigt, nennst du ihn so unter „## Stand der Prüfung“, mit Beleg (Datei, Test, was du gesehen hast). Fehlt er oder ist er nur halb gemacht, und begründet der Bericht des Umsetzers nicht nachvollziehbar, warum er entfällt, ist dein Urteil „ÄNDERUNGEN NÖTIG“, und der Schritt steht unter „## Befunde“. Begründet der Umsetzer den Wegfall, steht der Schritt mit dieser Begründung unter „## Stand der Prüfung“, und du sagst dort, ob sie trägt.";
+
 /** The last checker builds its test environment from what is there — nobody gives it single instructions for it. */
 export const CHECKER_ENVIRONMENT = [
   "Die Umgebung, in der du die Akzeptanzkriterien prüfst, baust du aus dem auf, was vorliegt — du bekommst dafür keine Einzelanweisungen und fragst auch nicht danach. Geh so vor:",

@@ -6,7 +6,7 @@ import { splitOptions } from "@/lib/work/question-options";
 import { skipsChecks } from "./job-chat";
 import { checkedBy, forgetChecked, givenToCheck, lastChecked, roundNote } from "./checker-rounds";
 import { newShotsDir, shotsInstruction } from "./job-shots";
-import { asBullet, CHECKER_ENVIRONMENT, CHECKER_RULES, CHECKER_TEST_GUIDE, JOB_PLAN, JOB_ROUND_RULES, JOB_RULES, REVIEW_RULES, rulesOf } from "./job-prompts";
+import { asBullet, CHECKER_ENVIRONMENT, CHECKER_PLAN_STEPS, CHECKER_RULES, CHECKER_TEST_GUIDE, JOB_PLAN, JOB_PLAN_STEPS, JOB_ROUND_RULES, JOB_RULES, REVIEW_RULES, rulesOf } from "./job-prompts";
 import { DEFAULT_TEAM as TEAM_OF_TWO_CHECKERS } from "./team-presets";
 import { cachedStatement, getSqlite } from "@/db";
 import { addEarlierResult, earlierResults, packEarlierResults } from "./earlier-results";
@@ -325,7 +325,7 @@ export type JobPanel = {
   /** Its session's turn ended on something said to you (a question, a status) — your reply goes in from the card. */
   said?: string;
   /** The plan's steps: each a todo on the ticket once approved (the agent ticks them off), before that as the plan lists them. */
-  planSteps?: { text: string; done: boolean; todoId?: number }[];
+  planSteps?: { text: string; done: boolean; /** Open, but reported done by the agent (a grey tick: not ticked off). */ reported?: boolean; todoId?: number }[];
   /** What its worker did last (its log's last steps: files read, tools called) — while it plans or works. */
   activity?: import("./worker-activity").ActivityStep[];
   /** The agent's plan (planning step): shown while it is made and while you check it — edit it, plan again, or approve. */
@@ -524,7 +524,7 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
       if (ids.length) {
         const steps = ids.flatMap((id) => {
           const td = planned.get(id);
-          return td ? [{ text: td.text, done: td.status === "done", todoId: id }] : [];
+          return td ? [{ text: td.text, done: td.status === "done", ...(td.reported ? { reported: true } : {}), todoId: id }] : [];
         });
         if (steps.length) panel.planSteps = steps;
       } else if (state === "Plan prüfen" || state === "Planung") {
@@ -1011,7 +1011,7 @@ export async function jobInstruction(rowId: number): Promise<string> {
     `**${row.title}**`,
     task,
     ...ticket.lines,
-    ...(String(row.props[JOB.plan] ?? "").trim() ? ["", "### Freigegebener Plan (vom Nutzer geprüft — arbeite ihn Schritt für Schritt ab; weichst du ab, sag warum)", String(row.props[JOB.plan]).trim(), ...(planTodoIds(row.props[JOB.planTodos]).length ? ["", `Jeder Schritt steht als Todo am Ticket (${planTodoIds(row.props[JOB.planTodos]).map((id) => `T-${id}`).join(", ")}): Hak einen Schritt mit complete_todo ab, sobald er erledigt ist — der Nutzer sieht so auf der Karte, wie weit du bist.`] : [])] : []),
+    ...(String(row.props[JOB.plan] ?? "").trim() ? ["", "### Freigegebener Plan (vom Nutzer geprüft — arbeite ihn Schritt für Schritt ab; weichst du ab, sag warum)", String(row.props[JOB.plan]).trim(), ...(planTodoIds(row.props[JOB.planTodos]).length ? ["", rulesOf("job-plan-steps", JOB_PLAN_STEPS, { todos: planTodoIds(row.props[JOB.planTodos]).map((id) => `T-${id}`).join(", ") })] : [])] : []),
     ...(page ? ["", "### Notizen auf der Seite des Auftrags (was dort steht, auch ein früheres Ergebnis, ist Material — nicht die Erledigung)", page] : []),
     ...(hints.length ? ["", "### Regeln, die für dich gelten", ...hints.map((h) => `- ${h}`)] : []),
     ...(again ? ["", "Das ist eine weitere Runde: Der frühere Stand steht auf der Seite unter „Frühere Ergebnisse“ (der letzte ganz unten). Mach auf demselben Branch weiter und schreib das Ergebnis für den Stand nach dieser Runde."] : []),
@@ -1152,6 +1152,25 @@ const verdictsOf = (v: unknown): Record<string, "pass" | "changes"> => {
   }
 };
 
+/**
+ * The plan's steps (todos on the ticket) with their state now, for a checker: ticked off, reported done but not ticked, dismissed, open —
+ * and, when one isn't ticked off, that it judges it itself (a missing one without a reason: changes needed). Nothing when the plan has none.
+ */
+async function planStepLines(v: unknown): Promise<string[]> {
+  const ids = planTodoIds(v);
+  if (!ids.length) return [];
+  const states = (await import("@/lib/todos/store")).todoStates(ids);
+  const lines = ids.flatMap((id) => {
+    const td = states.get(id);
+    if (!td) return [];
+    const mark = td.status === "done" ? "✅ abgehakt" : td.status === "dismissed" ? "➖ verworfen" : td.reported ? "☑️ als erledigt gemeldet, nicht abgehakt" : "⬜ offen";
+    return [`- ${mark} — T-${id}: ${td.text}`];
+  });
+  if (!lines.length) return [];
+  const open = ids.some((id) => states.get(id)?.status === "open");
+  return ["", "#### Die Schritte des Plans am Ticket (Stand jetzt)", ...lines, ...(open ? ["", rulesOf("checker-plan-steps", CHECKER_PLAN_STEPS)] : [])];
+}
+
 /** What a team's checker is told: the job, what the implementer and the checkers before it reported, its role, and how to report back. */
 async function stageInstruction(rowId: number, gate: TeamAgent, gates: TeamAgent[], branch: string | null, review?: { brief: string[] } | null): Promise<string> {
   const row = getPage(rowId)!;
@@ -1177,7 +1196,7 @@ async function stageInstruction(rowId: number, gate: TeamAgent, gates: TeamAgent
     task,
     ...ticket.lines,
     ...(review?.brief ?? []),
-    ...(plan ? ["", "### Der freigegebene Plan", plan] : []),
+    ...(plan ? ["", "### Der freigegebene Plan", plan, ...(await planStepLines(row.props[JOB.planTodos]))] : []),
     ...(result ? ["", "### Was der Umsetzer berichtet", result] : []),
     ...(before.length ? ["", "### Berichte der Prüfer vor dir", ...before] : []),
     ...(notes ? ["", "### Hinweise vom Nutzer für deine Prüfung", "Der Nutzer hat sie auf der Karte hinterlassen (zum Beispiel wie die Umgebung aufgebaut wird, was ein früherer Lauf schon herausfand). Nimm sie als Ausgangspunkt und folge ihnen, wo sie nicht im Widerspruch zum Code stehen:", "", notes.slice(0, 6000)] : []),

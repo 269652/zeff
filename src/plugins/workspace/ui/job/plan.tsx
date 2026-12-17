@@ -13,12 +13,15 @@ type Steps = NonNullable<JobPanelData["planSteps"]>;
 
 /** The plan's steps, ticked as the agent goes. `clamp`: how many lines of a step show; none: all of it. */
 function PlanSteps({ steps, clamp, numbered }: { steps: Steps; clamp?: 1 | 2; numbered?: boolean }) {
+  const t = useT();
+  const reportedTitle = t("Reported done by the agent — not ticked off yet");
   return (
     <ol className="space-y-1">
       {steps.map((st, i) => (
-        <li key={st.todoId ?? i} className="flex min-w-0 items-start gap-1.5 text-xs" title={st.text}>
-          <span aria-hidden className={`mt-px shrink-0 ${st.done ? "text-emerald-600 dark:text-emerald-400" : "text-zinc-400"}`}>
-            {st.done ? "☑" : "☐"}
+        <li key={st.todoId ?? i} className="flex min-w-0 items-start gap-1.5 text-xs" title={st.reported ? `${st.text}\n\n${reportedTitle}` : st.text}>
+          {/* (reported done by the agent but not ticked off: a grey tick) */}
+          <span aria-hidden className={`mt-px shrink-0 ${st.done ? "text-emerald-600 dark:text-emerald-400" : st.reported ? "text-amber-500" : "text-zinc-400"}`}>
+            {st.done || st.reported ? "☑" : "☐"}
           </span>
           <span className={`min-w-0 [overflow-wrap:anywhere] ${clamp === 1 ? "line-clamp-1" : clamp === 2 ? "line-clamp-2" : ""} ${st.done ? "text-zinc-500 line-through" : ""}`}>
             {numbered && <span className="mr-1 font-medium text-zinc-500">{i + 1}.</span>}
@@ -38,6 +41,7 @@ export function PlanProgress({ panel }: { panel: JobPanelData }) {
     <Notice tone="sky" className="overflow-hidden">
       <div className={`font-medium ${HEAD.sky}`}>
         📝 {t("The plan")} · {panel.planSteps.filter((x) => x.done).length}/{panel.planSteps.length}
+        {panel.planSteps.some((x) => x.reported) && <span className="ml-1.5 text-xs font-normal text-amber-700 dark:text-amber-400">{t("{n} reported done, not ticked off", { n: panel.planSteps.filter((x) => x.reported).length })}</span>}
       </div>
       <div className="mt-1">
         <PlanSteps steps={panel.planSteps} clamp={1} />
