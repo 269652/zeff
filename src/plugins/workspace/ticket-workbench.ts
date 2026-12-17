@@ -197,8 +197,13 @@ async function columnAfter(jobRow: number, dbId: number, state: string): Promise
 }
 
 /** The newest open todo on the ticket whose actions merge its merge request (gitlab-merge), for the next step's button. */
-async function mergeOffer(key: string, job: Workbench["job"]): Promise<Workbench["merge"]> {
-  if (!(await import("@/plugins/state")).isInstalled("todos")) return null;
+async function mergeOffer(key: string | null, job: Workbench["job"]): Promise<Workbench["merge"]> {
+  const own = async () => {
+    const mr = job ? await ownMr(job.rowId) : null;
+    return mr && job ? { todo: 0, index: 0, ref: `!${mr.iid}`, text: "", then: await columnAfter(job.rowId, job.dbId, job.state) } : null;
+  };
+  // (no ticket — a merge request's review: only its own merge request)
+  if (!key || !(await import("@/plugins/state")).isInstalled("todos")) return own();
   const { listTodos } = await import("@/lib/todos/store");
   const open = listTodos({ ticket: key, status: "open", byWorker: false })
     .filter((x) => !x.mergedInto)
@@ -209,8 +214,7 @@ async function mergeOffer(key: string, job: Workbench["job"]): Promise<Workbench
     const op = todo.ops[index] as { iid?: number | string };
     return { todo: todo.id, index, ref: `!${op.iid ?? "?"}`, text: todo.text, then: job ? await columnAfter(job.rowId, job.dbId, job.state) : null };
   }
-  const own = job ? await ownMr(job.rowId) : null;
-  return own && job ? { todo: 0, index: 0, ref: `!${own.iid}`, text: "", then: await columnAfter(job.rowId, job.dbId, job.state) } : null;
+  return own();
 }
 
 /**
@@ -221,8 +225,16 @@ async function ownMr(jobRow: number): Promise<{ project: string; iid: number } |
   const jobs = await import("./jobs");
   const state = jobs.stateOf(jobRow);
   const row = getPage(jobRow);
-  if (state !== "Zur Prüfung" || !row || jobs.reviewOf(row.props)) return null;
+  if (state !== "Zur Prüfung" || !row) return null;
+  // (a merge request's review — checked, and approved by a colleague elsewhere: the merge request it reviews, unless GitLab has it merged or closed)
+  const rv = jobs.reviewOf(row.props);
+  if (rv) return reviewMergeable(rv, q<{ state: string | null }>("select state from gitlab_items where kind = 'mr' and url = ? limit 1", rv.url)[0]?.state ?? null);
   return ownMergeable(state, (await jobs.jobPanels([{ id: jobRow, cells: row.props }]))[jobRow]);
+}
+/** The merge request a review job checked, to merge: on GitLab, not merged or closed as far as the sync knows (`state`: its state there; null: unknown). */
+export function reviewMergeable(rv: Pick<import("./jobs").ReviewTarget, "host" | "project" | "iid">, state: string | null): { project: string; iid: number } | null {
+  if (rv.host !== "gitlab" || (state && !/opened/i.test(state))) return null;
+  return { project: rv.project, iid: rv.iid };
 }
 /** Whether a job's panel shows its own merge request open to merge — in "Zur Prüfung", on GitLab, opened, not merged. */
 export function ownMergeable(state: string, panel: Pick<import("./jobs").JobPanel, "mrPipeline" | "links" | "review"> | undefined): { project: string; iid: number } | null {
@@ -522,7 +534,7 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
     description,
     criteria,
     checks,
-    merge: key ? await mergeOffer(key, jobInfo) : null,
+    merge: key || jobInfo ? await mergeOffer(key, jobInfo) : null,
     panels: key ? (await import("@/lib/ext/registry")).enabledPlugins().flatMap((p) => (p.manifest.contributes.ticketPanels ?? []).map((c) => ({ key: `${p.id}.${c.id}`, block: c.block }))) : [],
     booked,
     bookings: times.length,

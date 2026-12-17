@@ -447,7 +447,7 @@ export function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel
           </div>
         )}
         {/* (with a checker — its column, or it asked: its check approved by you, the job on to the next checker or into “Zur Prüfung”, where the merge is offered) */}
-        {wb.job && !panel?.review && !!state && (wb.job.gates.includes(state) || (state === "Rückfrage" && wb.job.gates.includes(wb.job.asking ?? ""))) && (
+        {wb.job && !!state && (wb.job.gates.includes(state) || (state === "Rückfrage" && wb.job.gates.includes(wb.job.asking ?? ""))) && (
           <div className="flex flex-wrap gap-1.5" data-approve-check>
             {(() => {
               const gate = state === "Rückfrage" ? wb.job!.asking! : state;
