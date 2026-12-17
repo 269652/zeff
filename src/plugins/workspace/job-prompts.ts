@@ -16,6 +16,15 @@ export const WORKER_ENVIRONMENT =
 export const JOB_PLAN_STEPS =
   "Jeder Schritt steht als Todo am Ticket ({{todos}}). Hak jeden ab, sobald er erledigt ist: complete_todo mit todo und tick: true — ohne tick ist er nur gemeldet, bleibt offen und zählt auf der Karte nicht als erledigt. Entfällt ein Schritt oder schaffst du ihn nicht, lässt du ihn offen und nennst ihn mit Grund im Ergebnis unter „## Offen“. Die Prüfer nach dir bekommen die Schritte mit ihrem Stand und prüfen jeden, der nicht abgehakt ist.";
 
+/** The implementer's round ended with steps of the plan still open: back to it with them — {{steps}}, {{round}}, {{rounds}}. */
+export const JOB_PLAN_OPEN = [
+  "### Noch offene Schritte des freigegebenen Plans (Runde {{round}} von {{rounds}})",
+  "Deine letzte Runde ist zu Ende, aber diese Schritte des Plans sind weder abgehakt noch als erledigt gemeldet noch verworfen:",
+  "{{steps}}",
+  "",
+  "Setz sie jetzt um und hak jeden ab, sobald er erledigt ist (complete_todo mit tick: true). Ist einer schon erledigt, hak ihn ab und nenn im Ergebnis, wo er umgesetzt ist. Entfällt einer (er gehört nicht zum Ticket, oder er geht nur mit einer Antwort des Nutzers), verwirf ihn mit complete_todo (dismiss: true, note: der Grund) und nenn ihn unter „## Offen“. Schreib das Feld „Ergebnis“ danach neu, für den ganzen Stand. Danach geht der Job an die Prüfer.",
+].join("\n");
+
 /** What a checker is told below the plan's steps and their state when one isn't ticked off: it judges them itself. */
 export const CHECKER_PLAN_STEPS =
   "Jeden Schritt, der nicht abgehakt ist, prüfst du selbst — am Code und, wo es geht, in der laufenden Umgebung. Ist er erledigt, nennst du ihn so unter „## Stand der Prüfung“, mit Beleg (Datei, Test, was du gesehen hast). Fehlt er oder ist er nur halb gemacht, und begründet der Bericht des Umsetzers nicht nachvollziehbar, warum er entfällt, ist dein Urteil „ÄNDERUNGEN NÖTIG“, und der Schritt steht unter „## Befunde“. Begründet der Umsetzer den Wegfall, steht der Schritt mit dieser Begründung unter „## Stand der Prüfung“, und du sagst dort, ob sie trägt.";

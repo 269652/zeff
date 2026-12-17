@@ -1128,6 +1128,69 @@ test("the plan's steps: the implementer ticks them off (tick: true), one only re
   assert.doesNotMatch(qa, /Jeden Schritt, der nicht abgehakt ist/);
 });
 
+test("an implementer whose round ends with steps of the plan still open goes on with them first — at most twice, then the checkers judge them", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const store = await import("@/lib/todos/store");
+  const { setInstalled } = await import("@/plugins/state");
+  setInstalled("todos", true);
+  const src = w.createPage({ kind: "database", title: "Tickets", schema: { titleName: "Summary", properties: [{ id: "ticketkey", name: "Key", type: "text" }], views: [] } });
+  const dbId = j.createJobsDatabase(null, "Plan-Runden");
+  const d0 = w.getDatabase(dbId)!;
+  w.updateSchema(dbId, { ...d0.schema, agents: { parallel: 1, perDay: 20, ...(d0.schema.agents ?? {}), planning: true, team: j.DEFAULT_TEAM } as never });
+  j.ensureJobStates(dbId);
+  const { sendRow } = await import("@/plugins/workspace/links");
+  const planned = async (key: string) => {
+    const job = sendRow(w.addRow(src, { title: `Filter ${key}`, cells: { ticketkey: key } }), dbId).row;
+    j.setState(job, "Plan prüfen");
+    w.setCell(job, j.JOB.plan, "1. Filterleiste bauen\n2. URL-Parameter lesen\n3. Leere Treffer erklären");
+    await j.approvePlan(job);
+    return { job, ids: JSON.parse(String(w.getPage(job)!.props[j.JOB.planTodos])) as number[] };
+  };
+  const f = fakeDeps();
+  const runOfRow = (id: number) => Number(/^W-(\d+)$/.exec(String(w.getPage(id)!.props[j.JOB.run]))![1]);
+  const roundEnds = async (id: number) => {
+    f.runs.get(runOfRow(id))!.status = "done";
+    await j.settleJobs(f.deps);
+  };
+  j.useJobDeps(f.deps);
+  try {
+    const { job, ids } = await planned("PROJ-92");
+    const [a, b, c] = ids;
+    await j.dispatchJob(job, f.deps);
+    store.tickAgentTodo(a);
+    store.markWorkerDone(b, "W-1", "erledigt");
+
+    // its round ends with step 3 open (step 2 is reported done: the checkers look at it): back to it, with that step
+    await roundEnds(job);
+    assert.equal(j.stateOf(job), "In Arbeit");
+    const back = f.calls.instructions.at(-1)!;
+    assert.match(back, new RegExp(`Noch offene Schritte des freigegebenen Plans \\(Runde 1 von 2\\)[\\s\\S]*- T-${c}: 3\\. Leere Treffer erklären[\\s\\S]*tick: true[\\s\\S]*dismiss: true`));
+    assert.doesNotMatch(back, new RegExp(`- T-(${a}|${b}):`), "only the open one");
+    assert.equal(w.getPage(job)!.props[j.JOB.planRounds], "1");
+
+    // still open: once more — then on to the checkers as it is
+    await roundEnds(job);
+    assert.equal(j.stateOf(job), "In Arbeit");
+    assert.match(f.calls.instructions.at(-1)!, /\(Runde 2 von 2\)/);
+    await roundEnds(job);
+    assert.equal(j.stateOf(job), "Code Review", "after two rounds the checkers judge it");
+
+    // nothing open (ticked, reported, dismissed): straight to the checkers
+    const second = await planned("PROJ-93");
+    await j.dispatchJob(second.job, f.deps);
+    store.tickAgentTodo(second.ids[0]);
+    store.markWorkerDone(second.ids[1], "W-1");
+    store.setTodoStatus(second.ids[2], "dismissed", "gehört nicht zum Ticket");
+    const sent = f.calls.instructions.length;
+    await roundEnds(second.job);
+    assert.equal(j.stateOf(second.job), "Code Review");
+    assert.ok(!f.calls.instructions.slice(sent).some((x) => /Noch offene Schritte/.test(x)));
+  } finally {
+    j.useJobDeps(undefined);
+  }
+});
+
 test("a plan the agent finished goes to „Plan prüfen“ — on the board's turn, or at your click before it; not while it still plans", async () => {
   const w = await import("@/plugins/workspace/store");
   const j = await import("@/plugins/workspace/jobs");

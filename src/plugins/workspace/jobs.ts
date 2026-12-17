@@ -6,7 +6,7 @@ import { splitOptions } from "@/lib/work/question-options";
 import { skipsChecks } from "./job-chat";
 import { checkedBy, forgetChecked, givenToCheck, lastChecked, roundNote } from "./checker-rounds";
 import { newShotsDir, shotsInstruction } from "./job-shots";
-import { asBullet, CHECKER_ENVIRONMENT, CHECKER_PLAN_STEPS, CHECKER_RULES, CHECKER_TEST_GUIDE, JOB_PLAN, JOB_PLAN_STEPS, JOB_ROUND_RULES, JOB_RULES, REVIEW_RULES, rulesOf } from "./job-prompts";
+import { asBullet, CHECKER_ENVIRONMENT, CHECKER_PLAN_STEPS, CHECKER_RULES, CHECKER_TEST_GUIDE, JOB_PLAN, JOB_PLAN_OPEN, JOB_PLAN_STEPS, JOB_ROUND_RULES, JOB_RULES, REVIEW_RULES, rulesOf } from "./job-prompts";
 import { DEFAULT_TEAM as TEAM_OF_TWO_CHECKERS } from "./team-presets";
 import { cachedStatement, getSqlite } from "@/db";
 import { addEarlierResult, earlierResults, packEarlierResults } from "./earlier-results";
@@ -22,7 +22,7 @@ import { addRow, createPage, getDatabase, getPage, pageHeads, rawRows, setCell, 
  * itself; what comes back waits for your check. The fixed property ids let the code, the AI over the MCP and the views meet.
  */
 
-export const JOB = { instruction: "job_instruction", status: "job_status", result: "job_result", run: "job_run", by: "job_by", question: "job_question", delivery: "job_delivery", plan: "job_plan", planTodos: "job_plan_todos", verdict: "job_verdict", verdicts: "job_verdicts", implRun: "job_impl_run", stage: "job_stage", rounds: "job_rounds", howto: "job_howto", steps: "job_steps", checks: "job_checks", review: "job_review", notes: "job_notes" } as const;
+export const JOB = { instruction: "job_instruction", status: "job_status", result: "job_result", run: "job_run", by: "job_by", question: "job_question", delivery: "job_delivery", plan: "job_plan", planTodos: "job_plan_todos", planRounds: "job_plan_rounds", verdict: "job_verdict", verdicts: "job_verdicts", implRun: "job_impl_run", stage: "job_stage", rounds: "job_rounds", howto: "job_howto", steps: "job_steps", checks: "job_checks", review: "job_review", notes: "job_notes" } as const;
 /** The field a team's checker writes its report into ("Bericht: Code Review"). */
 export const reportProp = (agentId: string) => `job_report_${agentId}`;
 /** The field the agent of a stage's step after review writes into ("Testing – Testanleitung"). */
@@ -118,6 +118,8 @@ function gateOf(dbId: number, state: string | undefined, cells?: Record<string, 
 }
 /** How often a checker may send the work back before it goes to you as it is. */
 const MAX_ROUNDS = 3;
+/** How often an implementer whose round ended with steps of the plan still open is sent back to them before the checkers judge them. */
+const PLAN_ROUNDS = 2;
 
 /** The states a job is waiting in, and the ones it can be started from. */
 export const WAITING: JobState[] = ["Eingang", "Offen", "Ready"];
@@ -224,6 +226,7 @@ export function ensureJobStates(dbId: number, opts: { /** A merge request is sen
     ...(have.has(JOB.delivery) ? [] : [{ id: JOB.delivery, name: "Auslieferung", type: "text" as const }]),
     ...(d.schema.agents?.planning && !have.has(JOB.plan) ? [{ id: JOB.plan, name: "Plan", type: "markdown" as const }] : []),
     ...(d.schema.agents?.planning && !have.has(JOB.planTodos) ? [{ id: JOB.planTodos, name: "Plan-Schritte", type: "text" as const }] : []),
+    ...(d.schema.agents?.planning && !have.has(JOB.planRounds) ? [{ id: JOB.planRounds, name: "Plan-Runden", type: "text" as const }] : []),
     ...(opts.review && !have.has(JOB.review) ? [{ id: JOB.review, name: "Merge Request", type: "text" as const }] : []),
     ...teamFields.filter((f) => !have.has(f.id)),
     ...stepFields.filter((f) => !have.has(f.id) && !teamFields.some((x) => x.id === f.id)),
@@ -1097,6 +1100,7 @@ export async function dispatchJob(rowId: number, deps?: JobDeps, opts: { extra?:
       // (a fresh start — not a round sent back, not an answer: the checkers' rounds and verdicts start over)
       if (!sentBack && !opts.answering) {
         setCell(rowId, JOB.rounds, null);
+        if (row.props[JOB.planRounds] !== undefined) setCell(rowId, JOB.planRounds, null);
         setCell(rowId, JOB.verdicts, null);
         forgetChecked(rowId);
       }
@@ -1376,6 +1380,7 @@ export async function replanJob(rowId: number, deps?: JobDeps, note?: string): P
   const before = String(getPage(rowId)?.props[JOB.plan] ?? "").trim();
   setCell(rowId, JOB.plan, null);
   setCell(rowId, JOB.planTodos, null);
+  if (getPage(rowId)?.props[JOB.planRounds] !== undefined) setCell(rowId, JOB.planRounds, null);
   // (your note on the plan, with the plan it is about — the agent plans again from both)
   const extra = note?.trim() ? ["### Dein bisheriger Plan", before || "(keiner)", "", "### Hinweis des Nutzers zum Plan — plane danach neu (er sagt, wie der PLAN aussehen soll — er ist kein Auftrag, jetzt umzusetzen)", note.trim()].join("\n") : undefined;
   return dispatchJob(rowId, deps, extra ? { extra } : {});
@@ -1601,6 +1606,13 @@ export async function settleJobs(deps?: JobDeps): Promise<number> {
         continue;
       }
       const has = String(r.cells[JOB.result] ?? "").trim();
+      // The approved plan's steps still open (neither ticked off, reported done nor dismissed): back to the implementer with them first —
+      // at most PLAN_ROUNDS times, then on as it is (the checkers judge them). Not after a round from the chat that left the checks out.
+      if (run.status === "done" && !skipsChecks(r.id, runId!) && (await planStepsBack(r.id, d))) {
+        if (!has && run.summary) setCell(r.id, JOB.result, run.summary);
+        n++;
+        continue;
+      }
       if (run.status === "done") {
         let text = run.summary ?? "";
         try {
@@ -1834,6 +1846,38 @@ export async function startWaitingJob(rowId: number): Promise<{ run: number } | 
   } catch (e) {
     if (e instanceof JobBusy) return null;
     throw e;
+  }
+}
+
+/**
+ * The implementer's round ended and steps of the approved plan are still open — neither ticked off, reported done nor dismissed: it goes on
+ * with them (in its session, on its branch), told which. At most PLAN_ROUNDS times in a row; after that, or when it can't be sent, false —
+ * the job goes on to the checkers as it is, who are given the steps with their state and judge the open ones.
+ */
+async function planStepsBack(rowId: number, d: JobDeps): Promise<boolean> {
+  const row = getPage(rowId);
+  const ids = planTodoIds(row?.props[JOB.planTodos]);
+  if (!row?.dbId || !ids.length) return false;
+  const states = (await import("@/lib/todos/store")).todoStates(ids);
+  const open = ids.filter((id) => states.get(id)?.status === "open" && !states.get(id)?.reported);
+  if (!open.length) return false;
+  const list = open.map((id) => `T-${id}`).join(", ");
+  const rounds = (Number(row.props[JOB.planRounds]) || 0) + 1;
+  if (rounds > PLAN_ROUNDS) {
+    jobLog(rowId, `plan steps still open after ${PLAN_ROUNDS} rounds (${list}) — on to the checkers, who judge them`);
+    return false;
+  }
+  // (a board made before the field: it gets it)
+  if (!getDatabase(row.dbId)?.schema.properties.some((p) => p.id === JOB.planRounds)) ensureJobStates(row.dbId);
+  setCell(rowId, JOB.planRounds, String(rounds));
+  const extra = rulesOf("job-plan-open", JOB_PLAN_OPEN, { steps: open.map((id) => `- T-${id}: ${states.get(id)!.text}`).join("\n"), round: String(rounds), rounds: String(PLAN_ROUNDS) });
+  try {
+    await dispatchJob(rowId, d, { back: true, extra });
+    jobLog(rowId, `plan steps still open (${list}) — back to the implementer (round ${rounds} of ${PLAN_ROUNDS})`);
+    return true;
+  } catch (e) {
+    jobLog(rowId, `plan steps still open (${list}) — the implementer couldn't be sent back to them, on to the checkers`, e);
+    return false;
   }
 }
 
