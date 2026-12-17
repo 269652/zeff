@@ -90,14 +90,23 @@ export function roundNote(rowId: number, gate: string, gateName: string, folder:
   const before = lastChecked(rowId, gate);
   if (before && before !== sha) {
     const known = git(folder, ["cat-file", "-e", `${before}^{commit}`]) !== null;
-    const log = known ? git(folder, ["log", "--oneline", `${before}..${sha}`]) : null;
-    const stat = known ? git(folder, ["diff", "--stat", `${before}..${sha}`]) : null;
+    // (main pulled in since — a merge: its commits are others' work, checked there; what counts is the branch's own commits and what
+    // the merge changed in them — so the merge's files aren't all listed as this round's work)
+    const range = `${before}..${sha}`;
+    const merges = known ? (git(folder, ["log", "--first-parent", "--merges", "--format=%s", range]) ?? "") : "";
+    const brought = merges ? Number(git(folder, ["rev-list", "--count", range]) ?? 0) - Number(git(folder, ["rev-list", "--count", "--first-parent", range]) ?? 0) : 0;
+    const own = merges ? [...new Set((git(folder, ["log", "--first-parent", "--no-merges", "--format=", "--name-only", range]) ?? "").split("\n").filter(Boolean))] : [];
+    const log = known ? git(folder, ["log", "--oneline", "--first-parent", range]) : null;
+    const stat = known ? (merges ? (own.length ? git(folder, ["diff", "--stat", range, "--", ...own.slice(0, 200)]) : null) : git(folder, ["diff", "--stat", range])) : null;
     lines.push(
       "",
       `### Seit deiner letzten Prüfung (${before.slice(0, 8)})`,
       `Du hast diesen Auftrag schon einmal als „${gateName}“ geprüft. Dein Bericht von damals steht oben unter „Dein eigener Bericht aus der letzten Runde“${known ? "" : " (der damalige Commit ist in diesem Ordner nicht mehr da — vergleiche anhand deines Berichts)"}. Steht dort keiner, prüf alles.`,
       ...(log ? ["Neue Commits seitdem:", "```", cut(log, 1500), "```"] : []),
-      ...(stat ? ["Geänderte Dateien seitdem:", "```", cut(stat, 2500), "```"] : []),
+      ...(merges
+        ? [`Dazu wurde ein anderer Stand hereingeholt (${merges.split("\n")[0]}${brought > 0 ? ` — ${brought} Commits anderer` : ""}). Die prüfst du nicht: Sie sind dort geprüft. Prüf nur, ob dieser Auftrag danach noch läuft — die Akzeptanzkriterien kurz in der laufenden Umgebung, nachdem du sie auf den Stand gebracht hast (Abhängigkeiten, Datenbank-Updates, Cache) —, und was der Merge an den Dateien dieses Auftrags geändert hat.`]
+        : []),
+      ...(stat ? [merges ? "Geänderte Dateien seitdem (nur die Commits dieses Auftrags):" : "Geänderte Dateien seitdem:", "```", cut(stat, 2500), "```"] : []),
       "So gehst du in dieser Runde vor:",
       "- Prüf zuerst jeden Befund aus deinem letzten Bericht: behoben, teilweise oder nicht — mit Datei und Zeile.",
       "- Prüf dann nur, was sich seitdem geändert hat (die Dateien oben) und was davon abhängt. Was du letztes Mal geprüft hast und was sich nicht geändert hat, gilt weiter — prüf es nicht noch einmal und schreib es mit „unverändert, in Runde davor geprüft“ in den Bericht.",

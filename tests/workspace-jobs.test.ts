@@ -785,6 +785,25 @@ test("a checker's later round: told the exact commit, and what changed since the
   const uncommitted = c.roundNote(9001, "review", "Code Review", dir);
   assert.match(uncommitted.text, /Nicht committete Änderungen — sie zählen als seit deiner letzten Prüfung geändert/);
   assert.match(uncommitted.text, /tabs\.ts/);
+
+  // main pulled in since (a merge): its commits are others' — not listed as this round's work; the branch's own are
+  git("commit", "-qam", "eigener Fix");
+  c.keepChecked(9001, "qa", String(execFileSync("git", ["rev-parse", "HEAD"], { cwd: dir })).trim(), 3);
+  const branch = String(execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: dir })).trim();
+  git("checkout", "-qb", "other", first.sha!);
+  for (const n of [1, 2, 3]) {
+    fs.writeFileSync(path.join(dir, `other${n}.txt`), String(n));
+    git("add", ".");
+    git("commit", "-qm", `fremd ${n}`);
+  }
+  git("checkout", "-q", branch);
+  git("merge", "-q", "--no-edit", "-m", "Merge main into feature", "other");
+  fs.writeFileSync(path.join(dir, "tabs.ts"), "z");
+  git("commit", "-qam", "nach dem Pull angepasst");
+  const pulled = c.roundNote(9001, "qa", "QA", dir, { last: true }).text;
+  assert.match(pulled, /anderer Stand hereingeholt \(Merge main into feature — 3 Commits anderer\)\. Die prüfst du nicht/);
+  assert.match(pulled, /nur die Commits dieses Auftrags[\s\S]*tabs\.ts/);
+  assert.doesNotMatch(pulled, /other\d\.txt|fremd \d/, "the others' commits and files aren't this round's work");
   c.forgetChecked(9001);
   assert.doesNotMatch(c.roundNote(9001, "review", "Code Review", dir).text, /Seit deiner letzten Prüfung/);
   fs.rmSync(dir, { recursive: true, force: true });
