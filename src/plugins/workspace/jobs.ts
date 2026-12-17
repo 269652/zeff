@@ -1854,6 +1854,45 @@ export function moveJob(rowId: number, column: string): void {
 }
 
 /**
+ * The check of the checker a job is with (its column, or the one that asked — "Rückfrage") approved by you: what it checked is enough
+ * (a colleague approved it too, the rest you checked yourself). Its worker at it is stopped, its verdict is "pass" (by you), and the job goes
+ * on to the next checker's column — after the last one into "Zur Prüfung", where its merge request is offered to merge. → where it went.
+ */
+export async function approveCheck(rowId: number): Promise<{ moved: string; checker: string }> {
+  const row = getPage(rowId);
+  if (!row?.dbId || !getDatabase(row.dbId)?.schema.jobs) throw new Error("Not a job.");
+  const state = stateOf(rowId);
+  const at = state === "Rückfrage" ? String(row.props[JOB.stage] ?? "") : state;
+  const g = gateOf(row.dbId, at, row.props);
+  if (!g) throw new Error("No checker has it now — nothing to approve.");
+  const getRun = override?.run ?? (await import("@/lib/work/store")).getRun;
+  const runId = runOf(row.props[JOB.run]);
+  if (runId && liveRun(row.props[JOB.run], getRun)) {
+    const d = await jobDeps();
+    const run = d.run(runId);
+    try {
+      d.cancel?.(runId);
+    } catch (e) {
+      jobLog(rowId, `W-${runId} couldn't be stopped`, e);
+    }
+    if (run) d.closeTodo(run.todoId);
+  }
+  let verdicts: Record<string, string> = {};
+  try {
+    verdicts = JSON.parse(String(row.props[JOB.verdicts] ?? "{}")) as Record<string, string>;
+  } catch {
+    // none yet
+  }
+  setCell(rowId, JOB.verdicts, JSON.stringify({ ...verdicts, [g.gate.id]: "pass" }));
+  setCell(rowId, JOB.stage, null);
+  setCell(rowId, JOB.question, null);
+  const next = g.gates[g.at + 1]?.name ?? "Zur Prüfung";
+  setState(rowId, next);
+  jobLog(rowId, `✓ ${g.gate.name} approved by you${runId ? ` (W-${runId} stopped if still at it)` : ""} → ${next}`);
+  return { moved: next, checker: g.gate.name };
+}
+
+/**
  * A job your click starts if it still waits (Eingang, Offen, Ready) and no worker is at it — "🤖 Send to agent" after sending the ticket.
  * Its run; null: it is past waiting, at work already, or being started by another taker right now (the scheduler).
  */

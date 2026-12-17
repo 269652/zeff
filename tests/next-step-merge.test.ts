@@ -66,7 +66,19 @@ test("a todo's merge in the ticket's next step: merged on your click, then on to
     assert.equal(ownMergeable("Zur Prüfung", { ...panel, mrPipeline: { ...panel.mrPipeline, merged: true } }), null);
     assert.equal(ownMergeable("Zur Prüfung", { ...panel, links: { branch: null, mr: { ...panel.links.mr, state: "closed" } } }), null);
     assert.equal(ownMergeable("Zur Prüfung", { ...panel, review: {} as never }), null, "someone else's merge request is reviewed, not merged");
-    j.setState(id, "Zur Prüfung");
+    // QA at work, its check approved by you: its worker stopped, its verdict "pass", the job into "Zur Prüfung" (where the merge is offered)
+    const cancelled: number[] = [];
+    j.useJobDeps({ addTodo: () => ({ id: 1 }), dispatch: () => (runs.set(++next, { status: "running", todoId: 1, summary: null, error: null, result: null }), { id: next }), run: (rid: number) => runs.get(rid), closeTodo: () => {}, cancel: (rid: number) => void cancelled.push(rid) } as unknown as import("@/plugins/workspace/jobs").JobDeps);
+    runs.set(700, { status: "running", todoId: 1, summary: null, error: null, result: null });
+    w.setCell(id, j.JOB.run, "W-700");
+    const wbQa = await ticketWorkbench(id);
+    assert.deepEqual([wbQa.job?.state, wbQa.job?.gates], ["QA", ["Code Review", "QA"]], "the workbench knows the checkers' columns");
+    const ok = await j.approveCheck(id);
+    assert.deepEqual(ok, { moved: "Zur Prüfung", checker: "QA" });
+    assert.deepEqual(cancelled, [700], "QA's worker stopped");
+    assert.equal(JSON.parse(String(w.getPage(id)!.props[j.JOB.verdicts]))[j.DEFAULT_TEAM.at(-1)!.id], "pass");
+    assert.equal(j.stateOf(id), "Zur Prüfung");
+    await assert.rejects(() => j.approveCheck(id), /No checker has it now/);
     const none = await mergeFromNextStep(id, 0, 0);
     assert.equal(none.ok, false, "no merge request of the job: nothing merged");
     assert.deepEqual(merged, [167]);

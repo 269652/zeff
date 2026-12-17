@@ -25,7 +25,7 @@ export type Workbench = {
   /** The Jira ticket: what the sync knows. */
   jira: { status: string | null; url: string | null; type: string | null; priority: string | null; assignee: string | null; sprint: string | null } | null;
   /** Its job on an agent board (none: not sent to the agents yet). */
-  job: { rowId: number; dbId: number; board: string; state: string; /** The board's stages after review, in order (none: it has none). */ after: string[] } | null;
+  job: { rowId: number; dbId: number; board: string; state: string; /** The board's stages after review, in order (none: it has none). */ after: string[]; /** Its checkers' columns, in order (Code Review, QA …). */ gates: string[]; /** "Rückfrage": the column it asked from. */ asking?: string } | null;
   /** The agent boards it could be sent to (no job yet). */
   boards: { id: number; title: string }[];
   stages: WorkStage[];
@@ -315,7 +315,7 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
   let jobInfo: Workbench["job"] = null;
   if (jobRow && jobDb) {
     const state = jobs.stateOf(jobRow.id) ?? "Eingang";
-    jobInfo = { rowId: jobRow.id, dbId: jobDb.page.id, board: jobDb.page.title, state, after: (jobDb.schema.agents?.after ?? []).map((x) => x.name) };
+    jobInfo = { rowId: jobRow.id, dbId: jobDb.page.id, board: jobDb.page.title, state, after: (jobDb.schema.agents?.after ?? []).map((x) => x.name), gates: jobs.gatesFor(jobDb.page.id, jobRow.props).map((g) => g.name), ...(state === "Rückfrage" && jobRow.props[jobs.JOB.stage] ? { asking: String(jobRow.props[jobs.JOB.stage]) } : {}) };
     const names = (jobDb.schema.properties.find((p) => p.id === jobs.JOB.status)?.options ?? []).map((o) => o.name).filter((n) => !["Eingang", "Offen", "Rückfrage", "Fehlgeschlagen"].includes(n));
     // (asking you: it stands where it asked from)
     const at = state === "Rückfrage" ? String(jobRow.props[jobs.JOB.stage] ?? "") || "In Arbeit" : state === "Fehlgeschlagen" || state === "Eingang" || state === "Offen" ? "" : state;
@@ -428,6 +428,9 @@ export async function ticketWorkbench(rowId: number): Promise<Workbench> {
       key,
     ))
       push({ id: `tt${tt.id}`, at: tt.at, kind: "time", title: `${tt.minutes} min gebucht${tt.note ? `: ${tt.note}` : ""}`, by: tt.reported_by ?? undefined });
+    // the Teams messages that name it or one of its branches (a colleague's instruction about its merge request …) — as sources, so one a todo came from is shown once
+    for (const m of (await import("@/lib/work/ticket-brief")).ticketChats(key))
+      push({ id: `tm${m.key}`, at: m.sent_at, kind: "source", title: `Teams${m.place ? ` · ${m.place}` : ""}`, by: m.sender_name ?? undefined, body: m.text.slice(0, 3000), ...(m.link ? { url: m.link } : {}), ref: `teams:${m.key}` });
     // what its todos came from, whatever its kind: one already on it (its Jira or merge request comment) only gets the todos it led to
     const had = new Map(items.flatMap((x) => (x.ref ? [[x.ref, x] as const] : [])));
     let shown = 0;

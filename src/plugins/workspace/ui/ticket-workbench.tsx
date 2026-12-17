@@ -446,6 +446,20 @@ export function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel
             })()}
           </div>
         )}
+        {/* (with a checker — its column, or it asked: its check approved by you, the job on to the next checker or into “Zur Prüfung”, where the merge is offered) */}
+        {wb.job && !panel?.review && !!state && (wb.job.gates.includes(state) || (state === "Rückfrage" && wb.job.gates.includes(wb.job.asking ?? ""))) && (
+          <div className="flex flex-wrap gap-1.5" data-approve-check>
+            {(() => {
+              const gate = state === "Rückfrage" ? wb.job!.asking! : state;
+              const next = wb.job!.gates[wb.job!.gates.indexOf(gate) + 1] ?? "Zur Prüfung";
+              return (
+                <button type="button" className="btn btn-primary btn-sm" disabled={busy || !!doing?.done} aria-busy={doing?.key === "approve" || undefined} title={t("What {stage} checked is enough: its worker stops, and the job goes on to {next}", { stage: gate, next })} onClick={() => void go(() => postJson(JOB_MOVE, { rowId: wb.job!.rowId, what: "approve" }), t("{stage} approved — on to {next}.", { stage: gate, next }), "approve")}>
+                  {moving("approve", `✓ ${t("Approve {stage} → {next}", { stage: gate, next })}`, t("Approving …"), `✓ ${t("{stage} — updating …", { stage: next })}`)}
+                </button>
+              );
+            })()}
+          </div>
+        )}
         {wb.job && panel && (panel.after ? (
           <>
             {/* (a stage after review: its own steps first — the implementation's work folded away below) */}
