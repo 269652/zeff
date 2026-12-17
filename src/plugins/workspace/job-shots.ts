@@ -1,6 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { jiraFileName as jiraName } from "@/lib/jira/outbox";
+import { workerServerKey } from "@/lib/ext/work";
+
+/** The QA browser's MCP server for the workers, when a plugin that is on gives one ("browser"). */
+const browserServer = () => workerServerKey("browser");
 
 /**
  * Screenshots of a job's test run: the QA checker saves them into a folder of its round (one per round, the newest counts), and from the
@@ -46,8 +50,18 @@ export function shotFile(rowId: number, name: string): string | null {
 
 
 /** What the QA checker is told about the screenshots: where they go and how to make them. */
-export function shotsInstruction(dir: string): string {
+export function shotsInstruction(dir: string, browser: string | undefined = browserServer()): string {
   const zeff = process.cwd();
+  // (a plugin's MCP server for the QA browser: its screenshot tool, not the script)
+  if (browser)
+    return [
+      "### Screenshots vom Testlauf",
+      `Mach beim Testen Screenshots von dem, was du geprüft hast — je geprüfter Seite oder Story einer (auch Zustände nach dem Klicken, Mobil-Ansicht, wenn du sie prüfst), höchstens 10 — und speichere sie als PNG in diesem Ordner:`,
+      `\`${dir}\``,
+      "Dateinamen kurz und sprechend, ohne Leerzeichen, nummeriert in der Reihenfolge des Tests: 01-frontend-tabs.png, 02-akkordeon-mobil.png … Sie gehen später als Anhang an das Jira-Ticket — keine Zugangsdaten, keine fremden Daten darauf.",
+      `Ein Aufruf je Screenshot: \`browser_screenshot\` von ${browser} mit file (der ganze Pfad: Ordner oben + Name), optional url (vorher öffnen), clicks (vorher klicken: Tab, Akkordeon-Kopf …), width 390 (mobil), full_page, selector (nur dieses Element). Kein eigenes Skript dafür.`,
+      "Führ im Bericht unter „## Screenshots“ jeden Dateinamen mit einer Zeile auf, was er zeigt.",
+    ].join("\n");
   return [
     "### Screenshots vom Testlauf",
     `Mach beim Testen Screenshots von dem, was du geprüft hast — je geprüfter Seite oder Story einer (auch Zustände nach dem Klicken, Mobil-Ansicht, wenn du sie prüfst), höchstens 10 — und speichere sie als PNG in diesem Ordner:`,

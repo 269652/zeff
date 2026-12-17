@@ -457,6 +457,12 @@ test("a step only when asked for: told the condition and the team's chat about i
     assert.match(calls.instructions[2], /Testing: Content anlegen/, "the content first");
     assert.equal(st.stepStates(id)["testing.content"]?.s, "running");
     assert.equal(st.stepStates(id)["testing.look"], undefined, "the check waits for it");
+    assert.doesNotMatch(calls.instructions[2], /beim letzten Mal/, "a judgement that it didn't apply is nothing to go on from");
+    // its report kept; run again — told what it made last time, to go on from it (not to make it twice)
+    w.setCell(id, j.stepProp("testing", "content"), "Seite 901 „Suche KEY-1“ angelegt, darauf die Ergebnisliste.\nUrteil: FREIGEGEBEN");
+    await st.stepAction(id, "testing.content", "retry");
+    await tick(() => calls.instructions.length === 4);
+    assert.match(calls.instructions[3], /### Was dieser Schritt beim letzten Mal gemacht hat[^\n]*\nSeite 901 „Suche KEY-1“ angelegt/);
   } finally {
     j.useJobDeps(undefined);
   }

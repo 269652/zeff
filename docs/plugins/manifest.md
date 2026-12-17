@@ -338,6 +338,15 @@ MCP servers every worker gets, by name. The worker sees them as `ext-<plugin id>
 
 They reach Claude workers (one-shot and live sessions) and Copilot workers. Codex workers don't get them yet.
 
+Some names mean a job Zeff otherwise tells the agent to do its own way. A server by such a name turns that part of what the agent is
+told into "use these tools":
+
+- `browser` — the QA browser of a step on a test system: the agent is told to use its tools (`browser_open`, `browser_text`,
+  `browser_click`, `browser_screenshot` …) instead of writing Playwright scripts, and screenshots go through `browser_screenshot`.
+  Example: zeff-plugins `plugins/browser-mcp`.
+- `typo3` — a TYPO3 backend's pages and content (the `typo3_*` tools) instead of Zeff's own helper script. Example:
+  `plugins/typo3-mcp`.
+
 ### `hooks`
 
 Programs to run when an event happens, by event name. Needs `exec`.

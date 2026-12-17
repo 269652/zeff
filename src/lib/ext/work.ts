@@ -66,6 +66,14 @@ export function extWorkerMcpServers(): Record<string, unknown> {
   return out;
 }
 
+/**
+ * The name the workers see a plugin's MCP server by ("ext-<plugin>-<name>") when a plugin that is on gives one by this name — e.g.
+ * "browser" (the QA browser through tools), "typo3": what Zeff tells the agent then points at its tools instead of its own way.
+ */
+export function workerServerKey(name: string): string | undefined {
+  return Object.keys(extWorkerMcpServers()).find((k) => k.endsWith(`-${name}`));
+}
+
 const cut = (s: string | null | undefined, n: number) => (s && s.length > n ? `${s.slice(0, n)}…` : (s ?? null));
 
 /** What a run is for plugins: a row of the run table, or a run as Work's pages have it. */

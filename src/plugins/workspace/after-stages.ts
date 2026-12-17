@@ -436,6 +436,10 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
     return text ? ["", `#### ${x.name}`, text] : st?.note ? ["", `#### ${x.name}`, st.note] : [];
   });
   const draft = step.kind === "jira-draft";
+  // (its own report from its last run — read before the start empties the field: a run goes on from what the last one made, it doesn't
+  // make it again; a judgement that it didn't apply is no state to go on from)
+  const mine = String(row.props[jobs.stepProp(stage.id, step.id)] ?? "").trim();
+  const prior = mine && !notAsked(mine) ? ["", "### Was dieser Schritt beim letzten Mal gemacht hat (sein Bericht — darauf baust du auf)", mine.length > 6000 ? `${mine.slice(0, 6000)} …` : mine] : [];
   const chats = await chatLines(rowId, ticket.key);
   // (the environment's other logins — the CMS backend's …: given like the basic auth, never to be written down)  const { logins, cms } = await loginsOf(sys);
   const envNotes = sys?.repoId && sys.envId ? (listEnvironments(sys.repoId).find((e) => e.id === sys.envId)?.notes?.trim() ?? "") : "";
@@ -465,7 +469,7 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
       `- Schreib mit workspace_update_row (row: ${rowId}) ins Feld „${field}“ den Kommentar (Markdown, kurz). Er wartet als Entwurf, den der Nutzer liest, ändert und selbst postet. Poste NICHTS selbst in Jira.`,
       // (the rest: System → Prompts → Agents board → "Jira draft: how" — job-prompts.ts)
       rulesOf("jira-draft-rules", JIRA_DRAFT_RULES),
-      ...(shotsDir ? ["", (await import("./job-shots")).shotsInstruction(shotsDir), "- Für die Screenshots nur scripts/job-shot.cjs — er nimmt den Browser, der schon da ist."] : ["- Die Screenshots der Prüfung hängt Zeff selbst an — mach keine neuen."]),
+      ...(shotsDir ? ["", (await import("./job-shots")).shotsInstruction(shotsDir), (await import("@/lib/ext/work")).workerServerKey("browser") ? "- Für die Screenshots nur browser_screenshot — er nimmt den Browser, der schon da ist." : "- Für die Screenshots nur scripts/job-shot.cjs — er nimmt den Browser, der schon da ist."] : ["- Die Screenshots der Prüfung hängt Zeff selbst an — mach keine neuen."]),
     ]
       .join("\n")
       .trim();
@@ -488,6 +492,7 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
     ...(reports.length ? ["", "### Berichte der Prüfer", ...reports] : []),
     ...(howto ? ["", "### Die Testanleitung (lokal) der Prüfer", howto] : []),
     ...(before.length ? ["", `### Was die Schritte vor dir in „${stage.name}“ ergeben haben`, ...before] : []),
+    ...prior,
     "",
     `### Deine Aufgabe: ${step.name}`,
     // (a step only when something holds: judged first — not asked for, it ends there, skipped)
