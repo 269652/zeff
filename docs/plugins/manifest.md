@@ -330,10 +330,13 @@ MCP servers every worker gets, by name. The worker sees them as `ext-<plugin id>
 - **stdio** (`command`, `args`, `env`) needs `exec`. `"node"` means the Node that runs Zeff (it is always there,
   also in the packaged app, where there is no Node on the PATH). An argument or command starting with `./` is
   relative to the plugin folder. The process gets `ZEFF_API_URL`, `ZEFF_EXT_ID`, `ZEFF_EXT_TOKEN`, `ZEFF_ACCOUNT`
-  so it can call the [API](api.md).
+  so it can call the [API](api.md), `ZEFF_PLUGIN_DIR`, and `ZEFF_NODE_MODULES` — Zeff's own packages (`playwright-core` …):
+  a program of the plugin uses them with `NODE_PATH` set to it, instead of bringing its own. It also gets the worker's
+  environment — in a step on a test system the QA browser (`ZEFF_BROWSER_CDP`) and the CMS's address (`ZEFF_CMS_URL`).
+  Example: zeff-plugins `plugins/typo3-mcp` (TYPO3 pages and content through the signed-in QA browser).
 - **http** (`url`, `headers`) needs `network`.
 
-They reach Claude workers (one-shot and live sessions). Codex and Copilot workers don't get them yet.
+They reach Claude workers (one-shot and live sessions) and Copilot workers. Codex workers don't get them yet.
 
 ### `hooks`
 

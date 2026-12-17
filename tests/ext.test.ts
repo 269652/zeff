@@ -237,6 +237,7 @@ test("what Work takes from plugins: rules, MCP servers, commands, panels", async
   assert.equal(mcp["ext-work-p-local"].args![0], path.join(plugins, "work-p", "server.mjs"));
   assert.equal(mcp["ext-work-p-local"].env!.A, "1");
   assert.match(mcp["ext-work-p-local"].env!.ZEFF_EXT_TOKEN, /^work-p\./);
+  assert.equal(mcp["ext-work-p-local"].env!.ZEFF_NODE_MODULES, path.join(process.cwd(), "node_modules"), "Zeff's own packages (playwright-core …) for its programs");
   assert.equal(mcp["ext-work-p-remote"].url, "https://mcp.example/x");
   // The worker's MCP config gets them too.
   const { workerMcpServers } = await import("@/lib/work/mcp");

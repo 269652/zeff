@@ -44,7 +44,7 @@ export function extEnv(p: ExtPlugin, extra: Record<string, string> = {}): Record
     if (/^(NEXT_|__NEXT|npm_|TURBOPACK)/i.test(k)) continue;
     env[k] = v;
   }
-  return { ...env, ZEFF_API_URL: apiBase(), ZEFF_EXT_ID: p.id, ZEFF_EXT_TOKEN: tokenFor(p.id), ZEFF_ACCOUNT: currentAccountId(), ZEFF_PLUGIN_DIR: p.dir, ...extra };
+  return { ...env, ZEFF_API_URL: apiBase(), ZEFF_EXT_ID: p.id, ZEFF_EXT_TOKEN: tokenFor(p.id), ZEFF_ACCOUNT: currentAccountId(), ZEFF_PLUGIN_DIR: p.dir, ZEFF_NODE_MODULES: path.join(/*turbopackIgnore: true*/ process.cwd(), "node_modules"), ...extra };
 }
 
 function killTree(pid: number | undefined): void {

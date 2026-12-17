@@ -52,6 +52,20 @@ export function acceptanceCriteria(description: string): string[] {
 
 
 /** The brief as Markdown; null when the ticket isn't known to Zeff. */
+/** The ticket's branches (its merge requests' and branches' names that carry its key) — what a chat may name instead of the key. */
+export function ticketBranches(key: string): string[] {
+  const rows = getSqlite().prepare("select distinct branch from gitlab_items where branch like ? and kind in ('mr', 'branch') limit 10").all(`%${key}%`) as { branch: string | null }[];
+  return rows.map((r) => r.branch ?? "").filter((b) => b.length >= 6);
+}
+
+/** Teams messages that name the ticket or one of its branches, newest first (a colleague's instruction about its merge request …). */
+export function ticketChats(key: string, limit = 20): { key: string; sender_name: string | null; sent_at: string; text: string; place: string | null; link: string | null }[] {
+  const names = [key, ...ticketBranches(key)];
+  return getSqlite()
+    .prepare(`select key, sender_name, sent_at, text, place, link from teams_messages where ${names.map(() => "text like ?").join(" or ")} order by sent_at desc limit ?`)
+    .all(...names.map((n) => `%${n}%`), limit) as { key: string; sender_name: string | null; sent_at: string; text: string; place: string | null; link: string | null }[];
+}
+
 export async function ticketBrief(key: string): Promise<string | null> {
   const db = getSqlite();
   const t = db.prepare("select key, summary, description, status, assignee, url, issue_type, priority from jira_tickets where key = ?").get(key) as
@@ -78,13 +92,14 @@ export async function ticketBrief(key: string): Promise<string | null> {
     const m = r.channel === "teams"
       ? (db.prepare("select sent_at at, text from teams_messages where key = ?").get(key2) as { at: string; text: string } | undefined)
       : (db.prepare("select received_at at, preview text from emails where key = ?").get(key2) as { at: string; text: string } | undefined);
-    asked.set(r.ref, `- ${r.who} (${r.channel}${m ? `, ${m.at.slice(0, 16).replace("T", " ")}` : ""}): ${m ? `“${flatTruncate(m.text, 300)}”` : ""}`);
+    // (in full, up to a page: an instruction — which pages to make on the test system … — must not be cut off)
+    asked.set(r.ref, `- ${r.who} (${r.channel}${m ? `, ${m.at.slice(0, 16).replace("T", " ")}` : ""}): ${m ? `“${flatTruncate(m.text, 2000)}”` : ""}`);
   }
   if (asked.size) out.push("", "## Who asked for it", ...asked.values());
 
-  // What was said about it lately: chats naming it (newest first).
-  const chats = db.prepare("select sender_name, sent_at, text from teams_messages where text like ? order by sent_at desc limit 8").all(`%${key}%`) as { sender_name: string | null; sent_at: string; text: string }[];
-  if (chats.length) out.push("", "## Teams lately", ...chats.map((c) => `- ${c.sent_at.slice(0, 16).replace("T", " ")} ${c.sender_name ?? "?"}: ${flatTruncate(c.text, 240)}`));
+  // What was said about it lately: chats naming it or one of its branches (newest first) — in full, up to a page.
+  const chats = ticketChats(key, 8);
+  if (chats.length) out.push("", "## Teams lately", ...chats.map((c) => `- ${c.sent_at.slice(0, 16).replace("T", " ")} ${c.sender_name ?? "?"}: ${flatTruncate(c.text, 1500)}`));
 
   // Its merge requests and branches.
   const mrs = db.prepare("select kind, title, state, url, branch, updated_at from gitlab_items where (title like ? or branch like ?) and kind in ('mr', 'branch') order by updated_at desc limit 8").all(`%${key}%`, `%${key}%`) as { kind: string; title: string; state: string | null; url: string | null; branch: string | null; updated_at: string }[];
