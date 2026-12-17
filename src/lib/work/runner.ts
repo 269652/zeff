@@ -87,7 +87,7 @@ function writeMcpConfig(id: number, mcpServers: Record<string, unknown>): string
 }
 
 function copilotMcpArgs(id: number): string[] {
-  const { mcpServers } = workerMcpServers(currentAccountId(), {}, id);
+  const { mcpServers } = workerMcpServers(currentAccountId(), {}, id, { todoId: getRun(id)?.todoId });
   const servers = Object.fromEntries(Object.entries(mcpServers).map(([name, s]) => [name, { tools: ["*"], ...(s as object) }]));
   fs.writeFileSync(/*turbopackIgnore: true*/ jiraConfigPath(id), JSON.stringify({ mcpServers: servers }), { mode: 0o600 });
   const asCopilot = (tool: string) => tool.replace(/^mcp__zeff__(.+)$/, "zeff($1)");
@@ -693,7 +693,7 @@ async function start(id: number): Promise<void> {
         // (only a token in Zeff Secrets: the agent gets mcp-atlassian with it — it reads the same JIRA_URL / JIRA_PERSONAL_TOKEN names)
         extra = { "zeff-jira": jira.command ? { type: "stdio", command: jira.command, args: jira.args, env: jira.env } : { type: "stdio", command: "uvx", args: ["mcp-atlassian"], env: jira.env } };
       }
-      args.push("--mcp-config", writeMcpConfig(id, { ...folderServers, ...workerMcpServers(currentAccountId(), extra).mcpServers }));
+      args.push("--mcp-config", writeMcpConfig(id, { ...folderServers, ...workerMcpServers(currentAccountId(), extra, undefined, { todoId: getRun(id)?.todoId }).mcpServers }));
       // An account that doesn't share this computer's setup: only these servers — not your settings' or the folder's (work's Jira, say).
       if (!sharesWorkerSetup(currentAccountId())) args.push("--strict-mcp-config");
       // (A worker writes its steps as todos on the ticket and ticks them off: no permission prompt for that, there is nobody to answer it.)

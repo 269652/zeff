@@ -243,6 +243,15 @@ test("what Work takes from plugins: rules, MCP servers, commands, panels", async
   const { workerMcpServers } = await import("@/lib/work/mcp");
   assert.ok("ext-work-p-local" in workerMcpServers("default").mcpServers);
   assert.ok("zeff" in workerMcpServers("default").mcpServers);
+  // A run on a test system: its program servers are told where the QA browser and the CMS are — never a login.
+  const { setTodoEnv } = await import("@/lib/work/todo-env");
+  setTodoEnv("default", 4711, { ZEFF_BROWSER_CDP: "http://127.0.0.1:9799", ZEFF_CMS_URL: "https://test.example/typo3/", ZEFF_CMS_USER: "editor", ZEFF_CMS_PASSWORD: "pw" });
+  const onTest = workerMcpServers("default", {}, undefined, { todoId: 4711 }).mcpServers as Record<string, { env?: Record<string, string>; url?: string }>;
+  assert.equal(onTest["ext-work-p-local"].env!.ZEFF_BROWSER_CDP, "http://127.0.0.1:9799");
+  assert.equal(onTest["ext-work-p-local"].env!.ZEFF_CMS_URL, "https://test.example/typo3/");
+  assert.equal(onTest["ext-work-p-local"].env!.ZEFF_CMS_PASSWORD, undefined, "no login");
+  assert.equal(onTest["ext-work-p-local"].env!.ZEFF_CMS_USER, undefined);
+  assert.equal(onTest["ext-work-p-remote"].url, "https://mcp.example/x", "an http server as it is");
 });
 
 test("a hook gets the event on stdin, in its folder, with the API environment; a slow or unpermitted one doesn't run on", async () => {

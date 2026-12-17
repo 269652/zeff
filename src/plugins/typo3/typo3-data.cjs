@@ -45,12 +45,35 @@ function backendBase(url) {
 /** {data: {pages: {NEW1: {title: "x"}}}} → data[pages][NEW1][title]=x — as a form sends it. */
 function formOf(obj, prefix = "", out = new URLSearchParams()) {
   for (const [k, v] of Object.entries(obj ?? {})) {
+    // (left out: no "cmd" given is none — an empty "cmd=" TYPO3 13.4 refuses: "Command array must be shaped …")
+    if (v === undefined) continue;
     const key = prefix ? `${prefix}[${k}]` : k;
     if (v !== null && typeof v === "object") formOf(v, key, out);
     else out.append(key, v === null || v === undefined ? "" : String(v));
   }
   return out;
 }
+
+/** A select's options for its line in `record`: the values it takes (a few named, else how many); none offered said so. */
+function optionsNote(opts) {
+  if (!opts) return "";
+  if (!opts.length) return "  (a select offering no values — filled from elsewhere, e.g. a search index's schema: nothing saved here sticks)";
+  return opts.length <= 15 ? `  (values: ${opts.join(", ")})` : `  (${opts.length} values)`;
+}
+
+/** The leaves of a nested field ({"pi_flexform": {"data": …}}) as the backend form names them: pi_flexform[data][…][vDEF] → value. */
+function leavesOf(obj, prefix, out = {}) {
+  for (const [k, v] of Object.entries(obj ?? {})) {
+    const key = `${prefix}[${k}]`;
+    if (v !== null && typeof v === "object") leavesOf(v, key, out);
+    else if (v !== undefined) out[key] = v === null ? "" : String(v);
+  }
+  return out;
+}
+/** A path with a section's element ids left out — the key you gave a new element is not the id TYPO3 keeps it under. */
+const sectionless = (p) => p.replace(/\[el\]\[[^\]]+\](?=\[[^\]]+\]\[el\])/g, "[el][*]");
+/** Whether TYPO3 kept a value as sent: a page given as 12 is kept as "pages_12". */
+const kept = (sent, has) => sent === has || has === `pages_${sent}` || has.replace(/^[a-z_]+_(\d+)$/, "$1") === sent || has.split(",").includes(sent);
 
 (async () => {
   if (!cmd) fail(USAGE, 2);
@@ -178,18 +201,25 @@ function formOf(obj, prefix = "", out = new URLSearchParams()) {
         return await frame().evaluate(({ table, uid }) => {
           const err = document.querySelector(".alert-danger, .callout-danger");
           const fields = {};
-          const own = new RegExp(`^data\\[${table}\\]\\[(${uid === "new" ? "NEW[^\\]]*" : uid})\\]\\[([^\\]]+)\\]$`);
+          // (a field, or deeper: a FlexForm's — a plugin's settings, pi_flexform[data][<sheet>][lDEF][<setting>][vDEF], its sections' elements too)
+          const own = new RegExp(`^data\\[${table}\\]\\[(${uid === "new" ? "NEW[^\\]]*" : uid})\\]\\[([^\\]]+)\\]((?:\\[[^\\]]*\\])*)$`);
           for (const el of document.querySelectorAll("[name^='data[']")) {
             const m = el.getAttribute("name").match(own);
-            if (!m) continue;
+            if (!m || /\[_(TOGGLE|ACTION)\]$/.test(m[3])) continue;
             if ((el.type === "checkbox" || el.type === "radio") && !el.checked) continue;
-            fields[m[2]] = el.tagName === "SELECT" ? [...el.selectedOptions].map((o) => o.value).join(",") : el.value;
+            fields[m[2] + m[3]] = el.tagName === "SELECT" ? [...el.selectedOptions].map((o) => o.value).join(",") : el.value;
+          }
+          // (a select's options: the values TYPO3 takes — one it doesn't offer is dropped when saved, without a word)
+          const options = {};
+          for (const el of document.querySelectorAll("select[name^='data[']")) {
+            const m = el.getAttribute("name").match(own);
+            if (m) options[m[2] + m[3]] = [...el.options].map((o) => o.value).filter((v) => v !== "");
           }
           const labels = {};
           for (const el of document.querySelectorAll("[data-formengine-input-name]")) {
             const m = el.getAttribute("data-formengine-input-name").match(own);
             const label = el.closest(".form-section, .form-group")?.querySelector("label")?.innerText?.trim();
-            if (m && label) labels[m[2]] = label;
+            if (m && label) labels[m[2] + m[3]] = label.replace(/\s+/g, " ").slice(0, 120);
           }
           // (its inline fields: the containers of its own children — "data-<pid>-<table>-<uid>-<field>-<childTable>-<childUid>_div")
           const inline = {};
@@ -203,7 +233,7 @@ function formOf(obj, prefix = "", out = new URLSearchParams()) {
             const m = (el.id || el.getAttribute("identifier") || "").replace(/_records$/, "").match(new RegExp(`^data-\\d+-${table}-(${uid === "new" ? "NEW\\w*" : uid})-([a-z0-9_]+)$`, "i"));
             if (m && !inline[m[2]]) inline[m[2]] = { table: "?", children: [] };
           }
-          return { error: err ? err.innerText.trim().slice(0, 300) : null, fields, labels, inline };
+          return { error: err ? err.innerText.trim().slice(0, 300) : null, fields, labels, inline, options };
         }, { table, uid });
       } finally {
         await tab.close().catch(() => undefined);
@@ -215,10 +245,12 @@ function formOf(obj, prefix = "", out = new URLSearchParams()) {
       const r = await record(args[0], args[1], args[2], args[3]);
       if (r.error && !Object.keys(r.fields).length) fail(`The backend shows: ${r.error}`);
       console.log(`${args[0]} ${args[1] === "new" ? `(new, on page ${args[2]}${args[3] ? `, CType ${args[3]}` : ""})` : args[1]} — its fields (the names to use in write):`);
-      for (const [k, v] of Object.entries(r.fields)) if (!(k in r.inline)) console.log(`  ${k}${r.labels[k] ? `  [${r.labels[k]}]` : ""} = ${JSON.stringify(String(v).slice(0, 160))}`);
+      for (const [k, v] of Object.entries(r.fields)) if (!(k in r.inline)) console.log(`  ${k}${r.labels[k] ? `  [${r.labels[k]}]` : ""} = ${JSON.stringify(String(v).slice(0, 160))}${optionsNote(r.options[k])}`);
       for (const [k, v] of Object.entries(r.inline)) {
         console.log(`  ${k}  → inline children in table ${v.table}${r.labels[k] ? `  [${r.labels[k]}]` : ""}: ${v.children.length ? v.children.map((c) => `${c.uid} “${c.label}”`).join(", ") : "none"}`);
       }
+      if (Object.keys(r.fields).some((k) => k.includes("[")))
+        console.log('  (a field with [..]: a plugin\'s FlexForm setting — written nested in its field as the path says, e.g. {"pi_flexform": {"data": {"sQuery": {"lDEF": {"search.query.sortBy": {"vDEF": "…"}}}}}}; a section\'s new element under a key of your own instead of its id)');
       if (Object.keys(r.inline).length) console.log(`  (a child: node typo3-data.cjs record <its table> <its uid> — new children: NEW keys listed in the parent's field, in order, each with "sorting")`);
     } else if (cmd === "children") {
       if (!args[0]) fail(USAGE, 2);
@@ -244,15 +276,51 @@ function formOf(obj, prefix = "", out = new URLSearchParams()) {
       // (umlauts lost on the way — a script piped through PowerShell turns "ü" into "?" or "�", a file read in the wrong encoding into "Ã¼": not saved like that)
       const broken = JSON.stringify(payload).match(/[^"]{0,20}(�|[A-Za-zÄÖÜäöüß]\?[a-zäöüß]{2,}(?![a-zäöüß]*[=&])|Ã[\u0080-¿¤¶¼Ÿ„–œ]|â€[™œ“”\u009d])[^"]{0,20}/);
       if (broken) fail(`The text looks broken (umlauts lost): “${broken[0]}” — write the JSON file as UTF-8 with an editor or the Write tool, not through a PowerShell pipe; or write umlauts as \\u00fc.`, 2);
+      // (the records with nested values — a plugin's settings: read back after saving, as TYPO3 drops what it doesn't take without a word.
+      // Their uids: a number given, or the new ones on their page — what wasn't there before, in the order sent)
+      const nested = [];
+      for (const [table, recs] of Object.entries(payload.data ?? {}))
+        for (const [key, rec] of Object.entries(recs ?? {}))
+          for (const [field, v] of Object.entries(rec ?? {})) if (v && typeof v === "object") nested.push({ table, key, pid: rec.pid, leaves: leavesOf(v, field) });
+      const before = new Map();
+      for (const n of nested) if (n.key.startsWith("NEW") && n.table === "tt_content" && /^\d+$/.test(String(n.pid)) && !before.has(String(n.pid))) before.set(String(n.pid), new Set((await layout(String(n.pid)).catch(() => ({ elements: [] }))).elements.map((e) => String(e.uid))));
       const msgs = await process_({ data: payload.data, cmd: payload.cmd });
       console.log("Saved.");
       for (const m of msgs) console.log(`  ${m}`);
-      // (the new pages' uids — TYPO3's answer doesn't say them: found by their title)
+      const newOn = new Map();
+      for (const n of nested) {
+        let uid = n.key.startsWith("NEW") ? null : n.key;
+        if (!uid && n.table === "tt_content" && before.has(String(n.pid))) {
+          if (!newOn.has(String(n.pid))) newOn.set(String(n.pid), (await layout(String(n.pid)).catch(() => ({ elements: [] }))).elements.map((e) => String(e.uid)).filter((u) => !before.get(String(n.pid)).has(u)).sort((a, b) => a - b));
+          uid = newOn.get(String(n.pid)).shift() ?? null;
+        }
+        if (!uid) {
+          console.log(`  ${n.table} ${n.key}: not checked (its uid isn't known — look with record ${n.table} <uid>)`);
+          continue;
+        }
+        const r = await record(n.table, uid).catch(() => null);
+        if (!r) continue;
+        const has = Object.fromEntries(Object.entries(r.fields).map(([k, v]) => [sectionless(k), v]));
+        const opts = Object.fromEntries(Object.entries(r.options).map(([k, v]) => [sectionless(k), v]));
+        const lost = Object.entries(n.leaves).filter(([p, v]) => !kept(v, String(has[sectionless(p)] ?? "")));
+        if (!lost.length) console.log(`  ${n.table} ${uid} (${n.key}): its settings kept as sent ✓`);
+        for (const [p, v] of lost) {
+          const o = opts[sectionless(p)];
+          const why = o ? (o.length ? ` — the select offers only: ${o.slice(0, 15).join(", ")}${o.length > 15 ? " …" : ""}` : " — the select offers no values here (they come from elsewhere, e.g. a search index's schema — not reachable from this system?)") : !(sectionless(p) in has) ? " — no such setting in its form (name or sheet wrong? look with record)" : "";
+          console.log(`  ⚠ ${n.table} ${uid} (${n.key}): ${p} NOT kept — sent ${JSON.stringify(v)}, TYPO3 has ${JSON.stringify(has[sectionless(p)] ?? null)}${why}`);
+        }
+      }
+      // (the new pages' uids — TYPO3's answer doesn't say them: found by their title, the newest one not taken by another of this write;
+      // older pages with the same title are named apart, so the new one is never mistaken for them)
+      const taken = new Set();
       for (const [key, rec] of Object.entries(payload.data?.pages ?? {})) {
         if (!key.startsWith("NEW") || !rec?.title) continue;
         const hit = await pages(rec.title).catch(() => []);
-        const same = hit.filter((p) => p.title === rec.title);
-        console.log(`  ${key} → ${same.length ? `page ${same.map((p) => p.uid).join(", ")}` : "(uid not found — look in the page tree)"}  “${rec.title}”`);
+        const same = hit.filter((p) => p.title === rec.title).map((p) => Number(p.uid)).sort((a, b) => b - a);
+        const uid = same.find((u) => !taken.has(u));
+        if (uid) taken.add(uid);
+        const older = same.filter((u) => u !== uid && !taken.has(u));
+        console.log(`  ${key} → ${uid ? `page ${uid}` : "(uid not found — look in the page tree)"}  “${rec.title}”${older.length ? `  (other pages with this title: ${older.join(", ")})` : ""}`);
       }
     } else if (cmd === "hide-page") {
       if (!args[0]) fail(USAGE, 2);
