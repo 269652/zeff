@@ -509,9 +509,9 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
     group: "ai",
     label: "AI: everything onto one AI",
     summary:
-      "Every one of Zeff's AI tasks onto one AI (the approved one): it becomes the default (Settings → AI), each task that had another of its own follows it, and what is marked secret no longer goes to the local AI unless that is the one — then ai.providers says they all run there. The AI must be set up here.",
-    input: [f("provider", "text", { required: true, help: "copilot, claude, codex or local" })],
-    output: "{ provider, changed: [task labels], what }",
+      "Every one of Zeff's AI tasks onto one AI (the approved one): it becomes the default (Settings → AI), each task that had another of its own follows it, and what is marked secret no longer goes to the local AI unless that is the one — then ai.providers says they all run there. The agents too (agents: false leaves them): every step of every agents board (planning, the work, the team, the testers, the agent steps after review), the projects naming another AI, and the models chosen on the cards — the cards then show it as the AI that takes them next; a worker at work finishes its round on its AI. model: that AI's model from now on (its default, and every agent step's). The AI must be set up here.",
+    input: [f("provider", "text", { required: true, help: "copilot, claude, codex or local" }), f("model", "text", { help: "Its model, e.g. gpt-6-luna for Copilot — none: the AI's own" }), f("agents", "boolean", { help: "false: the agents' steps stay as they are" })],
+    output: "{ provider, model, changed: [task labels], agents: { boards, steps, projects, cards }, what }",
     writes: true,
     needs: ["api"],
     run: async (i) => {
@@ -522,9 +522,12 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
       const label = AI_PROVIDER_INFO[p].label;
       const { isInstalled, providerAvailable } = await import("@/plugins/state");
       if (!providerAvailable(p)) throw new Error(`${label} isn't set up here — install its plugin (Plugins) and sign in (Settings → AI) first.`);
+      const model = str(i.model, 80).trim();
       const before = await aiTasksNow();
       const { updateAppSettings } = await import("@/lib/ai");
-      updateAppSettings({ aiProvider: p });
+      // (its model, the default of that AI: Settings → AI)
+      const modelKey = p === "copilot" ? "copilotModel" : p === "claude" ? "claudeModel" : p === "codex" ? "codexModel" : null;
+      updateAppSettings({ aiProvider: p, ...(model && modelKey ? { [modelKey]: model } : {}) });
       if (isInstalled("llm")) {
         const { getLlmSettings, saveLlmSettings } = await import("@/plugins/llm/settings");
         const s = getLlmSettings();
@@ -541,8 +544,11 @@ export const COMPLIANCE_ACTIONS: FlowAction[] = [
       const changed = before.filter((x) => after.get(x.id) !== x.provider).map((x) => x.label);
       const still = [...after].filter(([, v]) => v !== p).length;
       const { t } = await import("@/lib/i18n/server");
+      // (the agents: every board's steps, the projects, the cards' models — a local AI works in no repo: they stay)
+      const agents = p !== "local" && i.agents !== false && i.agents !== "false" && isInstalled("workspace") ? (await import("../agents-ai")).agentsOnto(p, model || undefined) : null;
       const what = changed.length ? t("{n} AI tasks moved to {provider}.", { n: changed.length, provider: label }) : t("Every AI task ran on {provider} already.", { provider: label });
-      return { provider: p, changed, what: still ? `${what} ${t("{n} still run elsewhere (Settings → AI).", { n: still })}` : what };
+      const moved = agents && (agents.steps || agents.projects || agents.cards) ? ` ${t("Agents: {steps} steps on {boards} boards, {cards} cards and {projects} projects follow.", agents)}` : "";
+      return { provider: p, ...(model ? { model } : {}), changed, ...(agents ? { agents } : {}), what: (still ? `${what} ${t("{n} still run elsewhere (Settings → AI).", { n: still })}` : what) + moved };
     },
   },
   {

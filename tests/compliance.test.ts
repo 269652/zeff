@@ -198,6 +198,55 @@ rules:
   await assert.rejects(act("ai.use", { provider: "copilot" }, "click"), /isn't set up here/);
 });
 
+test("ai.use with a model moves the agents too: every step of every agents board, the cards' models — the cards then take the new AI", async () => {
+  const { setInstalled } = await import("@/plugins/state");
+  for (const id of ["claude-cli", "copilot-cli", "workspace"] as const) setInstalled(id, true);
+  const { updateAppSettings, getAppSettings } = await import("@/lib/ai");
+  updateAppSettings({ aiProvider: "claude" });
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const dbId = j.createJobsDatabase(null, "KI-Wechsel");
+  const d0 = w.getDatabase(dbId)!;
+  const claude = { provider: "claude" as const, model: "sonnet" };
+  const team = j.DEFAULT_TEAM.map((a) => ({ ...a, ...claude }));
+  w.updateSchema(dbId, { ...d0.schema, agents: { parallel: 1, perDay: 20, ...(d0.schema.agents ?? {}), planning: true, plan: claude, team, after: [{ id: "testing", name: "Testing", steps: [{ id: "s1", kind: "agent", name: "Auf Test prüfen", instruction: "x", ...claude }, { id: "s2", kind: "manual", name: "Abgenommen" }] }] } as never });
+  const job = j.addJob(dbId, { title: "Karte", instruction: "x" });
+  const { keepJobModel, jobModel } = await import("@/plugins/workspace/job-model");
+  keepJobModel(job, "opus");
+
+  const r = await act("ai.use", { provider: "copilot", model: "gpt-6-luna" }, "click");
+  assert.equal(getAppSettings().aiProvider, "copilot");
+  assert.equal(getAppSettings().copilotModel, "gpt-6-luna");
+  const a = w.getDatabase(dbId)!.schema.agents!;
+  const luna = { provider: "copilot", model: "gpt-6-luna" };
+  assert.deepEqual([a.plan, a.work], [luna, luna]);
+  assert.ok(a.team!.every((x) => x.provider === "copilot" && x.model === "gpt-6-luna"), JSON.stringify(a.team));
+  assert.deepEqual(a.after![0].steps.map((s) => [s.provider ?? null, s.model ?? null]), [["copilot", "gpt-6-luna"], [null, null]], "an agent step moves, a step you tick has no AI");
+  assert.equal(jobModel(job), null, "the card's model was Claude's: the step's from now on");
+  assert.match(String(r.what), /Agents: \d+ steps on 1 boards, 1 cards/);
+  const again = await act("ai.use", { provider: "copilot", model: "gpt-6-luna" }, "click");
+  assert.deepEqual((again.agents as { steps: number }).steps, 0, "already there: nothing moves");
+  updateAppSettings({ aiProvider: "claude" });
+  w.deletePage(dbId);
+});
+
+test("the AI switch plugin: its header button's block draws without an error, reads ai.providers by itself, moves everything with ai.use on a click", { skip: skipWithoutRepo("ai-switch") }, async () => {
+  const { parseManifest } = await import("@/lib/ext/manifest");
+  const parsed = parseManifest(fs.readFileSync(path.join(repoPlugin("ai-switch"), "zeff-plugin.json"), "utf8"));
+  assert.ok(parsed.ok, parsed.ok ? "" : parsed.error);
+  assert.deepEqual(parsed.manifest.contributes.headerItems.map((h) => h.block), ["ai-switch.panel"]);
+  const pkg = JSON.parse(fs.readFileSync(path.join(repoPlugin("ai-switch"), "ai-switch.package.json"), "utf8")) as { blocks: { def: { name: string; template: string } }[] };
+  const { renderView } = await import("@/plugins/workspace/view-template");
+  const { viewMay } = await import("@/os/rights");
+  for (const b of pkg.blocks) {
+    const data = { a: { providers: ["claude", "copilot"], verified: [{ ok: true, text: "The AI tasks run on: Claude, Copilot" }] } };
+    const r = renderView(b.def.template, { rows: [], props: [], titleName: "Name", state: {}, app: {}, data, db: { id: 0, title: "" }, labels: { person: String, page: String, todo: String }, locale: "en", texts: {}, outputs: {}, settings: {}, now: new Date() } as never, {});
+    assert.deepEqual(r.errors, [], b.def.name);
+    for (const m of b.def.template.matchAll(/<data\b[^>]*\bdo="([^"]+)"/g)) assert.ok(viewMay(m[1], "view"), m[1]);
+    for (const m of b.def.template.matchAll(/<button\b[^>]*\bdo="([^"]+)"/g)) assert.ok(viewMay(m[1], "click"), m[1]);
+  }
+});
+
 test("secrets.written: a stored credential written out in a block, a flow or a plugin's file is found — where, never which", async () => {
   const { setSecret } = await import("@/kernel/secrets");
   const { forgetCredentials } = await import("@/plugins/credentials");
