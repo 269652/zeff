@@ -12,7 +12,6 @@ import { Notice } from "./job/notice";
 import { BasicAuthForm, EnvForm, LoginForm, RepoEnvironments } from "./repo-environments";
 import { PipelineProgress } from "./pipeline-progress";
 import { ActivityList } from "./activity-list";
-import { latestLine } from "../worker-activity";
 
 /** The offer's button: create the ticket (not in Jira yet), take it over, move it, or both. */
 export function jiraOfferLabel(m: NonNullable<JobPanelData["jiraMove"]>, t: (s: string, v?: Record<string, string | number>) => string): string {
@@ -126,13 +125,15 @@ export function StageSteps({ rowId, after, jiraMove, draft }: { rowId: number; a
                     )}
                     <span className="ml-1.5 text-xs text-zinc-400">{kindLabel(s.kind)}</span>
                     {s.note && <span className="block text-xs [overflow-wrap:anywhere] text-zinc-500">{s.note}</span>}
-                    {state === "running" && !!s.activity?.length && (
-                      <details className="mt-0.5 text-xs text-zinc-600 dark:text-zinc-400">
-                        <summary className="cursor-pointer truncate text-violet-700/80 dark:text-violet-300/80">{latestLine(s.activity)}</summary>
-                        <span className="mt-1 block rounded bg-zinc-50 p-1.5 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
-                          <ActivityList steps={s.activity} />
+                    {/* (an agent's step at work: what it does, open in a box — its log's last steps, the newest in sight as they come) */}
+                    {state === "running" && s.run !== undefined && (
+                      <span className="mt-1 block rounded bg-zinc-50 p-1.5 text-xs text-zinc-600 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:text-zinc-400 dark:ring-zinc-800" data-step-activity={s.key}>
+                        <span className="mb-1 flex items-baseline gap-1.5 text-[11px] font-semibold text-violet-700 dark:text-violet-300">
+                          {t("What the agent is doing")}
+                          <span className="font-normal text-zinc-400">W-{s.run}</span>
                         </span>
-                      </details>
+                        <ActivityList steps={s.activity ?? []} live />
+                      </span>
                     )}
                     {s.kind === "reachable" && s.deploy?.mr && state !== "skipped" && (
                       <span className="mt-1 flex flex-col text-zinc-700 dark:text-zinc-300">

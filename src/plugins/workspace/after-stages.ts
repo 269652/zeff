@@ -1368,6 +1368,26 @@ export async function stepAction(rowId: number, key: string, what: StepWhat, v: 
     setCell(rowId, jobs.JOB.steps, JSON.stringify(all), { unlogged: true });
   } else setStep(rowId, key, null);
   jobs.jobLog(rowId, `${x.stage.name}: ${step.name} — ${what} (by you)`);
+  // (run again: the stage's later agent steps and drafts start over after it — they build on what it does, a check of the test system on the
+  // content this one makes; their workers stopped. What you did yourself — a tick, a handoff — stays.)
+  if (what === "retry") {
+    const all = stepStates(rowId);
+    const later = x.stage.steps.slice(x.stage.steps.indexOf(step) + 1).filter((l) => (l.kind === "agent" || l.kind === "jira-draft") && all[keyOf(x.stage, l)]);
+    if (later.length) {
+      const d = await jobs.jobDeps();
+      for (const l of later) {
+        const ls = all[keyOf(x.stage, l)];
+        if (ls?.run && (ls.s === "running" || ls.asked))
+          try {
+            d.cancel?.(ls.run);
+          } catch {
+            // (gone already)
+          }
+        setStep(rowId, keyOf(x.stage, l), null);
+      }
+      jobs.jobLog(rowId, `${x.stage.name}: ${later.map((l) => l.name).join(", ")} — start over after ${step.name}`);
+    }
+  }
   // (what follows — the next step, the next stage — at once, not at the scheduler's next turn)
   void settleAfter(rowId, row.dbId, await jobs.jobDeps()).catch((e) => jobs.jobLog(rowId, "the stage couldn't go on", e));
 }

@@ -43,3 +43,25 @@ test("in Jira: the move, its key in front, as before", async () => {
   assert.match(c, /⇢ PROJ-7: Move in Jira to “Testing”/);
   assert.doesNotMatch(c, /Create in Jira/);
 });
+
+test("a stage's agent step at work: its activity open in a box under the step, its newest step on the card", async () => {
+  const after = {
+    stage: "Testing",
+    next: "Abnahme",
+    steps: [
+      { key: "testing.content", name: "Make the content", kind: "agent", s: "running", run: 322, activity: [{ kind: "said", text: "Creating the result page" }] },
+      { key: "testing.verify", name: "Check on test", kind: "agent", s: "open" },
+    ],
+  };
+  const { StageSteps } = await import("@/plugins/workspace/ui/stage-steps");
+  const s = text(renderToString(<StageSteps rowId={7} after={after as never} />));
+  assert.match(s, /What the agent is doing\s*W-322/);
+  assert.match(s, /Creating the result page/);
+  assert.equal(s.match(/What the agent is doing/g)?.length, 1, "only the step at work");
+  const { JobCard } = await import("@/plugins/workspace/ui/job-card");
+  const c = text(renderToString(<JobCard rowId={7} panel={{ state: "Testing", after } as never} />));
+  assert.match(c, /Make the content: Creating the result page/);
+  // (a step started, its log still without a step: the box, saying so)
+  const quiet = { ...after, steps: [{ ...after.steps[0], activity: [] }] };
+  assert.match(text(renderToString(<StageSteps rowId={7} after={quiet as never} />)), /What the agent is doing\s*W-322\s*Nothing yet …/);
+});

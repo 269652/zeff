@@ -75,7 +75,9 @@ export function JobCard({ rowId, panel, todosShown = false }: { rowId?: number; 
   if (waits === "merge") yours.push({ icon: "⎇", label: t("Waits for your merge"), title: waitStep?.note });
 
   // What it does right now: its last step while it works; else what it waits for.
-  const doing = busy && panel.activity?.length ? latestLine(panel.activity) : working && panel.worker?.status === "queued" ? t("Waiting for a free worker") : null;
+  // (a stage's agent step at work — Content, the check on test: its newest step, named with the step)
+  const stepAt = panel.after?.steps.find((s) => s.s === "running" && !!s.activity?.length);
+  const doing = busy && panel.activity?.length ? latestLine(panel.activity) : stepAt?.activity ? `${stepAt.name}: ${latestLine(stepAt.activity)}` : working && panel.worker?.status === "queued" ? t("Waiting for a free worker") : null;
 
   const steps = panel.planSteps ?? [];
   const todos = panel.todos ?? [];

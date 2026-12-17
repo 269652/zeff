@@ -25,6 +25,10 @@ function fakeDeps() {
       return { id };
     },
     run: (id: number) => runs.get(id),
+    cancel: (id: number) => {
+      const r = runs.get(id);
+      if (r) r.status = "cancelled";
+    },
     closeTodo: () => undefined,
   };
   return { deps, runs, calls };
@@ -444,6 +448,15 @@ test("a step only when asked for: told the condition and the team's chat about i
     await tick(() => calls.instructions.length === 2);
     assert.match(calls.instructions[1], /Testing: Auf Test prüfen/);
     assert.doesNotMatch(calls.instructions[1], /Dieser Schritt gilt nur/, "a step without a condition is just done");
+    // "Again" on the skipped one: the check after it — at work already — stopped and started over once the content is made
+    const look = st.stepStates(id)["testing.look"]!.run!;
+    assert.equal(st.stepStates(id)["testing.look"]?.s, "running");
+    await st.stepAction(id, "testing.content", "retry");
+    assert.equal(runs.get(look)!.status, "cancelled", "the check at work stopped");
+    await tick(() => calls.instructions.length === 3);
+    assert.match(calls.instructions[2], /Testing: Content anlegen/, "the content first");
+    assert.equal(st.stepStates(id)["testing.content"]?.s, "running");
+    assert.equal(st.stepStates(id)["testing.look"], undefined, "the check waits for it");
   } finally {
     j.useJobDeps(undefined);
   }
