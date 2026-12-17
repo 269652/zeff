@@ -120,6 +120,44 @@ export const ddevProbe = {
     ),
 };
 
+/**
+ * DDEV's answer kept a while: `ddev list` asks docker about every project and takes up to 15 s here — a worker's start (a checker's too)
+ * waited for it every time before its first step. Fresh for a minute; older, it is answered at once and asked anew meanwhile; none yet, it
+ * waits DDEV_WAIT at most (the answer, when it comes, is kept for the next). `ddevWarm` asks ahead (a run about to start).
+ */
+const DDEV_FRESH = 60_000;
+const DDEV_WAIT = 3000;
+let ddevKept: { fn: () => Promise<string>; at: number; out: string; pending: Promise<string> | null } | null = null;
+
+function ddevAsk(): Promise<string> {
+  // (a probe replaced — tests: what was kept was another's)
+  if (ddevKept?.fn !== ddevProbe.list) ddevKept = { fn: ddevProbe.list, at: 0, out: "", pending: null };
+  const kept = ddevKept;
+  if (!kept.pending)
+    kept.pending = kept
+      .fn()
+      .catch(() => "")
+      .then((out) => {
+        Object.assign(kept, { at: Date.now(), out, pending: null });
+        return out;
+      });
+  return kept.pending;
+}
+
+/** DDEV asked ahead, so a run about to start finds its answer kept. */
+export function ddevWarm(): void {
+  if (!ddevKept || ddevKept.fn !== ddevProbe.list || Date.now() - ddevKept.at > DDEV_FRESH) void ddevAsk();
+}
+
+/** `ddev list -j`'s answer: kept if fresh, else at once from before (asked anew meanwhile); null when none came in DDEV_WAIT. */
+async function ddevList(): Promise<string | null> {
+  const kept = ddevKept?.fn === ddevProbe.list ? ddevKept : null;
+  if (kept?.at && Date.now() - kept.at < DDEV_FRESH) return kept.out;
+  const asked = ddevAsk();
+  if (kept?.at) return kept.out;
+  return Promise.race([asked, new Promise<null>((r) => setTimeout(() => r(null), DDEV_WAIT))]);
+}
+
 type DdevProject = { name: string; status: string; approot: string; url: string };
 
 /** The projects of `ddev list -j`'s answer. */
@@ -162,12 +200,14 @@ async function runningLines(dir: string, main: string | null): Promise<string[]>
   if (!exists(dir, ".ddev") && !(main && exists(main, ".ddev"))) return [];
   const own = ddevName(dir);
   const mains = main ? ddevName(main) : null;
-  const projects = ddevProjects(await ddevProbe.list().catch(() => ""));
+  const listed = await ddevList();
+  const projects = ddevProjects(listed ?? "");
   const mine = (p: DdevProject) => !!p.approot && (samePath(p.approot, dir) || (!!main && (samePath(p.approot, main) || samePath(mainRepoOf(p.approot), main))));
   const out = projects.filter(mine).map((p) => {
     const where = samePath(p.approot, dir) ? "dein Ordner" : main && samePath(p.approot, main) ? "der Haupt-Checkout" : `\`${p.approot}\``;
     return `- DDEV-Projekt „${p.name}“ (${where}): ${p.status}${p.url ? ` — ${p.url}` : ""}`;
   });
+  if (listed === null) out.push("- DDEV hat noch nicht geantwortet (`ddev list` dauert hier lange) — welche Projekte laufen, zeigt dir `ddev list`.");
   if (own && main && own === mains && !samePath(dir, main)) {
     out.push(
       `- Dein Ordner heißt als DDEV-Projekt wie der Haupt-Checkout („${own}“): Zwei Projekte gleichen Namens laufen nicht nebeneinander. Nutz die Umgebung des Haupt-Checkouts, oder gib deiner Kopie mit einer Datei, die git nicht verfolgt (\`.ddev/config.zzz-<name>.yaml\` mit \`name:\`), einen eigenen Namen — und prüf dann, welche Hostnamen die Konfiguration des Projekts erwartet.`,

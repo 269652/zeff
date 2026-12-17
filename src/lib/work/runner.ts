@@ -33,7 +33,7 @@ import { getJiraSyncConfig } from "@/lib/jira/sync";
 import { endSideWork } from "./actions";
 import { attachmentsDir, attachmentsNote, attachmentsPrompt } from "./attachments";
 import { briefFor, sessionTodoNote, taskFor, workerRules } from "./brief";
-import { keepRecipe, knownAbout, mainRepoOf } from "./known";
+import { ddevWarm, keepRecipe, knownAbout, mainRepoOf } from "./known";
 import { listRepos, repoForTicket } from "@/lib/repos";
 import { projectBackendForTicket } from "@/lib/code-projects";
 import { addBranchWorktree, addWorktreeAsync, baseForAsync, git, gitSummary, repoRoot, switchBranch } from "./git";
@@ -515,6 +515,8 @@ async function start(id: number): Promise<void> {
     const mode = r.mode === "draft" || r.mode === "send" || r.mode === "instruct" ? r.mode : "code";
     // Queued with a session: the next message in a conversation — Claude resumes it where it worked.
     const resume = resumes(r.provider, r);
+    // (DDEV asked now, while the worktree is made: what is known about the environment waits for it otherwise)
+    if (!resume && codeLike(mode) && r.repo && fs.existsSync(/*turbopackIgnore: true*/ path.join(r.repo, ".ddev"))) ddevWarm();
     let cwd = path.join(workDir(), "scratch");
     let branch: string | null = null;
     let base: string | null = null;

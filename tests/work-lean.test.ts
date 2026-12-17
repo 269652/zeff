@@ -78,6 +78,22 @@ test("what Zeff knows about a review's folder: the environments running for it (
     fs.writeFileSync(path.join(review, ".ddev", "config.zzz-qa.yaml"), "name: shop-four-qa\n");
     assert.equal(known.ddevName(review), "shop-four-qa");
     assert.doesNotMatch(await known.knownAbout({ cwd: review, repo: review, ticket: "ABC-1", runId: 99999 }), /heißt als DDEV-Projekt wie/);
+
+    // DDEV slow (it asks docker about every project): the start waits 3 s at most, says so — and the answer, once it comes, is kept
+    let asked = 0;
+    let answer: (s: string) => void = () => {};
+    const listed = await known.ddevProbe.list();
+    known.ddevProbe.list = () => (asked++, new Promise<string>((r) => (answer = r)));
+    const t0 = Date.now();
+    const slow = await known.knownAbout({ cwd: review, repo: review, ticket: "ABC-1", runId: 99999 });
+    assert.ok(Date.now() - t0 < 6000, "not waiting for DDEV's whole answer");
+    assert.match(slow, /DDEV hat noch nicht geantwortet/);
+    answer(listed);
+    await new Promise((r) => setTimeout(r, 10));
+    const kept = await known.knownAbout({ cwd: review, repo: review, ticket: "ABC-1", runId: 99999 });
+    assert.match(kept, /DDEV-Projekt „shop-four“/);
+    known.ddevWarm();
+    assert.equal(asked, 1, "kept for a minute: asked once");
   } finally {
     known.ddevProbe.list = was;
   }
