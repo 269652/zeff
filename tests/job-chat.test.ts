@@ -74,6 +74,18 @@ test("chat: a question changes nothing; an instruction without checks comes stra
     await j.settleJobs(deps);
     assert.equal(j.stateOf(id), "Zur Prüfung", "no checker");
     assert.match(String(w.getPage(id)!.props[j.JOB.verdict]), /not checked/);
+
+    // Only QA afterwards (a pull, a fix for QA): Code Review is skipped and keeps its verdict, the round goes straight to QA
+    w.setCell(id, j.JOB.verdicts, JSON.stringify({ review: "pass", qa: "pass" }));
+    await c.sendJobChat(id, { text: "Pull main und mach QA noch einmal", mode: "work", checks: "last" }, deps);
+    assert.equal(j.stateOf(id), "In Arbeit");
+    assert.match(told.at(-1)!, /Pull main[\s\S]*nur der letzte Prüfer des Teams \(QA\)/);
+    chat = (await c.jobChat(id, deps)).slice(2);
+    assert.deepEqual([chat[2].skip, chat[2].checks], [false, "last"]);
+    Object.assign(runs.get(chat[2].run!)!, { status: "done", summary: "Gepullt." });
+    await j.settleJobs(deps);
+    assert.equal(j.stateOf(id), "QA", "straight to the last checker");
+    assert.equal(JSON.parse(String(w.getPage(id)!.props[j.JOB.verdicts])).review, "pass", "Code Review's verdict stays");
   } finally {
     j.useJobDeps(undefined);
   }

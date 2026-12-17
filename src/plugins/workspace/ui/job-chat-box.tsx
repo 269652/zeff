@@ -46,7 +46,9 @@ export function JobChat({ rowId }: { rowId: number }) {
   const [pending, setPending] = useState<ChatEntry[]>([]);
   const [text, setText] = useState("");
   const [mode, setMode] = useState<"ask" | "work">("ask");
-  const [skip, setSkip] = useState(true);
+  // (which checkers check an instruction's round: none — straight back to you — by default)
+  const [checks, setChecks] = useState<"all" | "last" | "none">("none");
+  const skip = checks === "none";
   const list = useRef<HTMLOListElement>(null);
   const pendingSeq = useRef(0); // (a message not yet answered gets a negative id of its own — no clock)
 
@@ -74,11 +76,11 @@ export function JobChat({ rowId }: { rowId: number }) {
     list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" });
   }, [lastKey]);
 
-  const send = async (v: { text: string; mode: "ask" | "work"; skip?: boolean; deep?: boolean }) => {
+  const send = async (v: { text: string; mode: "ask" | "work"; skip?: boolean; checks?: "all" | "last" | "none"; deep?: boolean }) => {
     const body = v.text.trim();
     if (!body) return;
     // At once: in the chat, the box empty — back if the server says no.
-    const mine: ChatEntry = { id: -(++pendingSeq.current), at: new Date().toISOString(), mode: v.mode, text: body, skip: !!v.skip, run: null, answer: null, status: "working", quick: v.mode === "ask" && !v.deep };
+    const mine: ChatEntry = { id: -(++pendingSeq.current), at: new Date().toISOString(), mode: v.mode, text: body, skip: !!v.skip, ...(v.checks === "last" ? { checks: "last" as const } : {}), run: null, answer: null, status: "working", quick: v.mode === "ask" && !v.deep };
     setPending((p) => [...p, mine]);
     if (!v.deep) setText("");
     const r = await sendJobChatAction(rowId, { ...v, text: body });
@@ -142,7 +144,7 @@ export function JobChat({ rowId }: { rowId: number }) {
                   </>
                 ) : (
                   <span className="text-xs text-zinc-500">
-                    {x.status === "done" ? t("Done — see the result.") : t("The worker failed.")} {x.skip ? t("Without Code Review and QA.") : t("Code Review and QA follow.")}
+                    {x.status === "done" ? t("Done — see the result.") : t("The worker failed.")} {x.skip ? t("Without Code Review and QA.") : x.checks === "last" ? t("Only QA follows.") : t("Code Review and QA follow.")}
                   </span>
                 )}
                 {x.run && <div className="text-[11px] text-zinc-400">W-{x.run}</div>}
@@ -163,17 +165,18 @@ export function JobChat({ rowId }: { rowId: number }) {
           ))}
         </div>
         {mode === "work" && (
-          <label className="flex items-center gap-1">
-            <input type="checkbox" checked={skip} onChange={(e) => setSkip(e.target.checked)} />
-            {t("Skip Code Review and QA")}
-          </label>
+          <select className="input py-0.5 text-xs" value={checks} aria-label={t("Afterwards")} onChange={(e) => setChecks(e.target.value as "all" | "last" | "none")}>
+            <option value="none">{t("Skip Code Review and QA")}</option>
+            <option value="last">{t("Only QA afterwards (skip Code Review)")}</option>
+            <option value="all">{t("Code Review and QA afterwards")}</option>
+          </select>
         )}
       </div>
       <textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void send({ text, mode, skip });
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void send({ text, mode, skip, checks });
         }}
         rows={2}
         aria-label={t("Message")}
@@ -181,7 +184,7 @@ export function JobChat({ rowId }: { rowId: number }) {
         className="w-full resize-y rounded-lg bg-zinc-50 p-2 text-sm outline-none focus:ring-2 focus:ring-violet-300 dark:bg-zinc-900 dark:focus:ring-violet-800"
       />
       <div className="mt-1 flex justify-end">
-        <button type="button" className="btn btn-primary btn-sm" disabled={!text.trim()} onClick={() => void send({ text, mode, skip })} title="Ctrl+Enter">
+        <button type="button" className="btn btn-primary btn-sm" disabled={!text.trim()} onClick={() => void send({ text, mode, skip, checks })} title="Ctrl+Enter">
           {t("Send")}
         </button>
       </div>

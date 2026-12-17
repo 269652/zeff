@@ -3,7 +3,7 @@ import { copilotModelName, claudeModels, isAiProvider, modelFits, modelFor } fro
 import fs from "node:fs";
 import { logPath } from "@/lib/work/log";
 import { splitOptions } from "@/lib/work/question-options";
-import { skipsChecks } from "./job-chat";
+import { checksFromLast, skipsChecks } from "./job-chat";
 import { checkedBy, forgetChecked, givenToCheck, lastChecked, roundNote } from "./checker-rounds";
 import { newShotsDir, shotsInstruction } from "./job-shots";
 import { asBullet, CHECKER_ENVIRONMENT, CHECKER_PLAN_STEPS, CHECKER_RULES, CHECKER_TEST_GUIDE, JOB_PLAN, JOB_PLAN_OPEN, JOB_PLAN_PROGRESS, JOB_PLAN_STEPS, JOB_ROUND_RULES, JOB_RULES, REVIEW_RULES, rulesOf } from "./job-prompts";
@@ -1042,7 +1042,7 @@ async function keepEarlierResult(rowId: number): Promise<void> {
 }
 
 /** A job given to a worker — by your click. Waiting (or failed) jobs only; the job goes "In Arbeit", the worker's ref on it. */
-export async function dispatchJob(rowId: number, deps?: JobDeps, opts: { extra?: string; answering?: boolean; /** A team's checker sent it back (from its column). */ back?: boolean; /** Your instruction from the job's chat: taken whatever column it rests in, never planned first. */ chat?: boolean } = {}): Promise<{ run: number; todo: number }> {
+export async function dispatchJob(rowId: number, deps?: JobDeps, opts: { extra?: string; answering?: boolean; /** A team's checker sent it back (from its column). */ back?: boolean; /** Your instruction from the job's chat: taken whatever column it rests in, never planned first. */ chat?: boolean; /** The checkers' verdicts kept (a round only the last checker checks). */ keepVerdicts?: boolean } = {}): Promise<{ run: number; todo: number }> {
   const row = getPage(rowId);
   const db = row?.dbId ? getDatabase(row.dbId) : null;
   if (!row || !db?.schema.jobs) throw new Error("This isn't a job of a jobs database.");
@@ -1098,7 +1098,7 @@ export async function dispatchJob(rowId: number, deps?: JobDeps, opts: { extra?:
       setCell(rowId, JOB.stage, "In Arbeit");
       setCell(rowId, JOB.verdict, null);
       // (a fresh start — not a round sent back, not an answer: the checkers' rounds and verdicts start over)
-      if (!sentBack && !opts.answering) {
+      if (!sentBack && !opts.answering && !opts.keepVerdicts) {
         setCell(rowId, JOB.rounds, null);
         if (row.props[JOB.planRounds] !== undefined) setCell(rowId, JOB.planRounds, null);
         setCell(rowId, JOB.verdicts, null);
@@ -1627,7 +1627,7 @@ export async function settleJobs(deps?: JobDeps): Promise<number> {
       const has = String(r.cells[JOB.result] ?? "").trim();
       // The approved plan's steps still open (neither ticked off, reported done nor dismissed): back to the implementer with them first —
       // at most PLAN_ROUNDS times, then on as it is (the checkers judge them). Not after a round from the chat that left the checks out.
-      if (run.status === "done" && !skipsChecks(r.id, runId!) && (await planStepsBack(r.id, d))) {
+      if (run.status === "done" && !skipsChecks(r.id, runId!) && !checksFromLast(r.id, runId!) && (await planStepsBack(r.id, d))) {
         if (!has && run.summary) setCell(r.id, JOB.result, run.summary);
         n++;
         continue;
@@ -1642,7 +1642,8 @@ export async function settleJobs(deps?: JobDeps): Promise<number> {
         }
         if (!has && text) setCell(r.id, JOB.result, text);
         // A team: its first checker takes it now (its column starts it — afterJobChange); the delivery waits until all approved.
-        const firstGate = gatesOf(dbId)[0];
+        // (a round from the chat only the last checker checks: straight to it — the ones before keep their verdicts)
+        const firstGate = checksFromLast(r.id, runId!) ? gatesOf(dbId).at(-1) : gatesOf(dbId)[0];
         // (an instruction from the chat with the checks left out: straight back to you — and said so, the old verdicts gone)
         const unchecked = !!firstGate && skipsChecks(r.id, runId!);
         if (unchecked) {

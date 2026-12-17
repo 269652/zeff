@@ -78,9 +78,9 @@ export async function mrAssignAction(project: string, iid: number, userId?: numb
 }
 
 /** A message in a job's chat: a question, or an instruction for its worker (job-chat.ts). */
-export async function sendJobChatAction(rowId: number, v: { text: string; mode: "ask" | "work"; skip?: boolean; /** A worker looks in the code (slower) — not the quick answer. */ deep?: boolean }) {
+export async function sendJobChatAction(rowId: number, v: { text: string; mode: "ask" | "work"; skip?: boolean; checks?: "all" | "last" | "none"; /** A worker looks in the code (slower) — not the quick answer. */ deep?: boolean }) {
   return run(async () => {
-    await (await import("../job-chat")).sendJobChat(Number(rowId), { text: String(v?.text ?? ""), mode: v?.mode === "work" ? "work" : "ask", skip: !!v?.skip, deep: !!v?.deep });
+    await (await import("../job-chat")).sendJobChat(Number(rowId), { text: String(v?.text ?? ""), mode: v?.mode === "work" ? "work" : "ask", skip: !!v?.skip, ...(v?.checks === "last" || v?.checks === "none" || v?.checks === "all" ? { checks: v.checks } : {}), deep: !!v?.deep });
     return {};
   });
 }

@@ -3,7 +3,8 @@
  *  - a question ("ask"): answered in seconds by a quick AI call that has the ticket, the job, its reports and the branch's changes
  *    (`quick`); asked "in the code" (`deep`), a worker reads the implementer's folder and answers — nothing changes, the card stays;
  *  - an instruction ("work"): the implementer goes on with just that. `skip`: its result comes straight back to you
- *    ("Zur Prüfung"), without the team's checkers.
+ *    ("Zur Prüfung"), without the team's checkers; `checks: "last"`: only the team's last checker (QA) checks it — the ones before keep
+ *    their verdicts (a pull, a fix for QA: no new code review).
  * Kept per job in ws_job_chat. Server only.
  */
 import fs from "node:fs";
@@ -18,6 +19,8 @@ export type ChatEntry = {
   mode: "ask" | "work";
   text: string;
   skip: boolean;
+  /** Only the team's last checker checks the round (the ones before skipped). */
+  checks?: "last";
   run: number | null;
   answer: string | null;
   status: "working" | "done" | "failed";
@@ -45,6 +48,8 @@ function db() {
 
 /** Whether this run does an instruction from the chat that comes straight back to you. */
 export const skipsChecks = (rowId: number, runId: number): boolean => !!db().prepare("select 1 from ws_job_chat where row_id = ? and run_id = ? and mode = 'work' and skip = 1").get(rowId, runId);
+/** A round from the chat that only the team's last checker checks (skip = 2). */
+export const checksFromLast = (rowId: number, runId: number): boolean => !!db().prepare("select 1 from ws_job_chat where row_id = ? and run_id = ? and mode = 'work' and skip = 2").get(rowId, runId);
 
 /** A quick answer waits at most this long — then it says so (and offers the look in the code). */
 const QUICK_MS = 3 * 60000;
@@ -130,7 +135,7 @@ async function answerQuick(rowId: number, id: number, question: string): Promise
   }
 }
 
-export async function sendJobChat(rowId: number, v: { text: string; mode: "ask" | "work"; skip?: boolean; /** A question for a worker in the code (slower) — not the quick answer. */ deep?: boolean; /** Not shown in the chat (it is kept there another way) — the worker is told all the same. */ silent?: boolean }, deps?: JobDeps): Promise<{ id: number } | void> {
+export async function sendJobChat(rowId: number, v: { text: string; mode: "ask" | "work"; skip?: boolean; /** Which checkers check the round: all (default), only the last, none (as skip). */ checks?: "all" | "last" | "none"; /** A question for a worker in the code (slower) — not the quick answer. */ deep?: boolean; /** Not shown in the chat (it is kept there another way) — the worker is told all the same. */ silent?: boolean }, deps?: JobDeps): Promise<{ id: number } | void> {
   const text = v.text.trim();
   if (!text) throw new Error("A message is needed.");
   const jobs = await import("./jobs");
@@ -144,9 +149,11 @@ export async function sendJobChat(rowId: number, v: { text: string; mode: "ask" 
     return { id };
   }
   const d = deps ?? (await jobs.jobDeps());
+  const checks = v.checks ?? (v.skip ? "none" : "all");
+  // (skip: 1 none of the checkers, 2 only the last one)
   const insert = (run: number, todo: number) =>
     !v.silent &&
-    db().prepare("insert into ws_job_chat (row_id, at, mode, text, skip, run_id, todo_id) values (?, ?, ?, ?, ?, ?, ?)").run(rowId, new Date().toISOString(), v.mode, text, v.mode === "work" && v.skip ? 1 : 0, run, todo);
+    db().prepare("insert into ws_job_chat (row_id, at, mode, text, skip, run_id, todo_id) values (?, ?, ?, ?, ?, ?, ?)").run(rowId, new Date().toISOString(), v.mode, text, v.mode !== "work" ? 0 : checks === "none" ? 1 : checks === "last" ? 2 : 0, run, todo);
 
   if (v.mode === "work") {
     // The implementer is at work right now: it is told — no second round queued behind it.
@@ -170,12 +177,13 @@ export async function sendJobChat(rowId: number, v: { text: string; mode: "ask" 
       text,
       "",
       "Diese Runde ist nur für diese Anweisung — das ersetzt die Regel oben, alle offenen Todos abzuarbeiten. Setz sie um, prüf, was du geändert hast, committe es auf deinem Branch (nicht pushen — Zeff schlägt die Lieferung vor; Uncommittetes wird nicht geliefert), schreib „Ergebnis“ neu (mit „Zum Prüfen“-Links) und beende deine Runde.",
+      checks === "last" ? "Danach prüft nur der letzte Prüfer des Teams (QA) — die Prüfer davor (Code Review) werden übersprungen, Zeff schickt es selbst dorthin. Prüfen oder QA machen sollst du in dieser Runde nicht selbst." : checks === "none" ? "Danach geht es ohne Prüfer direkt an den Nutzer." : "",
       "",
       // (screenshots asked for — or made to show the change: where the ticket's report takes them from; an empty folder changes nothing)
       shots.shotsInstruction(shots.newShotsDir(rowId)).replace("### Screenshots vom Testlauf", "### Screenshots (falls du welche machst oder neu machen sollst)"),
       "Neue Screenshots gehören in diesen Ordner — nicht nur in test-results o. ä.: Nur von hier nimmt Zeff sie für den Bericht ans Ticket (die neuesten ersetzen die alten). Mach dort einen vollständigen Satz, nicht nur die geänderten.",
     ].join("\n");
-    const r = await jobs.dispatchJob(rowId, d, { chat: true, extra });
+    const r = await jobs.dispatchJob(rowId, d, { chat: true, extra, ...(checks === "last" ? { keepVerdicts: true } : {}) });
     insert(r.run, r.todo);
     return;
   }
@@ -264,7 +272,7 @@ export async function jobChat(rowId: number, deps?: JobDeps): Promise<ChatEntry[
     const status = r.mode === "ask" ? (r.failed ? "failed" : r.answer !== null ? "done" : "working") : live ? "working" : run?.status === "done" ? "done" : "failed";
     // (a worker at it: its newest step, for the chat to show)
     const progress = status === "working" && r.run_id ? (await import("./worker-activity")).latestLine(await (await import("./jobs")).recentActivity(r.run_id, 8)) : "";
-    out.push({ id: r.id, at: r.at, mode: r.mode, text: r.text, skip: !!r.skip, run: r.run_id, answer: r.answer, status, ...(progress ? { progress } : {}) });
+    out.push({ id: r.id, at: r.at, mode: r.mode, text: r.text, skip: r.skip === 1, ...(r.skip === 2 ? { checks: "last" as const } : {}), run: r.run_id, answer: r.answer, status, ...(progress ? { progress } : {}) });
   }
   return out;
 }
