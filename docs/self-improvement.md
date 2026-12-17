@@ -238,11 +238,11 @@ counts up instead of making a new row. When the part runs well again, the proble
 - **States:** open, being fixed, fixed (open again if it comes back), for the developer, dismissed, gone.
 
 **Owners.** Each problem has an owner: its layer (kernel, OS or app), the plugin and its version, and the part. Where the
-code that records it doesn't say, `src/os/owners.ts` works it out. The owner decides who repairs it: an app's part goes to
+code that records it doesn't say, `src/rsi/owners.ts` works it out. The owner decides who repairs it: an app's part goes to
 the assistant; Zeff's own code goes to the developer.
 
 **Probes.** A plugin can declare checks on what it set up ([probes](plugins/manifest.md#probes)): Jira answers, each followed
-board can be read, the cloned repositories are where they should be. The clock runs them (`src/os/probes.ts`), every 5 to
+board can be read, the cloned repositories are where they should be. The clock runs them (`src/rsi/probes.ts`), every 5 to
 1440 minutes. A probe that stops holding records a problem with what it checked and the fix in words; when it holds again,
 the problem is over. A probe may only call an action that a view may do by itself, so it never changes anything.
 
@@ -253,7 +253,7 @@ taken out.
 **The Problems page.** In the menu, with the number of problems that need someone beside it. **🩹 Fix with AI** (there, on
 the error page and under a broken view) hands a problem to the Workspace assistant. It changes the smallest thing that
 repairs it, in what was built in Zeff, as one change you can undo. The rules it gets are themselves a page under System →
-Prompts, so how Zeff repairs itself can be changed like any prompt (`src/lib/problems/fix.ts`).
+Prompts, so how Zeff repairs itself can be changed like any prompt (`src/rsi/repair.ts`).
 
 - **What the assistant may not change itself, it proposes.** A prompt page or a jobs board's agent settings wait under Review
   for a person to accept (`src/plugins/workspace/change-proposals.ts`). So no page, mail or ticket the AI reads can talk it
@@ -261,7 +261,7 @@ Prompts, so how Zeff repairs itself can be changed like any prompt (`src/lib/pro
 - **What only Zeff's own code can repair** goes to the developer: the assistant writes what it found, where, and the change
   it suggests, and the Problems page lists it under *For the developer* with a report to copy.
 
-**Repairs on trial, started by Zeff** (`src/os/auto-fix.ts`). Every few minutes Zeff looks at the open problems. A part
+**Repairs on trial, started by Zeff** (`src/rsi/auto-fix.ts`). Every few minutes Zeff looks at the open problems. A part
 written in Zeff's language that an app owns (a flow, a lambda, a view, a widget, a probe) is handed to the assistant:
 
 - one at a time, at most 3 a day, never one tried in the last 24 hours or one an automatic repair already failed on;

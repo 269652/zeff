@@ -132,7 +132,7 @@ export type Attention = {
   problemId?: number;
   /** How many it stands for (problems). */
   count?: number;
-  /** offer: a plugin's (src/os/offers.ts) — its emoji and its button's words; taken or put away by its key. */
+  /** offer: a plugin's (src/rsi/offers.ts) — its emoji and its button's words; taken or put away by its key. */
   offer?: { icon: string; label: string };
 };
 

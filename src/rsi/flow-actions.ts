@@ -1,0 +1,117 @@
+import type { FlowAction } from "@/plugins/workspace/flows/actions";
+
+/**
+ * The RSI layer for flows and views (docs/rsi.md): what can be done about a part (rsi.offers — a view reads it by itself, <improve>
+ * shows it), doing one (rsi.act — your click), the rules (rsi.rules, rsi.rules.save, rsi.check), and if (doesntWork) makeItWork() for a
+ * flow's step (rsi.attempt). Server only.
+ */
+export const RSI_FLOW_ACTIONS: FlowAction[] = [
+  {
+    name: "rsi.offers",
+    group: "rsi",
+    label: "What can be improved",
+    summary: "What is going on with a part — or all — and what could be done about it, by the rules in force: each offer with its situation (fails, slow, routine …), its intent (repair, automate …), how safe it is and its button's words. Reads only.",
+    input: [{ name: "subject", type: "text", help: "A part: flow:12, tool:browser-mcp/*, view:* — empty: all" }],
+    output: "{ offers: [{ key, kind, subject, title, intent, safety, label, href, rule, from }], count }",
+    view: "auto",
+    run: async (i) => {
+      const { improve } = await import("./engine");
+      const offers = await improve(String(i.subject ?? "").trim() || undefined);
+      return { offers, count: offers.length };
+    },
+  },
+  {
+    name: "rsi.act",
+    group: "rsi",
+    label: "Do what an offer says",
+    summary: "Does one offer of rsi.offers (its key) within its safety: look, repair (the repair assistant — one undo entry), propose/automate/build-tool/learn (a proposal in the review queue, built on Apply), escalate (to the developer). Never writes to the outside. A view only on your click.",
+    input: [{ name: "key", type: "text", required: true }],
+    output: "{ message, href?, job?, proposal? }",
+    writes: true,
+    view: "click",
+    run: async (i, ctx) => {
+      const key = String(i.key ?? "").trim();
+      if (!key) throw new Error("Which offer? Give its key.");
+      if (ctx.dryRun) return { dryRun: true, would: key };
+      return (await import("./engine")).act(key);
+    },
+  },
+  {
+    name: "rsi.rules",
+    group: "rsi",
+    label: "The rules for self-improvement",
+    summary: "Your rules (their text, to change), the rules in force — yours, the plugins', Zeff's — and the goals, with what doesn't compile where.",
+    input: [],
+    output: "{ own, defaults, rules: [{ text, from }], goals: [{ text, from }], errors: [{ line, col, message, text }] }",
+    view: "auto",
+    run: async () => {
+      const r = await import("./rules");
+      const all = await r.rulesInForce();
+      return { own: r.ownRules(), defaults: r.DEFAULT_RULES, rules: all.rules.map((x) => ({ text: x.text, from: x.from })), goals: all.goals.map((x) => ({ text: x.text, from: x.from })), errors: all.errors };
+    },
+  },
+  {
+    name: "rsi.check",
+    group: "rsi",
+    label: "Check rules",
+    summary: "Compiles rules in the RSI language without saving them: how many rules and goals, and what is wrong where (line, column, what).",
+    input: [{ name: "text", type: "text", required: true }],
+    output: "{ ok, rules, goals, errors: [{ line, col, message, text }] }",
+    view: "auto",
+    run: async (i) => {
+      const c = (await import("./language")).compile(String(i.text ?? ""));
+      return { ok: !c.errors.length, rules: c.rules.length, goals: c.goals.length, errors: c.errors };
+    },
+  },
+  {
+    name: "rsi.rules.save",
+    group: "rsi",
+    label: "Save your rules",
+    summary: "Saves your rules for self-improvement (they go before the plugins' and Zeff's) — only when every line compiles; else nothing is saved and it says what is wrong where. A view only on your click.",
+    input: [{ name: "text", type: "text", help: "The whole text, one rule a line" }],
+    output: "{ ok, errors }",
+    writes: true,
+    view: "click",
+    run: async (i, ctx) => {
+      if (ctx.dryRun) return { dryRun: true };
+      const c = (await import("./rules")).saveOwnRules(String(i.text ?? ""));
+      return { ok: !c.errors.length, errors: c.errors, what: c.errors.length ? `${c.errors.length} line(s) don't compile — nothing saved.` : `Saved: ${c.rules.length} rule(s), ${c.goals.length} goal(s).` };
+    },
+  },
+  {
+    name: "rsi.attempt",
+    group: "rsi",
+    label: "Try, and make it work",
+    summary: "if (doesntWork) makeItWork(): does another action (do, with), tries it again when it fails (retries, waiting longer each time), then the fallback action — and when it never worked, records a problem of the part (subject) that the rules take up (by default: the repair). Its answer is the action's (or the fallback's); failing for good it fails, or gives `otherwise` when that is set.",
+    input: [
+      { name: "do", type: "text", required: true, help: "The action to try (http.get, lambda.run …)" },
+      { name: "with", type: "json", help: "Its input" },
+      { name: "subject", type: "text", help: "The part it is (flow:<page>:<name>, tool:…) — default: the flow" },
+      { name: "retries", type: "number", help: "Tries after the first (default 2, at most 5)" },
+      { name: "fallback", type: "text", help: "Another action, when every try failed" },
+      { name: "fallbackWith", type: "json", help: "The fallback's input" },
+      { name: "otherwise", type: "json", help: "What it gives when nothing worked (instead of failing)" },
+    ],
+    output: "what the action (or the fallback) gave",
+    run: async (i, ctx) => {
+      const { flowActions, runAction } = await import("@/plugins/workspace/flows/actions");
+      const find = (name: string) => {
+        const a = flowActions().find((x) => x.name === name);
+        if (!a) throw new Error(`There is no action “${name}”.`);
+        if (a.name === "rsi.attempt") throw new Error("rsi.attempt can't try itself.");
+        return a;
+      };
+      const main = find(String(i.do ?? "").trim());
+      const input = (i.with && typeof i.with === "object" ? i.with : {}) as Record<string, unknown>;
+      const fb = String(i.fallback ?? "").trim() ? find(String(i.fallback).trim()) : null;
+      const fbInput = (i.fallbackWith && typeof i.fallbackWith === "object" ? i.fallbackWith : {}) as Record<string, unknown>;
+      const { attempt } = await import("./attempt");
+      return attempt(String(i.subject ?? "").trim() || `flow:${ctx.flow}`, () => runAction(main, input, ctx), {
+        retries: i.retries == null ? 2 : Number(i.retries),
+        ...(fb ? { fallback: () => runAction(fb, fbInput, ctx) } : {}),
+        ...(i.otherwise !== undefined ? { otherwise: "value" as const, value: i.otherwise } : {}),
+        record: !ctx.dryRun,
+      });
+    },
+  },
+];

@@ -7,3 +7,5 @@
  * without the server's start, import it themselves where they read a point. Server only.
  */
 import "./server.generated";
+// The RSI layer above the OS (src/rsi, docs/rsi.md): its items in the 🔔, its actions, its proposals, what it listens to.
+import "@/rsi/server";

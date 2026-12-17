@@ -445,7 +445,7 @@ const setupStepDecl = z.object({
     .describe("Where the setup's last step leads on, once this step is done."),
 });
 /**
- * A probe: a check a plugin keeps on what it set up, asked by the clock (src/os/probes.ts). It doesn't hold: a problem of the plugin's
+ * A probe: a check a plugin keeps on what it set up, asked by the clock (src/rsi/probes.ts). It doesn't hold: a problem of the plugin's
  * (kind probe), for the assistant to repair or for you to set right; it holds again: the problem is over.
  */
 const probeDecl = z.object({
@@ -475,7 +475,7 @@ const headerItemDecl = z.object({
 });
 /**
  * An offer: something the plugin does for you on one click — in the header's 🔔 while its check holds, until it is taken or you say
- * "Not now" (then it stays away, for this account). src/os/offers.ts.
+ * "Not now" (then it stays away, for this account). src/rsi/offers.ts.
  */
 const offerDecl = z.object({
   id: shortId.describe("Its id (unique in the plugin) — what \"Not now\" keeps."),
@@ -551,11 +551,16 @@ const contributes = z.object({
   setupSteps: z.array(setupStepDecl).max(10).default([]).describe("Steps of the setup assistant, for what only this plugin knows how to set up (a sign-in, what to follow): each a block of its packages. A setup template names the ones it wants in its guide."),
   todayCards: z.array(todayCardDecl).max(5).default([]).describe("Cards in Today's side column (a way in for someone new): each a block of its packages, shown while its check holds."),
   ticketPanels: z.array(ticketPanelDecl).max(3).default([]).describe("Panels in a ticket's detail view (its workbench and its focus view), under its next step: each a block of its packages, given the ticket (params ticket and row) — it shows what it has about the ticket, nothing when it has none."),
+  rules: z
+    .array(z.string().max(300))
+    .max(30)
+    .default([])
+    .describe("Its rules for self-improvement, in the RSI language (docs/rsi.md), one a line: “when flow:my-plugin* fails 2 times => repair”, “when routine 4 times => automate”, “goal tool:my-plugin/* fails < 10%”. They come after yours and before Zeff's own; a line that doesn't compile is left out (rsi.rules says which)."),
   prompts: z.array(promptDecl).max(20).default([]).describe("Its AI prompts as pages of System → Prompts, where you change them: its lambdas and flows read one with prompts.fill (the key, their own text as the template) — your page's text when there is one."),
   rowActions: z.array(rowActionDecl).max(5).default([]).describe("Buttons in the bar over a database's ticked rows: each opens a block of its packages in a dialog, given the rows (and the database) — what is done with them is the block's (its buttons, its flows)."),
   headerItems: z.array(headerItemDecl).max(3).default([]).describe("Buttons at the header's right end (before the communications circle): each an emoji that opens a block of its packages under it, shown while its check holds, with a red dot while its alert holds."),
-  offers: z.array(offerDecl).max(5).default([]).describe("Offers in the header's 🔔: something it does for you on one click (switch to a better way, finish a setup), shown while its check holds — taken with its button, or put away with \"Not now\" (src/os/offers.ts)."),
-  probes: z.array(probeDecl).max(20).default([]).describe("Checks the clock keeps on what the plugin set up (a sign-in, a board, a folder): one that stops holding is a problem of the plugin's, over when it holds again (src/os/probes.ts)."),
+  offers: z.array(offerDecl).max(5).default([]).describe("Offers in the header's 🔔: something it does for you on one click (switch to a better way, finish a setup), shown while its check holds — taken with its button, or put away with \"Not now\" (src/rsi/offers.ts)."),
+  probes: z.array(probeDecl).max(20).default([]).describe("Checks the clock keeps on what the plugin set up (a sign-in, a board, a folder): one that stops holding is a problem of the plugin's, over when it holds again (src/rsi/probes.ts)."),
   workspacePackages: z.array(relPath).max(20).default([]).describe("Workspace apps it brings: package files (JSON — a page exported with its databases, widgets, flows), offered under New → templates and made with one click."),
   locales: z
     .record(z.string().regex(/^[a-z]{2}$/, "a language code: de, es …"), relPath)

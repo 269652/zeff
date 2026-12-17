@@ -28,7 +28,7 @@ const STATE = "os.probes";
 
 /** Every probe the plugins that are on bring. */
 export async function allProbes(): Promise<Probe[]> {
-  const { enabledPlugins } = await import("./apps");
+  const { enabledPlugins } = await import("@/os/apps");
   return enabledPlugins().flatMap((p) =>
     (p.manifest.contributes.probes ?? []).map((x): Probe => ({ plugin: p.id, version: p.manifest.version, id: x.id, label: t(x.label), check: { do: x.check.do, with: x.check.with ?? {}, is: x.check.is }, every: x.every, fix: x.fix ? t(x.fix) : "", ...(x.href ? { href: x.href } : {}) })),
   );
@@ -53,7 +53,7 @@ const pathsOf = (is: string): string[] => [...new Set(is.split(/&&|\|\|/).map((x
  * — only those (an answer may hold more than a problem should keep), cut short and redacted.
  */
 async function whyNot(answer: unknown, is: string): Promise<string> {
-  const { valueAt } = await import("./apps");
+  const { valueAt } = await import("@/os/apps");
   const { redact } = await import("@/lib/problems");
   const shown = (v: unknown) => {
     const s = v === undefined ? "nothing" : JSON.stringify(v);
@@ -69,7 +69,7 @@ async function whyNot(answer: unknown, is: string): Promise<string> {
 
 /** One probe asked now: its state kept, its problem recorded or over. Whether it holds. */
 export async function runProbe(p: Probe): Promise<ProbeState> {
-  const { doViewAction, holds } = await import("./apps");
+  const { doViewAction, holds } = await import("@/os/apps");
   const { recordProblem, partWentWell } = await import("@/lib/problems");
   const ref = probeRef(p);
   let state: ProbeState;

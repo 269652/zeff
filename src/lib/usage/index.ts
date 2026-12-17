@@ -8,6 +8,7 @@
  * Noting never gets in the way of what is noted: it doesn't throw, and a use is one small insert. Server only.
  */
 import { getSqlite } from "@/db";
+import { signal } from "@/kernel/signals";
 import { currentAccountId, isDemoAccount } from "@/db/accounts";
 import { localDay } from "@/lib/dates";
 import { getPref, setPref } from "@/lib/prefs";
@@ -58,6 +59,8 @@ export function recordUse(use: Use, at = new Date()): number | null {
       d.prepare(TOTAL).run(day, use.kind, name, ref, via, 1, ok ? 0 : 1, took ?? 0);
       return Number(r.lastInsertRowid);
     })();
+    // (said to the layer that makes something of it — src/rsi — names and numbers only)
+    signal({ kind: `use.${use.kind}`, subject: `${use.kind}:${ref || name}`, ok, ...(took != null ? { ms: took } : {}) });
     const account = currentAccountId();
     if (pruned.get(account) !== day) {
       pruned.set(account, day);
@@ -147,4 +150,11 @@ export function usageTotals(opts: { days?: number; kind?: UseKind; limit?: numbe
 /** The last uses noted, the newest first. */
 export function recentUses(limit = 50): UseEvent[] {
   return (getSqlite().prepare("select id, at, day, hour, kind, name, ref, via, ms, ok from usage_events order by id desc limit ?").all(Math.max(1, Math.min(1000, limit))) as (Omit<UseEvent, "ok"> & { ok: number })[]).map((r) => ({ ...r, ok: !!r.ok }));
+}
+
+/** The uses noted over the last `days` days, the oldest first (the RSI layer's trail: src/rsi/trail.ts) — at most `limit`, the newest kept. */
+export function usesSince(days = 14, limit = 5000, now = new Date()): UseEvent[] {
+  const from = new Date(now.getTime() - Math.max(1, days) * 864e5).toISOString();
+  const rows = getSqlite().prepare("select id, at, day, hour, kind, name, ref, via, ms, ok from usage_events where at >= ? order by id desc limit ?").all(from, Math.max(1, Math.min(20000, limit))) as (Omit<UseEvent, "ok"> & { ok: number })[];
+  return rows.reverse().map((r) => ({ ...r, ok: !!r.ok }));
 }

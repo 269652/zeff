@@ -1,4 +1,4 @@
-import { getProblem, setProblemStatus, type Problem, type ProblemFix, type ProblemKind } from "./index";
+import { getProblem, setProblemStatus, type Problem, type ProblemFix, type ProblemKind } from "@/lib/problems";
 
 /**
  * The one way a problem is repaired: 🩹 on it (anywhere it shows, and on the Problems page) hands it to the Workspace assistant with
@@ -89,14 +89,14 @@ function pageOf(p: Problem): number | undefined {
 const g = globalThis as { __zeffProblemFixes?: Map<string, string> };
 const running = () => (g.__zeffProblemFixes ??= new Map<string, string>());
 
-/** How a repair is started: by Zeff itself (src/os/auto-fix.ts) — then on trial (its undo entry held until it is kept or rolled back). */
+/** How a repair is started: by Zeff itself (src/rsi/auto-fix.ts) — then on trial (its undo entry held until it is kept or rolled back). */
 export type FixOptions = { auto?: boolean; trial?: boolean };
 
 /**
  * The repair started in the background (it takes minutes): the number of its job — chatJob(id) says how far it is. One per problem at
  * a time: asked again while it runs, the same job. When it ends the problem says what came of it — fixed (with the undo entry), for
  * the developer (the assistant said so), or open again (it failed). On trial (`trial`): what it changed is held — kept or rolled back
- * later (src/os/auto-fix.ts); one that changed nothing stays open, for someone to look at.
+ * later (src/rsi/auto-fix.ts); one that changed nothing stays open, for someone to look at.
  */
 export async function startProblemFix(id: number, account: string, /** A stand-in for the AI (tests). */ ask?: Parameters<typeof import("@/plugins/workspace/agent").workspaceChat>[2], opts: FixOptions = {}): Promise<{ job: string }> {
   const p = getProblem(id);

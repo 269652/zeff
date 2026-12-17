@@ -16,7 +16,7 @@ export type ProblemReport = { kind: ProblemKind; ref?: string; title: string; hr
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * 🩹 Fix with AI — the one button for any problem in Zeff (lib/problems/fix.ts): the Workspace assistant gets the part that failed, its
+ * 🩹 Fix with AI — the one button for any problem in Zeff (rsi/repair.ts): the Workspace assistant gets the part that failed, its
  * error, stack and log, repairs the smallest thing in what was built in Zeff, and says what it did. Under its answer the change card:
  * everything it changed, line by line, and one button that takes it back. When only Zeff's own code can repair it, it says so and the
  * problem waits for the developer (with a report to copy). Give `problem` (its number) or `report` (what the browser saw).

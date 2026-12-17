@@ -150,15 +150,15 @@ The flows' kinds map onto the layers: `primitive` → kernel, `read` and `comman
   - ✓ a setup step's or Today card's check whose action throws records a `probe` problem.
 
   Each closes by itself when the part runs well again.
-- **Owners.** Each problem carries `owner: { layer, plugin, version, part }`. Where the caller doesn't say, `src/os/owners.ts` works
+- **Owners.** Each problem carries `owner: { layer, plugin, version, part }`. Where the caller doesn't say, `src/rsi/owners.ts` works
   it out. The Problems page and the developer report show it.
-- **Probes.** The `contributes.probes` slot ([manifest](plugins/manifest.md#probes)) is run by the clock (`src/os/probes.ts`,
+- **Probes.** The `contributes.probes` slot ([manifest](plugins/manifest.md#probes)) is run by the clock (`src/rsi/probes.ts`,
   the scheduled task `probes`). Team setup 1.0.1 brings the seven listed above. Checks may now join with `||` as well as `&&`.
 - **Drift.** `noteDrift` records a problem of kind `drift` with a sample of what came. The sample is redacted: e-mail addresses,
   tokens, values under secret-like keys and long runs of characters are removed. Jira's board list and GitLab's project list
   record it.
 - **Self Improvement** reads the problems: `kit.health` lists open ones, and those waiting for a developer, as findings.
-- **Repairs on trial** (`src/os/auto-fix.ts`, the scheduled task `auto-fix`, at most every 5 minutes per account):
+- **Repairs on trial** (`src/rsi/auto-fix.ts`, the scheduled task `auto-fix`, at most every 5 minutes per account):
   - only problems an app owns: a plugin's flow, lambda, view, widget or probe, and drift. Kernel code stays with the developer;
   - at most 3 a day. A problem tried in the last 24 hours is not tried again, nor one an automatic repair failed on;
   - the change is held in the undo history. A note in Today and in the header's bell says what changed, with *Keep it* and
@@ -282,7 +282,7 @@ the sentence the caller sees; `may` and `viewMay` are its yes/no.
 
 **The app runtime in one place** (`src/os/apps.ts`): one door to plugins and manifests, packages (install, update, roll back,
 save points), part versions and undo, lambdas, flows and their actions, view actions, blocks, widgets, and the manifest slots the
-OS runs (setup steps, Today cards; probes are `os/probes.ts`). The code stays where it grew and is re-exported, as the kernel's old
+OS runs (setup steps, Today cards; probes are `rsi/probes.ts`). The code stays where it grew and is re-exported, as the kernel's old
 paths are. The OS's own modules (probes, automatic repairs) load the runtime through it.
 
 **Compilers and caches.** What phase 3 made is the "JIT" this page planned: each cache is keyed by the text it compiled (a hash

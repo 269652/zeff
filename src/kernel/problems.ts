@@ -12,7 +12,7 @@ import { getSqlite } from "@/kernel/storage/db";
 /**
  * task: a job on the clock (a plugin's scheduled task) · probe: a check a plugin keeps on what it set up (contributes.probes) stopped
  * holding · drift: an outside answer (an API, a page) came in a shape the part didn't expect — with a short, redacted sample of it ·
- * tool: a plugin's tool (its MCP server's) failed again and again when the agents called it (src/lib/work/tool-failures.ts).
+ * tool: a plugin's tool (its MCP server's) failed again and again when the agents called it (src/rsi/tool-failures.ts).
  */
 export const PROBLEM_KINDS = ["flow", "lambda", "view", "widget", "sync", "page", "action", "job", "task", "probe", "drift", "tool", "other"] as const;
 export type ProblemKind = (typeof PROBLEM_KINDS)[number];
@@ -46,7 +46,7 @@ export type ProblemDetail = {
 /**
  * Whose a problem is — who repairs it: a part of an app (a plugin's flow, function, view, block, probe) is repaired by the assistant, on
  * trial; the kernel's or the OS's own code only by the developer. Given when it is recorded where the part is known; else the OS
- * works it out (src/os/owners.ts).
+ * works it out (src/rsi/owners.ts).
  */
 export type ProblemOwner = {
   layer: "kernel" | "os" | "app";
@@ -71,7 +71,7 @@ export type ProblemFix = {
   developer?: { analysis: string; where?: string; suggestion?: string };
   /** The repair is a change only a person may apply (a prompt page, a board's agents): the proposals waiting under Review. */
   proposals?: number[];
-  /** Zeff started it by itself (src/os/auto-fix.ts) — not someone's 🩹. */
+  /** Zeff started it by itself (src/rsi/auto-fix.ts) — not someone's 🩹. */
   auto?: boolean;
   /** The change is on trial: kept until it is kept or rolled back (its undo entry is held). */
   trial?: boolean;
@@ -105,7 +105,7 @@ export type Problem = {
   fix: ProblemFix | null;
   /** It came back after it was fixed. */
   returned: boolean;
-  /** Whose it is, when that was known as it was recorded (src/os/owners.ts works it out otherwise). */
+  /** Whose it is, when that was known as it was recorded (src/rsi/owners.ts works it out otherwise). */
   owner: ProblemOwner | null;
 };
 

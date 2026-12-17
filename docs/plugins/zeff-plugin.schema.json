@@ -2464,6 +2464,16 @@
             ]
           }
         },
+        "rules": {
+          "default": [],
+          "description": "Its rules for self-improvement, in the RSI language (docs/rsi.md), one a line: “when flow:my-plugin* fails 2 times => repair”, “when routine 4 times => automate”, “goal tool:my-plugin/* fails < 10%”. They come after yours and before Zeff's own; a line that doesn't compile is left out (rsi.rules says which).",
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
         "prompts": {
           "default": [],
           "description": "Its AI prompts as pages of System → Prompts, where you change them: its lambdas and flows read one with prompts.fill (the key, their own text as the template) — your page's text when there is one.",
@@ -2724,7 +2734,7 @@
         },
         "offers": {
           "default": [],
-          "description": "Offers in the header's 🔔: something it does for you on one click (switch to a better way, finish a setup), shown while its check holds — taken with its button, or put away with \"Not now\" (src/os/offers.ts).",
+          "description": "Offers in the header's 🔔: something it does for you on one click (switch to a better way, finish a setup), shown while its check holds — taken with its button, or put away with \"Not now\" (src/rsi/offers.ts).",
           "maxItems": 5,
           "type": "array",
           "items": {
@@ -2851,7 +2861,7 @@
         },
         "probes": {
           "default": [],
-          "description": "Checks the clock keeps on what the plugin set up (a sign-in, a board, a folder): one that stops holding is a problem of the plugin's, over when it holds again (src/os/probes.ts).",
+          "description": "Checks the clock keeps on what the plugin set up (a sign-in, a board, a folder): one that stops holding is a problem of the plugin's, over when it holds again (src/rsi/probes.ts).",
           "maxItems": 20,
           "type": "array",
           "items": {

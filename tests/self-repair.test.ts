@@ -36,13 +36,13 @@ test("new kinds and an owner: kept with the problem, the first one known stays; 
   assert.match(drift.detail.sample!, /<email>/);
   assert.match(drift.detail.sample!, /items/, "its shape stays readable");
   assert.match(p.developerReport(drift), /## What came \(sample, redacted\)/);
-  const { problemBlock } = await import("@/lib/problems/fix");
+  const { problemBlock } = await import("@/rsi/repair");
   assert.match(problemBlock(drift), /What came \(sample, redacted\)/);
 });
 
 test("whose a problem is: a flow in a package is that app's, a built-in sync or a server call is the kernel's", async () => {
   await world();
-  const { ownerOf } = await import("@/os/owners");
+  const { ownerOf } = await import("@/rsi/owners");
   assert.equal((await ownerOf({ kind: "flow", ref: "12:movie.enrich", owner: null })).layer, "app");
   assert.equal((await ownerOf({ kind: "lambda", ref: "t.x", owner: null })).layer, "app");
   assert.equal((await ownerOf({ kind: "sync", ref: "flow:mail.sync", owner: null })).layer, "app");
@@ -110,7 +110,7 @@ test("a check: alternatives with ||, && binding closer; one that can't be asked 
 
 test("a probe that doesn't hold is a problem of its plugin, saying what it read; it holds again: over", async () => {
   await world();
-  const { runProbe, probeStates } = await import("@/os/probes");
+  const { runProbe, probeStates } = await import("@/rsi/probes");
   const probe = { plugin: "team-setup", version: "1.0.1", id: "agents-board-made", label: "The agents board is made", check: { do: "workspace.agents-board", with: {}, is: "board" }, every: 60, fix: "Make it in the setup.", href: "/setup" };
   const s1 = await runProbe(probe);
   assert.equal(s1.ok, false);
@@ -180,7 +180,7 @@ async function settled(id: number) {
 
 test("repairs by Zeff itself, on trial: a part of an app is handed over, its change held; it comes back → rolled back, not tried again; quiet a week → kept", async () => {
   const { p } = await world();
-  const af = await import("@/os/auto-fix");
+  const af = await import("@/rsi/auto-fix");
   // (the earlier tests' problems are kernel's or tried: only this one is for the AI — the others set aside)
   for (const x of p.listProblems()) p.setProblemStatus(x.id, "dismissed");
   const kernel = p.recordProblem({ kind: "action", ref: "saveThing", title: "A server call failed", error: "TypeError: x" })!;

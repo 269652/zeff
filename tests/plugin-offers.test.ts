@@ -6,7 +6,7 @@ import { setupTempData } from "./helpers";
 import { repoPlugin, skipWithoutRepo } from "./plugins-repo";
 
 /**
- * A plugin's offers in the header's 🔔 (contributes.offers, src/os/offers.ts): shown while its check holds, its button doing its action as
+ * A plugin's offers in the header's 🔔 (contributes.offers, src/rsi/offers.ts): shown while its check holds, its button doing its action as
  * your click (the rights check: os/rights.ts) — gone once done —, put away for good with "Not now"; one naming an action no button may do
  * is not offered but a problem of its plugin's. And the GitLab plugin's: switch GitLab to its API, while it is reached through the Chrome.
  */
@@ -56,8 +56,9 @@ test("the manifest: an offer's emoji is 💡 unless given, it is asked with noth
 
 test("in the 🔔 while its check holds: taken with its button (as your click — gone once done), put away with “Not now”; one no button may do isn't offered", async () => {
   await install("offer-demo", undefined, DEMO);
+  await import("@/rsi/server");
   const { osAttention } = await import("@/os/notifications");
-  const { takeOffer, dismissOffer, shownOffers } = await import("@/os/offers");
+  const { takeOffer, dismissOffer, shownOffers } = await import("@/rsi/offers");
   const { listProblems } = await import("@/lib/problems");
   const offers = (await osAttention()).filter((a) => a.kind === "offer");
   assert.deepEqual(
@@ -92,7 +93,7 @@ test("the GitLab plugin offers its API while GitLab is reached through the Chrom
   (await import("@/plugins/state")).setInstalled("gitlab", true);
   await import("@/plugins/gitlab/server");
   await install("gitlab-ext", repoPlugin("gitlab-ext"));
-  const { shownOffers } = await import("@/os/offers");
+  const { shownOffers } = await import("@/rsi/offers");
   const { updateGitlabSettings } = await import("@/lib/gitlab/store");
   const { updateConnector } = await import("@/lib/connectors/store");
   const key = `offer:gitlab-ext:${offer.id}`;

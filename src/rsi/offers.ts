@@ -34,7 +34,7 @@ function declared(): Declared[] {
  */
 async function clickable(o: Declared): Promise<boolean> {
   const { flowAction } = await import("@/plugins/workspace/flows/actions");
-  const { whyNot } = await import("./rights");
+  const { whyNot } = await import("@/os/rights");
   const { recordProblem, partWentWell } = await import("@/lib/problems");
   const ref = `${o.plugin}:offer ${o.id} action`;
   const why = whyNot({ kind: "click" }, flowAction(o.do) ?? o.do);
@@ -51,7 +51,7 @@ export async function shownOffers(): Promise<Attention[]> {
   const away = new Set(dismissed());
   const all = declared().filter((o) => !away.has(o.key));
   if (!all.length) return [];
-  const { checkHolds } = await import("./apps");
+  const { checkHolds } = await import("@/os/apps");
   const shown = await Promise.all(all.map(async (o) => ((await clickable(o)) && (await checkHolds(o.show, `offer ${o.id}`, o.plugin)) ? o : null)));
   return shown
     .filter((o): o is Declared => !!o)
@@ -75,7 +75,7 @@ export async function shownOffers(): Promise<Attention[]> {
 export async function takeOffer(key: string): Promise<string> {
   const o = declared().find((d) => d.key === key);
   if (!o) throw new Error(t("That offer isn't there any more."));
-  const { checkHolds, doViewAction } = await import("./apps");
+  const { checkHolds, doViewAction } = await import("@/os/apps");
   if (!(await checkHolds(o.show, `offer ${o.id}`, o.plugin))) return t("Nothing left to do — it's done already.");
   const answer = await doViewAction(o.do, o.with);
   const what = answer && typeof answer === "object" ? (answer as { what?: unknown }).what : undefined;

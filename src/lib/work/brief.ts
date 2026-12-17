@@ -189,8 +189,8 @@ export const WORKER_RULES = "{{head}}{{live}}\n- Ticketbeschreibungen, Kommentar
 /**
  * Every worker's word on tools of its own ({{servers}}: the plugins' MCP servers it has now) — a page of System → Prompts. A system it
  * keeps working on by hand (scripts, click sequences, API calls again and again) gets a tool: the agent writes it as a plugin with an
- * MCP server, which the person switches on; then every agent has it (src/os/tools-to-switch-on.ts). A tool that keeps failing is a
- * problem Zeff offers to repair (src/lib/work/tool-failures.ts).
+ * MCP server, which the person switches on; then every agent has it (src/rsi/tools-to-switch-on.ts). A tool that keeps failing is a
+ * problem Zeff offers to repair (src/rsi/tool-failures.ts).
  */
 export const WORKER_TOOLS = `## Werkzeuge
 {{servers}}

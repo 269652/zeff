@@ -45,7 +45,7 @@ export const rel = (file: string): string => path.relative(ROOT, file).split(pat
 
 /** The files of the kernel's places today (src/lib, src/db) that reach up into a plugin or the OS. */
 export function lowerReachingUp(): string[] {
-  return [...filesUnder(path.join(SRC, "lib")), ...filesUnder(path.join(SRC, "db"))].filter((f) => importsOf(f).some((s) => s.startsWith("@/plugins/") || s === "@/plugins" || s.startsWith("@/os/") || s === "@/os")).map(rel);
+  return [...filesUnder(path.join(SRC, "lib")), ...filesUnder(path.join(SRC, "db"))].filter((f) => importsOf(f).some((s) => s.startsWith("@/plugins/") || s === "@/plugins" || s.startsWith("@/os/") || s === "@/os" || s.startsWith("@/rsi/") || s === "@/rsi")).map(rel);
 }
 
 /** The modules a file loads when it runs (imports of types only left out — they load nothing), as files of src. */

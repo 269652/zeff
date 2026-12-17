@@ -4,7 +4,7 @@ import { run } from "@/lib/action-result";
 import type { ProblemDetail, ProblemKind, ProblemStatus } from "@/lib/problems";
 
 /**
- * The Problems page's and the 🩹 button's server side (lib/problems, lib/problems/fix): the list, a problem the browser saw (a view's
+ * The Problems page's and the 🩹 button's server side (lib/problems, rsi/repair): the list, a problem the browser saw (a view's
  * template, a widget, a page that failed to show), a repair started and followed, a problem dismissed or opened again, the report for
  * the developer.
  */
@@ -49,7 +49,7 @@ export async function fixProblemAction(id: number) {
     const { t } = await import("@/lib/i18n/server");
     if (!isInstalled("llm") || !isInstalled("workspace")) throw new Error(t("The LLM plugin and the Workspace are needed for this (Menu → Plugins)."));
     const { currentAccountId } = await import("@/db/accounts");
-    return await (await import("@/lib/problems/fix")).startProblemFix(Number(id), currentAccountId());
+    return await (await import("@/rsi/repair")).startProblemFix(Number(id), currentAccountId());
   });
 }
 

@@ -5,17 +5,17 @@ import Link from "next/link";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import { problemsAction, setProblemStatusAction } from "@/app/problems/actions";
-import { keepRepairAction, rollBackRepairAction, setAutoFixAction } from "@/os/actions";
+import { keepRepairAction, rollBackRepairAction, setAutoFixAction } from "@/rsi/actions";
 import type { Problem } from "@/lib/problems";
 import { DeveloperNote, FixButton } from "./FixButton";
 
 const ICON: Record<Problem["kind"], string> = { flow: "⚡", lambda: "ƒ", view: "▦", widget: "▣", sync: "🔄", page: "📄", action: "⚙", job: "🤖", task: "⏱", probe: "🔎", drift: "〰", tool: "🔧", other: "•" };
 
-/** A repair on trial (src/os/auto-fix.ts): neither kept nor rolled back yet. */
+/** A repair on trial (src/rsi/auto-fix.ts): neither kept nor rolled back yet. */
 const onTrial = (p: Problem) => !!p.fix?.trial && !p.fix.kept && !p.fix.rolledBack && !!p.fix.undo;
 
 /** The problems by what needs to happen: being repaired and open first, then those for the developer, then what is over. */
-export function ProblemsView({ initial, autoFix: autoFixInitial = true }: { initial: Problem[]; /** Zeff repairs by itself, on trial (src/os/auto-fix.ts). */ autoFix?: boolean }) {
+export function ProblemsView({ initial, autoFix: autoFixInitial = true }: { initial: Problem[]; /** Zeff repairs by itself, on trial (src/rsi/auto-fix.ts). */ autoFix?: boolean }) {
   const t = useT();
   const [list, setList] = useState(initial);
   const [autoFix, setAutoFix] = useState(autoFixInitial);

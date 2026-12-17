@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { partWentWell, recordProblem } from "@/lib/problems";
-import { logPath } from "./log";
+import { logPath } from "@/lib/work/log";
 
 /**
  * A plugin's tool that keeps failing in an agent's run (a browser click that times out, a CMS call that is refused) is a problem Zeff

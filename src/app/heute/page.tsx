@@ -371,9 +371,9 @@ export default async function HeutePage({ searchParams }: { searchParams: Promis
             ))}
           </BlockSeedProvider>
         )}
-        {/* What Zeff repaired by itself, on trial (src/os/auto-fix.ts): Keep or Roll back. */}
+        {/* What Zeff repaired by itself, on trial (src/rsi/auto-fix.ts): Keep or Roll back. */}
         {isInstalled("workspace") && (
-          <RepairsOnTrial items={(await import("@/os/auto-fix")).repairsOnTrial().map((p) => ({ id: p.id, title: p.title, at: p.fix?.at ?? p.lastAt, reply: (p.fix?.reply ?? "").slice(0, 300) }))} />
+          <RepairsOnTrial items={(await import("@/rsi/auto-fix")).repairsOnTrial().map((p) => ({ id: p.id, title: p.title, at: p.fix?.at ?? p.lastAt, reply: (p.fix?.reply ?? "").slice(0, 300) }))} />
         )}
         {isInstalled("workspace") && <TodayNoteLink />}
         {hours && (

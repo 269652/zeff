@@ -55,7 +55,7 @@ export async function keepRepair(id: number): Promise<Problem> {
   const p = getProblem(id);
   if (!p) throw new Error(`There is no problem ${id}.`);
   if (!onTrial(p)) throw new Error("This repair isn't on trial.");
-  const { releaseUndo } = await import("./apps");
+  const { releaseUndo } = await import("@/os/apps");
   releaseUndo(p.fix!.undo!);
   setProblemStatus(id, p.status, { ...p.fix!, trial: false, kept: new Date().toISOString() });
   return getProblem(id)!;
@@ -69,7 +69,7 @@ export async function rollBackRepair(id: number, why = "taken back"): Promise<Pr
   const p = getProblem(id);
   if (!p) throw new Error(`There is no problem ${id}.`);
   if (!onTrial(p)) throw new Error("This repair isn't on trial.");
-  const { undo, undoEntries } = await import("./apps");
+  const { undo, undoEntries } = await import("@/os/apps");
   const entry = undoEntries(500).find((e) => e.id === p.fix!.undo);
   // (undone already elsewhere — the history's Undo: nothing more to take back)
   if (entry && !entry.undone) await undo(p.fix!.undo!);
@@ -84,7 +84,7 @@ type Round = { kept: number[]; rolledBack: number[]; started: number | null; why
  * One turn: the changes on trial looked at (come back → rolled back; a probe's repair: the probe asked again; quiet a week → kept), then
  * — when it is on — one new repair started (`ask`: a stand-in for the AI, in tests). Not in safe mode, not without the AI.
  */
-export async function autoFixRound(o: { account: string; now?: number; ask?: Parameters<typeof import("@/lib/problems/fix").startProblemFix>[2] }): Promise<Round> {
+export async function autoFixRound(o: { account: string; now?: number; ask?: Parameters<typeof import("@/rsi/repair").startProblemFix>[2] }): Promise<Round> {
   const now = o.now ?? Date.now();
   const out: Round = { kept: [], rolledBack: [], started: null };
   const all = (() => {
@@ -135,7 +135,7 @@ export async function autoFixRound(o: { account: string; now?: number; ask?: Par
   if (today >= MAX_PER_DAY) return { ...out, why: "enough for today" };
   for (const p of all) {
     if (!(await mayAutoFix(p))) continue;
-    const { startProblemFix } = await import("@/lib/problems/fix");
+    const { startProblemFix } = await import("@/rsi/repair");
     await startProblemFix(p.id, o.account, o.ask, { auto: true, trial: true });
     out.started = p.id;
     break;

@@ -5,10 +5,10 @@ import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { keepRepairAction, rollBackRepairAction } from "@/os/actions";
+import { keepRepairAction, rollBackRepairAction } from "@/rsi/actions";
 
 /**
- * Today's note on what Zeff repaired by itself (src/os/auto-fix.ts): each repair on trial, with Keep and Roll back — kept by itself after
+ * Today's note on what Zeff repaired by itself (src/rsi/auto-fix.ts): each repair on trial, with Keep and Roll back — kept by itself after
  * a quiet week, rolled back by itself if the problem comes back.
  */
 export function RepairsOnTrial({ items }: { items: { id: number; title: string; at: string; reply: string }[] }) {

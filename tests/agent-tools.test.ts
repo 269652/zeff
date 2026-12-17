@@ -57,7 +57,7 @@ const manifest = (id: string, extra: Record<string, unknown> = {}) => ({
 
 test("a plugin's tool that keeps failing in a run is a problem offered for repair; one failure is not; going well ends it", async () => {
   process.env.ZEFF_PLUGINS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-plugins-"));
-  const { pluginToolUses, noteToolFailures } = await import("@/lib/work/tool-failures");
+  const { pluginToolUses, noteToolFailures } = await import("@/rsi/tool-failures");
   const p = await import("@/lib/problems");
   const tool = "mcp__ext-browser-mcp-browser__browser_click";
 
@@ -79,9 +79,10 @@ test("a plugin's tool that keeps failing in a run is a problem offered for repai
   assert.equal(again, id, "the same tool failing in the next run counts up the same problem");
   assert.equal(p.getProblem(id)!.count, 2);
 
-  const { lookFor } = await import("@/lib/problems/fix");
+  const { lookFor } = await import("@/rsi/repair");
   assert.match(lookFor(p.getProblem(id)!), /workspace_plugin_source[\s\S]*workspace_save_plugin[\s\S]*switched off/);
 
+  await import("@/rsi/server");
   const { osAttention } = await import("@/os/notifications");
   const notice = (await osAttention()).find((a) => a.key.startsWith(`tool-failing:${id}`));
   assert.ok(notice, "the 🔔 offers the repair");
@@ -95,7 +96,8 @@ test("an agent may write itself a tool — an MCP server, no hooks — saved swi
   const call = await setup();
   process.env.ZEFF_PLUGINS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-plugins-"));
   const { isEnabled, setEnabled, pluginsRoot } = await import("@/lib/ext/registry");
-  const { toolsToSwitchOn } = await import("@/os/tools-to-switch-on");
+  const { toolsToSwitchOn } = await import("@/rsi/tools-to-switch-on");
+  await import("@/rsi/server");
   const { osAttention } = await import("@/os/notifications");
   const files = { "server.mjs": "process.stdin.resume();\n" };
 

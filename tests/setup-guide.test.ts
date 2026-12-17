@@ -86,7 +86,7 @@ test("a team's template: valid, a work template, Self Improvement and Team setup
     if (s.start) assert.ok(viewMay(s.start.do, "click"), `${s.id}: ${s.start.do}`);
   }
   for (const c of parsed.manifest.contributes.todayCards) if (c.show) assert.ok(viewMay(c.show.do, "view"), c.show.do);
-  // (its probes — what the clock checks on what it set up: src/os/probes.ts — ask only what a view may read by itself)
+  // (its probes — what the clock checks on what it set up: src/rsi/probes.ts — ask only what a view may read by itself)
   const probes = parsed.manifest.contributes.probes;
   assert.ok(probes.length >= 7, "Jira, its boards and their databases, GitLab, the projects, the agents board, Jira's sync");
   for (const p of probes) assert.ok(viewMay(p.check.do, "view"), `probe ${p.id}: ${p.check.do}`);

@@ -6,7 +6,7 @@ setupTempData();
 
 /**
  * Problems (lib/problems): what went wrong in a part of Zeff, kept once per part and error with what the AI needs to repair it; a failed
- * flow run and a failed function are kept by themselves, a run that goes well ends them; 🩹 hands one to the assistant (lib/problems/fix)
+ * flow run and a failed function are kept by themselves, a run that goes well ends them; 🩹 hands one to the assistant (rsi/repair)
  * and what it changed is one undo entry; what only Zeff's own code can repair waits for the developer, with a report.
  */
 
@@ -14,7 +14,7 @@ async function world() {
   const { setInstalled } = await import("@/plugins/state");
   for (const id of ["workspace", "todos", "llm", "studio"]) setInstalled(id, true);
   await import("@/plugins/contributions");
-  return { p: await import("@/lib/problems"), fix: await import("@/lib/problems/fix") };
+  return { p: await import("@/lib/problems"), fix: await import("@/rsi/repair") };
 }
 
 test("a problem is kept once per part and error (its numbers aside), counted; fixed and back is open again; dismissed stays", async () => {

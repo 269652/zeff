@@ -69,7 +69,6 @@
     "src/lib/ops.ts",
     "src/lib/plugin-kit/extension-point.ts",
     "src/lib/prerequisites.ts",
-    "src/lib/problems/fix.ts",
     "src/lib/programs-with-plugin.ts",
     "src/lib/prompts/catalog.ts",
     "src/lib/prompts/index.ts",

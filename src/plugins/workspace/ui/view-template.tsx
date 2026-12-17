@@ -27,6 +27,7 @@ import { HoverCard } from "@/components/HoverCard";
 import { RefLink } from "@/components/RefLink";
 import { REF_LOOK, RefText } from "./ref-text";
 import { DraftBox } from "./draft-box";
+import { ImproveBox } from "./improve-box";
 import { INK } from "./view-blocks-list";
 import { toggleTaskAction } from "../actions/rows";
 import { askWorkspace } from "./chat-client";
@@ -1027,6 +1028,8 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
           />
         );
       }
+      case "improve":
+        return <ImproveBox key={key} subject={a.subject || undefined} title={a.title} empty={a.empty} limit={Number(a.limit) || 5} />;
       case "reftext":
         return <RefText key={key} text={a.text ?? n.c.map((c) => (typeof c === "string" ? c : "")).join("")} people={a.people === "tags" || a.people === "none" ? a.people : "names"} tickets={a.tickets !== "false"} todos={a.todos !== "false"} mrs={a.mrs !== "false"} hrefs={json<Record<string, string>>(a.links, {})} />;
       case "drag":

@@ -118,7 +118,7 @@ export function registerPluginTools(server: McpServer, h: Helpers): void {
         // (what the AI changed runs only once the user has seen it: one that was on goes off)
         if (before?.enabled) setEnabled(pid, false);
         // (a tool for the agents waits for the person's click: the 🔔 asks for it)
-        if (tool) (await import("@/os/tools-to-switch-on")).askToSwitchOn(pid);
+        if (tool) (await import("@/rsi/tools-to-switch-on")).askToSwitchOn(pid);
         const now = getPlugin(pid);
         return h.ok(
           [

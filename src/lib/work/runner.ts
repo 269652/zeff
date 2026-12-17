@@ -1,3 +1,4 @@
+import { signal } from "@/kernel/signals";
 import { delegates } from "@/lib/host/role";
 import { llmChoice, llmPreamble } from "@/plugins/llm/run";
 import { isInstalled } from "@/plugins/state";
@@ -992,8 +993,8 @@ export async function finalize(id: number, gone = false): Promise<void> {
     await finish(r, gone);
     // (A chat that keeps its conversation elsewhere — Learn's lessons — follows its end.)
     void import("./conversation-guard").then((m) => m.conversationTurn(id));
-    // (a plugin's tool that kept failing in it is a problem offered for repair — src/lib/work/tool-failures.ts)
-    void import("./tool-failures").then((m) => m.noteToolFailures(id));
+    // (said to whoever makes something of it — the RSI layer notes a plugin's tool that kept failing in it: src/rsi/tool-failures.ts)
+    signal({ kind: "run.ended", subject: `run:${id}`, data: { runId: id } });
   } catch (e) {
     // Finishing failed (its log unreadable, delivery or the database throwing): the run ends as an
     // error all the same — left "running", it would hold the queue (and account switching) forever.

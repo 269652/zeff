@@ -291,6 +291,22 @@ tickets ticked on a Jira board become one collective ticket with a sub-task per 
 ]
 ```
 
+### `rules`
+
+Rules for self-improvement in the RSI language (docs/rsi.md), one a line. They say what Zeff does when one of the plugin's parts
+fails, is slow, or is used in a way worth changing. They come after the person's own rules and before Zeff's defaults. A line that
+doesn't compile is left out; `rsi.rules` lists it with its line and column.
+
+```json
+"rules": [
+  "when flow:*:my-sync fails 2 times in 1 days => repair",
+  "when tool:my-plugin/* doesnt-work => make-it-work",
+  "goal flow:*:my-sync fails < 5%"
+]
+```
+
+A view shows what can be done about a part with `<improve subject="…"/>`. A flow runs a step that may fail with `rsi.attempt`.
+
 ### `probes`
 
 Checks Zeff's clock runs again and again, so what a plugin set up once is seen to break later — a token expired, a board renamed,

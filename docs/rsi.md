@@ -1,0 +1,136 @@
+# RSI: the layer that improves whatever runs on Zeff
+
+Status: 2026-12-17, phase 1 built. This page says what the layer is, how to use it from a plugin, an app, a flow or a view, and
+what comes next.
+
+## Where it sits
+
+```
+Apps       ../zeff-plugins and src/plugins: packages, blocks, flows, lambdas, manifests
+  ↓ may use
+RSI        src/rsi: a superset of the OS (@/rsi re-exports @/os) plus everything that makes Zeff better by itself
+  ↓ may use
+OS         src/os: rights, the app runtime, AI, the clock, the 🔔's ground
+  ↓ may use
+Kernel     src/kernel: storage, events, signals, clock, sandboxes, connections, secrets, the problem sink
+```
+
+- **Superset.** Code above the OS imports `@/rsi` and gets the whole OS plus the self-improvement API.
+- **Decoupled.** Self-improvement mechanisms live only in the RSI layer. Kernel and OS never import it, nor the stores it makes
+  something of (`@/lib/usage`, `@/lib/proposals`, `@/lib/learning`, `@/lib/problems`); `tests/layers.test.ts` checks this. They
+  only **signal**: `signal({ kind, subject, ok, ms })` in `src/kernel/signals.ts`. The RSI layer listens.
+- **What stays below.** The kernel keeps the problem *sink* (`recordProblem`), so a failure is kept even when the layer above is
+  broken. Undo, versions and safe mode also stay below, out of the layer's reach.
+- **What it may change.** Only what is built in Zeff's language: views, blocks, flows, functions, plugins. It never changes Zeff's
+  own code. It never writes to the outside by itself; that stays a draft or a button for a person.
+
+## What moved into it
+
+| Before | Now |
+| --- | --- |
+| src/os/auto-fix.ts (repairs on trial) | src/rsi/auto-fix.ts |
+| src/os/offers.ts (plugins' offers in the 🔔) | src/rsi/offers.ts |
+| src/os/probes.ts (checks on what a plugin set up) | src/rsi/probes.ts |
+| src/os/owners.ts (whose a problem is) | src/rsi/owners.ts |
+| src/os/tools-to-switch-on.ts | src/rsi/tools-to-switch-on.ts |
+| src/lib/problems/fix.ts (🩹, the repair assistant) | src/rsi/repair.ts |
+| src/lib/work/tool-failures.ts (an agent's tool failing) | src/rsi/tool-failures.ts, on the signal `run.ended` |
+| the OS's 🔔: problems, trials, tools, offers | src/rsi/attention.ts, through the OS's `attentionSources` |
+| repair and offer server actions | src/rsi/actions.ts |
+| Self Improvement's trail patterns | src/rsi/trail.ts |
+
+Still below and next to move (their lower users signal first): the uses (`@/lib/usage`, it signals `use.<kind>` already), the
+proposals and the learning ledger.
+
+## The parts
+
+**Situations** (`situations.ts`). What is going on with a part. They are read from what Zeff keeps; nothing new is recorded:
+
+- `fails`: a part fails. From an open problem, or from the uses (a fifth of them failing, at least 3 times).
+- `hangs`: a clock job runs past its limit (scheduled-tasks.ts `waitMs`).
+- `slow`: on average 3 s or more.
+- `tool-fails`: an agent's tool keeps failing.
+- `step-failed`: a job's step failed.
+- `obstacle`: an agent was blocked.
+- `routine`, `back-and-forth`, `undone`, `retried`: patterns in the trail.
+- `off-goal`: a goal is not held.
+
+Each situation names its **subject**: `flow:<page>:<name>`, `lambda:<name>`, `view:<db>:<view>`, `tool:<plugin>/<tool>`,
+`action:<name>`, `task:<plugin>:<id>`, `job:<row>`, `routine:…`, `pages:…`.
+
+**Intents and their safety.** Each intent has a fixed limit on how far it may go by itself:
+
+| Intent | What it does | Safety |
+| --- | --- | --- |
+| `look` | Opens where it is seen | none |
+| `notify` | It is in the 🔔 | none |
+| `repair` | The repair assistant on its problem (one recorded first if needed); one undo entry | trial |
+| `propose`, `automate`, `build-tool`, `learn` | A proposal in the review queue. On Apply, the assistant builds it (one undo entry). A tool is saved switched off. | review |
+| `escalate` | The problem goes to the developer | click |
+| `retry`, `fallback` | Only inside `attempt()`. A recorded situation is not retried blindly. | click |
+| `make-it-work` | retry → fallback → repair | trial |
+| `improve` | The intent that fits the situation | review |
+
+**Rules.** They are written in the RSI language (below). The rules in force come in this order: yours first (`rsi.rules.save`),
+then the plugins' (`contributes.rules`), then Zeff's defaults (`DEFAULT_RULES` in rules.ts). For each situation and intent, the
+first rule that says it counts.
+
+## The RSI language
+
+One rule per line. `#` starts a note. `compile()` turns the text into rules and gives each error with its line and column.
+`evaluate()` is the interpreter: it matches the rules against the situations and returns the offers.
+
+```
+when <subject>? <situation> [<n> times] [in <n> days] [over <time>] [<n>%] => <intent>[(<arg>)] [, <intent>…]
+if   …  (the same as when)
+goal <subject> fails < <n>%   |   goal <subject> slow < <time>
+```
+
+```
+when flow:* fails 3 times in 7 days => repair
+if tool:browser-mcp/* doesnt-work => make-it-work
+when action:* slow over 3s => look, propose
+when facing obstacle => build-tool
+when routine 4 times => automate
+when undone 2 times => learn
+goal flow:* fails < 10%
+```
+
+Aliases:
+
+- `doesnt-work` and `broken` mean `fails`.
+- `stuck`, `blocked` and `facing obstacle` mean `obstacle`.
+
+The subject defaults to `*` (every part).
+
+## Using it
+
+**From code** (a plugin's server, the app runtime): `import { attempt, makeItWork, improve } from "@/rsi"`.
+
+```ts
+// if (doesntWork) makeItWork(): tried twice more, then a problem the rules take up (by default: the repair)
+await makeItWork("flow:42:sync", () => runFlow(42));
+const page = await attempt("tool:browser-mcp/open", () => open(url), { retries: 2, fallback: () => openPlain(url) });
+const offers = await improve("flow:42:*");
+```
+
+Every try is signalled as `attempt.ok`, `attempt.failed` or `attempt.fallback`, with how long it took. A part that never worked
+becomes a problem. The next time it works, that problem is over.
+
+**From a flow.** Use the action `rsi.attempt` (do, with, retries, fallback, fallbackWith, otherwise, subject).
+
+**From a view.**
+
+- `<improve subject="flow:{{ page.id }}:*"/>` shows the offers with their buttons.
+- `<data do="rsi.offers">` reads them by itself; `rsi.act` does one, only on a click.
+- `rsi.rules`, `rsi.check` and `rsi.rules.save` show, check and save the rules.
+
+**From a manifest.** Add the rules under `contributes.rules` (docs/plugins/manifest.md).
+
+## Later
+
+- An "✨ Improve" entry on every button, flow, view and app, without `<improve>` written for it.
+- `learn` writing rules in the language itself: a rule derived from a correction, proposed for review.
+- Measuring the intents: whether a situation went away after its intent ran. Rules that don't help lose their weight.
+- Self Improvement (introspection-ext) reads `rsi.offers` and `rsi.rules` instead of its own copy of the trail.
+- The uses, the proposals and the learning ledger move into the layer once their lower users only signal.

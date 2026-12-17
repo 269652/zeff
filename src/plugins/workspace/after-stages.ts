@@ -1416,7 +1416,7 @@ export async function stepAction(rowId: number, key: string, what: StepWhat, v: 
     return done.join(" · ") || t("Handed to {who} in Jira.", { who });
   }
   // 🩹 on a step that failed: what it found goes back into implementation — or, when it failed for another reason (blocked, no verdict,
-  // its worker ended), Zeff looks into why and repairs that (a problem of the job, handed to the repair assistant: src/lib/problems/fix.ts).
+  // its worker ended), Zeff looks into why and repairs that (a problem of the job, handed to the repair assistant: src/rsi/repair.ts).
   if (what === "fix") {
     if (st?.s !== "failed") throw new Error(t("Only a step that failed can be fixed."));
     const report = String(row.props[jobs.stepProp(x.stage.id, step.id)] ?? "").trim();
@@ -1428,7 +1428,7 @@ export async function stepAction(rowId: number, key: string, what: StepWhat, v: 
     const id = await recordStepProblem(rowId, x.stage, step, st, report);
     if (!id) throw new Error(t("The failure couldn't be kept as a problem."));
     const { currentAccountId } = await import("@/db/accounts");
-    await (await import("@/lib/problems/fix")).startProblemFix(id, currentAccountId());
+    await (await import("@/rsi/repair")).startProblemFix(id, currentAccountId());
     jobs.jobLog(rowId, `${x.stage.name}: ${step.name} — handed to the repair (problem ${id}, 🩹 by you)`);
     return t("Zeff looks into why it failed and repairs it — problem {id} on the Problems page. Then “Again”.", { id: String(id) });
   }

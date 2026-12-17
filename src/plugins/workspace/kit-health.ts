@@ -134,11 +134,11 @@ export async function kitHealth(o: { days?: number; now?: Date } = {}) {
     /* (no packages) */
   }
 
-  // The problems that need someone (lib/problems): open, or waiting for the developer — with whose they are (src/os/owners.ts). A
+  // The problems that need someone (lib/problems): open, or waiting for the developer — with whose they are (src/rsi/owners.ts). A
   // flow already found failing above is not told twice.
   try {
     const { listProblems } = await import("@/lib/problems");
-    const { ownerOf, ownerLine } = await import("@/os/owners");
+    const { ownerOf, ownerLine } = await import("@/rsi/owners");
     for (const p of listProblems({ limit: 100 }).filter((x) => x.status === "open" || x.status === "developer")) {
       if (p.kind === "flow" && findings.some((f) => f.kind === "flow-fails" && f.ref === p.ref.split(":")[0])) continue;
       const owner = await ownerOf(p);

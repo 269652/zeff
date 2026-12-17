@@ -244,7 +244,7 @@ export type JiraHealth = {
 const healthKept = (globalThis as { __zeffJiraHealth?: Map<string, { at: number; value: JiraHealth }> });
 
 /**
- * How Jira holds up, for the Team setup's probes (src/os/probes.ts): the token asked who it is, each followed board looked for in Jira by
+ * How Jira holds up, for the Team setup's probes (src/rsi/probes.ts): the token asked who it is, each followed board looked for in Jira by
  * its name (renamed or gone: not found), and whether it has its database. Asked again after a minute at the earliest (three probes read
  * it). Names and numbers only — no ticket is read.
  */

@@ -119,14 +119,14 @@ scheduledTasks.contribute("workspace", [
       await (await import("./flows/engine")).runDueWatches();
     },
   },
-  // The plugins' probes that are due (src/os/probes.ts): what they set up checked — one that stops holding is a problem.
+  // The plugins' probes that are due (src/rsi/probes.ts): what they set up checked — one that stops holding is a problem.
   {
     id: "probes",
     run: async () => {
-      await (await import("@/os/probes")).runDueProbes();
+      await (await import("@/rsi/probes")).runDueProbes();
     },
   },
-  // Repairs on trial (src/os/auto-fix.ts): those that came back rolled back, those quiet a week kept, one new one started — every 5 minutes.
+  // Repairs on trial (src/rsi/auto-fix.ts): those that came back rolled back, those quiet a week kept, one new one started — every 5 minutes.
   {
     id: "auto-fix",
     safeModeOff: true,
@@ -136,7 +136,7 @@ scheduledTasks.contribute("workspace", [
       const last = ((globalThis as { __zeffAutoFixAt?: Map<string, number> }).__zeffAutoFixAt ??= new Map());
       if (Date.now() - (last.get(account) ?? 0) < 5 * 60000) return;
       last.set(account, Date.now());
-      await (await import("@/os/auto-fix")).autoFixRound({ account });
+      await (await import("@/rsi/auto-fix")).autoFixRound({ account });
     },
   },
   // The pipelines with a clock that are due (their AI outside the quiet hours).
