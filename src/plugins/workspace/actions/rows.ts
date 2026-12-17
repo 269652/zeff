@@ -107,7 +107,12 @@ export async function undoPreviewAction(id: number) {
 
 /** An action undone: its pages put back as they were, the ones it made in the trash. */
 export async function undoAction(id: number) {
-  return run(async () => (await import("../undo")).undo(Number(id)));
+  return run(async () => {
+    const r = await (await import("../undo")).undo(Number(id));
+    // (that you took something back — not what: the trail's "taken back soon after", docs/usage.md)
+    (await import("@/lib/usage")).recordUse({ kind: "undo", name: "undo", via: "click" });
+    return r;
+  });
 }
 
 /** What an action changed, to read (the change card): each page, flow, function with what it was and what it is. */

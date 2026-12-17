@@ -18,7 +18,16 @@ export async function POST(req: Request) {
     if (!WHATS.includes(what)) throw new Error("No such step action.");
     const str = (x: unknown) => (typeof x === "string" ? x.slice(0, 6000) : undefined);
     const { stepAction, stepStates } = await import("@/plugins/workspace/after-stages");
-    const said = await stepAction(Number(body.rowId), String(body.key), what, { assignee: str(body.v?.assignee), comment: str(body.v?.comment), instruction: str(body.v?.instruction), skip: body.v?.skip === true });
+    const { recordUse } = await import("@/lib/usage");
+    let said: string | void;
+    try {
+      said = await stepAction(Number(body.rowId), String(body.key), what, { assignee: str(body.v?.assignee), comment: str(body.v?.comment), instruction: str(body.v?.instruction), skip: body.v?.skip === true });
+    } catch (e) {
+      recordUse({ kind: "action", name: `stage-step.${what}`, ref: String(body.rowId), via: "click", ok: false });
+      throw e;
+    }
+    // (which button on which job's step — its name, not what was written: docs/usage.md)
+    recordUse({ kind: "action", name: `stage-step.${what}`, ref: String(body.rowId), via: "click" });
     // (how the step stands now — the card shows it at once, not only when the board has read itself again)
     const state = stepStates(Number(body.rowId))[String(body.key)]?.s ?? null;
     return Response.json({ ok: true, said: said ?? "", state });

@@ -189,3 +189,19 @@ test("old flow runs go: a flow's last 20 stay, a finished run 3 days, a failed o
   assert.deepEqual([oldFailed, oldDone].map((id) => left.has(id)), [false, false]);
   assert.ok([oldWaiting, failed, done, ...recent, ...rare].every((id) => left.has(id)));
 });
+
+test("the trail's steps: Undo is noted as that you took something back — not what", async () => {
+  const { usage } = await world();
+  usage.setRecording(true);
+  usage.clearUsage();
+  const w = await import("@/plugins/workspace/store");
+  const { undoable } = await import("@/plugins/workspace/undo");
+  const page = { id: w.createPage({ title: "Secret plans" }) };
+  const { undoId } = await undoable("Rename to Secret plans 2", () => w.updatePage(page.id, { title: "Secret plans 2" }));
+  const { undoAction } = await import("@/plugins/workspace/actions/rows");
+  const r = (await undoAction(undoId!)) as { error?: string };
+  assert.ok(!r?.error, r?.error);
+  const undo = usage.recentUses(5).find((u) => u.kind === "undo");
+  assert.deepEqual([undo?.name, undo?.via, undo?.ref], ["undo", "click", ""]);
+  assert.ok(!JSON.stringify(usage.recentUses(50)).includes("Secret"), "what was undone is never noted");
+});

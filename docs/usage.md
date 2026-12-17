@@ -14,7 +14,7 @@ One row per use, in `usage_events`:
 | Column | What it holds |
 | --- | --- |
 | `at`, `day`, `hour` | When: the time, and the local day and hour it fell in |
-| `kind` | `page`, `flow`, `lambda`, `action`, `tool`, `ai` or `error` |
+| `kind` | `page`, `flow`, `lambda`, `action`, `tool`, `ai`, `error` or `undo` |
 | `name` | The thing's name — see below |
 | `ref` | Which one of several: a Workspace page's number — the page opened, or the page a flow, function or action was run from. A number or empty, never a text |
 | `via` | What started it: `click`, `view`, `schedule`, `event`, `manual`, `mcp`, `agent`, `session` … |
@@ -30,6 +30,14 @@ One row per use, in `usage_events`:
 | `tool` | The MCP tool's name | The tool guard of the MCP server |
 | `ai` | The AI step's task name (`via`: which AI) | `llm()` |
 | `error` | The route that failed (`via`: `page`, `render`, `route`, `action`) | The error page; `onRequestError` |
+| `undo` | `undo` — that you took a change back, not which or what it was | The Undo button (`undoAction`) |
+
+A button on a job's stage step (Again, Skip, Fix …) is an `action` named `stage-step.<button>`, with the job's row as `ref`.
+
+**The trail.** The uses one after another are what a reader can see more in than in the counts: the same steps by hand day after
+day, going back and forth between two pages, a change taken back right after it was made, something started again after it
+failed. Self Improvement (zeff-plugins `introspection-ext`, its function's `trail.mjs`) reads that from `usage_events` in order
+— still names and numbers only — and hands it to its suggestions.
 
 A day's totals per thing are kept beside it, in `usage_days` (`day`, `kind`, `name`, `ref`, `via` → `n`, `fails`, `ms`).
 

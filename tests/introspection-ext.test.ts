@@ -545,3 +545,48 @@ test("the workbench: a pitched suggestion shows its pitch, the order and “Try 
   // (kept: the suggestion is done — s4 is “Done”)
   assert.ok(b.flat.some((n) => n.t === "on" && n.a.event === "kept" && n.a.action === "set" && n.a.prop === "pstatus" && n.a.value === "s4" && n.a.row === String(builtRow.id)), "kept: done");
 });
+
+test("the trail: routines done by hand, back and forth, what is taken back soon after, what fails and is started again", { skip }, async () => {
+  const { pathToFileURL } = await import("node:url");
+  const { patterns, sittings } = (await import(pathToFileURL(path.join(repoPlugin("introspection-ext"), "lambdas", "introspection.overview", "trail.mjs")).href)) as typeof import("./trail-types");
+  const trail: { at: string; day: string; kind: string; name: string; ref: string; via: string; ok: number }[] = [];
+  const add = (day: number, min: number, kind: string, name: string, extra: { ref?: string; via?: string; ok?: number } = {}) => {
+    const at = new Date(Date.UTC(2026, 0, day, 9, 0) + min * 60_000).toISOString();
+    trail.push({ at, day: at.slice(0, 10), kind, name, ref: extra.ref ?? "", via: extra.via ?? (kind === "page" ? "" : "click"), ok: extra.ok ?? 1 });
+  };
+  for (let d = 1; d <= 4; d++) {
+    // (every morning by hand: the inbox, a ticket, its button — then a long pause: the next sitting)
+    add(d, 0, "page", "/todos");
+    add(d, 1, "page", "/workspace/[id]", { ref: "7" });
+    add(d, 1.5, "page", "/workspace/[id]", { ref: "7" });
+    add(d, 2, "action", "jira.assign");
+    // (a flow a view runs by itself is not you)
+    add(d, 2.2, "flow", "finance.balances", { via: "view" });
+    // (back and forth between two pages)
+    add(d, 20, "page", "/kalender");
+    add(d, 20.5, "page", "/todos");
+    add(d, 21, "page", "/kalender");
+    add(d, 21.5, "page", "/todos");
+    // (a button whose result is taken back at once)
+    add(d, 22, "action", "todos.archive");
+    add(d, 22.5, "undo", "todo");
+    // (a flow that fails, started again)
+    add(d, 23, "flow", "mail.sync", { ok: 0 });
+    add(d, 23.5, "flow", "mail.sync");
+  }
+  assert.equal(sittings(trail).length, 8, "a pause of more than five minutes starts the next sitting");
+  const p = patterns(trail);
+  assert.deepEqual(p.routines.map((r) => [r.steps.map((s) => `${s.name}${s.ref ? `#${s.ref}` : ""}`).join(" > "), r.times, r.days]), [
+    ["/kalender > /todos > todos.archive > mail.sync", 4, 4],
+    ["/todos > /workspace/[id]#7 > jira.assign", 4, 4],
+  ], "the same page twice in a row is one step; a view's own flow isn't; each step once — a shorter one inside a longer one is that one");
+  assert.deepEqual(p.backForth.map((b) => [b.a.name, b.b.name, b.times]), [["/kalender", "/todos", 4]]);
+  assert.deepEqual(p.undone.map((u) => [u.name, u.times]), [["todos.archive", 4]]);
+  assert.deepEqual(p.retried.map((u) => [u.name, u.times]), [["mail.sync", 4]]);
+
+  // the overview hands them on — on the page and to the AI
+  await world();
+  const o = (await overview()) as Overview & { routines: unknown[]; backForth: unknown[] };
+  assert.ok(Array.isArray(o.routines) && Array.isArray(o.backForth));
+  assert.match(o.brief, /ROUTINES[\s\S]*BACK AND FORTH[\s\S]*TAKEN BACK[\s\S]*FAILED AND STARTED AGAIN/);
+});
