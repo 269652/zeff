@@ -45,7 +45,7 @@ export function ExternalPlugins() {
           ].filter(Boolean);
           const runs = p.enabled ? hookLog(p.id).slice(0, 3) : [];
           return (
-            <li key={p.id} className={`card space-y-2 p-4 ${p.enabled ? "" : "opacity-80"}`}>
+            <li key={p.id} id={`ext-${p.id}`} className={`card space-y-2 scroll-mt-20 p-4 ${p.enabled ? "" : "opacity-80"}`}>
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <h3 className="font-medium">

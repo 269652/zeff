@@ -11,9 +11,10 @@ import { getSqlite } from "@/kernel/storage/db";
 
 /**
  * task: a job on the clock (a plugin's scheduled task) · probe: a check a plugin keeps on what it set up (contributes.probes) stopped
- * holding · drift: an outside answer (an API, a page) came in a shape the part didn't expect — with a short, redacted sample of it.
+ * holding · drift: an outside answer (an API, a page) came in a shape the part didn't expect — with a short, redacted sample of it ·
+ * tool: a plugin's tool (its MCP server's) failed again and again when the agents called it (src/lib/work/tool-failures.ts).
  */
-export const PROBLEM_KINDS = ["flow", "lambda", "view", "widget", "sync", "page", "action", "job", "task", "probe", "drift", "other"] as const;
+export const PROBLEM_KINDS = ["flow", "lambda", "view", "widget", "sync", "page", "action", "job", "task", "probe", "drift", "tool", "other"] as const;
 export type ProblemKind = (typeof PROBLEM_KINDS)[number];
 
 /**

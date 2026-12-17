@@ -8,7 +8,9 @@ import { t } from "@/lib/i18n/server";
  * - flows that wait for permissions they ask for — one item for all of them, granted at once from the menu;
  * - problems that need someone (the Problems page), as one line;
  * - repairs Zeff made on trial — each kept or rolled back from the menu;
- * - the plugins' offers (src/os/offers.ts) — each taken or put away from the menu.
+ * - the plugins' offers (src/os/offers.ts) — each taken or put away from the menu;
+ * - a plugin's tool that keeps failing for the agents — offered for repair (🩹 on the Problems page);
+ * - tools the agents wrote for themselves, waiting to be switched on (src/os/tools-to-switch-on.ts).
  * Each part on its own: one that fails leaves the others. Server only.
  */
 
@@ -73,6 +75,37 @@ export async function osAttention(): Promise<Attention[]> {
       });
   } catch (e) {
     console.error("[notifications] problems:", e instanceof Error ? e.message : e);
+  }
+
+  try {
+    const { listProblems } = await import("@/lib/problems");
+    for (const p of listProblems({ kind: "tool", limit: 20 }).filter((x) => x.status === "open"))
+      out.push({
+        // (counted up by the next run that fails with it — one notice for the problem, not for each run)
+        key: `tool-failing:${p.id}:${p.returned ? "again" : ""}`,
+        kind: "problem",
+        title: t("A tool keeps failing for the agents: {tool}", { tool: short(p.ref.split("/").pop() || p.ref, 80) }),
+        body: t("Zeff can look into it and repair the tool — 🩹 on the Problems page."),
+        at: p.lastAt,
+        href: `/problems#problem-${p.id}`,
+      });
+  } catch (e) {
+    console.error("[notifications] failing tools:", e instanceof Error ? e.message : e);
+  }
+
+  try {
+    const { toolsToSwitchOn } = await import("./tools-to-switch-on");
+    for (const w of await toolsToSwitchOn())
+      out.push({
+        key: `tool-switch-on:${w.id}:${w.at}`,
+        kind: "offer",
+        title: t("The agents wrote themselves a tool: {name} — switch it on?", { name: short(w.name, 80) }),
+        body: short(w.description || t("A plugin with an MCP server for the agents. It runs only once you switch it on; there you see what it asks for."), 300),
+        at: w.at,
+        href: `/plugins#ext-${w.id}`,
+      });
+  } catch (e) {
+    console.error("[notifications] tools to switch on:", e instanceof Error ? e.message : e);
   }
 
   try {

@@ -347,6 +347,14 @@ told into "use these tools":
 - `typo3` — a TYPO3 backend's pages and content (the `typo3_*` tools) instead of Zeff's own helper script. Example:
   `plugins/typo3-mcp`.
 
+**Tools the agents write themselves.** The AI may write a plugin asking for `exec` only when that is for this slot: stdio
+servers here and no `hooks` (`workspace_save_plugin`). Every worker is told so (System → Prompts, "Worker tools"): a system it keeps
+working on by hand gets a tool. Like everything the AI writes, the plugin is saved switched off; the 🔔 asks the person to switch it
+on (Menu → Plugins, where its permissions are shown), and only then does it run, for every agent. A plugin's tool that fails again and
+again in an agent's run (two failed calls or more) is recorded as a problem of kind `tool`, with what it was given and what it
+answered, and the 🔔 offers to repair it (🩹 on the Problems page). The repair changes the plugin, which is then switched off again
+until the person switches it on.
+
 ### `hooks`
 
 Programs to run when an event happens, by event name. Needs `exec`.

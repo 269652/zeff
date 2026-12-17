@@ -1,7 +1,9 @@
 /**
  * The assistant's tools for plugins in the plugins folder: one read whole (its manifest, its texts, its earlier states), one written — a
  * new plugin, or a change of one (its manifest, its translations, its files) — and an earlier state brought back. What the AI writes here
- * is kit only: a plugin asking for "exec" (hooks, programs it starts) is not written by the AI. It is checked as any plugin folder is,
+ * is kit only: a plugin asking for "exec" is not written by the AI — except for a tool of the agents' own, an MCP server the workers start
+ * (contributes.workerMcpServers), so that the agents can write themselves a tool for a system they keep working on by hand; hooks stay out.
+ * Such a plugin is asked to be switched on (the 🔔: src/os/notifications.ts) — nothing the AI wrote runs before. It is checked as any plugin folder is,
  * kept as a version first (Undo, workspace_restore_plugin), and left SWITCHED OFF — one that was on is switched off — until the user turns
  * it on under Menu → Plugins, where they see what it asks for. Server only.
  */
@@ -90,7 +92,7 @@ export function registerPluginTools(server: McpServer, h: Helpers): void {
     {
       title: "Write or change a plugin",
       description:
-        "Writes a plugin into the plugins folder: its manifest (what zeff-plugin.json holds — read docs on the manifest first: its contributes slots, workspacePackages, lambdas, locales), and its files by their path in the folder (i18n/de.json for its German texts, a package's JSON, rules …). With keep: true (the default) the files it has and you don't send stay as they are — send only what changes; remove names files to take away. A plugin asking for \"exec\" (hooks, programs it starts) is not written by you. It is checked like any plugin folder (nothing is written when it doesn't pass), what it was is kept as a version (Undo, workspace_restore_plugin), and it is SWITCHED OFF afterwards — one that was on too — until the user turns it on under Menu → Plugins, where they see what it asks for. Tell them that.",
+        "Writes a plugin into the plugins folder: its manifest (what zeff-plugin.json holds — read docs on the manifest first: its contributes slots, workspacePackages, lambdas, locales), and its files by their path in the folder (i18n/de.json for its German texts, a package's JSON, rules …). With keep: true (the default) the files it has and you don't send stay as they are — send only what changes; remove names files to take away. A plugin asking for \"exec\" is not written by you — except a tool for the agents: an MCP server (contributes.workerMcpServers, stdio: e.g. {\"command\":\"node\",\"args\":[\"./server.mjs\"]}, its code in files) and nothing else that runs programs (no hooks); read one first as an example (workspace_plugin_source browser-mcp). Once switched on, every agent has its tools (mcp__ext-<plugin>-<server>__<tool>); the person is asked to switch it on. It is checked like any plugin folder (nothing is written when it doesn't pass), what it was is kept as a version (Undo, workspace_restore_plugin), and it is SWITCHED OFF afterwards — one that was on too — until the user turns it on under Menu → Plugins, where they see what it asks for. Tell them that.",
       inputSchema: z.object({
         id: z.string(),
         manifest: z.record(z.string(), z.unknown()),
@@ -104,18 +106,24 @@ export function registerPluginTools(server: McpServer, h: Helpers): void {
       guarded(h, async () => {
         const pid = cleanId(id);
         const asks = Array.isArray(manifest.permissions) ? manifest.permissions.map(String) : [];
-        if (asks.includes("exec")) return h.fail("Not written — a plugin asking for \"exec\" (hooks, programs it starts) isn't the AI's to write: build it from the kit (blocks, flows, lambdas), or ask the user to add that part by hand.");
+        const contributes = (manifest.contributes ?? {}) as { hooks?: Record<string, unknown>; workerMcpServers?: Record<string, unknown> };
+        const servers = Object.values(contributes.workerMcpServers ?? {}).filter((s) => !!s && typeof s === "object" && "command" in s);
+        // (exec only for the agents' own tools: an MCP server the workers start, switched on by the person — never hooks)
+        const tool = servers.length > 0 && !Object.keys(contributes.hooks ?? {}).length;
+        if (asks.includes("exec") && !tool) return h.fail("Not written — a plugin asking for \"exec\" isn't the AI's to write, but for an MCP server of the agents (contributes.workerMcpServers) without hooks: build it from the kit (blocks, flows, lambdas), or ask the user to add that part by hand.");
         const { getPlugin, setEnabled } = await import("@/lib/ext/registry");
         const before = getPlugin(pid);
         const { savePlugin } = await import("./meta");
         const r = savePlugin({ id: pid, manifest, files: files ?? {} }, "ai", { keep: keep !== false, remove: remove ?? [] });
         // (what the AI changed runs only once the user has seen it: one that was on goes off)
         if (before?.enabled) setEnabled(pid, false);
+        // (a tool for the agents waits for the person's click: the 🔔 asks for it)
+        if (tool) (await import("@/os/tools-to-switch-on")).askToSwitchOn(pid);
         const now = getPlugin(pid);
         return h.ok(
           [
             `Saved the plugin “${r.id}” ${r.version} (${before ? "changed — what it was is kept as a version" : "new"}).`,
-            `It is SWITCHED OFF${before?.enabled ? " (it was on)" : ""} until the user turns it on under Menu → Plugins.`,
+            `It is SWITCHED OFF${before?.enabled ? " (it was on)" : ""} until the user turns it on under Menu → Plugins.${tool ? " Zeff asks them to (🔔); from then on every agent has its tools. Go on without it in this run." : ""}`,
             `It asks for: ${now?.manifest.permissions.length ? now.manifest.permissions.join(", ") : "no permissions"}.`,
             ...(r.warnings.length ? [`Warnings: ${r.warnings.join("; ")}`] : []),
           ].join("\n"),

@@ -9,7 +9,7 @@ import { keepRepairAction, rollBackRepairAction, setAutoFixAction } from "@/os/a
 import type { Problem } from "@/lib/problems";
 import { DeveloperNote, FixButton } from "./FixButton";
 
-const ICON: Record<Problem["kind"], string> = { flow: "⚡", lambda: "ƒ", view: "▦", widget: "▣", sync: "🔄", page: "📄", action: "⚙", job: "🤖", task: "⏱", probe: "🔎", drift: "〰", other: "•" };
+const ICON: Record<Problem["kind"], string> = { flow: "⚡", lambda: "ƒ", view: "▦", widget: "▣", sync: "🔄", page: "📄", action: "⚙", job: "🤖", task: "⏱", probe: "🔎", drift: "〰", tool: "🔧", other: "•" };
 
 /** A repair on trial (src/os/auto-fix.ts): neither kept nor rolled back yet. */
 const onTrial = (p: Problem) => !!p.fix?.trial && !p.fix.kept && !p.fix.rolledBack && !!p.fix.undo;

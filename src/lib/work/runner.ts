@@ -32,7 +32,7 @@ import { t } from "@/lib/i18n/server";
 import { getJiraSyncConfig } from "@/lib/jira/sync";
 import { endSideWork } from "./actions";
 import { attachmentsDir, attachmentsNote, attachmentsPrompt } from "./attachments";
-import { briefFor, sessionTodoNote, taskFor, workerRules } from "./brief";
+import { briefFor, sessionTodoNote, taskFor, workerRules, workerTools } from "./brief";
 import { ddevWarm, keepRecipe, knownAbout, mainRepoOf } from "./known";
 import { listRepos, repoForTicket } from "@/lib/repos";
 import { projectBackendForTicket } from "@/lib/code-projects";
@@ -548,7 +548,7 @@ async function start(id: number): Promise<void> {
     // House rules: everyone's, then the repo's own.
     const repoRules = [r.repo ? (listRepos().find((x) => x.path === r.repo)?.instructions ?? "") : "", (await import("@/lib/code-projects")).projectRulesFor(r.repo)].filter((x) => x.trim()).join("\n\n");
     // (Your instructions and context from the LLM plugin first — for every worker.)
-    const rules = workerRules([llmPreamble(), s.instructions, repoRules, extWorkerRules()].filter((x) => x.trim()).join("\n\n"), { conversation: !!so?.conversation, live: !!so && !!liveDriverFor(r.provider) });
+    const rules = workerRules([llmPreamble(), s.instructions, repoRules, extWorkerRules(), workerTools()].filter((x) => x.trim()).join("\n\n"), { conversation: !!so?.conversation, live: !!so && !!liveDriverFor(r.provider) });
     // A conversation going on: just your words. A task: the brief, what to do, and its result as JSON at the end (a live Claude task — without --json-schema).
     const tail = `\n\nAntworte am Ende mit dem Ergebnis als JSON in einem \`\`\`json-Block, nach diesem JSON-Schema:\n${JSON.stringify(r.repo ? codeResultSchema() : WORK_RESULT_SCHEMA)}`;
     const isolation = r.workspace === "checkout" || (!r.workspace && s.isolation === "checkout") ? "checkout" : "worktree";
@@ -992,6 +992,8 @@ export async function finalize(id: number, gone = false): Promise<void> {
     await finish(r, gone);
     // (A chat that keeps its conversation elsewhere — Learn's lessons — follows its end.)
     void import("./conversation-guard").then((m) => m.conversationTurn(id));
+    // (a plugin's tool that kept failing in it is a problem offered for repair — src/lib/work/tool-failures.ts)
+    void import("./tool-failures").then((m) => m.noteToolFailures(id));
   } catch (e) {
     // Finishing failed (its log unreadable, delivery or the database throwing): the run ends as an
     // error all the same — left "running", it would hold the queue (and account switching) forever.
