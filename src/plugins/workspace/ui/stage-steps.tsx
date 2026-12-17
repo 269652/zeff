@@ -50,7 +50,7 @@ export function StageSteps({ rowId, after, jiraMove, draft }: { rowId: number; a
     setBusy(`${key}:${what}`);
     setMine((m) => ({ ...m, [key]: optimistic }));
     // (the card in its new column at once — a step that sends the job on or back)
-    const goes = what === "on" ? after?.next : what === "back" ? after?.back : undefined;
+    const goes = what === "on" ? after?.next : what === "back" || (what === "fix" && after?.steps.find((x) => x.key === key)?.fix === "back") ? after?.back : undefined;
     if (goes) window.dispatchEvent(new CustomEvent("ws-preview-status", { detail: { rowId, propId: "job_status", name: goes } }));
     const r = await postJson<{ said?: string; state?: string | null }>("/api/workspace/step", { rowId, key, what, v }, t("That didn't reach Zeff — try again."));
     if (!r.ok) {
@@ -125,6 +125,13 @@ export function StageSteps({ rowId, after, jiraMove, draft }: { rowId: number; a
                     )}
                     <span className="ml-1.5 text-xs text-zinc-400">{kindLabel(s.kind)}</span>
                     {s.note && <span className="block text-xs [overflow-wrap:anywhere] text-zinc-500">{s.note}</span>}
+                    {/* (an agent's step that ended: its whole report, to open — the note is only its first line) */}
+                    {s.report && state !== "running" && (
+                      <details className="mt-1 text-xs text-zinc-600 dark:text-zinc-400" data-step-report={s.key}>
+                        <summary className="cursor-pointer text-zinc-500 select-none hover:text-zinc-700 dark:hover:text-zinc-300">{t("Whole report")}</summary>
+                        <div className="mt-1 max-h-96 overflow-auto rounded bg-zinc-50 p-2 whitespace-pre-wrap [overflow-wrap:anywhere] ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">{s.report}</div>
+                      </details>
+                    )}
                     {/* (an agent's step at work: what it does, open in a box — its log's last steps, the newest in sight as they come) */}
                     {state === "running" && s.run !== undefined && (
                       <span className="mt-1 block rounded bg-zinc-50 p-1.5 text-xs text-zinc-600 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:text-zinc-400 dark:ring-zinc-800" data-step-activity={s.key}>
@@ -178,6 +185,18 @@ export function StageSteps({ rowId, after, jiraMove, draft }: { rowId: number; a
                   {s.kind !== "manual" && s.kind !== "feedback" && s.kind !== "handoff" && (state === "failed" || state === "waiting" || state === "running" || state === "skipped") && (
                     // (pinned to the row's top right — the step's text and forms keep their width, nothing jumps when they come and go)
                     <span className="absolute top-0 right-0 z-10 flex gap-1 rounded-md bg-white/90 pl-2 backdrop-blur-sm dark:bg-zinc-950/90">
+                      {state === "failed" && s.fix && (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={!!busy}
+                          aria-busy={busy === `${s.key}:fix` || undefined}
+                          onClick={() => void step(s.key, "fix", "failed")}
+                          title={s.fix === "back" ? t("Its findings go back into implementation — the change is made, then checked again") : t("Zeff looks into why it failed and repairs that (the agents' instructions, their tools, the test system) — then “Again”")}
+                        >
+                          🩹 {t("Fix")}
+                        </button>
+                      )}
                       {(state === "failed" || state === "skipped" || (state === "waiting" && (s.kind === "reachable" || s.kind === "agent"))) && (
                         <button type="button" className="btn btn-sm" disabled={!!busy} aria-busy={busy === `${s.key}:retry` || undefined} onClick={() => void step(s.key, "retry", "running")}>
                           ↻ {s.kind === "reachable" ? t("Check now") : t("Again")}

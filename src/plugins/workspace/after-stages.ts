@@ -27,6 +27,8 @@ export type StepStatus = "open" | "running" | "waiting" | "done" | "failed" | "s
 export type StepState = {
   s: StepStatus;
   note?: string;
+  /** An agent's step: the verdict its report ended with (null: none) — "changes" is fixed in implementation, the rest by repairing how it ran (🩹). */
+  verdict?: "pass" | "changes" | "blocked" | null;
   at?: string;
   run?: number;
   todo?: number;
@@ -77,7 +79,7 @@ export type DeployView = {
 /** A stage's steps on the card. */
 export type StageView = {
   stage: string;
-  steps: { key: string; name: string; kind: StageStep["kind"]; s: StepStatus; note?: string; run?: number; todo?: number; suggest?: "on" | "back"; instruction?: string; heard?: StepState["heard"]; assignee?: string; comment?: string; people?: string[]; /** reachable: the test system's address or login wanted — the form for it. */ setup?: ReturnType<typeof setupOf>; /** reachable: the merge request and its pipeline. */ deploy?: DeployView; /** An agent's step at work: what it does (its log's last steps). */ activity?: import("./worker-activity").ActivityStep[]; /** A login the agent (or Zeff before it) asked for — the form for it, the project's environments to keep it in; a basic auth: who is kept for it (no password). */ login?: NonNullable<StepState["login"]> & { envs: { id: string; label: string; kind: string }[]; basic?: { user: string; hasPassword: boolean }; /** kind "all": the environment as kept (no password). */ env?: import("@/lib/repo-environments").RepoEnvView } }[];
+  steps: { key: string; name: string; kind: StageStep["kind"]; s: StepStatus; note?: string; run?: number; todo?: number; suggest?: "on" | "back"; instruction?: string; heard?: StepState["heard"]; assignee?: string; comment?: string; people?: string[]; /** reachable: the test system's address or login wanted — the form for it. */ setup?: ReturnType<typeof setupOf>; /** reachable: the merge request and its pipeline. */ deploy?: DeployView; /** An agent's step at work: what it does (its log's last steps). */ activity?: import("./worker-activity").ActivityStep[]; /** An agent's step that ended: its whole report (the note is its first line). */ report?: string; /** A step that failed: what 🩹 does — "back": its findings into implementation; "repair": Zeff looks into why it failed and repairs that. */ fix?: "back" | "repair"; /** A login the agent (or Zeff before it) asked for — the form for it, the project's environments to keep it in; a basic auth: who is kept for it (no password). */ login?: NonNullable<StepState["login"]> & { envs: { id: string; label: string; kind: string }[]; basic?: { user: string; hasPassword: boolean }; /** kind "all": the environment as kept (no password). */ env?: import("@/lib/repo-environments").RepoEnvView } }[];
   next: string;
   /** Where a job goes back into implementation (feedback asking for changes). */
   back: string;
@@ -160,6 +162,7 @@ export function stageView(rowId: number, dbId: number, state: string | null | un
   if (!x) return null;
   const all = stepStates(rowId);
   const people = x.stage.steps.some((s) => s.kind === "handoff") ? handoffPeople(rowId) : [];
+  const props = getPage(rowId)?.props ?? {};
   return {
     stage: x.stage.name,
     next: nextOf(x),
@@ -169,6 +172,8 @@ export function stageView(rowId: number, dbId: number, state: string | null | un
       // (being started — the test system looked at, the briefing, the QA browser signed in: that takes a while; said so meanwhile, not shown
       // as if nothing happened)
       const begun = (!st || st.s === "open" || st.s === "waiting") && starting.has(`${rowId}:${keyOf(x.stage, step)}`);
+      // (an agent's step that ended: its report whole, to open — the note is only its first line)
+      const report = (step.kind === "agent" || step.kind === "jira-draft") && st && !begun && (st.s === "failed" || st.s === "done" || st.s === "skipped") ? String(props[jobs.stepProp(x.stage.id, step.id)] ?? "").trim().slice(0, 20000) : "";
       return {
         key: keyOf(x.stage, step),
         name: step.name,
@@ -183,6 +188,8 @@ export function stageView(rowId: number, dbId: number, state: string | null | un
         ...(st?.deploy ? { deploy: st.deploy } : {}),
         ...(st?.login && st.s !== "done" ? { login: loginView(st.login) } : {}),
         ...(step.kind === "handoff" ? { assignee: st?.assignee ?? step.assignee ?? "", comment: step.comment ?? "", people } : {}),
+        ...(report ? { report } : {}),
+        ...(st?.s === "failed" && !begun && step.kind !== "manual" && step.kind !== "feedback" && step.kind !== "handoff" ? { fix: report && (st.verdict === undefined ? jobs.verdictOf(report) : st.verdict) === "changes" ? ("back" as const) : ("repair" as const) } : {}),
       };
     }),
   };
@@ -994,7 +1001,7 @@ async function follow(rowId: number, stage: AfterStage, step: StageStep, st: Ste
     const verdict = jobs.verdictOf(report);
     // (only its "Urteil: FREIGEGEBEN" passes it — a report without a verdict is an agent that didn't finish: cut off, or unsure)
     const ok = verdict === "pass";
-    setStep(rowId, key, { s: ok ? "done" : "failed", note: verdict === null ? t("No verdict — the agent didn't finish its check: {line}", { line: firstLine(report) || "—" }) : firstLine(report) || (ok ? t("Done.") : t("Not passed.")), run: st.run });
+    setStep(rowId, key, { s: ok ? "done" : "failed", verdict, note: verdict === null ? t("No verdict — the agent didn't finish its check: {line}", { line: firstLine(report) || "—" }) : firstLine(report) || (ok ? t("Done.") : t("Not passed.")), run: st.run });
     jobs.jobLog(rowId, `${stage.name}: ${step.name} ${ok ? "✓" : `✗ (${verdict})`} (W-${st.run})`);
     return true;
   }
@@ -1222,6 +1229,38 @@ async function heardSince(rowId: number, ticket: string, since: string, from: st
   return out.sort((a, b) => a.at.localeCompare(b.at));
 }
 
+/**
+ * A step that failed, as a problem of its job (kind "job"): its stage and step, why it failed, its report, the last steps of its worker
+ * — what the repair assistant needs to find the cause in how the board's agents are told to work, their tools or the test system.
+ */
+async function recordStepProblem(rowId: number, stage: AfterStage, step: StageStep, st: StepState, report: string): Promise<number | null> {
+  let tail: string[] = [];
+  if (st.run)
+    try {
+      const { readLog } = await import("@/lib/work/log");
+      tail = readLog(st.run)
+        .lines.filter((l) => l.k === "tool" || l.k === "out" || l.k === "say" || l.k === "end")
+        .slice(-25)
+        .map((l) => `${l.k}${"tool" in l && l.tool ? ` ${l.tool}` : ""}: ${String(l.text ?? "").slice(0, 300)}`);
+    } catch {
+      // (no log: the report says it)
+    }
+  const { recordProblem } = await import("@/lib/problems");
+  return recordProblem({
+    kind: "job",
+    ref: `${rowId}:${stage.name} / ${step.name}`,
+    title: `${step.name} failed (${stage.name})`,
+    error: st.note || "The step failed.",
+    detail: {
+      ...(st.run ? { runId: st.run } : {}),
+      node: `${stage.name} / ${step.name} (${keyOf(stage, step)})`,
+      logs: [...(report ? [`Its report:\n${report.slice(0, 4000)}`] : []), ...(tail.length ? [`Its worker W-${st.run}, the last steps:\n${tail.join("\n")}`] : [])],
+      note: `Verdict: ${st.verdict ?? "none"}. The step's instruction and the board's agents: workspace_board_agents.`,
+    },
+    owner: { layer: "app", part: `agents board job ${rowId}, step ${step.name}` },
+  });
+}
+
 /** What colleagues said after the merge, judged: System → Prompts → Agents board → "Feedback after the merge" (the three verdicts are fixed by the answer it must give). */
 export const FEEDBACK_JUDGE = `Ein Ticket wurde umgesetzt und liegt jetzt zum Testen bei Kollegen. Hier ist, was seitdem dazu kam (Jira-Kommentare, Kommentare im Merge-Request in GitLab, Teams-Nachrichten, Mails). Ein Änderungswunsch im Merge-Request (Code Review nach dem Merge) heißt "back". Entscheide, was die Rückmeldung sagt:
 - "on": es wurde getestet und passt (abgenommen, freigegeben, „sieht gut aus“, „passt“) — es kann in die nächste Stufe.
@@ -1287,12 +1326,16 @@ async function feedbackStep(rowId: number, stage: AfterStage, step: StageStep, s
   return true;
 }
 
-const firstLine = (s: string) => s.split("\n").map((l) => l.replace(/^[#>*\s-]+/, "").trim()).find((l) => l && !/^urteil/i.test(l))?.slice(0, 200) ?? "";
+/** A report's first line (its verdict aside), cut to a note — with "…" when there is more (the card opens the whole report). */
+const firstLine = (s: string) => {
+  const l = s.split("\n").map((x) => x.replace(/^[#>*\s-]+/, "").trim()).find((x) => x && !/^urteil/i.test(x)) ?? "";
+  return l.length > 200 ? `${l.slice(0, 199).trimEnd()}…` : l;
+};
 
 // ---- your hand on a step
 
 /** A step ticked off, taken back, started anew or skipped by you. */
-export type StepWhat = "tick" | "untick" | "retry" | "skip" | "handoff" | "on" | "back" | "wait" | "merge" | "stop" | "logins";
+export type StepWhat = "tick" | "untick" | "retry" | "skip" | "handoff" | "on" | "back" | "wait" | "merge" | "stop" | "logins" | "fix";
 export async function stepAction(rowId: number, key: string, what: StepWhat, v: { assignee?: string; comment?: string; instruction?: string; /** "back" without code review and QA */ skip?: boolean } = {}): Promise<string | void> {
   const row = getPage(rowId);
   if (!row?.dbId) throw new Error("Not a job.");
@@ -1318,6 +1361,23 @@ export async function stepAction(rowId: number, key: string, what: StepWhat, v: 
     jobs.jobLog(rowId, `${x.stage.name}: ${step.name} — ${ticket} → ${who} (by you)`);
     void settleAfter(rowId, row.dbId, await jobs.jobDeps()).catch((e) => jobs.jobLog(rowId, "the stage couldn't go on", e));
     return done.join(" · ") || t("Handed to {who} in Jira.", { who });
+  }
+  // 🩹 on a step that failed: what it found goes back into implementation — or, when it failed for another reason (blocked, no verdict,
+  // its worker ended), Zeff looks into why and repairs that (a problem of the job, handed to the repair assistant: src/lib/problems/fix.ts).
+  if (what === "fix") {
+    if (st?.s !== "failed") throw new Error(t("Only a step that failed can be fixed."));
+    const report = String(row.props[jobs.stepProp(x.stage.id, step.id)] ?? "").trim();
+    // (a step that ended before the verdict was kept: read from its report)
+    if (report && (st.verdict === undefined ? jobs.verdictOf(report) : st.verdict) === "changes") {
+      jobs.jobLog(rowId, `${x.stage.name}: ${step.name} — its findings back into implementation (🩹 by you); the later stages' checks start over`);
+      return backWithFeedback(rowId, `„${step.name}“ hat Abweichungen gefunden. Behebe sie im Code (was nicht an diesem Ticket liegt, nenne als followUp statt es zu ändern) — danach wird erneut geprüft:\n\n${report.slice(0, 5000)}`, { from: `aus „${step.name}“ in „${x.stage.name}“` });
+    }
+    const id = await recordStepProblem(rowId, x.stage, step, st, report);
+    if (!id) throw new Error(t("The failure couldn't be kept as a problem."));
+    const { currentAccountId } = await import("@/db/accounts");
+    await (await import("@/lib/problems/fix")).startProblemFix(id, currentAccountId());
+    jobs.jobLog(rowId, `${x.stage.name}: ${step.name} — handed to the repair (problem ${id}, 🩹 by you)`);
+    return t("Zeff looks into why it failed and repairs it — problem {id} on the Problems page. Then “Again”.", { id: String(id) });
   }
   // The merge request the check waits for, merged by you — then looked at again at once (main's pipeline)
   if (what === "merge") {

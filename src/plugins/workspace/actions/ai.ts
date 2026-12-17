@@ -430,7 +430,7 @@ export async function moveJobAction(rowId: number, column: string) {
 /** A step of a stage after review: ticked off, taken back, started anew or skipped by you. */
 export async function stageStepAction(rowId: number, key: string, what: import("../after-stages").StepWhat, v: { assignee?: string; comment?: string; instruction?: string } = {}) {
   return run(async () => {
-    if (!["tick", "untick", "retry", "skip", "handoff", "on", "back", "wait", "merge", "stop", "logins"].includes(what)) throw new Error("No such step action.");
+    if (!["tick", "untick", "retry", "skip", "handoff", "on", "back", "wait", "merge", "stop", "logins", "fix"].includes(what)) throw new Error("No such step action.");
     const str = (x: unknown) => (typeof x === "string" ? x.slice(0, 6000) : undefined);
     const said = await (await import("../after-stages")).stepAction(Number(rowId), String(key), what, { assignee: str(v?.assignee), comment: str(v?.comment), instruction: str(v?.instruction) });
     return { said: said ?? "" };

@@ -104,6 +104,11 @@ test("stages after review: their columns between Zur Prüfung and Fertig; the st
     await j.settleJobs(deps);
     assert.equal(st.stepStates(id)["testing.look"]?.s, "failed");
     assert.equal(j.stateOf(id), "Testing");
+    // (the card: its whole report to open, and 🩹 sends its findings back into implementation)
+    assert.equal(st.stepStates(id)["testing.look"]?.verdict, "changes");
+    const failedView = st.stageView(id, dbId, "Testing")!.steps.find((s) => s.key === "testing.look")!;
+    assert.equal(failedView.fix, "back");
+    assert.match(failedView.report ?? "", /Der zweite Tab fehlt\.[\s\S]*ÄNDERUNGEN NÖTIG/);
     // … started again by you: cut off before its verdict — not passed
     await st.stepAction(id, "testing.look", "retry");
     await tick(() => calls.instructions.length === 2);
@@ -113,6 +118,8 @@ test("stages after review: their columns between Zur Prüfung and Fertig; the st
     await j.settleJobs(deps);
     assert.equal(st.stepStates(id)["testing.look"]?.s, "failed", "a report without a verdict doesn't pass");
     assert.match(st.stepStates(id)["testing.look"]?.note ?? "", /verdict/);
+    assert.equal(st.stageView(id, dbId, "Testing")!.steps.find((s) => s.key === "testing.look")!.fix, "repair", "failed for another reason: Zeff repairs how it ran");
+    await assert.rejects(st.stepAction(id, "testing.up", "fix"), /Only a step that failed/);
     // … and again: it passes this time
     await st.stepAction(id, "testing.look", "retry");
     await tick(() => calls.instructions.length === 3);

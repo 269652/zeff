@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { foreignRequest, refused } from "@/lib/request-guard";
 
-const WHATS = ["tick", "untick", "retry", "skip", "handoff", "on", "back", "wait", "merge", "stop", "logins"] as const;
+const WHATS = ["tick", "untick", "retry", "skip", "handoff", "on", "back", "wait", "merge", "stop", "logins", "fix"] as const;
 
 /**
  * POST /api/workspace/step { rowId, key, what, v? } — a click on a stage step of a card (Stop, Again, Skip …) → { ok, said } or
