@@ -13,6 +13,47 @@ import { notifyChanged } from "./use-job-act";
  * past) and, once its checkers are through, the comment for it — QA's screenshots, the text to read and change — and the button that
  * posts it. Nothing goes to GitLab or GitHub before that click.
  */
+/** The review's Jira ticket — its acceptance criteria are what QA checks, its card the one the job belongs to: shown, and chosen or changed by you. */
+function ReviewTicket({ rowId, ticket }: { rowId: number; ticket: string }) {
+  const t = useT();
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(ticket);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    const res = await postJson<{ key: string }>("/api/workspace/job-move", { rowId, what: "ticket", key: value.trim() });
+    setBusy(false);
+    if (!res.ok) return toast(res.error, { tone: "error" });
+    toast(res.key ? t("Ticket {key} — its card and acceptance criteria belong to this review now.", { key: res.key }) : t("No ticket."), { tone: "ok" });
+    setEditing(false);
+    notifyChanged();
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-1.5" data-review-ticket>
+      <span className="text-zinc-500">🎫 {t("Jira ticket")}:</span>
+      {editing ? (
+        <>
+          <input className="input w-32 py-0.5 font-mono text-xs" value={value} placeholder="ABC-123" aria-label={t("Jira ticket")} autoFocus onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void save()} />
+          <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void save()}>
+            {busy ? t("Saving …") : t("Assign")}
+          </button>
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => (setEditing(false), setValue(ticket))}>
+            {t("Cancel")}
+          </button>
+          <span className="text-zinc-500">{t("Empty: the one its branch or title names.")}</span>
+        </>
+      ) : (
+        <>
+          {ticket ? <span className="font-mono font-medium">{ticket}</span> : <span className="text-zinc-500">{t("none")}</span>}
+          <button type="button" className="text-sky-700 hover:underline dark:text-sky-300" onClick={() => setEditing(true)}>
+            {ticket ? t("change") : t("assign")}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function ReviewBox({ rowId, panel }: { rowId: number; panel: JobPanelData }) {
   const t = useT();
   const [posting, setPosting] = useState(false);
@@ -59,6 +100,7 @@ export function ReviewBox({ rowId, panel }: { rowId: number; panel: JobPanelData
           </span>
         )}
       </div>
+      <ReviewTicket rowId={rowId} ticket={r.ticket} />
       {(r.approvedBy.length > 0 || r.skipped.length > 0) && (
         <div className="flex flex-wrap gap-1.5">
           {r.approvedBy.length > 0 && <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">✓ {t("Approved by {names}", { names: r.approvedBy.join(", ") })}</span>}

@@ -82,6 +82,21 @@ test("a todo's merge in the ticket's next step: merged on your click, then on to
     const rm = await mergeFromNextStep(rid, 0, 0);
     assert.equal(rm.ok, true, !rm.ok ? rm.error : "");
     assert.deepEqual(merged, [167, 180]);
+
+    // its Jira ticket: none named — chosen by you on its card; a wrong key refused; empty: back to the one it names (none)
+    const jr = await import("@/plugins/workspace/job-review");
+    assert.equal(rwb.key, null);
+    assert.deepEqual(await jr.setReviewTicket(rid, "proj-77"), { ok: true, key: "PROJ-77" });
+    assert.equal((await ticketWorkbench(rid)).key, "PROJ-77", "the ticket's area knows it");
+    assert.equal(jr.reviewTicket(j.reviewOf(w.getPage(rid)!.props)!), "PROJ-77", "the checkers check its criteria");
+    assert.equal((await jr.setReviewTicket(rid, "no key")).ok, false);
+    assert.deepEqual(await jr.setReviewTicket(rid, ""), { ok: true, key: "" });
+    assert.equal((await ticketWorkbench(rid)).key, null);
+    // one whose title names it, sent before its key was kept on it: taken when its ticket's area is read
+    const old = j.addJob(dbId, { title: "Review !181", instruction: "Code Review und QA für den Merge Request !181" });
+    w.setCell(old, j.JOB.review, JSON.stringify({ host: "gitlab", url: "https://git.example/acme/web/-/merge_requests/181", project: "acme/web", iid: 181, title: "fix: PROJ-88 - footer links" }));
+    assert.equal((await ticketWorkbench(old)).key, "PROJ-88");
+    assert.equal(String(w.getPage(old)!.props.ticketkey), "PROJ-88", "kept on the row");
     // QA at work, its check approved by you: its worker stopped, its verdict "pass", the job into "Zur Prüfung" (where the merge is offered)
     const cancelled: number[] = [];
     j.useJobDeps({ addTodo: () => ({ id: 1 }), dispatch: () => (runs.set(++next, { status: "running", todoId: 1, summary: null, error: null, result: null }), { id: next }), run: (rid: number) => runs.get(rid), closeTodo: () => {}, cancel: (rid: number) => void cancelled.push(rid) } as unknown as import("@/plugins/workspace/jobs").JobDeps);

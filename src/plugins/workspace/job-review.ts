@@ -15,9 +15,11 @@ import { addRow, getDatabase, getPage, rawRows, setCell, updateSchema } from "./
 export const reviewRef = (r: Pick<ReviewTarget, "host" | "iid">) => (r.host === "github" ? `#${r.iid}` : `!${r.iid}`);
 const hostName = (r: Pick<ReviewTarget, "host">) => (r.host === "github" ? "GitHub" : "GitLab");
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const KEY = /^[A-Z][A-Z0-9]+-\d+$/;
 
-/** The Jira key a merge request names (its branch, else its title) — its ticket's acceptance criteria are what QA checks. "": none. */
-export function reviewTicket(r: Pick<ReviewTarget, "source" | "title">): string {
+/** The Jira key of a merge request: the one you chose on its card, else the one it names (its branch, else its title) — its ticket's acceptance criteria are what QA checks. "": none. */
+export function reviewTicket(r: Pick<ReviewTarget, "source" | "title"> & { ticket?: string | null }): string {
+  if (r.ticket && KEY.test(r.ticket)) return r.ticket;
   for (const s of [r.source, r.title]) {
     const m = /(?:^|[^A-Z0-9])([A-Z][A-Z0-9]+-\d+)(?![0-9])/.exec(String(s ?? "").toUpperCase());
     if (m) return m[1];
@@ -127,6 +129,10 @@ export async function keyReviewRow(rowId: number, r: ReviewTarget): Promise<void
   const key = reviewTicket(r);
   const row = getPage(rowId);
   if (!key || !row?.dbId) return;
+  // (another ticket than the one it is linked to — you chose it: that link goes, the new ticket's row is linked below)
+  const { linkOf, unlink } = await import("./links");
+  const had = linkOf(rowId);
+  if (had && String(getPage(had.source)?.props.ticketkey ?? "").toUpperCase() !== key) unlink(rowId);
   const { KEY_PROP } = await import("./collections");
   const db = getDatabase(row.dbId);
   if (!db) return;
@@ -145,6 +151,28 @@ export async function keyReviewRow(rowId: number, r: ReviewTarget): Promise<void
   // (a ticket Zeff has not read — not on your boards: asked of Jira on its own, in the background, so the card knows it and doesn't offer to create it)
   const { getJiraTicket } = await import("@/lib/jira/store");
   if (!getJiraTicket(key)) void readTicket(rowId, key);
+}
+
+/**
+ * The Jira ticket of a merge request's review chosen by you (its card): kept with the review, its key on the row, the job linked to that
+ * ticket's row and the ticket read when Zeff doesn't know it. "": back to the one its branch or title names. → the key it has now.
+ */
+export async function setReviewTicket(rowId: number, key: unknown): Promise<{ ok: true; key: string } | { ok: false; error: string }> {
+  const row = getPage(rowId);
+  const r = reviewOf(row?.props ?? {});
+  if (!row || !r) return { ok: false, error: "Not a merge request's review." };
+  const k = String(key ?? "").trim().toUpperCase();
+  if (k && !KEY.test(k)) return { ok: false, error: `“${k}” is no Jira key (like ABC-123).` };
+  const next = { ...r, ticket: k || null };
+  setCell(rowId, JOB.review, JSON.stringify(next));
+  const now = reviewTicket(next);
+  if (!now) {
+    const { unlink } = await import("./links");
+    unlink(rowId);
+    setCell(rowId, "ticketkey", null);
+  } else await keyReviewRow(rowId, next);
+  jobLog(rowId, now ? `ticket ${now}${k ? " (chosen by you)" : " (from its branch or title)"}` : "no ticket");
+  return { ok: true, key: now };
 }
 
 /** A ticket read from Jira as it is now (its description whole — the acceptance criteria) and kept — whether it was. */

@@ -86,6 +86,8 @@ export type ReviewTarget = {
   folder?: string | null;
   /** The checkers it was sent past ("QA only": a colleague reviewed the code already). */
   skipped?: string[];
+  /** Its Jira ticket as you chose it on the card — none: the one its branch or title names (job-review.ts reviewTicket). */
+  ticket?: string | null;
   posted?: { at: string; url: string | null };
 };
 

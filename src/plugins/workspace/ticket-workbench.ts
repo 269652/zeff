@@ -312,9 +312,20 @@ async function saidBy(runId: number): Promise<string> {
 }
 
 export async function ticketWorkbench(rowId: number): Promise<Workbench> {
-  const { src, job } = rowsOf(rowId);
+  let { src, job } = rowsOf(rowId);
+  let jobRow = job ? getPage(job) : null;
+  // (a merge request's review whose ticket isn't on it yet — sent before that was done, or its key read later: taken now from the one it
+  // names or you chose, and linked to that ticket's row)
+  const rv = jobRow ? (await import("./jobs")).reviewOf(jobRow.props) : null;
+  if (rv && jobRow && !src && !cellByName(job, "ticketkey", "Key")) {
+    const jr = await import("./job-review");
+    if (jr.reviewTicket(rv)) {
+      await jr.keyReviewRow(jobRow.id, rv).catch(() => {});
+      ({ src, job } = rowsOf(rowId));
+      jobRow = job ? getPage(job) : null;
+    }
+  }
   const srcRow = src ? getPage(src) : null;
-  const jobRow = job ? getPage(job) : null;
   const jobDb = jobRow?.dbId ? getDatabase(jobRow.dbId) : null;
   const key = (cellByName(src, "ticketkey", "Key") ?? cellByName(job, "ticketkey", "Key") ?? null)?.toUpperCase() ?? null;
   const ticket = key ? q<{ summary: string; status: string | null; url: string | null; issue_type: string | null; priority: string | null; assignee: string | null; description: string | null }>("select summary, status, url, issue_type, priority, assignee, description from jira_tickets where key = ?", key)[0] : undefined;
