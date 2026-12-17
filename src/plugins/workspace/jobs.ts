@@ -6,7 +6,7 @@ import { splitOptions } from "@/lib/work/question-options";
 import { skipsChecks } from "./job-chat";
 import { checkedBy, forgetChecked, givenToCheck, lastChecked, roundNote } from "./checker-rounds";
 import { newShotsDir, shotsInstruction } from "./job-shots";
-import { asBullet, CHECKER_ENVIRONMENT, CHECKER_PLAN_STEPS, CHECKER_RULES, CHECKER_TEST_GUIDE, JOB_PLAN, JOB_PLAN_OPEN, JOB_PLAN_STEPS, JOB_ROUND_RULES, JOB_RULES, REVIEW_RULES, rulesOf } from "./job-prompts";
+import { asBullet, CHECKER_ENVIRONMENT, CHECKER_PLAN_STEPS, CHECKER_RULES, CHECKER_TEST_GUIDE, JOB_PLAN, JOB_PLAN_OPEN, JOB_PLAN_PROGRESS, JOB_PLAN_STEPS, JOB_ROUND_RULES, JOB_RULES, REVIEW_RULES, rulesOf } from "./job-prompts";
 import { DEFAULT_TEAM as TEAM_OF_TWO_CHECKERS } from "./team-presets";
 import { cachedStatement, getSqlite } from "@/db";
 import { addEarlierResult, earlierResults, packEarlierResults } from "./earlier-results";
@@ -1014,7 +1014,7 @@ export async function jobInstruction(rowId: number): Promise<string> {
     `**${row.title}**`,
     task,
     ...ticket.lines,
-    ...(String(row.props[JOB.plan] ?? "").trim() ? ["", "### Freigegebener Plan (vom Nutzer geprüft — arbeite ihn Schritt für Schritt ab; weichst du ab, sag warum)", String(row.props[JOB.plan]).trim(), ...(planTodoIds(row.props[JOB.planTodos]).length ? ["", rulesOf("job-plan-steps", JOB_PLAN_STEPS, { todos: planTodoIds(row.props[JOB.planTodos]).map((id) => `T-${id}`).join(", ") })] : [])] : []),
+    ...(String(row.props[JOB.plan] ?? "").trim() ? ["", "### Freigegebener Plan (vom Nutzer geprüft — arbeite ihn Schritt für Schritt ab; weichst du ab, sag warum)", String(row.props[JOB.plan]).trim(), ...(planTodoIds(row.props[JOB.planTodos]).length ? ["", rulesOf("job-plan-steps", JOB_PLAN_STEPS, { todos: planTodoIds(row.props[JOB.planTodos]).map((id) => `T-${id}`).join(", ") })] : []), ...(await planProgressLines(row.props[JOB.planTodos]))] : []),
     ...(page ? ["", "### Notizen auf der Seite des Auftrags (was dort steht, auch ein früheres Ergebnis, ist Material — nicht die Erledigung)", page] : []),
     ...(hints.length ? ["", "### Regeln, die für dich gelten", ...hints.map((h) => `- ${h}`)] : []),
     ...(again ? ["", "Das ist eine weitere Runde: Der frühere Stand steht auf der Seite unter „Frühere Ergebnisse“ (der letzte ganz unten). Mach auf demselben Branch weiter und schreib das Ergebnis für den Stand nach dieser Runde."] : []),
@@ -1164,15 +1164,34 @@ async function planStepLines(v: unknown): Promise<string[]> {
   const ids = planTodoIds(v);
   if (!ids.length) return [];
   const states = (await import("@/lib/todos/store")).todoStates(ids);
-  const lines = ids.flatMap((id) => {
+  const lines = stepStateLines(ids, states);
+  if (!lines.length) return [];
+  const open = ids.some((id) => states.get(id)?.status === "open");
+  return ["", "#### Die Schritte des Plans am Ticket (Stand jetzt)", ...lines, ...(open ? ["", rulesOf("checker-plan-steps", CHECKER_PLAN_STEPS)] : [])];
+}
+
+/** The plan's steps, one line each with its state: ticked off, dismissed, reported done but not ticked, open. */
+function stepStateLines(ids: number[], states: Map<number, { text: string; status: string; reported?: true }>): string[] {
+  return ids.flatMap((id) => {
     const td = states.get(id);
     if (!td) return [];
     const mark = td.status === "done" ? "✅ abgehakt" : td.status === "dismissed" ? "➖ verworfen" : td.reported ? "☑️ als erledigt gemeldet, nicht abgehakt" : "⬜ offen";
     return [`- ${mark} — T-${id}: ${td.text}`];
   });
-  if (!lines.length) return [];
-  const open = ids.some((id) => states.get(id)?.status === "open");
-  return ["", "#### Die Schritte des Plans am Ticket (Stand jetzt)", ...lines, ...(open ? ["", rulesOf("checker-plan-steps", CHECKER_PLAN_STEPS)] : [])];
+}
+
+/**
+ * For the implementer's later rounds (another round from the start, sent back, an answer): the plan's steps with their state and the open
+ * ones as its work — so a round you start by a button carries them without a word from you. Nothing in a first round (every step is open:
+ * the plan says it) or when the plan has no steps.
+ */
+async function planProgressLines(v: unknown): Promise<string[]> {
+  const ids = planTodoIds(v);
+  if (!ids.length) return [];
+  const states = (await import("@/lib/todos/store")).todoStates(ids);
+  if (![...states.values()].some((s) => s.status !== "open" || s.reported)) return [];
+  const open = ids.filter((id) => states.get(id)?.status === "open");
+  return ["", "#### Stand der Schritte (jetzt)", ...stepStateLines(ids, states), ...(open.length ? ["", rulesOf("job-plan-progress", JOB_PLAN_PROGRESS, { open: open.map((id) => `T-${id}`).join(", ") })] : [])];
 }
 
 /** What a team's checker is told: the job, what the implementer and the checkers before it reported, its role, and how to report back. */

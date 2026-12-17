@@ -16,6 +16,10 @@ export const WORKER_ENVIRONMENT =
 export const JOB_PLAN_STEPS =
   "Jeder Schritt steht als Todo am Ticket ({{todos}}). Hak jeden ab, sobald er erledigt ist: complete_todo mit todo und tick: true — ohne tick ist er nur gemeldet, bleibt offen und zählt auf der Karte nicht als erledigt. Entfällt ein Schritt oder schaffst du ihn nicht, lässt du ihn offen und nennst ihn mit Grund im Ergebnis unter „## Offen“. Die Prüfer nach dir bekommen die Schritte mit ihrem Stand und prüfen jeden, der nicht abgehakt ist.";
 
+/** A later round of the implementer (another round from the start, sent back, an answer): the plan's steps still open are its work — {{open}}: their refs. */
+export const JOB_PLAN_PROGRESS =
+  "Offen sind noch {{open}}: Sie sind deine Aufgabe in dieser Runde. Setz sie um und hak jeden ab, sobald er erledigt ist (complete_todo mit tick: true). Ist einer schon erledigt (☑️ gemeldet, oder du findest ihn im Code), prüf das und hak ihn ab. Entfällt einer, verwirf ihn mit complete_todo (dismiss: true, note: der Grund) und nenn ihn unter „## Offen“.";
+
 /** The implementer's round ended with steps of the plan still open: back to it with them — {{steps}}, {{round}}, {{rounds}}. */
 export const JOB_PLAN_OPEN = [
   "### Noch offene Schritte des freigegebenen Plans (Runde {{round}} von {{rounds}})",

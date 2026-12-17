@@ -1100,11 +1100,17 @@ test("the plan's steps: the implementer ticks them off (tick: true), one only re
   // the implementer is told to tick each off itself — reporting it only leaves it open
   const told = await j.jobInstruction(job);
   assert.match(told, new RegExp(`Todo am Ticket \\(T-${a}, T-${b}, T-${c}\\)[\\s\\S]*tick: true[\\s\\S]*„## Offen“`));
+  assert.doesNotMatch(told, /Stand der Schritte/, "a first round: every step open — the plan says it");
 
   store.tickAgentTodo(a, "gemacht");
   store.markWorkerDone(b, "W-1", "gemacht, glaube ich");
   const steps = (await j.jobPanels([{ id: job, cells: w.getPage(job)!.props }]))[job].planSteps!;
   assert.deepEqual(steps.map((s) => [s.done, !!s.reported]), [[true, false], [false, true], [false, false]], "ticked, reported (a grey tick), open");
+
+  // a later round (another round from the start, sent back): the steps' state and the open ones as its work — no word from you needed
+  const later = await j.jobInstruction(job);
+  assert.match(later, new RegExp(`Stand der Schritte \\(jetzt\\)\\n- ✅ abgehakt — T-${a}: [^\\n]+\\n- ☑️ als erledigt gemeldet, nicht abgehakt — T-${b}: [^\\n]+\\n- ⬜ offen — T-${c}: `));
+  assert.match(later, new RegExp(`Offen sind noch T-${b}, T-${c}: Sie sind deine Aufgabe in dieser Runde`));
 
   // a checker: the steps with their state, and the open ones its to judge
   const { deps, calls } = fakeDeps();
@@ -1175,6 +1181,12 @@ test("an implementer whose round ends with steps of the plan still open goes on 
     assert.match(f.calls.instructions.at(-1)!, /\(Runde 2 von 2\)/);
     await roundEnds(job);
     assert.equal(j.stateOf(job), "Code Review", "after two rounds the checkers judge it");
+
+    // "Another round from the start" (the card back to Ready): the round carries the open step by itself, the rounds count anew
+    j.setState(job, "Ready");
+    await j.dispatchJob(job, f.deps);
+    assert.match(f.calls.instructions.at(-1)!, new RegExp(`Stand der Schritte[\\s\\S]*⬜ offen — T-${c}[\\s\\S]*Offen sind noch T-${b}, T-${c}: Sie sind deine Aufgabe in dieser Runde`));
+    assert.equal(w.getPage(job)!.props[j.JOB.planRounds] ?? null, null, "a fresh start: two more rounds for open steps");
 
     // nothing open (ticked, reported, dismissed): straight to the checkers
     const second = await planned("PROJ-93");
