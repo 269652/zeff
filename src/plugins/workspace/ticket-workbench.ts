@@ -43,7 +43,9 @@ export type Workbench = {
   checks: { by_name: string; run: number | null; by: ({ ok: boolean; note: string } | null)[]; live?: boolean } | null;
   /**
    * A merge an open todo on the ticket offers (its action — a colleague said it can be merged): the next step's button runs it, then moves
-   * the job on into `then`, the column after the one it is in (QA after Code Review, the first stage after your review …). None: null.
+   * the job on into `then`, the column after the one it is in (QA after Code Review, the first stage after your review …). `todo: 0`: no
+   * todo offers it — the job's own merge request, open and its checks through (it waits in "Zur Prüfung": QA approved, by its checker or by
+   * you); a colleague's approval given elsewhere (a chat) is then your click. None: null.
    */
   merge: { todo: number; index: number; ref: string; text: string; then: string | null } | null;
   /** What plugins put into a ticket's detail view (their manifests' ticketPanels): a block of their packages each, given the ticket. */
@@ -207,7 +209,26 @@ async function mergeOffer(key: string, job: Workbench["job"]): Promise<Workbench
     const op = todo.ops[index] as { iid?: number | string };
     return { todo: todo.id, index, ref: `!${op.iid ?? "?"}`, text: todo.text, then: job ? await columnAfter(job.rowId, job.dbId, job.state) : null };
   }
-  return null;
+  const own = job ? await ownMr(job.rowId) : null;
+  return own && job ? { todo: 0, index: 0, ref: `!${own.iid}`, text: "", then: await columnAfter(job.rowId, job.dbId, job.state) } : null;
+}
+
+/**
+ * A job's own merge request to merge on your click (no todo offers it): open, not merged, and the job's checks through — it waits in
+ * "Zur Prüfung" (QA approved it, or you did). None: null.
+ */
+async function ownMr(jobRow: number): Promise<{ project: string; iid: number } | null> {
+  const jobs = await import("./jobs");
+  const state = jobs.stateOf(jobRow);
+  const row = getPage(jobRow);
+  if (state !== "Zur Prüfung" || !row || jobs.reviewOf(row.props)) return null;
+  return ownMergeable(state, (await jobs.jobPanels([{ id: jobRow, cells: row.props }]))[jobRow]);
+}
+/** Whether a job's panel shows its own merge request open to merge — in "Zur Prüfung", on GitLab, opened, not merged. */
+export function ownMergeable(state: string, panel: Pick<import("./jobs").JobPanel, "mrPipeline" | "links" | "review"> | undefined): { project: string; iid: number } | null {
+  const mr = panel?.mrPipeline;
+  if (state !== "Zur Prüfung" || panel?.review || !mr || mr.host !== "gitlab" || mr.merged || !/opened/i.test(panel?.links?.mr?.state ?? "")) return null;
+  return { project: mr.project, iid: mr.iid };
 }
 
 /**
@@ -219,6 +240,25 @@ export async function mergeFromNextStep(rowId: number, todoId: number, index: nu
   const { t } = await import("@/lib/i18n/server");
   const { src, job } = rowsOf(rowId);
   const key = (cellByName(src, "ticketkey", "Key") ?? cellByName(job, "ticketkey", "Key") ?? "").toUpperCase();
+  // (no todo: the job's own merge request, its checks through — merged as GitLab's merge would, on this click)
+  if (Number(todoId) === 0) {
+    const own = job ? await ownMr(job) : null;
+    if (!own || !job) return { ok: false, error: t("There is no open merge request of this job to merge (any more).") };
+    let message: string;
+    try {
+      const run = (await import("@/plugins/actions/run")).RUNNERS["gitlab-merge"];
+      if (!run) throw new Error(t("GitLab isn't installed."));
+      message = (await run({ type: "gitlab-merge", project: own.project, iid: own.iid, source: "" }, { todo: null, note: () => {} } as never)).what;
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+    const jobs = await import("./jobs");
+    jobs.jobLog(job, `⎇ !${own.iid} merged (your click)`);
+    const jobDb = getPage(job)?.dbId;
+    const next = jobDb ? await columnAfter(job, jobDb, jobs.stateOf(job) ?? "") : null;
+    if (next) jobs.moveJob(job, next);
+    return { ok: true, message, moved: next };
+  }
   const { getTodo } = await import("@/lib/todos/store");
   const todo = getTodo(Number(todoId));
   if (!todo || todo.status !== "open" || todo.ops[Number(index)]?.type !== "gitlab-merge") return { ok: false, error: t("That merge isn't on an open todo (any more).") };

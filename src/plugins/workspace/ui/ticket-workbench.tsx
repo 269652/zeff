@@ -396,8 +396,8 @@ export function NextStep({ wb, panel, rowId, onChanged }: { wb: Workbench; panel
             >
               {moving("merge", `⎇ ${wb.merge.then ? t("Merge {ref} → {stage}", { ref: wb.merge.ref, stage: wb.merge.then }) : t("Merge {ref}", { ref: wb.merge.ref })}`, t("Merging …"), `⎇ ${t("Merged — updating …")}`)}
             </button>
-            <span className="min-w-0 truncate text-xs text-zinc-500" title={wb.merge.text}>
-              {t("From T-{id}: {text}", { id: wb.merge.todo, text: wb.merge.text })}
+            <span className="min-w-0 truncate text-xs text-zinc-500" title={wb.merge.text || undefined}>
+              {wb.merge.todo ? t("From T-{id}: {text}", { id: wb.merge.todo, text: wb.merge.text }) : t("The job's merge request — its checks are through")}
             </span>
           </div>
         )}

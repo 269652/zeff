@@ -57,6 +57,20 @@ test("a todo's merge in the ticket's next step: merged on your click, then on to
     assert.equal(r.ok && r.moved, "QA");
     assert.equal(j.stateOf(id), "QA", "on to QA — its checker takes it");
     assert.equal((await ticketWorkbench(id)).merge, null, "merged: no more offer");
+
+    // no todo offers it: the job's own merge request, once its checks are through ("Zur Prüfung") — not before, not merged, not a review
+    const { ownMergeable } = await import("@/plugins/workspace/ticket-workbench");
+    const panel = { mrPipeline: { host: "gitlab" as const, project: "acme/web", iid: 171, merged: false }, links: { branch: null, mr: { label: "!171", url: "https://x/171", state: "opened" } } };
+    assert.deepEqual(ownMergeable("Zur Prüfung", panel), { project: "acme/web", iid: 171 });
+    assert.equal(ownMergeable("QA", panel), null, "QA still checks");
+    assert.equal(ownMergeable("Zur Prüfung", { ...panel, mrPipeline: { ...panel.mrPipeline, merged: true } }), null);
+    assert.equal(ownMergeable("Zur Prüfung", { ...panel, links: { branch: null, mr: { ...panel.links.mr, state: "closed" } } }), null);
+    assert.equal(ownMergeable("Zur Prüfung", { ...panel, review: {} as never }), null, "someone else's merge request is reviewed, not merged");
+    j.setState(id, "Zur Prüfung");
+    const none = await mergeFromNextStep(id, 0, 0);
+    assert.equal(none.ok, false, "no merge request of the job: nothing merged");
+    assert.deepEqual(merged, [167]);
+    assert.equal(j.stateOf(id), "Zur Prüfung");
   } finally {
     RUNNERS["gitlab-merge"] = was;
     j.useJobDeps(undefined);
