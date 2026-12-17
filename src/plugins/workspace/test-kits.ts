@@ -1,3 +1,4 @@
+import { extWorkerMcpServers } from "@/lib/ext/work";
 import { extensionPoint } from "@/lib/plugin-kit/extension-point";
 
 /**
@@ -22,20 +23,43 @@ export type TestKit = {
   lines: (c: TestKitContext) => string[];
   /** Step 2 of the check (the own test page and its content made) the way this kit makes it — else the general one. */
   makeContent?: (c: TestKitContext) => string;
+  /**
+   * The same job done by a worker's MCP server, when a plugin that is on gives the workers one by this name (its manifest's
+   * `workerMcpServers`): then the agent is told these lines and this step 2 instead — the tools, not the kit's own way.
+   * `key` is the name the worker sees the server by ("ext-<plugin>-<name>").
+   */
+  mcp?: { server: string; lines: (c: TestKitContext, key: string) => string[]; makeContent?: (c: TestKitContext, key: string) => string };
 };
 
 export const testKitsPoint = extensionPoint<TestKit[]>("workspace.testKits");
 
 /** The kits of the plugins that are on, for this backend. */
-export function testKitsFor(c: TestKitContext): TestKit[] {
+export function testKitsFor(c: TestKitContext, servers: string[] = workerServers()): TestKit[] {
   return testKitsPoint.list().flatMap(({ plugin, impl }) =>
-    impl.filter((k) => {
-      try {
-        return k.applies(c);
-      } catch (e) {
-        console.error(`[workspace] the test kit ${plugin}:${k.id} failed`, e);
-        return false;
-      }
-    }),
+    impl
+      .filter((k) => {
+        try {
+          return k.applies(c);
+        } catch (e) {
+          console.error(`[workspace] the test kit ${plugin}:${k.id} failed`, e);
+          return false;
+        }
+      })
+      .map((k) => {
+        // (a plugin's MCP server does its job: the agent is told the tools, not the kit's own way)
+        const key = k.mcp ? servers.find((s) => s.endsWith(`-${k.mcp!.server}`)) : undefined;
+        if (!k.mcp || !key) return k;
+        const m = k.mcp;
+        return { ...k, lines: (x: TestKitContext) => m.lines(x, key), makeContent: m.makeContent ? (x: TestKitContext) => m.makeContent!(x, key) : k.makeContent };
+      }),
   );
+}
+
+/** The names the workers see the plugins' MCP servers by ("ext-<plugin>-<name>"). */
+function workerServers(): string[] {
+  try {
+    return Object.keys(extWorkerMcpServers());
+  } catch {
+    return [];
+  }
 }

@@ -75,6 +75,26 @@ testKitsPoint.contribute("typo3", [
         "Das Backend im Browser brauchst du dafür nicht — höchstens zum Anschauen, wenn das Hilfsprogramm etwas nicht kann.",
       ];
     },
+    // A plugin's MCP server for TYPO3 (the TYPO3 MCP plugin: `workerMcpServers.typo3`) does the same through tools — then the agent is told
+    // those: one way, not three (tools, this helper, its own Playwright code).
+    mcp: {
+      server: "typo3",
+      lines: (_c, key) => [
+        `### TYPO3-Testdaten — mit den Werkzeugen des TYPO3-MCP (${key})`,
+        "Seiten, Inhaltselemente und Datensätze auf dem Testsystem liest und schreibst du NUR mit diesen Werkzeugen — nicht über die Formulare des Backends und nicht mit eigenem Playwright-Code. Sie speichern über TYPO3s eigenes Speichern (den DataHandler) im angemeldeten QA-Browser, mit den Rechten des angemeldeten Redakteurs:",
+        "- `typo3_status` — zuerst: ob das Backend erreichbar und der Browser angemeldet ist",
+        "- `typo3_find_pages` (Text im Titel), `typo3_children` (uid; 0 = oberste Ebene) — welche Seiten es gibt",
+        "- `typo3_content` (Seiten-uid) — was auf einer Seite liegt und unter welcher Adresse sie auf der Website steht (diese Adresse nehmen, keine Pfade raten)",
+        "- `typo3_record` (Tabelle, uid — oder new_on_page und ctype für ein neues Element) — die echten Feldnamen, Werte, Inline-Kinder und die Einstellungen eines Plugins (FlexForm) samt den Werten, die ein Auswahlfeld anbietet. Feldnamen und Werte NIE raten, hier nachsehen — auch nicht im Frontend",
+        "- `typo3_write` ({data, cmd} wie TYPO3s DataHandler: neue Datensätze heißen NEW…, ein NEW-Schlüssel kann als pid eines anderen stehen) — anlegen und ändern; es liest danach zurück und nennt, was TYPO3 nicht übernommen hat",
+        "- `typo3_hide_page`, `typo3_delete` (nur eigene Datensätze), `typo3_clear_cache` (nach dem Anlegen, bevor du die Seite ansiehst)",
+        "Welche Felder ein Inhaltselement hat und welche Werte es braucht, liest du in der Codebase nach (TCA, Content-Block-Configs, FlexForms, Templates) und mit `typo3_record`. Meldet ein Werkzeug „TYPO3 refused …“ oder einen 500: Daten korrigieren und erneut schreiben, statt auf die Formulare auszuweichen. Nicht angemeldet: „Zugang falsch: backend <Adresse>“ (siehe unten).",
+        "Den QA-Browser nimmst du danach nur zum Ansehen und für Screenshots der fertigen Seiten.",
+        `Nur wenn der Server nicht antwortet: dasselbe mit dem Hilfsprogramm \`node "${typo3DataScript()}" <befehl>\` (pages, children, content, record, write <datei.json>, hide-page, delete, clear-cache) — schreib das in den Bericht.`,
+      ],
+      makeContent: () =>
+        "2. Die Inhaltselemente/Datensätze mit dem Geänderten anlegen — so, dass jedes Akzeptanzkriterium darauf geprüft werden kann (alle Varianten, Grenzfälle). Auf welcher Seite (mit `typo3_find_pages` suchen) und wie benannt, sagen die Hinweise des Projekts oben — sie gehen vor; nennen sie nichts: eine eigene Testseite. Mit `typo3_write` des TYPO3-MCP (oben) — nicht über die Formulare, nicht mit eigenem Browser-Code. Bestehende redaktionelle Inhalte änderst du nicht. Danach `typo3_clear_cache` der Seite.",
+    },
     makeContent: () =>
       "2. Die Inhaltselemente/Datensätze mit dem Geänderten anlegen — so, dass jedes Akzeptanzkriterium darauf geprüft werden kann (alle Varianten, Grenzfälle). Auf welcher Seite (mit `pages` suchen) und wie benannt, sagen die Hinweise des Projekts oben — sie gehen vor; nennen sie nichts: eine eigene Testseite. Alles in EINER daten.json und mit EINEM `write` des TYPO3-Hilfsprogramms (oben) — nicht über die Formulare. Bestehende redaktionelle Inhalte änderst du nicht. Danach `clear-cache <uid>` der Seite.",
   },

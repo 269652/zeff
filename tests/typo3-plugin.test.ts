@@ -126,9 +126,21 @@ test("the TYPO3 plugin: its kit and sign-in only for a TYPO3 backend — a Next.
   await import("@/plugins/contributions");
   const { testKitsFor } = await import("@/plugins/workspace/test-kits");
   const { signInFormOf } = await import("@/lib/sign-in-forms");
-  const typo3 = testKitsFor({ cms: { url: "https://red.example.org/typo3/login", user: "ed", kind: null }, cdp: "http://127.0.0.1:1" });
+  const typo3 = testKitsFor({ cms: { url: "https://red.example.org/typo3/login", user: "ed", kind: null }, cdp: "http://127.0.0.1:1" }, []);
   assert.equal(typo3.length, 1);
   assert.match(typo3[0].lines({ cms: { url: "", user: "" }, cdp: "" }).join("\n"), /typo3-data\.cjs" write/);
+  // a plugin's MCP server for TYPO3 given to the workers: its tools told instead — the helper only when it doesn't answer
+  const ctx = { cms: { url: "https://red.example.org/typo3/login", user: "ed", kind: null }, cdp: "x" };
+  const viaMcp = testKitsFor(ctx, ["ext-figma-figma", "ext-typo3-mcp-typo3"]);
+  assert.equal(viaMcp.length, 1);
+  const told = viaMcp[0].lines(ctx).join("\n");
+  assert.match(told, /mit den Werkzeugen des TYPO3-MCP \(ext-typo3-mcp-typo3\)/);
+  assert.match(told, /typo3_write/);
+  assert.match(told, /nicht mit eigenem Playwright-Code/);
+  assert.match(told, /Nur wenn der Server nicht antwortet: .*typo3-data\.cjs/, "the helper only as the fallback");
+  assert.doesNotMatch(told, /typo3-data\.cjs" write daten\.json/);
+  assert.match(viaMcp[0].makeContent!(ctx), /typo3_write`? des TYPO3-MCP/);
+  assert.match(typo3[0].makeContent!(ctx), /typo3_|TYPO3-Hilfsprogramms/);
   assert.equal(testKitsFor({ cms: { url: "https://cms.example.org/admin", user: "ed", kind: "TYPO3 GSB 11" }, cdp: "x" }).length, 1, "named TYPO3 by the environment");
   assert.equal(testKitsFor({ cms: { url: "https://app.example.org/api/auth/signin", user: "ed", kind: "Next.js" }, cdp: "x" }).length, 0);
   assert.equal(signInFormOf("TYPO3")?.passwordAlso, "#t3-field-userident");
