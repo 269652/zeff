@@ -80,6 +80,15 @@ export type ProblemFix = {
   rolledBack?: string;
   /** An automatic repair that didn't hold: no automatic try again — it waits for someone. */
   autoFailed?: string;
+  /**
+   * Its check at once (src/rsi/verify.ts): `reproduced` — the failure showed again before the change (red); `ok` — after it the part
+   * works (green). Not `checked`: this kind of part can't be checked without running it for real.
+   */
+  check?: { checked: boolean; reproduced?: boolean; ok?: boolean; why?: string };
+  /** What the guard (src/rsi/guard.ts) found suspicious in the change — a failure hidden instead of repaired: never kept by itself. */
+  guard?: string[];
+  /** Every try of this repair, in order — the archive of its candidates: what each changed, what its check and guard said. */
+  attempts?: { n: number; at: string; undo: number | null; reply?: string; check?: ProblemFix["check"]; guard?: string[]; kept: boolean }[];
 };
 
 /** A repair proposed (workspace_propose_change): the problem waits for a person to apply it. */

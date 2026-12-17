@@ -58,6 +58,8 @@ export async function keepRepair(id: number): Promise<Problem> {
   const { releaseUndo } = await import("@/os/apps");
   releaseUndo(p.fix!.undo!);
   setProblemStatus(id, p.status, { ...p.fix!, trial: false, kept: new Date().toISOString() });
+  // (it held: what it did is remembered for the next problem like it — memory.ts)
+  if (p.fix?.reply) (await import("./memory")).rememberRepair(p, p.fix.reply);
   return getProblem(id)!;
 }
 
@@ -117,7 +119,8 @@ export async function autoFixRound(o: { account: string; now?: number; ask?: Par
           }
         }
       }
-      if (now - Date.parse(p.fix!.at) >= KEEP_AFTER_DAYS * DAY) {
+      // (one the guard named — it may hide the failure instead of repairing it — is never kept by itself: it waits for a person)
+      if (now - Date.parse(p.fix!.at) >= KEEP_AFTER_DAYS * DAY && !p.fix?.guard?.length) {
         await keepRepair(p.id);
         out.kept.push(p.id);
       }
@@ -136,6 +139,8 @@ export async function autoFixRound(o: { account: string; now?: number; ask?: Par
   for (const p of all) {
     if (!(await mayAutoFix(p))) continue;
     const { startProblemFix } = await import("@/rsi/repair");
+    // (noted: whether its situation went away afterwards is what effects.ts makes of it)
+    (await import("./effects")).noteIntervention({ rule: "auto-fix", intent: "repair", subject: `${p.kind}:${p.ref}`, situation: "fails" });
     await startProblemFix(p.id, o.account, o.ask, { auto: true, trial: true });
     out.started = p.id;
     break;

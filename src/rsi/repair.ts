@@ -71,13 +71,28 @@ export function problemBlock(p: Problem): string {
   return lines.join("\n");
 }
 
+/** What held before for problems like this one (memory.ts), and this repair's tries that didn't (with why) — for the next try. */
+export async function experience(p: Problem, tries: NonNullable<ProblemFix["attempts"]> = []): Promise<string> {
+  const { similarRepairs } = await import("./memory");
+  const held = similarRepairs(p);
+  const failed = tries.filter((a) => !a.kept);
+  return [
+    ...(held.length ? ["", "Repairs that held before, for problems like this one (try what worked first; check it fits):", ...held.map((l) => `- ${l.title}: ${cut(l.lesson, 300)}`)] : []),
+    ...(failed.length
+      ? ["", "Tries of this repair that did NOT work — they were taken back; do something else:", ...failed.map((a) => `- try ${a.n}: ${cut(a.reply ?? "", 200)} → ${a.check?.why ? `still fails: ${cut(a.check.why, 200)}` : a.guard?.length ? `hid the failure: ${a.guard.join("; ")}` : "didn't hold"}`)]
+      : []),
+  ].join("\n");
+}
+
 /**
- * What the assistant is asked for a problem (the prompt page "problem-fix" with the problem filled in). The problem is kept short (its
- * whole: workspace_problems) — the rules after it are never cut.
+ * What the assistant is asked for a problem (the prompt page "problem-fix" with the problem filled in, or `instructions` — a variant
+ * being compared, harness.ts). The problem is kept short (its whole: workspace_problems) — the rules after it are never cut.
  */
-export async function fixRequest(p: Problem): Promise<string> {
+export async function fixRequest(p: Problem, tries: NonNullable<ProblemFix["attempts"]> = [], instructions?: string): Promise<string> {
   const { fillPrompt } = await import("@/lib/prompts");
-  return fillPrompt("problem-fix", FIX_INSTRUCTIONS, { problem: cut(problemBlock(p), 2500), look: lookFor(p) });
+  const vars = { problem: cut(problemBlock(p), 2500) + (await experience(p, tries)), look: lookFor(p) };
+  if (instructions) return instructions.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k: string) => (k in vars ? vars[k as keyof typeof vars] : m));
+  return fillPrompt("problem-fix", FIX_INSTRUCTIONS, vars);
 }
 
 /** The page the assistant has open while it repairs (a flow's page, a view's database), so "this" means the part. */
@@ -89,8 +104,14 @@ function pageOf(p: Problem): number | undefined {
 const g = globalThis as { __zeffProblemFixes?: Map<string, string> };
 const running = () => (g.__zeffProblemFixes ??= new Map<string, string>());
 
-/** How a repair is started: by Zeff itself (src/rsi/auto-fix.ts) — then on trial (its undo entry held until it is kept or rolled back). */
-export type FixOptions = { auto?: boolean; trial?: boolean };
+/**
+ * How a repair is started: by Zeff itself (src/rsi/auto-fix.ts) — then on trial (its undo entry held until it is kept or rolled back).
+ * `attempts`: how many tries on trial at most (default MAX_ATTEMPTS); `instructions`: a variant of the prompt (harness.ts).
+ */
+export type FixOptions = { auto?: boolean; trial?: boolean; attempts?: number; instructions?: string };
+
+/** Tries of one repair on trial at most: one whose check still fails, or which the guard names, is taken back and the next one told why. */
+export const MAX_ATTEMPTS = 3;
 
 /**
  * The repair started in the background (it takes minutes): the number of its job — chatJob(id) says how far it is. One per problem at
@@ -105,33 +126,67 @@ export async function startProblemFix(id: number, account: string, /** A stand-i
   const { chatJob, startChatJob } = await import("@/plugins/workspace/chat-jobs");
   const known = running().get(key);
   if (known && chatJob(known) && !chatJob(known)!.done) return { job: known };
-  const request = await fixRequest(p);
   const { workspaceChat } = await import("@/plugins/workspace/agent");
   const { asUndoable } = await import("@/plugins/workspace/actions/shared");
   const { answerLanguage } = await import("@/plugins/workspace/agent-run");
+  const { checkPart, judge, failsCheck } = await import("./verify");
+  const { guardChange } = await import("./guard");
   setProblemStatus(id, "fixing");
   const job = startChatJob(async (onStep) => {
     try {
-      const out = await asUndoable(`${opts.auto ? "Repair on trial" : "Repair"}: ${p.title}`.slice(0, 120), () => workspaceChat([{ role: "user", text: request }], pageOf(p), ask, onStep, answerLanguage(), "builder"), "ai", opts.trial ? { hold: true } : {});
+      // (red first: does the failure show when the part is asked again — without doing anything for real?)
+      const before = await checkPart(p);
+      const tries: NonNullable<ProblemFix["attempts"]> = [];
+      const most = opts.trial ? Math.max(1, opts.attempts ?? MAX_ATTEMPTS) : 1;
+      let out!: Awaited<ReturnType<typeof workspaceChat>> & { undoId: number | null };
+      let check: ProblemFix["check"];
+      let guard: string[] = [];
+      for (let n = 1; n <= most; n++) {
+        const request = await fixRequest(getProblem(id) ?? p, tries, opts.instructions);
+        out = await asUndoable(`${opts.auto ? "Repair on trial" : "Repair"}: ${p.title}${n > 1 ? ` (try ${n})` : ""}`.slice(0, 120), () => workspaceChat([{ role: "user", text: request }], pageOf(p), ask, onStep, answerLanguage(), "builder"), "ai", opts.trial ? { hold: true } : {});
+        if (!out.undoId) break;
+        // (green after? and does the change look like it hides the failure instead?)
+        check = judge(before, await checkPart(getProblem(id) ?? p));
+        guard = await guardChange(out.undoId);
+        const bad = failsCheck(check) || (opts.trial && guard.length > 0);
+        tries.push({ n, at: new Date().toISOString(), undo: out.undoId, reply: cut(out.reply ?? "", 400), check, ...(guard.length ? { guard } : {}), kept: !bad });
+        if (!bad || n === most || !opts.trial) break;
+        // (taken back at once — the next try is told what this one did and why it didn't count)
+        const { undo } = await import("@/os/apps");
+        await undo(out.undoId).catch(() => undefined);
+      }
+      const last = tries.at(-1);
+      // (on trial and no try counted: the last one taken back too — the problem waits for someone, with every try in its archive)
+      const failedAll = !!opts.trial && !!last && !last.kept;
+      if (failedAll && out.undoId) {
+        const { undo } = await import("@/os/apps");
+        await undo(out.undoId).catch(() => undefined);
+      }
       const now = getProblem(id);
-      const fix: ProblemFix = { ...(now?.fix ?? {}), at: new Date().toISOString(), reply: out.reply, undo: out.undoId };
+      const fix: ProblemFix = { ...(now?.fix ?? {}), at: new Date().toISOString(), reply: out.reply, undo: failedAll ? null : out.undoId };
+      delete fix.check;
+      delete fix.guard;
+      if (check) fix.check = check;
+      if (guard.length) fix.guard = guard;
+      if (tries.length) fix.attempts = [...(now?.fix?.attempts ?? []), ...tries].slice(-12);
       delete fix.error;
+      if (failedAll) fix.error = `None of the ${tries.length} tries repaired it — each was taken back (${last!.check?.why ? `still fails: ${cut(last!.check.why, 200)}` : `it hid the failure: ${(last!.guard ?? []).join("; ")}`}).`;
       delete fix.kept;
       delete fix.rolledBack;
       delete fix.verifiedAt;
       delete fix.countAtChange;
       if (opts.auto) fix.auto = true;
       else delete fix.auto;
-      if (opts.trial && out.undoId) fix.trial = true;
+      if (opts.trial && out.undoId && !failedAll) fix.trial = true;
       else delete fix.trial;
       // (a change only a person may apply — a prompt page, a board's agents — proposed: open until it is applied under Review)
       const { getProposal } = await import("@/lib/proposals");
       const waiting = (fix.proposals ?? []).some((n) => getProposal(n)?.status === "open");
       // (on its own, and nothing changed: nothing to try — it waits for someone, with what the assistant said)
-      const unchanged = !!opts.auto && !out.undoId;
+      const unchanged = !!opts.auto && (!out.undoId || failedAll);
       if (unchanged) fix.autoFailed = fix.at;
-      if (now && now.status !== "developer" && !waiting && out.undoId) fix.countAtChange = now.count;
-      setProblemStatus(id, now?.status === "developer" ? "developer" : waiting || unchanged ? "open" : "fixed", fix);
+      if (now && now.status !== "developer" && !waiting && out.undoId && !failedAll) fix.countAtChange = now.count;
+      setProblemStatus(id, now?.status === "developer" ? "developer" : waiting || unchanged || failedAll ? "open" : "fixed", fix);
       return out;
     } catch (e) {
       const at = new Date().toISOString();

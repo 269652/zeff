@@ -47,7 +47,12 @@ export const viewOf = (o: Offer): OfferView => ({
 export async function offers(subject?: string): Promise<Offer[]> {
   const [{ situations: all, totals }, rules] = await Promise.all([situations(), rulesInForce()]);
   const list: Situation[] = [...all, ...offGoals(rules.goals, totals)];
-  return evaluate(rules.rules, list).filter((o) => o.intent.name !== "retry" && o.intent.name !== "fallback" && (!subject || subjectMatches(subject, o.situation.subject)));
+  const found = evaluate(rules.rules, list).filter((o) => o.intent.name !== "retry" && o.intent.name !== "fallback" && (!subject || subjectMatches(subject, o.situation.subject)));
+  // (what helped before first: the offers of a rule whose intents made their situations go away come before those of one that didn't —
+  // effects.ts; a rule with no record stays where it is)
+  const { effectsOf, interventions } = await import("./effects");
+  const weight = new Map(effectsOf(interventions(), list).map((e) => [e.rule, e.weight]));
+  return found.map((o, i) => ({ o, i })).sort((a, b) => (weight.get(b.o.rule) ?? 0.5) - (weight.get(a.o.rule) ?? 0.5) || a.i - b.i).map((x) => x.o);
 }
 
 const PROBLEM_KIND_OF: Record<string, string> = { flow: "flow", lambda: "lambda", view: "view", widget: "widget", page: "page", action: "action", tool: "tool", task: "task", job: "job", probe: "probe", sync: "sync" };
@@ -67,6 +72,8 @@ export async function act(key: string): Promise<{ message: string; href?: string
   const o = (await offers()).find((x) => x.key === key);
   if (!o) throw new Error(t("That offer isn't there any more — what it was about went away."));
   const s = o.situation;
+  // (what is done about a situation is noted: whether it went away afterwards is the rule's record — effects.ts)
+  if (o.intent.name !== "look" && o.intent.name !== "notify") (await import("./effects")).noteIntervention({ rule: o.rule, intent: o.intent.name, subject: s.subject, situation: s.kind });
   switch (o.intent.name) {
     case "look":
     case "notify":

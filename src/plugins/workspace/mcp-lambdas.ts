@@ -42,7 +42,7 @@ WHAT YOU WRITE STAYS SWITCHED OFF: workspace_save_lambda keeps it (a version of 
 user switches it on — in the Studio under Functions, or on the card under your answer. Say so, and say what it may reach.`;
 
 /** A syntax error in a lambda's code, with its place — or null. (esbuild ships with Zeff: no code is run.) */
-async function syntaxProblem(files: Record<string, string>): Promise<string | null> {
+export async function syntaxProblem(files: Record<string, string>): Promise<string | null> {
   const esbuild = (await import(/* turbopackIgnore: true */ "esbuild")) as typeof import("esbuild");
   for (const [name, code] of Object.entries(files)) {
     if (!/\.(mjs|js)$/.test(name)) {

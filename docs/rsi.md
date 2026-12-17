@@ -127,11 +127,42 @@ becomes a problem. The next time it works, that problem is over.
 
 **From a manifest.** Add the rules under `contributes.rules` (docs/plugins/manifest.md).
 
+## Measured, not believed
+
+A repair is judged outside the AI, and what Zeff does about its situations is weighed by what came of it.
+
+- **Checked red, then green** (`verify.ts`). Before a repair, the part is asked again without doing anything for real: a flow's
+  failed run again, dry, with its input; a view's template against its database; a probe. That should fail (red). After the
+  change it is asked again (green). A function is only checked to load: one the AI changed stays off until you switch it on.
+  The result is kept with the repair (`fix.check`).
+- **The guard** (`guard.ts`). It reads the change's diffs and names what looks like hiding a failure instead of repairing it: an
+  error caught and dropped, going on after an error, a throw or assertion taken out, a check, probe or test taken out, more than
+  half of a part taken out. A repair the guard names is never kept by itself after its quiet week (`fix.guard`); it waits for you.
+- **Up to three tries, each one archived** (`repair.ts`, `MAX_ATTEMPTS`). On trial, a try whose check still fails, or which the
+  guard names, is taken back at once. The next try is told what the earlier ones did and why they didn't count. If none
+  counts, the last one is taken back too, and the problem waits for someone with all tries in `fix.attempts`.
+- **Repair memory** (`memory.ts`). A repair that is kept is remembered by the kind of part and the shape of its error (names and
+  numbers taken out), with what the assistant said it changed. The next repair of a similar problem is told the closest ones.
+  Kept in the account: the newest 100, never what a page or a message said.
+- **What the rules achieved** (`effects.ts`). Each time an intent is acted on (`rsi.act`, an automatic repair), it is noted. After
+  three days it counts as having helped if its situation went away, or as persisting if not. A rule's weight is
+  (helped + 1) / (decided + 2). Offers of rules that helped come first; a rule decided at least 4 times with a weight under ¼
+  is marked weak in `rsi.rules`. `rsi.effects` shows each rule's record; a view reads it by itself.
+- **The repair benchmark** (`bench.ts`). Known faults are planted in an account of their own: a view with an element the
+  language doesn't have, a function that doesn't load, a flow with an action that isn't there. Each is handed to the repair
+  on trial and measured: reproduced, repaired, tries, taken back, flagged by the guard, regressed (a healthy part beside it
+  broken), time.
+- **The repairer improves itself** (`harness.ts`). The current repair prompt and a variant repair the same planted faults. If the
+  variant does better (more repaired and not regressed, then fewer flagged, then fewer tries), it becomes a proposal to change
+  the prompt "problem-fix". Only a person applies it, under Review.
+
 ## Later
 
 - Adaptive slots: places on a page that arrange themselves from use (docs/adaptive-slots.md).
 - An "✨ Improve" entry on every button, flow, view and app, without `<improve>` written for it.
 - `learn` writing rules in the language itself: a rule derived from a correction, proposed for review.
-- Measuring the intents: whether a situation went away after its intent ran. Rules that don't help lose their weight.
+- The benchmark with a real model, on a schedule, its scores kept over time; more kinds of planted faults (blocks, a flow that
+  fails at runtime with a given input).
+- Variants of the repair prompt written by the assistant itself, from the tries that didn't count.
 - Self Improvement (introspection-ext) reads `rsi.offers` and `rsi.rules` instead of its own copy of the trail.
 - The uses, the proposals and the learning ledger move into the layer once their lower users only signal.

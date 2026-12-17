@@ -138,7 +138,7 @@ test("the layer is plugged in: its actions (offers and checks a view reads by it
   await import("@/plugins/contributions");
   const { flowActions } = await import("@/plugins/workspace/flows/actions");
   const by = Object.fromEntries(flowActions().filter((a) => a.name.startsWith("rsi.")).map((a) => [a.name, a.view ?? "-"]));
-  assert.deepEqual(by, { "rsi.offers": "auto", "rsi.act": "click", "rsi.rules": "auto", "rsi.check": "auto", "rsi.rules.save": "click", "rsi.slot": "auto", "rsi.slot.pin": "click", "rsi.slot.hide": "click", "rsi.slot.reset": "click", "rsi.attempt": "-" });
+  assert.deepEqual(by, { "rsi.offers": "auto", "rsi.act": "click", "rsi.rules": "auto", "rsi.effects": "auto", "rsi.check": "auto", "rsi.rules.save": "click", "rsi.slot": "auto", "rsi.slot.pin": "click", "rsi.slot.hide": "click", "rsi.slot.reset": "click", "rsi.attempt": "-" });
   const { attentionSources } = await import("@/os/notifications");
   assert.ok(attentionSources.list().some((c) => c.plugin === "core:rsi"));
   const { recordProblem } = await import("@/lib/problems");

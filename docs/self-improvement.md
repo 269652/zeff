@@ -492,17 +492,17 @@ How the autonomic loop maps onto Zeff:
 | Plan | a pitch you refine; the assistant's plan for a repair |
 | Execute | `assistant.run` on trial, as one undo entry; automatic repairs on trial |
 | Knowledge | `kit.catalog` and the references made from code; part versions; the feedback ledger |
-| Decide (added) | you: *Keep it* or *Roll back*; for a repair, the probe and whether the problem comes back |
+| Decide (added) | you: *Keep it* or *Roll back*; for a repair, its check red → green, the guard, the probe and whether the problem comes back |
 
 How it differs from the research above:
 
 | | Self-improving agents | Program repair in industry | Zeff |
 | --- | --- | --- | --- |
 | What changes | the agent's own code | product code | kit parts of the user's apps; prompts only by proposal; never the kernel |
-| Who judges | a benchmark score | tests, then a reviewer | the user, a probe, and whether the problem comes back |
+| Who judges | a benchmark score | tests, then a reviewer | the part's check red → green, a guard against hidden failures, a probe, whether the problem comes back, and the user |
 | Where | a research sandbox | a company's pipeline | the user's computer, live, on trial |
-| Way back | an archive of variants | version control | one click takes the whole trial back |
-| Evidence | benchmark gains | fixes that landed | none published; used every day |
+| Way back | an archive of variants | version control | one click takes the whole trial back; each try that didn't count is taken back and archived |
+| Evidence | benchmark gains | fixes that landed | a benchmark of planted faults (`src/rsi/bench.ts`); no published score with a real model yet |
 
 What Zeff's approach adds:
 
@@ -518,15 +518,17 @@ Its limits:
 
 - **Alpha, and made for one person.** Each Zeff runs for one person, on their computer. It is used every day, but no study
   shows whether it helps others.
-- **No measure of improvement over time.** Zeff does not yet check whether a kept change helped (see above), so it can't show
-  the process evidence the 2026 audit asks for.
+- **Improvement over time is only partly measured.** Each rule's interventions are weighed by whether their situation went away
+  (`rsi.effects`), and the repair benchmark scores a prompt against planted faults. The benchmark has not yet been run with a
+  real model on a schedule, so there is no published curve.
 - **Kernel changes still need a developer.** About 50–70 thousand lines are meant to stay in the kernel; what lives there can
   only be repaired by a person.
 - **It depends on an external AI.** The assistant needs a capable model, in practice a hosted one reached through the Claude,
   Codex or Copilot command-line tools. A local model can run AI steps, but repairs and builds are only as good as the model.
 - **Gaming a measure is still possible.** A repair could hide a failure inside a part instead of fixing it, which is the kind
-  of objective hacking the Darwin Gödel Machine paper reports. Probes, the problem's return and your review make this less
-  likely; nothing rules it out.
+  of objective hacking the Darwin Gödel Machine paper reports. The guard names the usual ways (an error swallowed, a check
+  taken out) and such a repair is never kept by itself; the check, probes, the problem's return and your review add to that.
+  The guard reads patterns, so nothing rules it out.
 - **Names and counts can miss the point.** Suggestions see what you use, not why. Your words under *Something you need?* fill
   that gap.
 

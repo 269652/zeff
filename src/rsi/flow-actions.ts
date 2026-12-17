@@ -42,12 +42,27 @@ export const RSI_FLOW_ACTIONS: FlowAction[] = [
     label: "The rules for self-improvement",
     summary: "Your rules (their text, to change), the rules in force — yours, the plugins', Zeff's — and the goals, with what doesn't compile where.",
     input: [],
-    output: "{ own, defaults, rules: [{ text, from }], goals: [{ text, from }], errors: [{ line, col, message, text }] }",
+    output: "{ own, defaults, rules: [{ text, from, weak? }], goals: [{ text, from }], errors: [{ line, col, message, text }] }",
     view: "auto",
     run: async () => {
       const r = await import("./rules");
       const all = await r.rulesInForce();
-      return { own: r.ownRules(), defaults: r.DEFAULT_RULES, rules: all.rules.map((x) => ({ text: x.text, from: x.from })), goals: all.goals.map((x) => ({ text: x.text, from: x.from })), errors: all.errors };
+      // (a rule whose interventions mostly didn't make their situation go away is marked weak — effects.ts; its text stays yours to change)
+      const weak = new Set((await (await import("./effects")).ruleEffects()).filter((e) => e.weak).map((e) => e.rule));
+      return { own: r.ownRules(), defaults: r.DEFAULT_RULES, rules: all.rules.map((x) => ({ text: x.text, from: x.from, ...(weak.has(x.text) ? { weak: true } : {}) })), goals: all.goals.map((x) => ({ text: x.text, from: x.from })), errors: all.errors };
+    },
+  },
+  {
+    name: "rsi.effects",
+    group: "rsi",
+    label: "What the rules achieved",
+    summary: "Each rule's record: how often something was done by it (tries), how often its situation went away within a few days afterwards (helped) or stayed (persisting), its weight ((helped+1)/(decided+2)) and whether it is weak (4 or more decided, weight under ¼). Offers are ordered by it. Reads only.",
+    input: [],
+    output: "{ effects: [{ rule, tries, helped, persisting, unknown, weight, weak }], weak }",
+    view: "auto",
+    run: async () => {
+      const effects = await (await import("./effects")).ruleEffects();
+      return { effects, weak: effects.filter((e) => e.weak).length };
     },
   },
   {
