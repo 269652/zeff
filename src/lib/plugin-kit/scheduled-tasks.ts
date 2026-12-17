@@ -21,8 +21,17 @@ export type ScheduledTask = {
    * then, not on the next minute. The minute's turn stays.
    */
   after?: ChangeTopic[];
+  /**
+   * How long the clock's turn waits for it (default: 3 minutes, fast tasks 30 s). Longer: the turn goes on with the other tasks, this one
+   * keeps running by itself (never started twice) and is a problem of its plugin ("hung") until it ends — one task that hangs never
+   * stops the others (an agent board's jobs, the reminders) any more.
+   */
+  waitMs?: number;
   run: () => void | Promise<void>;
 };
+
+const WAIT_MS = 3 * 60_000;
+const FAST_WAIT_MS = 30_000;
 
 export const scheduledTasks = extensionPoint<ScheduledTask[]>("core.scheduledTasks");
 
@@ -94,10 +103,48 @@ export async function runScheduledTasks(opts: { safe?: boolean; fast?: boolean }
       if (opts.safe && task.safeModeOff) continue;
       if (!!task.fast !== !!opts.fast) continue;
       ran++;
-      if (!(await runScheduledTask(plugin, task))) failed++;
+      if (!(await withinWait(plugin, task, runScheduledTask(plugin, task)))) failed++;
     }
   }
   return { ran, failed };
+}
+
+/**
+ * The clock's turn waits for a task only so long (its `waitMs`): past that, the turn goes on and the task is a problem of its plugin —
+ * that it hangs, for how long the turn waited; ended once it is through (runScheduledTask). Still at work at the next turn: skipped, not
+ * waited for again. False: it failed or still hangs.
+ */
+const hanging = ((globalThis as { __zeffTasksHanging?: Set<string> }).__zeffTasksHanging ??= new Set<string>());
+async function withinWait(plugin: string, task: ScheduledTask, done: Promise<boolean>): Promise<boolean> {
+  const { currentAccountId } = await import("@/kernel/storage/accounts");
+  const key = `${currentAccountId()} ${plugin}:${task.id}`;
+  if (hanging.has(key)) return false;
+  const ms = task.waitMs ?? (task.fast ? FAST_WAIT_MS : WAIT_MS);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"late">((r) => {
+    timer = setTimeout(() => r("late"), ms);
+    timer.unref?.();
+  });
+  const r = await Promise.race([done, late]);
+  clearTimeout(timer);
+  if (r !== "late") return r;
+  hanging.add(key);
+  const { recordProblem, partWentWell } = await import("@/kernel/problems");
+  const ref = `${plugin}:${task.id}`;
+  // (through after all: its problem ends when it went well — failed, runScheduledTask recorded that)
+  void done.then((ok) => {
+    hanging.delete(key);
+    if (ok) partWentWell("task", ref);
+  });
+  recordProblem({
+    kind: "task",
+    ref,
+    title: `The job “${task.id}” of ${plugin} hangs`,
+    error: `It has been running for more than ${Math.round(ms / 1000)} s — the clock's other jobs went on without it.`,
+    detail: { via: "the clock", waitedMs: ms },
+    owner: { layer: plugin === "workspace" || plugin === "core" || plugin.startsWith("core:") ? "os" : "app", plugin, part: `task ${task.id}` },
+  });
+  return false;
 }
 
 /**

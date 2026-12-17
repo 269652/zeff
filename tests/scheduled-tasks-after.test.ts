@@ -87,3 +87,30 @@ test("one task never runs twice at once: asked while it runs, it runs once more 
   assert.equal(await runScheduledTask("core:test-once", failing), false);
   assert.equal(await runScheduledTask("core:test-once", task), true);
 });
+
+test("the clock's turn waits for a task only so long: one that hangs is a problem and the others run — skipped while it still hangs, ended once through", async () => {
+  const { scheduledTasks, runScheduledTasks } = await import("@/lib/plugin-kit/scheduled-tasks");
+  const { listProblems } = await import("@/kernel/problems");
+  let release: () => void = () => undefined;
+  const ran: string[] = [];
+  scheduledTasks.contribute("core:test-hang", [
+    { id: "hangs", waitMs: 50, run: () => new Promise<void>((r) => ((release = r), ran.push("hangs"))) },
+    { id: "after it", run: () => void ran.push("after it") },
+  ]);
+  const t0 = Date.now();
+  await runScheduledTasks();
+  assert.ok(Date.now() - t0 < 2000, "the turn went on");
+  assert.deepEqual(ran.filter((x) => x === "hangs" || x === "after it"), ["hangs", "after it"]);
+  const open = () => listProblems().filter((p) => p.ref === "core:test-hang:hangs");
+  assert.equal(open().length, 1, "recorded as hanging");
+  assert.match(open()[0].title, /hangs/);
+  // The next turn: not waited for again, not started twice.
+  ran.length = 0;
+  const t1 = Date.now();
+  await runScheduledTasks();
+  assert.ok(Date.now() - t1 < 1000);
+  assert.deepEqual(ran.filter((x) => x === "hangs" || x === "after it"), ["after it"]);
+  release();
+  await sleep(20);
+  assert.equal(open().length, 0, "ended once through");
+});
