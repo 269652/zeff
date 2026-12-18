@@ -111,6 +111,7 @@
     "src/lib/web/read.ts",
     "src/lib/week-close.ts",
     "src/lib/work/brief.ts",
+    "src/lib/work/chat-autopilot.ts",
     "src/lib/work/composer-options.ts",
     "src/lib/work/ensure-actions.ts",
     "src/lib/work/ext-chat.ts",
