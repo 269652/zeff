@@ -325,16 +325,36 @@ export async function ticketTodosAction(rowId: number) {
 
 /**
  * New requests on a job's ticket (comment-triage.ts): taken — its todo's actions run (the job back into implementation, the ticket back into
- * progress); the todo done, its comment with it — or not needed (dismissed: the comment marked done all the same).
+ * progress); the todo done, its comment with it — or not needed (dismissed: the comment marked done all the same). Several taken at once
+ * (`todoId` a list — the ones you ticked): one round with all of them — the first carries one instruction made of each one's, numbered;
+ * the others are done with it. The ones not ticked stay open.
  */
-export async function jobRequestAction(todoId: number, take: boolean, skip = false) {
+export async function jobRequestAction(todoId: number | number[], take: boolean, skip = false) {
   return run(async () => {
     const { getTodo, setTodoStatus, setTodoOps } = await import("@/lib/todos/store");
-    const asked = getTodo(Number(todoId));
-    if (!asked || asked.status !== "open") throw new Error(t("That request is settled already."));
+    const ids = [...new Set((Array.isArray(todoId) ? todoId : [todoId]).map(Number))];
+    const all = ids.map((id) => getTodo(id)).filter((x): x is NonNullable<typeof x> => !!x && x.status === "open");
+    if (!all.length || all.length < ids.length) throw new Error(t("That request is settled already."));
     if (!take) {
-      setTodoStatus(asked.id, "dismissed", t("Not needed — the job stays as it is."));
+      for (const x of all) setTodoStatus(x.id, "dismissed", t("Not needed — the job stays as it is."));
       return { done: [] as string[] };
+    }
+    const asked = all[0];
+    const along = all.slice(1);
+    // (several: the first one's instruction for each job becomes all of theirs, numbered — one round does them all)
+    if (along.length) {
+      const parts = (row: number) => all.flatMap((x) => x.ops.flatMap((o) => (o.type === "job-rework" && o.row === row ? [{ text: x.text, instruction: o.instruction }] : [])));
+      const budget = Math.floor(11000 / all.length);
+      setTodoOps(
+        asked.id,
+        asked.ops.map((o) =>
+          o.type === "job-rework"
+            ? { ...o, instruction: [`Mehrere neue Anforderungen — setze sie alle in dieser Runde um und schreib im Ergebnis, was du für jede getan hast:`, ...parts(o.row).map((p, i) => `### ${i + 1}. ${p.text}\n${p.instruction.slice(0, budget)}`)].join("\n\n").slice(0, 12000) }
+            : o,
+        ),
+        undefined,
+        true,
+      );
     }
     const rw = await import("../mr-rework");
     const { requestRefs } = await import("../comment-triage");
@@ -355,7 +375,7 @@ export async function jobRequestAction(todoId: number, take: boolean, skip = fal
       const extra = new Map<number, string>();
       for (const row of rows) {
         const oldMr = await rw.mergedMrOf(row);
-        const notes = await rw.resolvableNotes(requestRefs(asked.id));
+        const notes = await rw.resolvableNotes(all.flatMap((x) => requestRefs(x.id)));
         if (oldMr || notes.length) rw.noteRework(row, { oldMr, notes });
         extra.set(
           row,
@@ -367,7 +387,7 @@ export async function jobRequestAction(todoId: number, take: boolean, skip = fal
       }
       // (the round's way: with its team's checks, or — your choice — straight back to you)
       if (skip || [...extra.values()].some(Boolean))
-        setTodoOps(asked.id, asked.ops.map((o) => (o.type === "job-rework" ? { ...o, instruction: `${o.instruction}${extra.get(o.row) ?? ""}`.slice(0, 6000), ...(skip ? { skip: true } : {}) } : o)), undefined, true);
+        setTodoOps(asked.id, (getTodo(asked.id) ?? asked).ops.map((o) => (o.type === "job-rework" ? { ...o, instruction: `${o.instruction}${extra.get(o.row) ?? ""}`.slice(0, 12000), ...(skip ? { skip: true } : {}) } : o)), undefined, true);
       const td = getTodo(asked.id) ?? asked;
       // (only its own: a todo the gate found already about it may carry other buttons)
       const only = td.ops.flatMap((o, i) => (o.type === "job-rework" || o.type === "jira-transition" ? [i] : []));
@@ -379,6 +399,8 @@ export async function jobRequestAction(todoId: number, take: boolean, skip = fal
     void started
       .then((only) => {
         if (todo.ops.length > only && getTodo(todo.id)?.status === "open") setTodoStatus(todo.id, "done", t("Back into implementation with the new requests."));
+        // (the ones that went along: done with it)
+        for (const x of along) if (getTodo(x.id)?.status === "open") setTodoStatus(x.id, "done", t("Back into implementation in one round with {ref}.", { ref: todo.ref }));
       })
       .catch((e) => {
         console.error(`[jobs] back into implementation ${todo.ref}`, e);

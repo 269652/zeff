@@ -72,3 +72,40 @@ test("a comment that asks for nothing new: read, not offered", async () => {
   assert.equal(n, 1);
   assert.equal((await triage.jobRequests(id)).length, 0);
 });
+
+test("several new requests: one box, the ticked ones sent back as one round — one instruction, numbered; the rest stays for later", async () => {
+  const j = await import("@/plugins/workspace/jobs");
+  const triage = await import("@/plugins/workspace/comment-triage");
+  const { ticketTextsPoint } = await import("@/plugins/work/mcp-point");
+  const { setInstalled } = await import("@/plugins/state");
+  setInstalled("workspace", true);
+  const dbId = j.createJobsDatabase(null, "Mehrere-Anforderungen");
+  const id = j.addJob(dbId, { title: "Akkordeon", instruction: "Baue das Akkordeon." });
+  ticketTextsPoint.contribute("core:test-tracker-many", (key) =>
+    key === "T-900"
+      ? ["Schriftgröße je Ebene", "Kopfzeile als Partial", "Abstand oben"].map((text, i) => ({ what: "Kommentar", by: "Ann Example", at: `2026-12-1${i + 1}T10:00:00Z`, text, ref: `jira-comment:9${i}`, resolved: false }))
+      : [],
+  );
+  const judge: import("@/plugins/workspace/comment-triage").Judge = async (v) => ({ changes: true, summary: v.comment, instruction: `Setz um: ${v.comment}` });
+  assert.equal(await triage.triageJob({ rowId: id, ticket: "T-900", since: "2026-12-01T00:00:00Z", title: "Akkordeon" }, { judge, me: [] }), 3);
+  const offers = await triage.jobRequests(id);
+  assert.equal(offers.length, 3);
+  const [a, b, c] = offers;
+
+  const { jobRequestAction } = await import("@/plugins/workspace/actions/ai");
+  const res = await jobRequestAction([a.todoId, b.todoId], true);
+  assert.equal(res.ok, true);
+  const { getTodo } = await import("@/lib/todos/store");
+  const op = getTodo(a.todoId)!.ops.find((o) => o.type === "job-rework") as { instruction: string };
+  assert.match(op.instruction, /### 1\. .*\nSetz um: /);
+  assert.match(op.instruction, /### 2\. /);
+  for (const r of [a, b]) assert.ok(op.instruction.includes(r.instruction.split("\n")[0]), "each one's instruction in the round's one");
+  assert.equal(getTodo(c.todoId)!.status, "open", "not ticked: stays for later");
+  assert.equal(j.stateOf(id), "In Arbeit");
+
+  // Not needed, for the one left: dismissed.
+  assert.equal((await jobRequestAction([c.todoId], false)).ok, true);
+  assert.equal(getTodo(c.todoId)!.status, "dismissed");
+  // A settled one can't be sent again.
+  assert.equal((await jobRequestAction([c.todoId], true)).ok, false);
+});

@@ -7,7 +7,7 @@ import { proposeJobDeliveryAction, restartStageAction } from "../actions";
 import type { JobPanel as JobPanelData } from "../jobs";
 import { FixIt } from "./fix-it";
 import { StageSteps } from "./stage-steps";
-import { NewRequest, PermissionBox, QuestionBox, SaidBox, WaitingLink } from "./job/agent-asks";
+import { NewRequests, PermissionBox, QuestionBox, SaidBox, WaitingLink } from "./job/agent-asks";
 import { DeliveryBox, deliveryShown } from "./job/delivery-box";
 import { Uncommitted, WhereItStands } from "./job/delivery";
 import { JiraDraft, JiraReport } from "./job/jira";
@@ -68,7 +68,7 @@ export function JobPanel({ rowId, panel, todosShown = false, noStage = false }: 
       {!noStage && (panel.after || panel.jiraMove) && <StageSteps rowId={rowId} after={panel.after} jiraMove={panel.jiraMove} draft={<JiraDraft rowId={rowId} panel={panel} />} />}
 
       {panel.review && <ReviewBox rowId={rowId} panel={panel} />}
-      {panel.requests?.map((r) => <NewRequest key={r.todoId} r={r} />)}
+      {!!panel.requests?.length && <NewRequests rs={panel.requests} />}
       <QuestionBox rowId={rowId} panel={panel} job={job} />
       {panel.worker && <WorkerBar rowId={rowId} worker={panel.worker} job={job} />}
       <PlanProgress panel={panel} rowId={rowId} />

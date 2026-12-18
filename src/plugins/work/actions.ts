@@ -49,7 +49,7 @@ export const WORK_ACTIONS = [
     label: "Back into implementation",
     verb: "Implement",
     // (Zeff makes it, from a new comment on a job's ticket — comment-triage.ts; not in the AI's dictionary: it doesn't know the job)
-    clean: (o) => (Number.isInteger(Number(o.row)) && str(o.ticket) && str(o.instruction) ? { type: "job-rework", row: Number(o.row), ticket: str(o.ticket), instruction: str(o.instruction).slice(0, 6000), by: str(o.by) || undefined, ...(o.skip === true ? { skip: true } : {}) } : null),
+    clean: (o) => (Number.isInteger(Number(o.row)) && str(o.ticket) && str(o.instruction) ? { type: "job-rework", row: Number(o.row), ticket: str(o.ticket), instruction: str(o.instruction).slice(0, 12000), by: str(o.by) || undefined, ...(o.skip === true ? { skip: true } : {}) } : null),
     title: (op, t = EN) => t("Back into implementation with the new requests{by}", { by: op.by ? ` (${op.by})` : "" }),
     note: (op, t = EN) => ({ heading: t("The agent job implements the new requests"), detail: t("{ticket}: its next round — checked again", { ticket: op.ticket }), body: op.instruction }),
   }),

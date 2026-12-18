@@ -13,48 +13,84 @@ import { notifyChanged, type JobAct } from "./use-job-act";
 
 /** What the agent asks of you, each as one box: a request from the ticket, its question, its words, a permission, a session that waits. */
 
+type Request = NonNullable<JobPanelData["requests"]>[number];
+
 /**
- * New requests on the job's ticket (a comment asking for more, read by the AI): what it asks — and the buttons to send the job back into
- * implementation with exactly that (the ticket back into progress too), or to leave the job as it is.
+ * New requests on the job's ticket (comments asking for more, read by the AI) — all in one box: each with a tick for whether it goes
+ * into the next round (all ticked to begin with) and what the agent is told; one button sends the job back into implementation with the
+ * ticked ones, as one round (the ticket back into progress too). "Not needed" on one leaves the job as it is for that one; what isn't
+ * ticked stays for later.
  */
-export function NewRequest({ r }: { r: NonNullable<JobPanelData["requests"]>[number] }) {
+export function NewRequests({ rs }: { rs: Request[] }) {
   const t = useT();
-  const [doing, setDoing] = useState<"take" | "drop" | null>(null);
-  const [gone, setGone] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [doing, setDoing] = useState<"take" | number | null>(null);
+  const [gone, setGone] = useState<number[]>([]);
+  const [off, setOff] = useState<number[]>([]);
+  const [open, setOpen] = useState<number[]>([]);
   const [skip, setSkip] = useState(false);
-  if (gone) return null;
+  const shown = rs.filter((r) => !gone.includes(r.todoId));
+  if (!shown.length) return null;
+  const ticked = shown.filter((r) => !off.includes(r.todoId));
+  const toggle = (list: number[], id: number) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
   // At once: gone from here, said so — back if the server says no.
-  const decide = async (take: boolean) => {
-    setDoing(take ? "take" : "drop");
-    setGone(true);
+  const decide = async (ids: number[], take: boolean) => {
+    setDoing(take ? "take" : ids[0]);
+    setGone((g) => [...g, ...ids]);
     if (take) toast(skip ? t("Back into implementation without code review and QA — the job is “In Arbeit”.") : t("Back into implementation — the job is “In Arbeit”."), { tone: "ok" });
-    const res = await jobRequestAction(r.todoId, take, take && skip);
+    const res = await jobRequestAction(ids, take, take && skip);
     setDoing(null);
     if (!res.ok) {
-      setGone(false);
+      setGone((g) => g.filter((x) => !ids.includes(x)));
       return toast(res.error ?? t("That didn't work."), { tone: "error" });
     }
     notifyChanged();
   };
+  const many = shown.length > 1;
   return (
     <Notice tone="amber">
-      <NoticeTitle tone="amber">📝 {r.text}</NoticeTitle>
-      <button type="button" className="mt-0.5 cursor-pointer text-xs text-amber-800 underline dark:text-amber-300" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        {open ? t("Hide what the agent is told") : t("What the agent is told")}
-      </button>
-      {open && <Markdown text={r.instruction} className="mt-1 !text-xs" />}
-      <label className={`mt-1 flex items-center gap-1.5 text-xs ${BODY.amber}`} title={t("Small changes: the round comes straight back to you, no code review and QA agent checks it")}>
+      <NoticeTitle tone="amber">📝 {many ? t("{n} new requests on the ticket — tick what goes into the next round", { n: shown.length }) : shown[0].text}</NoticeTitle>
+      <ul className={many ? "mt-1 space-y-1.5" : ""}>
+        {shown.map((r) => (
+          <li key={r.todoId} className={many ? "rounded bg-white/50 p-1.5 dark:bg-black/10" : ""}>
+            {many && (
+              <label className={`flex cursor-pointer items-start gap-1.5 text-sm font-medium ${HEAD.amber}`}>
+                <input type="checkbox" className="mt-1" checked={!off.includes(r.todoId)} disabled={!!doing} onChange={() => setOff((o) => toggle(o, r.todoId))} />
+                <span>{r.text}</span>
+              </label>
+            )}
+            <div className={`flex flex-wrap items-center gap-x-3 ${many ? "pl-5" : ""}`}>
+              <button type="button" className="mt-0.5 cursor-pointer text-xs text-amber-800 underline dark:text-amber-300" aria-expanded={open.includes(r.todoId)} onClick={() => setOpen((o) => toggle(o, r.todoId))}>
+                {open.includes(r.todoId) ? t("Hide what the agent is told") : t("What the agent is told")}
+              </button>
+              {many && (
+                <button type="button" className="mt-0.5 cursor-pointer text-xs text-zinc-600 underline dark:text-zinc-400" disabled={!!doing} onClick={() => void decide([r.todoId], false)} title={t("This one isn't needed — the job stays as it is for it")}>
+                  {doing === r.todoId ? "…" : t("Not needed")}
+                </button>
+              )}
+            </div>
+            {open.includes(r.todoId) && <Markdown text={r.instruction} className={`mt-1 !text-xs ${many ? "pl-5" : ""}`} />}
+          </li>
+        ))}
+      </ul>
+      <label className={`mt-1.5 flex items-center gap-1.5 text-xs ${BODY.amber}`} title={t("Small changes: the round comes straight back to you, no code review and QA agent checks it")}>
         <input type="checkbox" checked={skip} disabled={!!doing} onChange={(e) => setSkip(e.target.checked)} />
         {t("Without code review and QA")}
       </label>
       <div className="mt-1.5 flex flex-wrap gap-1.5">
-        <button type="button" disabled={!!doing} aria-busy={doing === "take" || undefined} onClick={() => void decide(true)} className="btn btn-sm border-amber-600 bg-amber-600 text-white hover:bg-amber-700 dark:border-amber-600 dark:bg-amber-600 dark:text-white dark:hover:bg-amber-700">
-          {doing === "take" ? t("Sending it back …") : t("Back into implementation with these")}
+        <button
+          type="button"
+          disabled={!!doing || !ticked.length}
+          aria-busy={doing === "take" || undefined}
+          onClick={() => void decide(ticked.map((r) => r.todoId), true)}
+          className="btn btn-sm border-amber-600 bg-amber-600 text-white hover:bg-amber-700 dark:border-amber-600 dark:bg-amber-600 dark:text-white dark:hover:bg-amber-700"
+        >
+          {doing === "take" ? t("Sending it back …") : many ? t("Back into implementation with the ticked ({n})", { n: ticked.length }) : t("Back into implementation with these")}
         </button>
-        <button type="button" disabled={!!doing} onClick={() => void decide(false)} className="btn btn-sm">
-          {doing === "drop" ? "…" : t("Not needed")}
-        </button>
+        {!many && (
+          <button type="button" disabled={!!doing} onClick={() => void decide([shown[0].todoId], false)} className="btn btn-sm">
+            {doing === shown[0].todoId ? "…" : t("Not needed")}
+          </button>
+        )}
       </div>
     </Notice>
   );
