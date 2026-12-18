@@ -69,6 +69,7 @@ export const TAG_NOTES: { tags: string[]; note: string }[] = [
   { tags: ["fold"], note: "a fold-out with a small label (look=group: a list's group heading), open or closed as you left it in this browser (store)" },
   { tags: ["caption"], note: "a small heading of a group, with a dot (dot=\"#hex\") and a count (n)" },
   { tags: ["copytext"], note: "a text copied by a click on it" },
+  { tags: ["download"], note: "a text saved as a file by a click: <download text name=\"report.json\" type=json|csv|txt|md label/> — in the browser, nothing sent" },
   { tags: ["inset"], note: "a framed panel under a row (what unfolds there)" },
   { tags: ["searchfield", "token", "popover", "optgroup", "option"], note: "a search field with chips and suggestions: <searchfield bind placeholder enter=\"event\" back=\"event\"><token label remove=\"event\"/>…<popover><optgroup label=\"…\"/><option label sub meta …does/>…</popover></searchfield> — the tokens stand before the text, the popover shows while you type" },
   { tags: ["suggested"], note: "a row's suggested actions (the AI's: a reply, a follow-up) — row: its id" },

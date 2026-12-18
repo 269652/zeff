@@ -158,6 +158,24 @@ A repair is judged outside the AI, and what Zeff does about its situations is we
   variant does better (more repaired and not regressed, then fewer flagged, then fewer tries), it becomes a proposal to change
   the prompt "problem-fix". Only a person applies it, under Review.
 
+## Benchmarks from real use
+
+The planted faults above measure the repairer on known problems. The real ones are measured too, as Zeff is used:
+
+- **The repair ledger** (`ledger.ts`). Every repair of a real problem, by Zeff on trial or started by a person, is noted as it
+  ends: the kind of part, whose layer, a coarse class of its error (syntax, missing, type, validation, permission, timeout,
+  network, quota, other), who started it, whether its check was red before and green after, the tries, those taken back or
+  changing nothing, whether the guard named it, how it ended, and the time from the first occurrence. Its fate is followed
+  while its problem is kept (each round of the automatic repair, on Keep and Roll back): kept, rolled back, verified by a later
+  success, come back. A problem that is over is deleted after 30 days; its line stays (the newest 3000), so a report can span
+  months. Anonymous by construction: never a name, a title, an error's text or what the AI said.
+- **The report** (`report.ts`, the flow action `rsi.report`; a view reads it by itself). Over the last `days` or all: a summary
+  (shares of red before and green after, held, came back; median times), the same by kind, error class and who started it, the
+  rules' records (yours and the plugins' only numbered; Zeff's default rules with their text), and one numbered line per repair.
+  Shares with nothing to divide by are null, not 0. Its field `json` is the whole report.
+- **To publish it:** Self Improvement (introspection-ext) shows the report as a card and offers it with
+  `<download type=json>`. Look at it, then add it to a benchmarks repository.
+
 ## Later
 
 - Adaptive slots: places on a page that arrange themselves from use (docs/adaptive-slots.md).

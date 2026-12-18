@@ -62,6 +62,8 @@ export function moreBlock(n: Node, key: string | number, kids: Kids, env: BlockE
       return <Rating key={key} a={a} env={env} />;
     case "copy":
       return <CopyButton key={key} a={a} />;
+    case "download":
+      return <DownloadButton key={key} a={a} />;
     case "visible":
       return <Visible key={key} a={a} env={env} />;
     case "speak":
@@ -726,6 +728,35 @@ function Rating({ a, env }: { a: Record<string, string>; env: BlockEnv }) {
         ),
       )}
     </span>
+  );
+}
+
+const MIME: Record<string, string> = { json: "application/json", csv: "text/csv", md: "text/markdown", txt: "text/plain" };
+
+/** A text saved as a file by the browser (nothing is sent anywhere): `name`, `type` json|csv|txt|md. */
+function DownloadButton({ a }: { a: Record<string, string> }) {
+  const t = useT();
+  const type = MIME[a.type ?? ""] ? a.type! : "txt";
+  const name = (a.name || `download.${type}`).replace(/[\\/:*?"<>|]+/g, "-");
+  return (
+    <button
+      type="button"
+      className="btn btn-sm print:hidden"
+      disabled={!a.text}
+      onClick={(e) => {
+        e.stopPropagation();
+        const url = URL.createObjectURL(new Blob([a.text ?? ""], { type: `${MIME[type]};charset=utf-8` }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = name;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }}
+    >
+      {a.label || t("Download")}
+    </button>
   );
 }
 

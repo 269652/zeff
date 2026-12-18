@@ -296,7 +296,9 @@ test("the overview's view renders — with what the function gives, and with not
   // (what it found is an adaptive slot — docs/adaptive-slots.md: each part a candidate that arranges itself; what Zeff can make better first)
   const slot = flat.find((n) => n.t === "adaptive");
   assert.equal(slot?.a.name, "self-improvement.insights");
-  assert.deepEqual(flat.filter((n) => n.t === "candidate").map((n) => [n.a.id, n.a.weight]), [["improve", "3"], ["hurts", "2"], ["used", "1"], ["unused", "1"], ["routines", "1"], ["ways", "1"], ["hours", "1"]]);
+  assert.deepEqual(flat.filter((n) => n.t === "candidate").map((n) => [n.a.id, n.a.weight]), [["improve", "3"], ["hurts", "2"], ["used", "1"], ["unused", "1"], ["routines", "1"], ["ways", "1"], ["hours", "1"], ["repairs", "1"]]);
+  // (the repairs of real problems as a benchmark to download — rsi.report, <download>)
+  assert.ok(flat.some((n) => n.t === "download" && n.a.type === "json"), "a benchmark to download");
   assert.ok(flat.some((n) => n.t === "improve"), "<improve/> among them");
   const pitch = flat.find((n) => n.t === "button" && n.a.label === "Pitch it …" && n.a.run === "introspection.decide")!;
   assert.deepEqual([pitch.a.with, pitch.a.fill, pitch.a.emit, pitch.a.row], ["id=41, verdict=accepted", "selected=row", "decided", undefined]);

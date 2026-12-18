@@ -197,10 +197,16 @@ export async function startProblemFix(id: number, account: string, /** A stand-i
       if (unchanged) fix.autoFailed = fix.at;
       if (now && now.status !== "developer" && !waiting && out.undoId && !failedAll) fix.countAtChange = now.count;
       setProblemStatus(id, now?.status === "developer" ? "developer" : waiting || unchanged || failedAll ? "open" : "fixed", fix);
+      // (noted for the benchmark from real use — anonymous: ledger.ts)
+      const ended = failedAll ? "failed" : now?.status === "developer" || waiting ? "handed" : !out.undoId ? "none" : "changed";
+      const done = getProblem(id);
+      if (done) (await import("./ledger")).noteRepair(done, tries, ended);
       return out;
     } catch (e) {
       const at = new Date().toISOString();
       setProblemStatus(id, "open", { ...(getProblem(id)?.fix ?? {}), at, error: e instanceof Error ? e.message : String(e), ...(opts.auto ? { auto: true, autoFailed: at } : {}) });
+      const failed = getProblem(id);
+      if (failed) (await import("./ledger")).noteRepair(failed, [], "error");
       throw e;
     } finally {
       running().delete(key);

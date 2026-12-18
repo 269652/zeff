@@ -116,7 +116,7 @@ export const KERNEL_CONTRACT = {
   /** The elements of the view language (workspace/view-template.ts). */
   viewElements: [
     "a", "actioncard", "adaptive", "ask", "avatar", "b", "badge", "bar", "board", "box", "bubble", "button", "calendar", "callout", "candidate", "caption", "card", "cardaction", "cards", "cardtools", "case", "changes",
-    "chart", "chat", "check", "checklist", "checkrow", "chip", "clamp", "code", "codewidget", "col", "column", "copy", "copytext", "cover", "data", "datatable", "datepick", "def",
+    "chart", "chat", "check", "checklist", "checkrow", "chip", "clamp", "code", "codewidget", "col", "column", "copy", "copytext", "cover", "data", "datatable", "datepick", "def", "download",
     "dialog", "diff", "divider", "dock", "dossier", "draft", "dot", "drag", "drop", "edit", "empty", "entry", "facets", "field", "fill", "fold", "form", "frame", "gallery", "gauge", "girocode",
     "graph", "grid", "groups", "grow", "header", "heading", "heatmap", "hover", "hoverbar", "hovercard", "hr", "i", "iconbtn", "img", "improve", "ink", "input", "inset", "item", "know", "kv",
     "let", "line", "list", "listrow", "loading", "logo", "lookup", "markdown", "media", "menu", "mono", "muted", "nav", "noprint", "on", "optgroup", "option", "otherwise", "pair",

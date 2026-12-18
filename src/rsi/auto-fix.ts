@@ -60,6 +60,7 @@ export async function keepRepair(id: number): Promise<Problem> {
   setProblemStatus(id, p.status, { ...p.fix!, trial: false, kept: new Date().toISOString() });
   // (it held: what it did is remembered for the next problem like it — memory.ts)
   if (p.fix?.reply) (await import("./memory")).rememberRepair(p, p.fix.reply);
+  (await import("./ledger")).followRepairs([getProblem(id)!]);
   return getProblem(id)!;
 }
 
@@ -77,6 +78,7 @@ export async function rollBackRepair(id: number, why = "taken back"): Promise<Pr
   if (entry && !entry.undone) await undo(p.fix!.undo!);
   const at = new Date().toISOString();
   setProblemStatus(id, p.status === "dismissed" ? "dismissed" : "open", { ...p.fix!, trial: false, rolledBack: at, autoFailed: at, error: why });
+  (await import("./ledger")).followRepairs([getProblem(id)!]);
   return getProblem(id)!;
 }
 
@@ -96,6 +98,12 @@ export async function autoFixRound(o: { account: string; now?: number; ask?: Par
       return [];
     }
   })();
+  // (the repairs' fates noted before their problems are deleted — the benchmark from real use: ledger.ts)
+  try {
+    (await import("./ledger")).followRepairs(all);
+  } catch {
+    // (next round)
+  }
   for (const p of all.filter(onTrial)) {
     try {
       if (p.status === "fixing") continue;

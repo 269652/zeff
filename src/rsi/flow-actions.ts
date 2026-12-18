@@ -53,6 +53,22 @@ export const RSI_FLOW_ACTIONS: FlowAction[] = [
     },
   },
   {
+    name: "rsi.report",
+    group: "rsi",
+    label: "Benchmark from real use",
+    summary: "The repairs of real problems in this account and what the rules achieved, over a period — anonymous (kinds, classes of errors, counts and times; no names, titles, error texts or AI answers; your own and the plugins' rules only numbered): a summary (how many were reproduced red and green after, taken back, flagged, kept, rolled back, verified, came back; median times), the same by kind, error class and who started them, the rules' records, and one line per repair. JSON to download and publish. Reads only.",
+    input: [{ name: "days", type: "number", help: "Only the last … days — empty: all" }],
+    output: "{ schema, zeff, generated, period, summary, byKind, byErrorClass, byStarter, rules, repairs, notes, kinds: [{ kind, repairs, reproduced, green, kept, rolledBack, verified, recurred, flagged }], json }",
+    view: "auto",
+    run: async (i) => {
+      const days = Number(i.days) > 0 ? Math.round(Number(i.days)) : undefined;
+      const r = await (await import("./report")).repairReport(days);
+      // (a row per kind, for a table; json: the whole report, to download)
+      const kinds = Object.entries(r.byKind).map(([kind, s]) => ({ kind, repairs: s.repairs, reproduced: s.reproduced, green: s.green, kept: s.kept, rolledBack: s.rolledBack, verified: s.verified, recurred: s.recurred, flagged: s.flagged }));
+      return { ...r, kinds, json: JSON.stringify(r, null, 1) };
+    },
+  },
+  {
     name: "rsi.effects",
     group: "rsi",
     label: "What the rules achieved",
