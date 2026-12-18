@@ -197,6 +197,30 @@ installed from a local clone or fork, a pull request on GitHub (a fork made firs
 from creation to merge, with a privacy scan before anything leaves; and a plugin update that contains the patch (or a pull request
 closed without it) said as such.
 
+## Reproduced, then repaired
+
+A problem keeps **the situation it happened in** and **the environment** (`src/kernel/situation.ts`, `kernel/problems.ts`), so the
+one who repairs it — the assistant, or the developer — reproduces it in a test first.
+
+- **Situation.** Carried along a run (`withSituation`, an AsyncLocalStorage): a problem recorded anywhere inside keeps it. A flow's
+  run adds the flow, its input and how it was started; a function's failure its event and the **recording** of what its calls got;
+  a sync its job and settings; a scheduled job its id; a plugin tool the agents' failing calls (arguments and answers); a failed page
+  or server call the request; what the browser reports the page and what it sent. Values under a secret's name are hidden; it is cut to
+  fit (256 KB; `truncated` when anything was cut). The same failure again keeps the earlier situations too (`seen`, the last 5).
+- **Environment.** Zeff's version and build, Node, the system, the time zone.
+- **Recorded and replayed.** A function's calls out (fetches with their answers, Zeff functions with their values) are recorded in
+  order; `runLambda(…, { replay })` answers every call from the recording — no network, nothing done, never a problem — also for a
+  function that is switched off; a driver is never replayed.
+- **Tests** (`src/rsi/tests.ts`, table `rsi_tests`): a function played from a recording, or a flow run dry, with what must hold.
+  `workspace_repro_test` saves one only when it fails now (red — one that passes reproduces nothing); `workspace_run_tests` runs a
+  part's tests. Tests stay with their part: every later repair of it runs them all.
+- **The check.** `checkPart` runs a problem's tests first (those written for it and those of its part); with none, a function's
+  recorded run is played again; then the checks by kind as before. A test proven red during a repair counts as the failure reproduced
+  (`withProvenRed`), so a part without a check of its own is judged red → green too.
+- **Strict TDD in the instructions.** 🩹 and Fix all tell the assistant: read the situation, save a failing test, repair, every test
+  green — and for Zeff's own code, hand the developer the failing unit test with the report (which now carries the environment and the
+  redacted situation).
+
 ## Later
 
 - Adaptive slots: places on a page that arrange themselves from use (docs/adaptive-slots.md).

@@ -36,7 +36,9 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   try {
     const header = request.headers["x-zeff-account"];
-    (await import("./instrumentation-node")).noteRequestFailed(Array.isArray(header) ? header[0] : header, context.routePath, context.routeType, error);
+    // (its situation: the address asked, how — and how the page was being drawn — for the test that reproduces it)
+    const situation = { path: request.path, method: request.method, routeType: context.routeType, ...((context as { renderSource?: string }).renderSource ? { renderSource: (context as { renderSource?: string }).renderSource } : {}), ...((context as { routerKind?: string }).routerKind ? { routerKind: (context as { routerKind?: string }).routerKind } : {}) };
+    (await import("./instrumentation-node")).noteRequestFailed(Array.isArray(header) ? header[0] : header, context.routePath, context.routeType, error, situation);
   } catch {
     // (noting it must never be what fails)
   }

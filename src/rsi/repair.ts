@@ -17,14 +17,19 @@ How to look into it:
 {{look}}
 
 Rules:
+- Strict TDD, red first, then green — always:
+  1. Reproduce before you change anything: read the situation it failed in (workspace_problem_situation: what the part was given, what its calls got, the environment) and save a test that fails NOW the way the problem does (workspace_repro_test — from_situation: true takes the recorded run; it is saved only when it is red).
+  2. Repair the part — the smallest change.
+  3. Run its tests (workspace_run_tests): the new one and every earlier one must be green. Red: your change didn't repair it — look again, don't weaken the test.
+  When the part can't be tested this way (a view, a widget, a plugin's tool or driver): reproduce it as closely as its kind allows (a view's template is checked against its database; read the tool's arguments and answers in the situation) and say how you checked it.
 - Change the smallest thing that repairs it, in what was built in Zeff: a view's template, a flow, a function (lambda), a block, a widget, a package's part. Keep what it does and how it looks; repair, don't rebuild.
 - When the cause is how an AI step or a jobs board's agents are told to work — a prompt (workspace_prompts; the agents' rules are in the group “Agents board”) or a board's agent settings (workspace_board_agents) — propose the change with workspace_propose_change (with the problem's number); a person applies it.
 - Inspect previous versions for a working example. Save the repaired kit part; only the person restores versions.
 - Don't delete anyone's data. Don't widen what a flow or function may do — a flow's new permission is only asked for, the user grants it.
 - What you write into a function stays switched off until the user switches it on — say so.
-- When only a change to Zeff's own code (its TypeScript, not what was built in it) can repair it: don't write a mod and don't patch around it — call workspace_problem_for_developer with the problem's number, what you found, where, and the change you suggest. Then stop.
+- When only a change to Zeff's own code (its TypeScript, not what was built in it) can repair it: don't write a mod and don't patch around it — call workspace_problem_for_developer with the problem's number, what you found, where, and the change you suggest — with the failing unit test that reproduces it from the recorded situation and environment (node:test, red before the fix, green after: the developer works test first too). Then stop.
 - When the cause is outside Zeff (a sign-in ran out, a server is down, a password changed): change nothing, and say what the person has to do.
-- End with two or three sentences for the person who pressed the button: what was wrong, what you changed, how they see that it works now.`;
+- End with two or three sentences for the person who pressed the button: what was wrong, the test that showed it (red), what you changed, and that the tests are green now.`;
 
 const cut = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
@@ -64,6 +69,10 @@ export function problemBlock(p: Problem): string {
     ...(p.detail.stack ? ["Stack (top):", cut(p.detail.stack.split("\n").slice(0, 8).join("\n"), 700)] : []),
     ...(p.detail.logs?.length ? ["Log (last lines):", cut(p.detail.logs.slice(-8).join("\n"), 600)] : []),
     ...(p.detail.sample ? ["What came (sample, redacted):", cut(p.detail.sample, 600)] : []),
+    // (the situation itself is long: named here, read whole with workspace_problem_situation)
+    ...(p.detail.situation ? [`Situation recorded: ${Object.keys(p.detail.situation).join(", ")} — read it with workspace_problem_situation (${p.id}) and reproduce it in a test first.`] : ["No situation recorded: reproduce it from the error, stack and log."]),
+    ...(p.detail.env ? [`Environment: Zeff ${p.detail.env.zeff}${p.detail.env.build ? ` (build ${p.detail.env.build})` : ""}, Node ${p.detail.env.node}, ${p.detail.env.platform}/${p.detail.env.arch}, ${p.detail.env.tz}`] : []),
+    ...(p.detail.seen?.length ? [`Its last times had ${p.detail.seen.length} other situation(s) — workspace_problem_situation shows them.`] : []),
     ...(p.owner ? [`Owner: ${p.owner.layer}${p.owner.plugin ? ` · ${p.owner.plugin}${p.owner.version ? ` ${p.owner.version}` : ""}` : ""}${p.owner.part ? ` · ${p.owner.part}` : ""}`] : []),
     ...(p.fix?.reply ? [`Repaired before: ${cut(p.fix.reply, 300)}`] : []),
     `(workspace_problems with id ${p.id} reads all of it.)`,
@@ -129,9 +138,10 @@ export async function startProblemFix(id: number, account: string, /** A stand-i
   const { workspaceChat } = await import("@/plugins/workspace/agent");
   const { asUndoable } = await import("@/plugins/workspace/actions/shared");
   const { answerLanguage } = await import("@/plugins/workspace/agent-run");
-  const { checkPart, judge, failsCheck } = await import("./verify");
+  const { checkPart, judge, failsCheck, withProvenRed } = await import("./verify");
   const { guardChange } = await import("./guard");
   setProblemStatus(id, "fixing");
+  const since = new Date().toISOString();
   const job = startChatJob(async (onStep) => {
     try {
       // (red first: does the failure show when the part is asked again — without doing anything for real?)
@@ -156,7 +166,7 @@ export async function startProblemFix(id: number, account: string, /** A stand-i
           continue;
         }
         // (green after? and does the change look like it hides the failure instead?)
-        check = judge(before, await checkPart(getProblem(id) ?? p));
+        check = judge(await withProvenRed(before, id, since), await checkPart(getProblem(id) ?? p));
         guard = await guardChange(out.undoId);
         const bad = failsCheck(check) || (opts.trial && guard.length > 0);
         tries.push({ n, at: new Date().toISOString(), undo: out.undoId, reply: cut(out.reply ?? "", 400), check, ...(guard.length ? { guard } : {}), kept: !bad });
@@ -229,13 +239,18 @@ How to look into each kind:
 First look for what they have in common: problems of one part, or of parts that call each other (a flow, the function it runs, the sync that starts it), often have one cause — repair that once, not each symptom. Then the rest, one by one.
 
 Rules:
+- Strict TDD, red first, then green — always:
+  1. Reproduce before you change anything: read the situation it failed in (workspace_problem_situation with its number: what the part was given, what its calls got, the environment) and save a test that fails NOW the way the problem does (workspace_repro_test — from_situation: true takes the recorded run; it is saved only when it is red).
+  2. Repair the part — the smallest change.
+  3. Run its tests (workspace_run_tests): the new one and every earlier one must be green. Red: your change didn't repair it — look again, don't weaken the test.
+  When the part can't be tested this way (a view, a widget, a plugin's tool or driver): reproduce it as closely as its kind allows (a view's template is checked against its database; read the tool's arguments and answers in the situation) and say how you checked it.
 - Change the smallest thing that repairs it, in what was built in Zeff: a view's template, a flow, a function (lambda), a block, a widget, a package's part. Keep what it does and how it looks; repair, don't rebuild.
 - When the cause is how an AI step or a jobs board's agents are told to work — a prompt (workspace_prompts) or a board's agent settings (workspace_board_agents) — propose the change with workspace_propose_change (with the problem's number); a person applies it.
 - Don't delete anyone's data. Don't widen what a flow or function may do — a flow's new permission is only asked for, the user grants it.
 - What you write into a function stays switched off until the user switches it on — say so.
-- When only a change to Zeff's own code can repair one: call workspace_problem_for_developer with that problem's number, what you found and the change you suggest — then go on with the others.
+- When only a change to Zeff's own code can repair one: call workspace_problem_for_developer with that problem's number, what you found and the change you suggest — with the failing unit test that reproduces it from the recorded situation and environment (node:test, red before the fix, green after) — then go on with the others.
 - When the cause is outside Zeff (a sign-in ran out, a server is down, a password changed): change nothing for it, and say what the person has to do.
-- End with a short list for the person who pressed the button — one line per problem (its number): what was wrong, what you changed (or why nothing), how they see it works now.`;
+- End with a short list for the person who pressed the button — one line per problem (its number): what was wrong, the test that showed it red, what you changed (or why nothing), and that its tests are green now.`;
 
 /** Problems handed over in one session at most (the rest: a next Fix all). */
 export const FIX_ALL_MAX = 25;
@@ -292,9 +307,10 @@ export async function startProblemsFix(ids: number[], account: string, /** A sta
   const { workspaceChat } = await import("@/plugins/workspace/agent");
   const { asUndoable } = await import("@/plugins/workspace/actions/shared");
   const { answerLanguage } = await import("@/plugins/workspace/agent-run");
-  const { checkPart, judge, failsCheck } = await import("./verify");
+  const { checkPart, judge, failsCheck, withProvenRed } = await import("./verify");
   const { guardChange } = await import("./guard");
   for (const p of ps) setProblemStatus(p.id, "fixing");
+  const since = new Date().toISOString();
   const job = startChatJob(async (onStep) => {
     const before = new Map<number, Awaited<ReturnType<typeof checkPart>>>();
     // (what the box on the Problems page shows while it runs: each problem checked first (zeff.check-before), the AI's own steps, each
@@ -337,7 +353,7 @@ export async function startProblemsFix(ids: number[], account: string, /** A sta
       for (const p of ps) {
         const now = getProblem(p.id) ?? p;
         const after = out.undoId ? await checkPart(now) : null;
-        const check = after ? judge(before.get(p.id)!, after) : undefined;
+        const check = after ? judge(await withProvenRed(before.get(p.id)!, p.id, since), after) : undefined;
         const fix: ProblemFix = { ...(now.fix ?? {}), at: new Date().toISOString(), reply: out.reply, undo: out.undoId };
         for (const k of ["check", "guard", "error", "kept", "rolledBack", "verifiedAt", "countAtChange", "auto", "trial", "autoFailed"] as const) delete fix[k];
         if (check) fix.check = check;

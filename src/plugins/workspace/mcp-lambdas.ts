@@ -39,7 +39,13 @@ HOW IT IS USED: a flow step { kind: "action", action: "lambda.invoke", input: { 
 (data.x holds what it returned); a lookup as a database's source.
 
 WHAT YOU WRITE STAYS SWITCHED OFF: workspace_save_lambda keeps it (a version of what was there before too), but nothing runs it until the
-user switches it on — in the Studio under Functions, or on the card under your answer. Say so, and say what it may reach.`;
+user switches it on — in the Studio under Functions, or on the card under your answer. Say so, and say what it may reach.
+
+RECORDED AND REPLAYED: every run's calls out — each fetch with its answer, each Zeff function with its value — are recorded in order; a
+failed run's problem keeps the event and that recording (workspace_problem_situation). Played again (a test, a repair's check), every
+call is answered from the recording: no network, nothing done — also for a function that is switched off. TESTS of a function
+(workspace_repro_test, saved only when they fail now; workspace_run_tests) are such replays with what must hold: { ok: true },
+{ error: "…" } or { result: {…} }. A repair is strict TDD: the test first (red), then the change, then every test of it green.`;
 
 /** A syntax error in a lambda's code, with its place — or null. (esbuild ships with Zeff: no code is run.) */
 export async function syntaxProblem(files: Record<string, string>): Promise<string | null> {

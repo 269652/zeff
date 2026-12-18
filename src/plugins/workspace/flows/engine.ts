@@ -10,6 +10,7 @@ import { resolveAction, type Capability } from "./capabilities";
 import { ensureDeclared } from "./declare";
 import { asFlow, currentFlow } from "../events";
 import { noted } from "@/lib/usage";
+import { withSituation } from "@/kernel/situation";
 import { currentAccountId } from "@/db/accounts";
 
 /**
@@ -519,6 +520,12 @@ async function executeLoud(runId: number, def: FlowDef, input: Record<string, un
 
 /** A flow run with this input (its defaults filled in, the required ones checked). */
 export async function runFlow(flow: Flow | string, input: Record<string, unknown> = {}, opts: RunOptions = {}): Promise<RunResult> {
+  // (its situation — the flow, its input, how it was started: a problem recorded anywhere in it keeps it, for the test that reproduces it)
+  const name = typeof flow === "string" ? flow : flow.name;
+  return withSituation({ flow: name, input, ...(opts.trigger ? { trigger: opts.trigger as never } : {}), ...(opts.dry ? { dry: true } : {}) }, () => runFlowIn(flow, input, opts));
+}
+
+async function runFlowIn(flow: Flow | string, input: Record<string, unknown> = {}, opts: RunOptions = {}): Promise<RunResult> {
   const f = typeof flow === "string" ? flowByName(flow) : flow;
   if (!f) throw new Error(`There is no flow “${String(flow)}”.`);
   // Safe mode (lib/kernel/safe-mode.ts): nothing starts by itself — a flow by clock or event waits; one you start runs.

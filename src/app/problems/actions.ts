@@ -24,7 +24,7 @@ export async function problemsAction(all = false) {
 export async function reportProblemAction(input: { kind: ProblemKind; ref?: string; title: string; href?: string; error: string; detail?: ProblemDetail }) {
   return run(async () => {
     if (!input || !FROM_BROWSER.includes(input.kind)) throw new Error("Not a problem the browser reports.");
-    const { problemByDigest, recordProblem } = await import("@/lib/problems");
+    const { cleanSituation, problemByDigest, recordProblem } = await import("@/lib/problems");
     const d = input.detail ?? {};
     // (a page that failed on the server: kept there already with the real error — the browser only saw a generic message and its id)
     const known = d.digest ? problemByDigest(String(d.digest)) : null;
@@ -35,7 +35,8 @@ export async function reportProblemAction(input: { kind: ProblemKind; ref?: stri
       title: str(input.title, 200) || input.kind,
       href: str(input.href, 500) || null,
       error: str(input.error, 2000) || "(no message)",
-      detail: { ...(d.stack ? { stack: str(d.stack, 3000) } : {}), ...(d.digest ? { digest: str(d.digest, 60) } : {}), ...(d.note ? { note: str(d.note, 600) } : {}), ...(Array.isArray(d.logs) ? { logs: d.logs.slice(-30).map((l) => str(l, 400)) } : {}) },
+      // (the browser's situation — the page, what it was showing or sending — kept small)
+      detail: { ...(d.situation && typeof d.situation === "object" ? { situation: cleanSituation(d.situation, 16_000) } : {}), ...(d.stack ? { stack: str(d.stack, 3000) } : {}), ...(d.digest ? { digest: str(d.digest, 60) } : {}), ...(d.note ? { note: str(d.note, 600) } : {}), ...(Array.isArray(d.logs) ? { logs: d.logs.slice(-30).map((l) => str(l, 400)) } : {}) },
     });
     if (id === null) throw new Error("The problem couldn't be kept.");
     return { id };

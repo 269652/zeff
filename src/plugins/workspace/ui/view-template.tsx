@@ -2048,7 +2048,7 @@ function TemplateTrouble({ errors, view, dbId, dbTitle, reload }: { errors: { li
   const { ref, title } = report;
   useEffect(() => {
     // (the same fields as the button's report: one problem either way)
-    void tellOnce(`view|${ref}|${list}`, () => reportProblemAction({ kind: "view", ref, title, href: `/workspace/${dbId}`, error: list }).catch(() => null));
+    void tellOnce(`view|${ref}|${list}`, () => reportProblemAction({ kind: "view", ref, title, href: `/workspace/${dbId}`, error: list, detail: { situation: { db: dbId, view: ref, page: location.pathname } } }).catch(() => null));
   }, [ref, title, dbId, list]);
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 print:hidden dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">

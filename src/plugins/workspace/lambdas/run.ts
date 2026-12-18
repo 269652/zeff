@@ -26,7 +26,25 @@ import { checkFields, checkHits, checkSchema, type FieldValue, type LookupHitOut
  * is checked against its kind; secrets never show in an error or log. At most four run at once. Server only.
  */
 
-export type LambdaRun = { ok: true; result: unknown; logs: string[]; ms: number } | { ok: false; error: string; problems?: string[]; stack?: string; logs: string[]; ms: number };
+export type LambdaRun = ({ ok: true; result: unknown; logs: string[]; ms: number } | { ok: false; error: string; problems?: string[]; stack?: string; logs: string[]; ms: number }) & { /** What its calls got, in order (a function's run: always) — what a replay answers them from. */ tape?: LambdaTape };
+
+/**
+ * A function's calls out and what they got, in the order made: its fetches (the answer whole — the body as base64) and the Zeff functions
+ * it called. Kept with a failure (the problem's situation), so the run can be played again without the network and without doing
+ * anything (runLambda's `replay`): what a test that reproduces it runs — red before a repair, green after.
+ */
+export type LambdaTape = {
+  fetches: { method: string; url: string; status: number; statusText?: string; headers?: Record<string, string>; body: string; error?: string }[];
+  calls: { name: string; input: unknown; value?: unknown; error?: string }[];
+};
+
+/** A replay's answer to a call out: the first one not used yet of the same kind and address — none: the run reached what wasn't recorded. */
+function fromTape<T extends { used?: boolean }>(list: T[], same: (x: T) => boolean, what: string): T {
+  const hit = list.find((x) => !x.used && same(x));
+  if (!hit) throw new Error(`Not in the recording: ${what} — the run went where the recorded one didn't (a test's recording lacks it).`);
+  hit.used = true;
+  return hit;
+}
 
 // (turbopackIgnore: a file run at runtime, not a module of the build — the production build fails to resolve it otherwise.)
 const DRIVER_RUNNER = () => path.join(/*turbopackIgnore: true*/ process.cwd(), "src", "plugins", "workspace", "lambdas", "driver-runner.mjs");
@@ -282,7 +300,14 @@ export async function prewarmLambda(l: Lambda): Promise<void> {
 }
 
 /** A lambda run with this event — and noted as one use (lib/usage: its name, how long, whether it failed; never the event or the result). */
-export async function runLambda(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean; /** How it was started (a view reading its data: "view") and from which Workspace page (its number) — for what is noted only. */ via?: string; page?: string; /** A sync's driver session: its own lane (slot). */ background?: boolean } = {}): Promise<LambdaRun> {
+export async function runLambda(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean; /** How it was started (a view reading its data: "view") and from which Workspace page (its number) — for what is noted only. */ via?: string; page?: string; /** A sync's driver session: its own lane (slot). */ background?: boolean; /** Played again from a recording (a test, a repair's check): every call out answered from it — no network, nothing done; also when it is switched off; never a problem. */ replay?: LambdaTape; /** Its recording wanted back (a test made from a real run). */ keepTape?: boolean } = {}): Promise<LambdaRun> {
+  if (opts.replay) return runLambdaNow(l, event, opts);
+  const { tape, ...r } = await runLambdaKept(l, event, opts);
+  // (its recording goes with its problem, or to who asked for it — not along with every answer)
+  return opts.keepTape && tape ? { ...r, tape } : r;
+}
+
+async function runLambdaKept(l: Lambda, event: unknown, opts: Parameters<typeof runLambda>[2] & object): Promise<LambdaRun> {
   const r = await noted({ kind: "lambda", name: l.manifest.name, via: opts.via ?? "", ref: opts.page }, () => runLambdaNow(l, event, opts), (r) => !r.ok);
   // A failure is a problem of the function (lib/problems — with its stack and log, for the AI to repair); a run that went well ends it.
   // (held — switched off because the AI wrote it — is no failure of the function: it waits for you)
@@ -294,15 +319,21 @@ export async function runLambda(l: Lambda, event: unknown, opts: { resolve?: (ho
       title: `Function “${l.manifest.label || l.manifest.name}” failed`,
       href: `/studio?lambda=${encodeURIComponent(l.manifest.name)}`,
       error: r.error,
-      detail: { ...(r.stack ? { stack: r.stack } : {}), ...(r.logs.length ? { logs: r.logs } : {}), ...(opts.via ? { via: opts.via } : {}), ...(l.plugin ? { note: `Part of the plugin ${l.plugin}.` } : {}) },
+      // (its situation: the event and what its calls got — a test plays it again: red now, green once repaired)
+      detail: { ...(r.stack ? { stack: r.stack } : {}), ...(r.logs.length ? { logs: r.logs } : {}), ...(opts.via ? { via: opts.via } : {}), ...(l.plugin ? { note: `Part of the plugin ${l.plugin}.` } : {}), situation: { lambda: l.manifest.name, event: event as never, ...(r.tape ? { tape: r.tape as never } : {}) } },
     });
   return r;
 }
 
-async function runLambdaNow(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean; via?: string; background?: boolean }): Promise<LambdaRun> {
+async function runLambdaNow(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean; via?: string; background?: boolean; replay?: LambdaTape }): Promise<LambdaRun> {
   const t0 = Date.now();
+  // (a replay does nothing for real — no network, every call answered from its recording: a function switched off may be played; a
+  // driver, outside the sandbox, never)
+  if (opts.replay && l.manifest.kind === "driver") return { ok: false, error: "A driver isn't played from a recording (it runs outside the sandbox).", logs: [], ms: 0 };
+  const replay = opts.replay ? { fetches: opts.replay.fetches.map((x) => ({ ...x })), calls: opts.replay.calls.map((x) => ({ ...x })) } : null;
+  const tape: LambdaTape = { fetches: [], calls: [] };
   // What the AI wrote is inert until you switch it on (the Studio tries it out as it is in the editor: that never comes here held).
-  if (l.held) return { ok: false, error: `The function “${l.manifest.name}” was written by the AI and is switched off — look at it in the Studio (Functions) and switch it on there.`, logs: [], ms: 0 };
+  if (l.held && !replay) return { ok: false, error: `The function “${l.manifest.name}” was written by the AI and is switched off — look at it in the Studio (Functions) and switch it on there.`, logs: [], ms: 0 };
   const driver = l.manifest.kind === "driver";
   if (driver) {
     const no = driverRefused(l, opts.asDriver === true);
@@ -334,7 +365,9 @@ async function runLambdaNow(l: Lambda, event: unknown, opts: { resolve?: (host: 
         clearTimeout(timer);
         stop.abort();
         if (child.exitCode === null) child.kill();
-        resolve(r.ok ? r : { ...r, error: hide(r.error, secrets), logs: r.logs.map((x) => hide(x, secrets)), ...(r.stack ? { stack: hide(r.stack, secrets) } : {}) });
+        // (what its calls got, with its secrets' values hidden)
+        const kept = tape.fetches.length || tape.calls.length ? { tape: JSON.parse(hide(JSON.stringify(tape), secrets)) as LambdaTape } : {};
+        resolve(r.ok ? { ...r, ...kept } : { ...r, error: hide(r.error, secrets), logs: r.logs.map((x) => hide(x, secrets)), ...(r.stack ? { stack: hide(r.stack, secrets) } : {}), ...kept });
       };
       const timer = setTimeout(() => finish({ ok: false, error: `took longer than ${limit / 1000} s (stopped)`, logs: [], ms: Date.now() - t0 }), limit);
       child.on("message", (msg: { type?: string; id?: number; ok?: boolean; result?: unknown; error?: string; stack?: string; logs?: string[]; ms?: number; url?: string; method?: string; headers?: Record<string, string>; body?: string; bodyBase64?: string; name?: string; input?: unknown }) => {
@@ -344,8 +377,48 @@ async function runLambdaNow(l: Lambda, event: unknown, opts: { resolve?: (host: 
             (value) => !done && child.connected && child.send({ id: msg.id, value }),
             (e: unknown) => !done && child.connected && child.send({ id: msg.id, error: hide(e instanceof Error ? e.message : String(e), secrets) }),
           );
-        if (msg.type === "fetch") void answer(proxyFetch(l.manifest, { url: String(msg.url), method: msg.method, headers: msg.headers, body: msg.body, bodyBase64: msg.bodyBase64 }, opts.resolve));
-        else if (msg.type === "call") void answer(Promise.resolve().then(() => withAbort(stop, () => proxyCall(l.manifest, String(msg.name), msg.input, l.plugin))));
+        if (msg.type === "fetch") {
+          const method = String(msg.method ?? "GET").toUpperCase();
+          const url = String(msg.url);
+          // (played: its answer from the recording — else asked, and recorded)
+          const got = replay
+            ? Promise.resolve().then(() => {
+                const x = fromTape(replay.fetches as (LambdaTape["fetches"][number] & { used?: boolean })[], (f) => f.method === method && f.url === url, `${method} ${url}`);
+                if (x.error) throw new Error(x.error);
+                return { status: x.status, statusText: x.statusText ?? "", headers: x.headers ?? {}, body: x.body };
+              })
+            : proxyFetch(l.manifest, { url, method: msg.method, headers: msg.headers, body: msg.body, bodyBase64: msg.bodyBase64 }, opts.resolve);
+          void answer(
+            got.then(
+              (a) => (tape.fetches.push({ method, url, status: a.status, statusText: a.statusText, headers: a.headers, body: a.body }), a),
+              (e: unknown) => {
+                tape.fetches.push({ method, url, status: 0, body: "", error: e instanceof Error ? e.message : String(e) });
+                throw e;
+              },
+            ),
+          );
+        } else if (msg.type === "call") {
+          const name = String(msg.name);
+          const got = replay
+            ? Promise.resolve().then(() => {
+                const calls = replay.calls as (LambdaTape["calls"][number] & { used?: boolean })[];
+                // (the same input first; else the next call of that name — an input with the time in it differs each run)
+                const same = calls.some((c) => !c.used && c.name === name && JSON.stringify(c.input) === JSON.stringify(msg.input));
+                const x = fromTape(calls, (c) => c.name === name && (!same || JSON.stringify(c.input) === JSON.stringify(msg.input)), `the Zeff function ${name}`);
+                if (x.error) throw new Error(x.error);
+                return x.value;
+              })
+            : Promise.resolve().then(() => withAbort(stop, () => proxyCall(l.manifest, name, msg.input, l.plugin)));
+          void answer(
+            got.then(
+              (value) => (tape.calls.push({ name, input: msg.input, value }), value),
+              (e: unknown) => {
+                tape.calls.push({ name, input: msg.input, error: e instanceof Error ? e.message : String(e) });
+                throw e;
+              },
+            ),
+          );
+        }
       });
       child.on("exit", (code) => {
         const ended = () => finish({ ok: false, error: `the process ended (${code ?? "killed"})${stderr ? `: ${stderr.trim().split("\n").slice(-3).join(" ")}` : ""}`, logs: [], ms: Date.now() - t0 });

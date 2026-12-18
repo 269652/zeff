@@ -74,7 +74,7 @@ export async function runScheduledTask(plugin: string, task: ScheduledTask, via 
     } catch (e) {
       wentWell.delete(key);
       console.error(`[${task.id}]`, e);
-      recordProblem({ kind: "task", ref, title: `The job “${task.id}” of ${plugin} failed`, error: e instanceof Error ? e.message : String(e), detail: { via, ...(e instanceof Error && e.stack ? { stack: e.stack } : {}) }, owner: { layer: plugin === "workspace" || plugin === "core" || plugin.startsWith("core:") ? "os" : "app", plugin, part: `task ${task.id}` } });
+      recordProblem({ kind: "task", ref, title: `The job “${task.id}” of ${plugin} failed`, error: e instanceof Error ? e.message : String(e), detail: { via, situation: { task: task.id, plugin, via }, ...(e instanceof Error && e.stack ? { stack: e.stack } : {}) }, owner: { layer: plugin === "workspace" || plugin === "core" || plugin.startsWith("core:") ? "os" : "app", plugin, part: `task ${task.id}` } });
       return false;
     }
   };

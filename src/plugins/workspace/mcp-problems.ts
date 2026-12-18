@@ -34,6 +34,89 @@ export function registerProblemTools(server: McpServer, h: Helpers): void {
   );
 
   server.registerTool(
+    "workspace_problem_situation",
+    {
+      title: "The situation a problem happened in",
+      description:
+        "What a problem's part was doing when it failed, and where: its situation (a function's event and the recording of what its calls got — each fetch with its answer —, a flow's input, a sync's job, a tool's arguments, a request), the environment (Zeff's version and build, Node, the system) and the situations of its last times. Read it to reproduce the failure in a test (workspace_repro_test) before you change anything. Answers' bodies are shown short; full: true shows them whole (long).",
+      inputSchema: z.object({ id: z.number().int(), full: z.boolean().optional() }),
+      annotations: { readOnlyHint: true },
+    },
+    (a) =>
+      guarded(h, async () => {
+        const { getProblem } = await import("@/lib/problems");
+        const p = getProblem(a.id);
+        if (!p) return h.fail(`There is no problem ${a.id}.`);
+        const text = (b64: string) => {
+          const s = Buffer.from(String(b64 ?? ""), "base64").toString("utf8");
+          return a.full ? s : s.length > 1500 ? `${s.slice(0, 1500)}…[${s.length - 1500} more]` : s;
+        };
+        const sit = p.detail.situation as Record<string, unknown> | undefined;
+        const tape = sit?.tape as { fetches?: { method: string; url: string; status: number; body: string; error?: string }[]; calls?: unknown[] } | undefined;
+        const shown = sit ? { ...sit, ...(tape ? { tape: { fetches: (tape.fetches ?? []).map((f) => ({ ...f, body: text(f.body) })), calls: tape.calls ?? [] } } : {}) } : null;
+        const out = JSON.stringify({ situation: shown, env: p.detail.env ?? null, seen: p.detail.seen ?? [] }, null, 1);
+        return h.ok(shown ? out.slice(0, a.full ? 200_000 : 40_000) : `Problem ${a.id} was recorded without its situation (before situations were kept, or where none is known): reproduce it from its error, stack and log — or from the next time it happens.\n${out.slice(0, 4000)}`);
+      }),
+  );
+
+  server.registerTool(
+    "workspace_repro_test",
+    {
+      title: "Save a test that reproduces a problem (red first)",
+      description:
+        "Strict TDD's first step, before any change: a test of a function (lambda) or a flow that fails NOW the way the problem does. A function is played from a recording of what its calls got — no network, nothing done; a flow runs dry. from_situation: true takes the event and the recording from the problem's situation (workspace_problem_situation); else give event (function) or input (flow), and for a function its recording (tape: { fetches: [{ method, url, status, headers, body: base64 }], calls: [{ name, input, value }] }) if it calls out. expect: what must hold once repaired — { ok: true } (it works), { error: \"…\" } (its error says …), { result: {…} } (its result has these fields). It is saved only when it fails now (red); one that passes already is refused — it wouldn't reproduce anything. Then repair the part, and run workspace_run_tests: every test of the part must pass (green). A test stays with the part; you never remove one.",
+      inputSchema: z.object({
+        problem: z.number().int(),
+        part: z.object({ kind: z.enum(["lambda", "flow"]), name: z.string().min(1).max(200) }),
+        name: z.string().trim().min(1).max(120),
+        from_situation: z.boolean().optional(),
+        event: z.unknown().optional(),
+        input: z.record(z.string(), z.unknown()).optional(),
+        tape: z.object({ fetches: z.array(z.record(z.string(), z.unknown())).default([]), calls: z.array(z.record(z.string(), z.unknown())).default([]) }).optional(),
+        expect: z.object({ ok: z.boolean().optional(), error: z.string().max(500).optional(), result: z.unknown().optional() }).optional(),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    (a) =>
+      guarded(h, async () => {
+        const { getProblem } = await import("@/lib/problems");
+        const p = getProblem(a.problem);
+        if (!p) return h.fail(`There is no problem ${a.problem}.`);
+        const t = await import("@/rsi/tests");
+        const from = a.from_situation ? t.specFromProblem(p) : null;
+        if (a.from_situation && !from) return h.fail(`Problem ${a.problem} has no situation a test can be made from — give event / input (and tape) yourself.`);
+        const part = { kind: a.part.kind, name: a.part.name.trim() } as import("@/rsi/tests").TestPart;
+        const spec: import("@/rsi/tests").TestSpec = {
+          ...(from?.spec ?? {}),
+          ...(a.event !== undefined ? { event: a.event } : {}),
+          ...(a.input ? { input: a.input } : {}),
+          ...(a.tape ? { tape: a.tape as never } : {}),
+          expect: a.expect ?? { ok: true },
+        };
+        const r = await t.addReproTest({ part, name: a.name, spec, problemId: a.problem });
+        return r.saved ? h.ok(`Saved the test “${a.name}” (${part.kind} ${part.name}) — RED now, as it should be: ${r.why}. Now repair the part; then workspace_run_tests must show every test of it green.`) : h.fail(`Not saved: ${r.why}`);
+      }),
+  );
+
+  server.registerTool(
+    "workspace_run_tests",
+    {
+      title: "Run a part's tests",
+      description: "Runs every test of a function (lambda) or a flow (workspace_repro_test saved them): a function played from its recordings (nothing done), a flow dry. Each one green or red, with why. After a repair every one must be green.",
+      inputSchema: z.object({ kind: z.enum(["lambda", "flow"]), name: z.string().min(1).max(200) }),
+      annotations: { readOnlyHint: true },
+    },
+    (a) =>
+      guarded(h, async () => {
+        const { runTestsOf } = await import("@/rsi/tests");
+        const rs = await runTestsOf({ kind: a.kind, name: a.name.trim() });
+        if (!rs.length) return h.ok(`${a.kind} ${a.name} has no tests yet — save one with workspace_repro_test.`);
+        const red = rs.filter((r) => !r.outcome.ok).length;
+        return h.ok([`${rs.length - red} green, ${red} red`, ...rs.map((r) => `${r.outcome.ok ? "✓" : "✗"} ${r.test.name}${r.test.problemId ? ` (problem ${r.test.problemId})` : ""}${r.outcome.ok ? "" : ` — ${r.outcome.why ?? "fails"}`}`)].join("\n"));
+      }),
+  );
+
+  server.registerTool(
     "workspace_problems",
     {
       title: "Problems in Zeff",

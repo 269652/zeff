@@ -110,6 +110,8 @@ export async function noteToolFailures(runId: number, raw?: string): Promise<num
           runId,
           input: u.failures.at(-1)?.input,
           logs: u.failures.map((f) => `${u.tool}(${f.input}) → ${f.error}`),
+          // (each failed call: what it was given and what it answered — the test reproduces one of them)
+          situation: { tool: u.name, plugin: plugin ?? null, server, run: runId, calls: u.calls, failures: u.failures.map((f) => ({ input: f.input, error: f.error })) as never },
           note: `${u.fails} of ${u.calls} calls failed in run ${runId}. Its last answer: ${u.failures.at(-1)?.error ?? "?"} — the full name the agents call it by: ${u.name}.`,
         },
         owner: { layer: "app", ...(plugin ? { plugin, version: plugins.find((p) => p.id === plugin)?.version } : {}), part: `tool ${server}/${u.tool}` },

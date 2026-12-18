@@ -53,7 +53,7 @@ function note(job: SyncJob, ok: boolean, message: string): void {
   if (!job.direct || message.includes(ABORTED)) return;
   noteSyncResult(job.name as "teams" | "mail" | "gitlab", ok, message);
   if (ok) partWentWell("sync", job.name);
-  else recordProblem({ kind: "sync", ref: job.name, title: `Sync “${job.name}” failed`, href: `/settings/connections#${job.name}`, error: message || "failed", detail: { via: "the clock" } });
+  else recordProblem({ kind: "sync", ref: job.name, title: `Sync “${job.name}” failed`, href: `/settings/connections#${job.name}`, error: message || "failed", detail: { via: "the clock", situation: { sync: job.name, settings: (() => { try { return job.settings?.() ?? null; } catch { return null; } })() as never, message } } });
 }
 
 /** The syncs due in this account, one after the other. */

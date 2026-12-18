@@ -39,7 +39,7 @@ type Boot = { bootStep: (step: string) => void; bootReady: () => void } | null;
  * A request that failed on the server (a page while it was drawn, a route, a server action) — noted by its route, in the account
  * it was for (lib/usage: names only, nothing of the error). Never throws.
  */
-export function noteRequestFailed(account: string | undefined, routePath: string, routeType: string, error?: unknown): void {
+export function noteRequestFailed(account: string | undefined, routePath: string, routeType: string, error?: unknown, situation?: Record<string, unknown>): void {
   try {
     const note = () => {
       recordUse({ kind: "error", name: routePath, via: routeType, ok: false });
@@ -47,7 +47,7 @@ export function noteRequestFailed(account: string | undefined, routePath: string
       // error itself, its stack, and the id the page showed (digest).
       if (error instanceof Error && !/NEXT_(REDIRECT|NOT_FOUND|HTTP_ERROR)/.test(String((error as { digest?: string }).digest ?? error.message))) {
         const digest = String((error as { digest?: string }).digest ?? "");
-        recordProblem({ kind: routeType === "action" ? "action" : "page", ref: routePath, title: routeType === "action" ? `A server call failed (${routePath})` : `The page ${routePath} failed`, ...(routeType === "render" ? { href: routePath.replace(/\/\[[^\]]+\]/g, "") || "/" } : {}), error: `${error.name}: ${error.message}`, detail: { ...(error.stack ? { stack: error.stack } : {}), ...(digest ? { digest } : {}) } });
+        recordProblem({ kind: routeType === "action" ? "action" : "page", ref: routePath, title: routeType === "action" ? `A server call failed (${routePath})` : `The page ${routePath} failed`, ...(routeType === "render" ? { href: routePath.replace(/\/\[[^\]]+\]/g, "") || "/" } : {}), error: `${error.name}: ${error.message}`, detail: { ...(error.stack ? { stack: error.stack } : {}), ...(digest ? { digest } : {}), ...(situation ? { situation } : {}) } });
       }
     };
     if (account && accountById(account)) withAccount(account, note);

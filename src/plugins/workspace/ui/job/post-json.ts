@@ -26,7 +26,7 @@ function noteLost(url: string, body: unknown, message: string): void {
   const report = async (tries: number): Promise<void> => {
     try {
       const { reportProblemAction } = await import("@/app/problems/actions");
-      const r = await reportProblemAction({ kind: "job", ref: `route:${url}`, title: `A click got no answer (${url})`, href: location.pathname, error: message, detail: { note: `POST ${url} (${keys}) from ${location.pathname}: the connection dropped before Zeff answered — the server restarting or gone, or the request held open too long.` } });
+      const r = await reportProblemAction({ kind: "job", ref: `route:${url}`, title: `A click got no answer (${url})`, href: location.pathname, error: message, detail: { situation: { url, method: "POST", body: body as never, page: location.pathname, online: navigator.onLine }, note: `POST ${url} (${keys}) from ${location.pathname}: the connection dropped before Zeff answered — the server restarting or gone, or the request held open too long.` } });
       if (r.ok) return;
     } catch {
       // (Zeff not back yet)

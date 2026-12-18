@@ -1,6 +1,9 @@
 import type Database from "better-sqlite3";
 import { getSqlite } from "@/kernel/storage/db";
 import { isTransientError } from "@/kernel/transient-errors";
+import { currentSituation, type Situation } from "@/kernel/situation";
+import fs from "node:fs";
+import path from "node:path";
 
 /**
  * Problems: whatever went wrong in a part of Zeff, kept with what is needed to repair it — which part (a flow, a function, a view,
@@ -42,7 +45,25 @@ export type ProblemDetail = {
   note?: string;
   /** What an outside answer looked like (drift): cut short, tokens and e-mail addresses taken out. */
   sample?: string;
+  /**
+   * The situation it failed in — what the part was doing and with what (a function's event and the answers its calls got, a flow's
+   * input, a sync's job, a tool's arguments, a request): enough to reproduce it in a test (kernel/situation.ts carries it along a run;
+   * a recorder may add its own). Values under a secret's name taken out; long ones cut.
+   */
+  situation?: Situation;
+  /** Where it failed: Zeff's version and build, Node, the system, the time zone — filled in when it is recorded. */
+  env?: ProblemEnv;
+  /** The situations of its last times (newest last, at most SEEN_MAX): the same failure from other inputs. */
+  seen?: { at: string; situation: Situation }[];
 };
+
+/** The environment a problem happened in. */
+export type ProblemEnv = { zeff: string; build?: string; node: string; platform: string; arch: string; tz: string; lang?: string };
+
+/** Situations kept of a problem's last times. */
+export const SEEN_MAX = 5;
+/** A situation kept, at most (as JSON): a function's recorded answers fit; a page's whole HTML is cut. */
+export const SITUATION_MAX = 256_000;
 
 /**
  * Whose a problem is — who repairs it: a part of an app (a plugin's flow, function, view, block, probe) is repaired by the assistant, on
@@ -119,7 +140,7 @@ export type Problem = {
   owner: ProblemOwner | null;
 };
 
-export type ProblemInput = { kind: ProblemKind; ref?: string; title: string; href?: string | null; error: string; detail?: ProblemDetail; owner?: ProblemOwner };
+export type ProblemInput = { kind: ProblemKind; ref?: string; title: string; href?: string | null; error: string; /** (`situation` may be a word: kept as { kind }) */ detail?: Omit<ProblemDetail, "situation"> & { situation?: Situation | string }; owner?: ProblemOwner };
 
 const ready = new WeakSet<Database.Database>();
 
@@ -175,7 +196,59 @@ export function signatureOf(kind: string, ref: string, error: string): string {
   return `${kind}|${ref}|${norm}`;
 }
 
-function cleanDetail(d: ProblemDetail | undefined): ProblemDetail {
+const SECRET_KEY = /^(?:authorization|cookie|set-cookie|proxy-authorization|x-api-key)$|token|secret|password|passwd|pwd|api[_-]?key|apikey|credential|private[_-]?key|session/i;
+
+/**
+ * A situation safe and small enough to keep: values under a secret's name hidden (headers, fields), the depth, lists and texts bounded —
+ * and, too large still, its long texts cut further until it fits (marked `truncated`). Kept on this computer, with the problem; what the
+ * situation's part read stays readable for the test that reproduces it.
+ */
+export function cleanSituation(s: unknown, max = SITUATION_MAX): Situation | undefined {
+  if (s == null) return undefined;
+  if (typeof s !== "object" || Array.isArray(s)) return { value: s as unknown };
+  // (anything cut — a replay from it may go otherwise: said so)
+  let cutAny = false;
+  const walk = (v: unknown, depth: number, textMax: number): unknown => {
+    if (v == null || typeof v === "number" || typeof v === "boolean") return v;
+    if (typeof v === "string") return v.length > textMax ? ((cutAny = true), `${v.slice(0, textMax)}…[${v.length - textMax} more]`) : v;
+    if (typeof v === "bigint") return String(v);
+    if (typeof v !== "object" || depth > 8) return typeof v === "object" ? "[deeper]" : String(v);
+    if (Array.isArray(v)) return v.slice(0, 60).map((x) => walk(x, depth + 1, textMax)).concat(v.length > 60 ? [`[${v.length - 60} more]`] : []);
+    const out: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v as Record<string, unknown>).slice(0, 80)) out[k] = SECRET_KEY.test(k) && x != null && x !== "" ? "<secret>" : walk(x, depth + 1, textMax);
+    return out;
+  };
+  for (const textMax of [60_000, 8_000, 1_000, 200]) {
+    cutAny = false;
+    const v = walk(s, 0, textMax) as Situation;
+    if (JSON.stringify(v).length <= max) return cutAny ? { ...v, truncated: true } : v;
+  }
+  return { truncated: true, keys: Object.keys(s).slice(0, 40) };
+}
+
+let envKept: ProblemEnv | null = null;
+/** Zeff's version and build, Node, the system, the time zone — read once. */
+export function problemEnv(): ProblemEnv {
+  if (envKept) return envKept;
+  const read = (f: string) => {
+    try {
+      return fs.readFileSync(path.join(process.cwd(), f), "utf8");
+    } catch {
+      return "";
+    }
+  };
+  let zeff = "";
+  try {
+    zeff = String(JSON.parse(read("package.json")).version ?? "");
+  } catch {
+    zeff = "";
+  }
+  const build = read(".next/BUILD_ID").trim();
+  envKept = { zeff: zeff || "?", ...(build ? { build } : {}), node: process.version, platform: process.platform, arch: process.arch, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(process.env.LANG ? { lang: process.env.LANG } : {}) };
+  return envKept;
+}
+
+function cleanDetail(d: ProblemInput["detail"] | undefined): ProblemDetail {
   if (!d) return {};
   const out: ProblemDetail = {};
   if (d.stack) out.stack = cut(d.stack, 3000);
@@ -187,6 +260,11 @@ function cleanDetail(d: ProblemDetail | undefined): ProblemDetail {
   if (d.digest) out.digest = cut(d.digest, 60);
   if (d.note) out.note = cut(d.note, 600);
   if (d.sample) out.sample = redact(cut(d.sample, 800));
+  // (a recorder that named its situation in a word: kept as such)
+  const sit = typeof d.situation === "string" ? cleanSituation({ kind: d.situation }) : cleanSituation(d.situation);
+  if (sit) out.situation = sit;
+  if (d.env) out.env = d.env;
+  if (d.seen?.length) out.seen = d.seen.slice(-SEEN_MAX);
   return out;
 }
 
@@ -260,9 +338,17 @@ export function recordProblem(p: ProblemInput): number | null {
     const error = cut(p.error, 2000) || "(no message)";
     const sig = signatureOf(p.kind, ref, error);
     const at = new Date().toISOString();
-    const detail = JSON.stringify(cleanDetail(p.detail));
+    // (the situation it failed in — the run's around it, what the recorder adds — and where: what a test reproduces it from)
+    const around = currentSituation();
+    const given = typeof p.detail?.situation === "string" ? { kind: p.detail.situation } : p.detail?.situation;
+    const situation = around || given ? { ...(around ?? {}), ...(given ?? {}) } : undefined;
+    const old = d.prepare("select id, status, detail, last_at from problems where signature = ?").get(sig) as { id: number; status: ProblemStatus; detail: string; last_at: string } | undefined;
+    // (its last times' situations: the same failure from other inputs)
+    const was = old ? parse<ProblemDetail>(old.detail, {}) : null;
+    // (the time before this one joins them, smaller: this one is the problem's situation itself)
+    const seen = [...(was?.seen ?? []), ...(was?.situation ? [{ at: old!.last_at, situation: cleanSituation(was.situation, 16_000)! }] : [])].slice(-SEEN_MAX);
+    const detail = JSON.stringify(cleanDetail({ ...(p.detail ?? {}), ...(situation ? { situation } : {}), env: problemEnv(), ...(seen.length ? { seen } : {}) }));
     const owner = cleanOwner(p.owner);
-    const old = d.prepare("select id, status from problems where signature = ?").get(sig) as { id: number; status: ProblemStatus } | undefined;
     if (!old) {
       const r = d.prepare("insert into problems (kind, ref, title, href, error, detail, signature, first_at, last_at, owner) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(p.kind, ref, cut(p.title, 200) || p.kind, p.href ?? null, error, detail, sig, at, at, owner ? JSON.stringify(owner) : null);
       prune(d);
@@ -423,6 +509,9 @@ export function developerReport(p: Problem): string {
     ...(p.detail.node || p.detail.via || p.detail.input || p.detail.note ? ["", "## Context", ...(p.detail.node ? [`- Step: ${p.detail.node}`] : []), ...(p.detail.via ? [`- Started by: ${p.detail.via}`] : []), ...(p.detail.input ? [`- Input: ${p.detail.input}`] : []), ...(p.detail.note ? [`- ${p.detail.note}`] : [])] : []),
     ...(p.owner ? ["", `- Owner: ${p.owner.layer}${p.owner.plugin ? ` · ${p.owner.plugin}${p.owner.version ? ` ${p.owner.version}` : ""}` : ""}${p.owner.part ? ` · ${p.owner.part}` : ""}`] : []),
     ...(p.detail.sample ? ["", "## What came (sample, redacted)", "```", p.detail.sample, "```"] : []),
+    // (where, and in what situation — redacted, since a report may leave this computer: the developer reproduces it in a failing test first)
+    ...(p.detail.env ? ["", "## Environment", `- Zeff ${p.detail.env.zeff}${p.detail.env.build ? ` (build ${p.detail.env.build})` : ""} · Node ${p.detail.env.node} · ${p.detail.env.platform}/${p.detail.env.arch} · ${p.detail.env.tz}${p.detail.env.lang ? ` · ${p.detail.env.lang}` : ""}`] : []),
+    ...(p.detail.situation ? ["", "## Situation (redacted)", "```json", redact(cut(JSON.stringify(p.detail.situation, null, 1), 6000)), "```", "", "Reproduce it in a failing test first (red), then fix it (green)."] : []),
     ...(d ? ["", "## What the AI found", d.analysis, ...(d.where ? ["", `Where: ${d.where}`] : []), ...(d.suggestion ? ["", "## Suggested change", d.suggestion] : [])] : []),
   ].join("\n");
 }

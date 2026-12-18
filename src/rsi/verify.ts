@@ -10,6 +10,8 @@ import type { Problem, ProblemFix } from "@/lib/problems";
  * - a probe: asked again (a probe only reads);
  * - a function (lambda): only whether its code loads — a function the AI changed stays switched off until a person switches it on, so
  *   it isn't run here (not checked: the problem coming back judges it);
+ * - first of all, for any kind: its reproduction tests (rsi/tests.ts) — those written for the problem and those of its part — all run;
+ * - none yet, a function with its situation recorded: that run played again from the recording (nothing done);
  * - anything else: not checked.
  * Server only.
  */
@@ -38,9 +40,36 @@ async function inputOf(p: Problem): Promise<Record<string, unknown>> {
   }
 }
 
+/**
+ * The problem's tests run — the ones written for it and every one of its part (what was repaired once stays repaired); none: its
+ * recorded situation played again, for a function. Null: nothing to run.
+ */
+async function checkByTests(p: Problem): Promise<{ checked: boolean; ok?: boolean; why?: string } | null> {
+  const t = await import("./tests");
+  const from = t.specFromProblem(p);
+  const parts = new Map<string, import("./tests").TestPart>();
+  for (const x of t.testsForProblem(p.id)) parts.set(`${x.part.kind}:${x.part.name}`, x.part);
+  if (from) parts.set(`${from.part.kind}:${from.part.name}`, from.part);
+  const red: string[] = [];
+  let ran = 0;
+  for (const part of parts.values())
+    for (const r of await t.runTestsOf(part)) {
+      ran++;
+      if (!r.outcome.ok) red.push(`${r.test.name}: ${r.outcome.why ?? "fails"}`);
+    }
+  if (!ran && from?.part.kind === "lambda" && from.spec.tape) {
+    const r = await t.runTest(from.part, from.spec);
+    return r.ok ? { checked: true, ok: true } : { checked: true, ok: false, why: `its recorded run, played again: ${r.why ?? "fails"}`.slice(0, 300) };
+  }
+  if (!ran) return null;
+  return red.length ? { checked: true, ok: false, why: `${red.length} of ${ran} test(s) fail — ${red.slice(0, 2).join("; ")}`.slice(0, 300) } : { checked: true, ok: true };
+}
+
 /** Whether the part works now, asked without doing anything for real. */
 export async function checkPart(p: Problem): Promise<{ checked: boolean; ok?: boolean; why?: string }> {
   try {
+    const tested = await checkByTests(p);
+    if (tested) return tested;
     if (p.kind === "flow") {
       const name = p.ref.split(":").slice(1).join(":");
       if (!name) return NOT;
@@ -90,6 +119,17 @@ export function judge(before: { checked: boolean; ok?: boolean }, after: { check
   if (!after.checked) return NOT;
   const reproduced = before.checked && before.ok === false;
   return { checked: true, reproduced, ok: !!after.ok, ...(after.why ? { why: after.why } : {}) };
+}
+
+/**
+ * The check before a change, as strict TDD has it: a part with no check of its own before, for which the assistant saved a test during
+ * the repair — saved only red (rsi/tests addReproTest) — counts as reproduced: the failure showed before the change.
+ */
+export async function withProvenRed(before: { checked: boolean; ok?: boolean; why?: string }, problemId: number, since: string): Promise<{ checked: boolean; ok?: boolean; why?: string }> {
+  if (before.checked) return before;
+  const { testsForProblem } = await import("./tests");
+  const red = testsForProblem(problemId).filter((t) => t.createdAt >= since);
+  return red.length ? { checked: true, ok: false, why: `red first: ${red.map((t) => t.name).join(", ")}` } : before;
 }
 
 /** Whether a judged check says the change didn't repair it: the failure showed before and still shows after. */

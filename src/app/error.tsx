@@ -35,7 +35,7 @@ export default function ErrorPage({ error, retry }: { error: Error & { digest?: 
             {t("Try again")}
           </button>
           {/* (a moment of the framework or the connection — a tab of an older build, a load cut off — is nothing to repair: Try again) */}
-          {!isTransientError(error) && <FixButton report={{ kind: "page", ref: path, title: t("The page {path} failed", { path }), href: path, error: error.message || "failed", detail: { ...(error.stack ? { stack: error.stack } : {}), ...(error.digest ? { digest: error.digest } : {}) } }} />}
+          {!isTransientError(error) && <FixButton report={{ kind: "page", ref: path, title: t("The page {path} failed", { path }), href: path, error: error.message || "failed", detail: { situation: { path, url: typeof location !== "undefined" ? location.pathname + location.search : path, viewport: typeof window !== "undefined" ? `${window.innerWidth}x${window.innerHeight}` : null, agent: typeof navigator !== "undefined" ? navigator.userAgent : null }, ...(error.stack ? { stack: error.stack } : {}), ...(error.digest ? { digest: error.digest } : {}) } }} />}
         </div>
       </section>
     </div>
