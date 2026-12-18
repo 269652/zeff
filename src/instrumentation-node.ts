@@ -66,6 +66,13 @@ export async function startServer(boot: Boot) {
   } catch (e) {
     console.error("[mods] loading failed", e);
   }
+  // The problems kept before transient errors were told apart (a tab of an older build, a load cut off): over, once per start.
+  try {
+    const { settleTransientProblems } = await import("@/lib/problems");
+    for (const a of listAccounts()) withAccount(a.id, settleTransientProblems);
+  } catch (e) {
+    console.error("[problems] settling transient ones failed", e);
+  }
   // A big streamed page makes Next's gzip stream collect drain listeners while it waits for the socket: Node warned about
   // "a possible memory leak" on every such page (thousands of lines that hid the real errors in the log). They go when the
   // response ends, so the limit is raised — a true leak still shows, only later.

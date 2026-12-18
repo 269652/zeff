@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
 import { getSqlite } from "@/kernel/storage/db";
+import { isTransientError } from "@/kernel/transient-errors";
 
 /**
  * Problems: whatever went wrong in a part of Zeff, kept with what is needed to repair it — which part (a flow, a function, a view,
@@ -251,6 +252,8 @@ function prune(d: Database.Database): void {
  * be kept (it never fails the caller).
  */
 export function recordProblem(p: ProblemInput): number | null {
+  // (a moment of the framework or the connection — a tab of an older build, a load cut off — is no fault of the part: not kept)
+  if (isTransientError(p.error)) return null;
   try {
     const d = table();
     const ref = cut(p.ref ?? "", 200);
@@ -270,6 +273,28 @@ export function recordProblem(p: ProblemInput): number | null {
     return old.id;
   } catch {
     return null;
+  }
+}
+
+/**
+ * A page that was drawn again without failing (its route, as the page reports its use: "/jira", "/workspace/[id]", "/"): its problems
+ * are over — kept as the route Next names ("/jira/page") or as the page itself.
+ */
+export function pageWentWell(route: string): void {
+  const r = route.replace(/\/+$/, "") || "/";
+  for (const ref of new Set([r, r === "/" ? "/page" : `${r}/page`])) partWentWell("page", ref);
+}
+
+/** The problems kept before transient errors were told apart (isTransientError): over — once, when the server starts. */
+export function settleTransientProblems(): number {
+  try {
+    const d = table();
+    const rows = d.prepare("select id, error from problems where status in ('open', 'fixing', 'developer')").all() as { id: number; error: string }[];
+    const gone = rows.filter((r) => isTransientError(r.error));
+    for (const r of gone) d.prepare("update problems set status = 'gone' where id = ?").run(r.id);
+    return gone.length;
+  } catch {
+    return 0;
   }
 }
 

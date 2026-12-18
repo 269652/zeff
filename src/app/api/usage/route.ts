@@ -34,6 +34,8 @@ export async function POST(req: Request) {
     return Response.json({});
   }
   if (typeof b.name !== "string" || !b.name.startsWith("/")) return Response.json({ id: null });
+  // (drawn without failing: that page's problems are over — also while noting use is switched off)
+  (await import("@/lib/problems")).pageWentWell((await import("@/lib/usage/shared")).cleanRoute(b.name));
   // (a Workspace page opened at its name: noted by its number, as when opened by it)
   const ref = await (await import("@/lib/usage/page-ref")).pageRef(b.name, b.ref, b.slug);
   return Response.json({ id: usage.recordUse({ kind: "page", name: b.name, ref }) });
