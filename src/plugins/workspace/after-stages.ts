@@ -566,12 +566,25 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
     step.instruction || (draft ? DEFAULT_DRAFT() : "Erledige den Schritt gründlich."),
     // (your words for this run — "Again" with an instruction: they go with the task, over the general flow below)
     ...(stepStates(rowId)[keyOf(stage, step)]?.extra?.trim() ? ["", "### Zusätzlich für diesen Lauf (vom Nutzer — geht vor)", stepStates(rowId)[keyOf(stage, step)]!.extra!.trim()] : []),
+    // (a step whose work a later one checks: planned with a proof for each point, done, each proof given — before it calls itself done)
+    ...(!draft && checkedAfter(stage, step)
+      ? [
+          "",
+          "### So gehst du vor: Plan → Ausführen → Nachweisen",
+          "1. Plan zuerst: Schreib gleich zu Beginn in deinen Bericht (workspace_update_row) eine Checkliste aus allem, was die Einrichtungs-Anleitungen, das Ticket, der Team-Chat und deine Anweisung verlangen. Je Punkt: was, wo, welcher Wert — und sein Nachweis: woran man auf dem Testsystem sieht, dass es wirkt, im Frontend sichtbar, wo es geht (z. B. „ein Treffer der Liste verlinkt auf seine Detailseite“, nicht nur „Einstellung gesetzt“).",
+          "2. Reihenfolge nach der Wirkung: Was beim Indexieren, Cachen oder Erzeugen gelesen wird, muss vorher stehen — danach Cache leeren und neu indexieren bzw. erzeugen. Leite das aus dem Code ab (wo wird der Wert gelesen, wann?), nicht nur aus der Reihenfolge der Anleitung.",
+          "3. Ausführen, Punkt für Punkt.",
+          "4. Nachweisen: Jeden Nachweis selbst erbringen (Seite öffnen, Wert lesen, Screenshot). Wirkt etwas nicht, folge der Kette (Einstellung → Cache → Index/Erzeugung → Template) bis zur Ursache und behebe sie, statt es offen zu lassen.",
+          "Im Bericht die Checkliste: je Punkt „✓ nachgewiesen: <wie>“ oder „✗ wirkt nicht: <warum, was fehlt>“. Urteil FREIGEGEBEN nur, wenn jeder Nachweis erbracht ist.",
+        ]
+      : []),
     // (a check with a setting-up step before it: what is missing on the test system goes back there — not judged against the change)
     ...(!draft && setupStepBefore(stage, step)
       ? [
           "",
           "### Liegt es an der Einrichtung? (vor jedem Befund prüfen)",
           `Bevor du etwas als Fehler der Umsetzung meldest: Kann es daran liegen, dass auf dem Testsystem etwas nicht eingerichtet ist — eine Einstellung (Site Settings, Plugin-Einstellungen), eine Detailseite, ein Ordner, Content, die Seite an der Stelle, die das Ticket meint? Sieh nach, wovon die Ausgabe abhängt (Einrichtung laut Code, Templates, TypoScript, Einstellungen im Backend) und ob das auf dem Testsystem so eingerichtet ist.`,
+          `Die Checkliste von „${setupStepBefore(stage, step)!.name}“ steht oben in seinem Bericht, je Punkt mit seinem Nachweis: Hängt ein Befund an einem Punkt, der fehlt, nicht nachgewiesen ist oder nicht wirkt, ist es Einrichtung.`,
           `Liegt es an der Einrichtung, ist es kein Befund gegen die Umsetzung: schreib je Punkt eine eigene Zeile „Einrichtung fehlt: <was genau, wo, welcher Wert — und laut welcher Anleitung oder Codestelle>“ und ende mit „Urteil: BLOCKIERT“. Zeff schickt diese Punkte an „${setupStepBefore(stage, step)!.name}“ zurück und lässt dich danach neu prüfen. Nur was auch bei vollständiger Einrichtung nicht stimmt, ist ein Befund.`,
         ]
       : []),
@@ -1122,6 +1135,11 @@ async function follow(rowId: number, stage: AfterStage, step: StageStep, st: Ste
 /** How often a check may send its setting-up step back in a row — then its findings stand, for you to look at. */
 export const BACKS_MAX = 3;
 const MISSING_SETUP = /^[\s*>-]*\**Einrichtung fehlt\**\s*:\s*(.+)$/gim;
+
+/** Whether a later agent step of its stage checks what this one sets up (this one is the step before it: setupStepBefore). */
+function checkedAfter(stage: AfterStage, step: StageStep): boolean {
+  return stage.steps.slice(stage.steps.findIndex((x) => x.id === step.id) + 1).some((l) => l.kind === "agent" && setupStepBefore(stage, l)?.id === step.id);
+}
 
 /** The agent step before this one in its stage that sets things up (the nearest) — a check's "Einrichtung fehlt" goes there. */
 function setupStepBefore(stage: AfterStage, step: StageStep): StageStep | null {

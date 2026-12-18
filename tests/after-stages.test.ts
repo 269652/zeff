@@ -1079,6 +1079,11 @@ test("a check that finds something not set up on the test system sends it back t
     assert.match(looks()[0], /### Liegt es an der Einrichtung\?/);
     assert.match(looks()[0], /Zeff schickt diese Punkte an „Einrichten“ zurück/);
     assert.doesNotMatch(setups()[0], /Liegt es an der Einrichtung\?/, "not the setting-up step itself");
+    // the setting-up step plans with a proof per point, does it, proves it; the check reads its checklist
+    assert.match(setups()[0], /### So gehst du vor: Plan → Ausführen → Nachweisen/);
+    assert.match(setups()[0], /Urteil FREIGEGEBEN nur, wenn jeder Nachweis erbracht ist/);
+    assert.doesNotMatch(looks()[0], /Plan → Ausführen → Nachweisen/, "nothing checks after the check");
+    assert.match(looks()[0], /Die Checkliste von „Einrichten“ steht oben in seinem Bericht/);
 
     // it finds a setting missing: back to the setup, with what is missing as its words — not failed, no findings
     for (let round = 1; round <= 3; round++) {
