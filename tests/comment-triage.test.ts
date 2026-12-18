@@ -80,14 +80,14 @@ test("several new requests: one box, the ticked ones sent back as one round — 
   const { setInstalled } = await import("@/plugins/state");
   setInstalled("workspace", true);
   const dbId = j.createJobsDatabase(null, "Mehrere-Anforderungen");
-  const id = j.addJob(dbId, { title: "Akkordeon", instruction: "Baue das Akkordeon." });
+  const id = j.addJob(dbId, { title: "Galerie", instruction: "Baue die Galerie." });
   ticketTextsPoint.contribute("core:test-tracker-many", (key) =>
     key === "T-900"
       ? ["Schriftgröße je Ebene", "Kopfzeile als Partial", "Abstand oben"].map((text, i) => ({ what: "Kommentar", by: "Ann Example", at: `2026-12-1${i + 1}T10:00:00Z`, text, ref: `jira-comment:9${i}`, resolved: false }))
       : [],
   );
   const judge: import("@/plugins/workspace/comment-triage").Judge = async (v) => ({ changes: true, summary: v.comment, instruction: `Setz um: ${v.comment}` });
-  assert.equal(await triage.triageJob({ rowId: id, ticket: "T-900", since: "2026-12-01T00:00:00Z", title: "Akkordeon" }, { judge, me: [] }), 3);
+  assert.equal(await triage.triageJob({ rowId: id, ticket: "T-900", since: "2026-12-01T00:00:00Z", title: "Galerie" }, { judge, me: [] }), 3);
   const offers = await triage.jobRequests(id);
   assert.equal(offers.length, 3);
   const [a, b, c] = offers;
