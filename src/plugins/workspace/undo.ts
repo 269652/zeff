@@ -169,6 +169,17 @@ function joined(id: number, next: Data): { pages: number; data: Data } | null {
   return pages > MAX_PAGES ? null : { pages, data };
 }
 
+/** An entry held (a fix kept as a patch, src/rsi/patches.ts): kept beyond the history's 40 entries and 30 days, as one on trial. False: it isn't there or was undone. */
+export function holdUndo(id: number): boolean {
+  return Number(table().prepare("update ws_undo set held = 1 where id = ? and undone = 0 and data is not null").run(id).changes) > 0;
+}
+
+/** Whether an entry can still be undone: there, kept whole, not undone yet. */
+export function undoOpen(id: number): boolean {
+  const r = table().prepare("select undone, data is not null as kept from ws_undo where id = ?").get(id) as { undone: number; kept: number } | undefined;
+  return !!r && !r.undone && !!r.kept;
+}
+
 /** A held entry let go (the change on trial is kept): from now on it goes as every entry does. False: it wasn't held. */
 export function releaseUndo(id: number): boolean {
   return Number(table().prepare("update ws_undo set held = 0 where id = ? and held = 1").run(id).changes) > 0;

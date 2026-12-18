@@ -197,6 +197,8 @@ export async function startProblemFix(id: number, account: string, /** A stand-i
       if (unchanged) fix.autoFailed = fix.at;
       if (now && now.status !== "developer" && !waiting && out.undoId && !failedAll) fix.countAtChange = now.count;
       setProblemStatus(id, now?.status === "developer" ? "developer" : waiting || unchanged || failedAll ? "open" : "fixed", fix);
+      // (what it changed kept as a patch of its own — the Fixes tab: switched off and on, removed, sent back to the plugin)
+      if (fix.undo) await (await import("./patches")).notePatch({ undo: fix.undo, problems: [id], title: p.title, origin: opts.auto ? "auto" : "fix", reply: out.reply });
       // (noted for the benchmark from real use — anonymous: ledger.ts)
       const ended = failedAll ? "failed" : now?.status === "developer" || waiting ? "handed" : !out.undoId ? "none" : "changed";
       const done = getProblem(id);
@@ -312,6 +314,7 @@ export async function startProblemsFix(ids: number[], account: string, /** A sta
         const done = getProblem(p.id);
         if (done) noteRepair(done, [{ n: 1, at: fix.at!, undo: out.undoId, reply: cut(out.reply ?? "", 400), ...(check ? { check } : {}), ...(guard.length ? { guard } : {}), kept: fixed, ...(out.undoId ? {} : { unchanged: true }) }], now.status === "developer" || waiting ? "handed" : !out.undoId ? "none" : check && failsCheck(check) ? "failed" : "changed");
       }
+      if (out.undoId) await (await import("./patches")).notePatch({ undo: out.undoId, problems: ps.map((p) => p.id), title: `Repair of ${ps.length} problems`, origin: "fix-all", reply: out.reply });
       return out;
     } catch (e) {
       const at = new Date().toISOString();

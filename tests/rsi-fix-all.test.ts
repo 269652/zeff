@@ -62,5 +62,9 @@ test("Fix all hands the open problems to the AI in one session: one request with
   assert.equal(ledger().length, 3, "each noted for the benchmark");
   assert.deepEqual(ledger().map((l) => l.ended).sort(), ["changed", "changed", "failed"]);
 
+  const fixes = await (await import("@/rsi/patches")).listPatches();
+  assert.equal(fixes.length, 1, "one patch for the one session");
+  assert.deepEqual([fixes[0].problems, fixes[0].origin, fixes[0].undo], [ids, "fix-all", pa.fix!.undo]);
+
   await assert.rejects(startProblemsFix([pa.id + 1000], "default", ai as never), /no open problem/);
 });

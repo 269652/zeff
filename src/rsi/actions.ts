@@ -60,3 +60,28 @@ export async function setAutoFixAction(on: boolean): Promise<Said> {
     return { ok: true, message: on ? t("Zeff repairs what it can by itself again — on trial.") : t("Zeff no longer repairs by itself; 🩹 still does.") };
   });
 }
+
+/** The fixes kept as patches (the Problems page's Fixes tab) — the repairs from before there were patches taken in first. */
+export async function patchesAction(): Promise<{ ok: true; patches: import("./patches").Patch[] } | { ok: false; error: string }> {
+  try {
+    return { ok: true, patches: await (await import("./patches")).listPatches() };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** A fix switched off (what it changed taken back, kept to switch on again) or on again. */
+export async function setPatchOnAction(id: number, on: boolean): Promise<Said> {
+  return said(async () => {
+    await (await import("./patches")).setPatchOn(Number(id), on === true);
+    return { ok: true, message: on ? t("The fix is on again.") : t("The fix is off — what it changed is taken back until you switch it on.") };
+  });
+}
+
+/** A fix removed: switched off when it is on, and forgotten. */
+export async function removePatchAction(id: number): Promise<Said> {
+  return said(async () => {
+    await (await import("./patches")).removePatch(Number(id));
+    return { ok: true, message: t("The fix is removed.") };
+  });
+}

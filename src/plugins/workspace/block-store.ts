@@ -93,6 +93,8 @@ export function removedBlocks(): { name: string; at: string }[] {
 /** A block removed — and its flows (block.<name>.*), when `flows`. Whether it was there. */
 export async function deleteBlock(name: string, opts: { flows?: boolean } = {}): Promise<boolean> {
   const n = name.trim().toLowerCase();
+  const had = db().prepare("select def from ws_blocks where name = ?").get(n) as { def: string } | undefined;
+  if (had) rememberUndo(`block:${n}`, { kind: "block", name: n, def: { ...JSON.parse(had.def), name: n } });
   const gone = db().prepare("delete from ws_blocks where name = ?").run(n).changes > 0;
   if (gone && opts.flows) {
     const { listFlows, deleteFlow } = await import("./flows/store");

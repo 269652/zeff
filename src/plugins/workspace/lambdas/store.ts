@@ -201,6 +201,8 @@ export function setLambdaHeld(name: string, held: boolean): boolean {
 
 /** Undo, a version brought back: the stored state as it was — none: it wasn't stored (a built-in as Zeff ships it, or not there at all). */
 export function putStoredLambda(name: string, state: StoredLambda | null): void {
+  // (inside an action that can be undone — a fix switched off or on: the state now is what its Undo puts back)
+  rememberUndo(`lambda:${name}`, { kind: "lambda", name, before: stored(name) });
   if (!state) db().prepare("delete from ws_lambdas where name = ?").run(name);
   else
     db()

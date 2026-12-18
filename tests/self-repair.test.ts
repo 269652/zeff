@@ -238,7 +238,9 @@ test("repairs by Zeff itself, on trial: a part of an app is handed over, its cha
   const r4 = await af.autoFixRound({ account: "default", ask, now: Date.now() + 8 * 864e5 });
   assert.deepEqual(r4.kept, [id2]);
   assert.ok(p.getProblem(id2)!.fix?.kept);
-  assert.equal(undoEntries(100).find((e) => e.id === fixed2.fix!.undo)?.held, false, "let go");
+  // (kept: no longer on trial — but kept as a patch, its entry stays held: the Fixes tab switches it off and on)
+  assert.equal(undoEntries(100).find((e) => e.id === fixed2.fix!.undo)?.held, true, "held for its patch");
+  assert.equal((await (await import("@/rsi/patches")).listPatches()).find((x) => x.undo === fixed2.fix!.undo)?.state, "on", "its patch: on, no longer on trial");
   assert.equal(af.onTrial(p.getProblem(id2)!), false);
   assert.deepEqual(p.repairMetrics(), after, "keeping the change preserves the first success");
 

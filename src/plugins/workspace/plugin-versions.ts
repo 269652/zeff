@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { getSqlite } from "@/db";
 import { pluginsRoot, scanPlugins } from "@/lib/ext/registry";
+import { rememberUndo } from "./undo";
 
 /**
  * The earlier states of a plugin folder (in the plugins folder: one written by plugin.save, the assistant's workspace_save_plugin, or by
@@ -107,6 +108,8 @@ export function putPluginVersion(id: string, version: number | null, by = "resto
   const r = version === null ? null : (table().prepare("select plugin, files from ws_plugin_versions where id = ?").get(version) as { plugin: string; files: string } | undefined);
   if (version !== null && (!r || r.plugin !== id)) throw new Error(`The plugin “${id}” has no kept state ${version}.`);
   const kept = fs.existsSync(/*turbopackIgnore: true*/ path.join(dir, "zeff-plugin.json")) ? keepPluginVersion(id, by) : null;
+  // (inside an action that can be undone — a fix switched off or on: the folder as it is now is what its Undo puts back)
+  rememberUndo(`plugin:${id}`, { kind: "plugin", id, version: kept });
   if (!r) {
     fs.rmSync(/*turbopackIgnore: true*/ dir, { recursive: true, force: true });
     scanPlugins(true);

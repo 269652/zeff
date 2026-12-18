@@ -176,6 +176,27 @@ The planted faults above measure the repairer on known problems. The real ones a
 - **To publish it:** Self Improvement (introspection-ext) shows the report as a card and offers it with
   `<download type=json>`. Look at it, then add it to a benchmarks repository.
 
+## Fixes as patches
+
+Every repair that changed something — 🩹 on one problem, **Fix all** (all open problems in one session: `startProblemsFix`), Zeff's own
+on trial — is kept as a **patch** (`src/rsi/patches.ts`), listed on the Problems page's **Fixes** tab with the problems it repairs, the
+plugin they belong to and how it came.
+
+- **Switch off / on.** Off undoes the fix's undo entry *inside an action that can be undone itself*: that new entry holds the state the
+  fix had made, and switching on undoes it again. Every toggle is such an entry; the patch keeps the newest. For this every restore
+  reports to the journal what it is about to change (pages, part versions, plugin folders, stored lambdas, blocks, plugin functions).
+- **Remove.** Switched off when on, its entries let go, forgotten.
+- **Held.** The entries a patch stands on are held (`holdUndo`): kept beyond the history's 40 entries and 30 days. A trial repair that is
+  kept stays held for its patch; one rolled back loses its patch with it.
+- **Undone elsewhere.** An entry undone in the history can't be switched on again: the patch says "taken back in the history" and can
+  only be removed. The change card on the Fixes tab has no Undo of its own (`viewOnly`), so the switch stays the patch's.
+- **From before.** Repairs from before there were patches are taken in once (`backfillPatches`), as far as their entries still exist.
+
+Next (not built yet): sending a patch back to its plugin's source — a commit on a feature branch and a merge into main for a plugin
+installed from a local clone or fork, a pull request on GitHub (a fork made first, in a step of its own, when you can't push) — tracked
+from creation to merge, with a privacy scan before anything leaves; and a plugin update that contains the patch (or a pull request
+closed without it) said as such.
+
 ## Later
 
 - Adaptive slots: places on a page that arrange themselves from use (docs/adaptive-slots.md).

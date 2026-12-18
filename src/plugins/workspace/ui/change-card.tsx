@@ -101,7 +101,7 @@ function ChangeLine({ c, onChange }: { c: Change; onChange: () => void }) {
   );
 }
 
-export function ChangeCard({ undoId, title, undoLabel, open = true, onUndone }: { undoId: number; title?: string; /** What the button that takes it back says. */ undoLabel?: string; /** The list shown at once (else behind its heading). */ open?: boolean; onUndone?: () => void }) {
+export function ChangeCard({ undoId, title, undoLabel, open = true, onUndone, viewOnly = false }: { undoId: number; title?: string; /** What the button that takes it back says. */ undoLabel?: string; /** The list shown at once (else behind its heading). */ open?: boolean; onUndone?: () => void; /** Only what changed, no Undo: something else switches it (a fix's patch, the Fixes tab). */ viewOnly?: boolean }) {
   const t = useT();
   const [set, setSet] = useState<ChangeSet | null>(null);
   const [gone, setGone] = useState(false);
@@ -136,7 +136,7 @@ export function ChangeCard({ undoId, title, undoLabel, open = true, onUndone }: 
           {shown ? "▾" : "▸"} {title || t("What changed")} {!set.undone && <span className="font-normal text-zinc-500">· {n}</span>}
         </button>
         <span className="grow" />
-        {set.undone ? (
+        {viewOnly ? null : set.undone ? (
           <span className="text-zinc-500">↩ {t("undone")}</span>
         ) : set.undoable ? (
           <button type="button" className="text-zinc-600 hover:underline disabled:opacity-50 dark:text-zinc-300" disabled={busy} aria-busy={busy || undefined} onClick={() => void undo()}>

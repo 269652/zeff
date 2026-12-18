@@ -56,7 +56,8 @@ export async function keepRepair(id: number): Promise<Problem> {
   if (!p) throw new Error(`There is no problem ${id}.`);
   if (!onTrial(p)) throw new Error("This repair isn't on trial.");
   const { releaseUndo } = await import("@/os/apps");
-  releaseUndo(p.fix!.undo!);
+  // (kept as a patch — the Fixes tab switches it off and on: its entry stays held)
+  if (!(await import("./patches")).patchOfUndo(p.fix!.undo!)) releaseUndo(p.fix!.undo!);
   setProblemStatus(id, p.status, { ...p.fix!, trial: false, kept: new Date().toISOString() });
   // (it held: what it did is remembered for the next problem like it — memory.ts)
   if (p.fix?.reply) (await import("./memory")).rememberRepair(p, p.fix.reply);
@@ -76,6 +77,7 @@ export async function rollBackRepair(id: number, why = "taken back"): Promise<Pr
   const entry = undoEntries(500).find((e) => e.id === p.fix!.undo);
   // (undone already elsewhere — the history's Undo: nothing more to take back)
   if (entry && !entry.undone) await undo(p.fix!.undo!);
+  (await import("./patches")).forgetPatchOfUndo(p.fix!.undo!);
   const at = new Date().toISOString();
   setProblemStatus(id, p.status === "dismissed" ? "dismissed" : "open", { ...p.fix!, trial: false, rolledBack: at, autoFailed: at, error: why });
   (await import("./ledger")).followRepairs([getProblem(id)!]);

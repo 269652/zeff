@@ -3,6 +3,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { t } from "@/lib/i18n/server";
 import { ProblemsView } from "@/components/problems/ProblemsView";
+import { ProblemsTabs } from "@/components/problems/ProblemsTabs";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: t("Problems") };
@@ -27,7 +28,10 @@ export default async function ProblemsPage() {
           {t("What went wrong in Zeff, kept with what is needed to repair it. 🩹 hands one to the AI: it repairs the smallest thing in what was built in Zeff — a view, a flow, a function, a prompt — and shows you what it changed, to keep or take back. What only a change to Zeff's own code can repair waits here for the developer.")}
         </p>
       </div>
-      <ProblemsView initial={listProblems({ all: true, limit: 300 })} autoFix={(await import("@/rsi/auto-fix")).autoFixOn()} />
+      <div className="space-y-4">
+        <ProblemsTabs active="problems" fixes={(await (await import("@/rsi/patches")).listPatches()).length} />
+        <ProblemsView initial={listProblems({ all: true, limit: 300 })} autoFix={(await import("@/rsi/auto-fix")).autoFixOn()} />
+      </div>
     </div>
   );
 }

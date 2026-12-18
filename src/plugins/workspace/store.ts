@@ -527,6 +527,8 @@ export function archivePage(id: number): void {
  */
 export function restoreRaw(rows: Record<string, unknown>[], madeIds: number[]): { restored: number; trashed: number } {
   const d = db();
+  // (an undo inside an action that can be undone — a fix switched off: its pages as they are now are what switching it on brings back)
+  touch(...rows.map((r) => Number(r.id)), ...madeIds);
   let restored = 0;
   let trashed = 0;
   d.transaction(() => {

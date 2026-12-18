@@ -15,7 +15,7 @@ export { appHistory, installTracked, packageStatus, restoreSavePoint, rollbackTr
 
 // Versions, undo and trial: a part's versions (blocks, flows, lambdas), the undo journal.
 export { keepPartVersion, partVersion, partVersions } from "@/plugins/workspace/part-versions";
-export { releaseUndo, undo, undoable, undoEntries, undoPreview } from "@/plugins/workspace/undo";
+export { holdUndo, releaseUndo, undo, undoable, undoEntries, undoOpen, undoPreview } from "@/plugins/workspace/undo";
 
 // Lambdas: stored and built in, run in the sandbox.
 export { builtinLambdas, getLambda, listLambdas, saveLambda } from "@/plugins/workspace/lambdas/store";
