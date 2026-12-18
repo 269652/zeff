@@ -10,7 +10,13 @@ setupTempData();
 // A TYPO3-like backend: signed in by the cookie "be_typo_user=ok"; its page has TYPO3.settings.ajaxUrls (with tokens), record_process
 // takes the DataHandler's form ("data[pages][NEW1][title]=…") and answers as TYPO3 does ({hasErrors, messages}).
 const posted: URLSearchParams[] = [];
-const pages = [{ uid: 743, title: "Abnahme Kunde" }];
+const pages: { uid: number; title: string; pid?: number; doktype?: number }[] = [
+  { uid: 743, title: "Abnahme Kunde", pid: 0, doktype: 1 },
+  { uid: 778, title: "Presse", pid: 743, doktype: 1 },
+  { uid: 791, title: "Pressemitteilungen", pid: 778, doktype: 254 },
+  { uid: 831, title: "Pressemitteilung", pid: 778, doktype: 1 },
+];
+let backendLoads = 0;
 let back: http.Server;
 let url = "";
 before(async () => {
@@ -18,10 +24,11 @@ before(async () => {
     const signed = /be_typo_user=ok/.test(req.headers.cookie ?? "");
     const u = new URL(req.url ?? "/", "http://x");
     if (u.pathname === "/typo3/") {
+      if (signed) backendLoads++;
       if (!signed) return void res.writeHead(200, { "content-type": "text/html" }).end('<!doctype html><form id="typo3-login-form"><input id="t3-username"><input type="password" id="t3-password"></form>');
       return void res
         .writeHead(200, { "content-type": "text/html" })
-        .end('<!doctype html><title>TYPO3</title><script>window.TYPO3={settings:{ajaxUrls:{record_process:"/typo3/ajax/record/process?token=rp",page_tree_filter:"/typo3/ajax/page/tree/filterData?token=pf"}}};</script><h1>Backend</h1>');
+        .end('<!doctype html><title>TYPO3</title><script>window.TYPO3={settings:{ajaxUrls:{record_process:"/typo3/ajax/record/process?token=rp",page_tree_filter:"/typo3/ajax/page/tree/filterData?token=pf",page_tree_data:"/typo3/ajax/page/tree/data?token=pd"}}};</script><h1>Backend</h1>');
     }
     if (!signed) return void res.writeHead(403).end("no");
     if (u.pathname === "/typo3/ajax/record/process" && req.method === "POST") {
@@ -40,9 +47,19 @@ before(async () => {
     }
     if (u.pathname === "/typo3/ajax/page/tree/filterData") {
       const q = (u.searchParams.get("q") ?? "").toLowerCase();
+      // (as TYPO3 answers: the pages found with their ancestors, in tree order, each with its depth; a number finds the page by its uid too)
+      const depthOf = (p: (typeof pages)[number]): number => (p.pid ? 1 + depthOf(pages.find((x) => x.uid === p.pid)!) : 0);
+      const chain = (p: (typeof pages)[number]): (typeof pages)[number][] => (p.pid ? [...chain(pages.find((x) => x.uid === p.pid)!), p] : [p]);
+      const hits = pages.filter((p) => p.title.toLowerCase().includes(q) || String(p.uid) === q);
+      const seen = new Set<number>();
+      const out = hits.flatMap(chain).filter((p) => !seen.has(p.uid) && seen.add(p.uid));
+      return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(out.map((p) => ({ identifier: String(p.uid), recordId: p.uid, name: p.title, depth: depthOf(p), doktype: p.doktype }))));
+    }
+    if (u.pathname === "/typo3/ajax/page/tree/data") {
+      const parent = Number(u.searchParams.get("parent") ?? 0);
       return void res
         .writeHead(200, { "content-type": "application/json" })
-        .end(JSON.stringify(pages.filter((p) => p.title.toLowerCase().includes(q)).map((p) => ({ identifier: String(p.uid), recordId: p.uid, name: p.title, depth: 1 }))));
+        .end(JSON.stringify(pages.filter((p) => (p.pid ?? 0) === parent).map((p) => ({ identifier: String(p.uid), parentIdentifier: String(parent), name: p.title, doktype: p.doktype }))));
     }
     res.writeHead(404).end();
   });
@@ -161,4 +178,43 @@ test("the TYPO3 plugin: its kit and sign-in only for a TYPO3 backend — a Next.
   assert.equal(testKitsFor({ cms: { url: "https://app.example.org/api/auth/signin", user: "ed", kind: "Next.js" }, cdp: "x" }).length, 0);
   assert.equal(signInFormOf("TYPO3")?.passwordAlso, "#t3-field-userident");
   assert.equal(signInFormOf("Next.js"), null);
+});
+
+test("typo3-data serve: one session for many commands (the backend loaded once) — pages by uid at once, a subtree at once, several titles at once", async () => {
+  const cdp = await signedBrowser("typo3-d");
+  const { spawn } = await import("node:child_process");
+  const readline = await import("node:readline");
+  const p = spawn(process.execPath, ["src/plugins/typo3/typo3-data.cjs", "serve"], { env: { ...process.env, ZEFF_BROWSER_CDP: cdp, ZEFF_CMS_URL: `${url}/typo3/login` } });
+  const answers = new Map<number, { code: number; text: string }>();
+  readline.createInterface({ input: p.stdout! }).on("line", (l) => {
+    const m = JSON.parse(l) as { id: number; code: number; text: string };
+    answers.set(m.id, m);
+  });
+  const ask = async (id: number, cmd: string, args: string[]) => {
+    p.stdin!.write(`${JSON.stringify({ id, cmd, args })}\n`);
+    for (let n = 0; n < 600 && !answers.has(id); n++) await new Promise((r) => setTimeout(r, 50));
+    return answers.get(id)!;
+  };
+  const loads = backendLoads;
+  const info = await ask(1, "page-info", ["778,3024,791"]);
+  assert.equal(info.code, 0, info.text);
+  assert.match(info.text, /^778\tpage\tPresse\tAbnahme Kunde › Presse$/m);
+  assert.match(info.text, /^3024\tNOT THERE$/m);
+  assert.match(info.text, /^791\tfolder\tPressemitteilungen\tAbnahme Kunde › Presse › Pressemitteilungen$/m);
+  const tree = await ask(2, "tree", ["743", "3"]);
+  assert.equal(tree.code, 0, tree.text);
+  assert.match(tree.text, /^778\tpage\tPresse$/m);
+  assert.match(tree.text, /^ {2}791\tfolder\tPressemitteilungen$/m);
+  assert.match(tree.text, /^ {2}831\tpage\tPressemitteilung$/m);
+  const found = await ask(3, "pages", ["Presse | Nirgends"]);
+  assert.match(found.text, /“Presse”:\n778\tPresse/);
+  assert.match(found.text, /No page with “Nirgends”/);
+  const bad = await ask(4, "nonsense", []);
+  assert.equal(bad.code, 2);
+  assert.equal(backendLoads - loads, 1, "the backend loaded once for all four");
+  p.stdin!.end();
+  await new Promise((r) => p.on("exit", r));
+  // (its tab closed at the end — the QA browser's home tab stays)
+  const wb = await import("@/lib/web/warm-browser");
+  assert.equal((await wb.warmBrowser("typo3-d")).context.pages().length, 1);
 });
