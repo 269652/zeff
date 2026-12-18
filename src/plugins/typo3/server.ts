@@ -76,10 +76,39 @@ testKitsPoint.contribute("typo3", [
         "Das Backend im Browser brauchst du dafür nicht — höchstens zum Anschauen, wenn das Hilfsprogramm etwas nicht kann.",
       ];
     },
-    // A plugin's MCP server for TYPO3 (the TYPO3 MCP plugin: `workerMcpServers.typo3`) does the same through tools — then the agent is told
-    // those: one way, not three (tools, this helper, its own Playwright code).
-    mcp: {
-      server: "typo3",
+    // A plugin's MCP server does the same through tools — then the agent is told those: one way, not three (tools, this helper, its own
+    // Playwright code). The browser's (the Browser MCP plugin: `workerMcpServers.browser`) first: the backend as an editor uses it — pages,
+    // plugins and their settings, and what no record tool reaches (site settings, scheduler tasks, the index queue); the TYPO3 MCP's
+    // (`workerMcpServers.typo3`) then only to look things up. Without the browser's: the TYPO3 MCP writes the records.
+    mcp: [
+      {
+        server: "browser",
+        lines: (_c, key, servers) => {
+          const t3 = servers.find((s) => s.endsWith("-typo3"));
+          return [
+            `### TYPO3 auf dem Testsystem — im Backend, mit dem QA-Browser (${key})`,
+            `Was auf dem Testsystem einzurichten ist — Ordner und Seiten, Inhaltselemente und Plugins mit ihren Einstellungen (Reiter für Reiter), Seiteneigenschaften, Datensätze, die Site Settings (Site Management → Settings), Scheduler-Aufgaben (System → Scheduler), die Index Queue einer Suche —, richtest du im TYPO3-Backend ein, wie eine Redakteurin: mit den browser_*-Werkzeugen von ${key} im angemeldeten QA-Browser. Kein eigener Playwright- oder Browser-Code.`,
+            ...(t3
+              ? [
+                  `Zum Nachsehen nimmst du die Lesewerkzeuge des TYPO3-MCP (${t3}): \`typo3_find_pages\`, \`typo3_children\`, \`typo3_content\`, \`typo3_record\` — welche Seiten und Ordner es mit welcher uid gibt, was auf einer Seite liegt (und unter welcher Adresse), die echten Felder und Plugin-Einstellungen eines Datensatzes. Geschrieben wird im Backend, nicht mit \`typo3_write\`, \`typo3_hide_page\` oder \`typo3_delete\`.`,
+                  toolNamesLine(t3, ["typo3_status", "typo3_find_pages", "typo3_children", "typo3_content", "typo3_record"]),
+                ]
+              : []),
+            "",
+            "Jeder Lauf ist wiederholbar, ohne etwas doppelt anzulegen (idempotent):",
+            "1. Erst nachsehen, dann anlegen: vor jedem Ordner, jeder Seite, jedem Element, jeder Scheduler-Aufgabe prüfst du, ob es das schon gibt — im Seitenbaum bzw. der Liste, unter den IDs, die die Site Settings und die Anleitung nennen, im Bericht des letzten Laufs, am Ticket-Schlüssel im Titel.",
+            "2. Gibt es es schon: öffnen und auf den Zielwert bringen — kein zweites anlegen. Gibt es es doppelt (von einem früheren Lauf): das Doppelte verbergen und im Bericht nennen; redaktionelle Inhalte anderer änderst du nicht.",
+            "3. Neues bekommt einen festen Namen (wie in der Anleitung, sonst mit dem Ticket-Schlüssel), damit der nächste Lauf es wiederfindet.",
+            "4. Einstellungen setzt du auf den Zielwert, statt etwas anzuhängen; was schon stimmt, lässt du. Nach dem Speichern lädst du neu und siehst nach, dass der Wert übernommen ist (TYPO3 verwirft manches still).",
+            "5. Im Bericht je Punkt: angelegt (uid) / angepasst (uid: was) / war schon richtig (uid).",
+            "Danach den Cache leeren (Backend: Cache-Menü oben) und die Seiten auf der Website ansehen.",
+          ];
+        },
+        makeContent: () =>
+          "2. Die Inhaltselemente/Datensätze mit dem Geänderten im Backend über den QA-Browser einrichten — so, dass jedes Akzeptanzkriterium darauf geprüft werden kann (alle Varianten, Grenzfälle). Auf welcher Seite und wie benannt, sagen die Hinweise des Projekts oben — sie gehen vor; nennen sie nichts: eine eigene Testseite. Erst nachsehen, was es schon gibt, dann angleichen statt neu anlegen (idempotent, siehe oben). Bestehende redaktionelle Inhalte änderst du nicht. Danach den Cache leeren.",
+      },
+      {
+        server: "typo3",
       lines: (_c, key) => [
         `### TYPO3-Testdaten — mit den Werkzeugen des TYPO3-MCP (${key})`,
         "Seiten, Inhaltselemente und Datensätze auf dem Testsystem liest und schreibst du NUR mit diesen Werkzeugen — nicht über die Formulare des Backends und nicht mit eigenem Playwright-Code. Sie speichern über TYPO3s eigenes Speichern (den DataHandler) im angemeldeten QA-Browser, mit den Rechten des angemeldeten Redakteurs:",
@@ -96,7 +125,8 @@ testKitsPoint.contribute("typo3", [
       ],
       makeContent: () =>
         "2. Die Inhaltselemente/Datensätze mit dem Geänderten anlegen — so, dass jedes Akzeptanzkriterium darauf geprüft werden kann (alle Varianten, Grenzfälle). Auf welcher Seite (mit `typo3_find_pages` suchen) und wie benannt, sagen die Hinweise des Projekts oben — sie gehen vor; nennen sie nichts: eine eigene Testseite. Mit `typo3_write` des TYPO3-MCP (oben) — nicht über die Formulare, nicht mit eigenem Browser-Code. Bestehende redaktionelle Inhalte änderst du nicht. Danach `typo3_clear_cache` der Seite.",
-    },
+      },
+    ],
     makeContent: () =>
       "2. Die Inhaltselemente/Datensätze mit dem Geänderten anlegen — so, dass jedes Akzeptanzkriterium darauf geprüft werden kann (alle Varianten, Grenzfälle). Auf welcher Seite (mit `pages` suchen) und wie benannt, sagen die Hinweise des Projekts oben — sie gehen vor; nennen sie nichts: eine eigene Testseite. Alles in EINER daten.json und mit EINEM `write` des TYPO3-Hilfsprogramms (oben) — nicht über die Formulare. Bestehende redaktionelle Inhalte änderst du nicht. Danach `clear-cache <uid>` der Seite.",
   },

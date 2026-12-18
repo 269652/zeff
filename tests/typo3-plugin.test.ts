@@ -142,6 +142,21 @@ test("the TYPO3 plugin: its kit and sign-in only for a TYPO3 backend — a Next.
   assert.doesNotMatch(told, /typo3-data\.cjs" write daten\.json/);
   assert.match(viaMcp[0].makeContent!(ctx), /typo3_write`? des TYPO3-MCP/);
   assert.match(typo3[0].makeContent!(ctx), /typo3_|TYPO3-Hilfsprogramms/);
+  // the browser's MCP on too: the backend through the browser, as an editor — site settings, scheduler, index queue too; the TYPO3 MCP only to
+  // look things up; every run repeatable without making anything twice
+  const viaBrowser = testKitsFor(ctx, ["ext-typo3-mcp-typo3", "ext-browser-mcp-browser"]);
+  assert.equal(viaBrowser.length, 1);
+  const inBackend = viaBrowser[0].lines(ctx).join("\n");
+  assert.match(inBackend, /im Backend, mit dem QA-Browser \(ext-browser-mcp-browser\)/);
+  assert.match(inBackend, /Site Settings/);
+  assert.match(inBackend, /Scheduler/);
+  assert.match(inBackend, /`mcp__ext-typo3-mcp-typo3__typo3_find_pages`/, "the TYPO3 MCP's reading tools named");
+  assert.doesNotMatch(inBackend, /`mcp__ext-typo3-mcp-typo3__typo3_write`/, "not its writing ones");
+  assert.match(inBackend, /idempotent/);
+  assert.match(inBackend, /Erst nachsehen, dann anlegen/);
+  assert.match(viaBrowser[0].makeContent!(ctx), /über den QA-Browser .*angleichen statt neu anlegen/);
+  // the browser's only: no TYPO3 MCP to name
+  assert.doesNotMatch(testKitsFor(ctx, ["ext-browser-mcp-browser"])[0].lines(ctx).join("\n"), /typo3_find_pages/);
   assert.equal(testKitsFor({ cms: { url: "https://cms.example.org/admin", user: "ed", kind: "TYPO3 GSB 11" }, cdp: "x" }).length, 1, "named TYPO3 by the environment");
   assert.equal(testKitsFor({ cms: { url: "https://app.example.org/api/auth/signin", user: "ed", kind: "Next.js" }, cdp: "x" }).length, 0);
   assert.equal(signInFormOf("TYPO3")?.passwordAlso, "#t3-field-userident");

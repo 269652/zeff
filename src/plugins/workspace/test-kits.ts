@@ -28,8 +28,15 @@ export type TestKit = {
    * `workerMcpServers`): then the agent is told these lines and this step 2 instead — the tools, not the kit's own way.
    * `key` is the name the worker sees the server by ("ext-<plugin>-<name>").
    */
-  mcp?: { server: string; lines: (c: TestKitContext, key: string) => string[]; makeContent?: (c: TestKitContext, key: string) => string };
+  mcp?: KitMcpWay | KitMcpWay[];
 };
+
+/**
+ * One way of doing a kit's job with a worker's MCP server. Several: the first whose server is on is taken (the order is the kit's preference —
+ * the backend through the browser before a server that writes records). `servers` are all the workers' servers, for a way that names another
+ * one beside its own (to look things up with).
+ */
+export type KitMcpWay = { server: string; lines: (c: TestKitContext, key: string, servers: string[]) => string[]; makeContent?: (c: TestKitContext, key: string, servers: string[]) => string };
 
 export const testKitsPoint = extensionPoint<TestKit[]>("workspace.testKits");
 
@@ -46,11 +53,13 @@ export function testKitsFor(c: TestKitContext, servers: string[] = workerServers
         }
       })
       .map((k) => {
-        // (a plugin's MCP server does its job: the agent is told the tools, not the kit's own way)
-        const key = k.mcp ? servers.find((s) => s.endsWith(`-${k.mcp!.server}`)) : undefined;
-        if (!k.mcp || !key) return k;
-        const m = k.mcp;
-        return { ...k, lines: (x: TestKitContext) => m.lines(x, key), makeContent: m.makeContent ? (x: TestKitContext) => m.makeContent!(x, key) : k.makeContent };
+        // (a plugin's MCP server does its job: the agent is told the tools, not the kit's own way — the first way whose server is on)
+        const ways = k.mcp ? (Array.isArray(k.mcp) ? k.mcp : [k.mcp]) : [];
+        for (const m of ways) {
+          const key = servers.find((s) => s.endsWith(`-${m.server}`));
+          if (key) return { ...k, lines: (x: TestKitContext) => m.lines(x, key, servers), makeContent: m.makeContent ? (x: TestKitContext) => m.makeContent!(x, key, servers) : k.makeContent };
+        }
+        return k;
       }),
   );
 }
