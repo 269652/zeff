@@ -14,6 +14,12 @@ import { quietly } from "./events";
 import { cellText, newId, newView, type DbSchema, type Option, type Property } from "./model";
 import type { TeamAgent } from "./model/schema";
 import { postingOf } from "./job-posting";
+
+/** A row's background post, as its Jira draft shows it. */
+const postingNow = (rowId: number) => {
+  const p = postingOf(rowId);
+  return p ? { posting: { state: p.state, ...(p.error ? { error: p.error } : {}), ...(p.done ? { done: p.done } : {}) } } : {};
+};
 import { addRow, createPage, getDatabase, getPage, pageHeads, rawRows, setCell, updatePage, updateSchema } from "./store";
 
 /**
@@ -376,7 +382,7 @@ export type JobPanel = {
   /** The row's suggested actions as kept (its hidden Suggested actions cell: the Teams draft for the merge request's assignee, the AI's) — buttons under the merge request. */
   suggested?: string;
   /** The report for the Jira ticket (job-shots.ts): the QA's screenshots, whether the merge request is merged (then it may go), and when it went. */
-  jira?: { ticket: string; url: string | null; shots: string[]; merged: boolean; reported: { at: string; status: "waiting" | "sent" | "failed"; done: string; error: string | null; commentId?: string } | null; /** The comment the delivery's report step posts (its text as it stands; `edited`: yours — posted as you wrote it). */ draft?: { body: string; edited: boolean }; /** Screenshots you took out of the report. */ removed?: string[] };
+  jira?: { ticket: string; url: string | null; shots: string[]; merged: boolean; reported: { at: string; status: "waiting" | "sent" | "failed"; done: string; error: string | null; commentId?: string } | null; /** The comment the delivery's report step posts (its text as it stands; `edited`: yours — posted as you wrote it). */ draft?: { body: string; edited: boolean }; /** Screenshots you took out of the report. */ removed?: string[]; /** Its post, run in the background: on its way, failed, or what went out. */ posting?: { state: "running" | "error" | "done"; error?: string; done?: string[] } };
   /** Changed files not committed where the job's branch is checked out — its push is held until they are (the agent can clean up). */
   uncommitted?: string[];
   /** The newest commit where the job's branch is checked out — what a pipeline or a report on Jira is measured against: older, it is stale. */
@@ -665,7 +671,7 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
         ticket: jr.reviewTicket(review),
         shots: shots.latestShots(r.id).map((p) => nodePath.basename(p)),
         ...(review.posted ? { posted: review.posted } : {}),
-        ...(postingOf(r.id) ? { posting: { state: postingOf(r.id)!.state, error: postingOf(r.id)!.error } } : {}),
+        ...(postingOf(r.id) && postingOf(r.id)!.state !== "done" ? { posting: { state: postingOf(r.id)!.state as "running" | "error", error: postingOf(r.id)!.error } } : {}),
         ...(op && todo ? { draft: { body: op.body, edited: !!op.edited, at, todoId: todo.id, shots: shots.latestShots(r.id).map((p) => nodePath.basename(p)), removed: op.removed ?? [] } } : {}),
       };
       // (a review in a stage after it — Testing …: its ticket's Jira draft and screenshots, as an implementer's job has them; merged, or it
@@ -673,7 +679,7 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
       const ticket = afterReview ? jr.reviewTicket(review) : "";
       if (ticket) {
         const report = todo?.status === "open" ? todo.ops.find((o): o is Extract<typeof o, { type: "jira-report" }> => o.type === "jira-report") : undefined;
-        panel.jira = { ticket, url: getJiraTicket(ticket)?.url ?? null, shots: shots.latestShots(r.id).map((p) => nodePath.basename(p)), merged: state !== "Zur Prüfung", reported: await shots.jiraReportState(ticket), ...(report ? { draft: { body: report.body, edited: !!report.edited }, removed: report.removed ?? [] } : {}) };
+        panel.jira = { ticket, url: getJiraTicket(ticket)?.url ?? null, shots: shots.latestShots(r.id).map((p) => nodePath.basename(p)), merged: state !== "Zur Prüfung", reported: await shots.jiraReportState(ticket), ...(report ? { draft: { body: report.body, edited: !!report.edited }, removed: report.removed ?? [] } : {}), ...postingNow(r.id) };
       }
     }
     if (workRun && state && !review && (SHOWS_WORK.includes(state) || afterReview || gateIn(state))) {
@@ -709,7 +715,7 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
       // (to the Jira ticket: once the work is checked — its screenshots, and whether the merge request is merged)
       if (ticket && afterReview) {
         const report = todo?.status === "open" ? todo.ops.find((o): o is Extract<typeof o, { type: "jira-report" }> => o.type === "jira-report") : undefined;
-        panel.jira = { ticket, url: getJiraTicket(ticket)?.url ?? null, shots: shots.latestShots(r.id).map((p) => nodePath.basename(p)), merged: /merged/i.test(links.mr?.state ?? ""), reported: await shots.jiraReportState(ticket), ...(report ? { draft: { body: report.body, edited: !!report.edited }, removed: report.removed ?? [] } : {}) };
+        panel.jira = { ticket, url: getJiraTicket(ticket)?.url ?? null, shots: shots.latestShots(r.id).map((p) => nodePath.basename(p)), merged: /merged/i.test(links.mr?.state ?? ""), reported: await shots.jiraReportState(ticket), ...(report ? { draft: { body: report.body, edited: !!report.edited }, removed: report.removed ?? [] } : {}), ...postingNow(r.id) };
       }
       // (what isn't committed where its branch is: not delivered — the push waits, the card says so)
       const cwd = afterReview && run.cwd && folderThere(run.cwd) ? run.cwd : null;

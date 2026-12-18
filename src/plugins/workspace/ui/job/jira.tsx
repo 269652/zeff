@@ -21,7 +21,6 @@ export const draftWaits = (panel: JobPanelData) => !!panel.after?.steps.some((s)
 export function JiraDraft({ rowId, panel }: { rowId: number; panel: JobPanelData }) {
   const t = useT();
   const [posting, setPosting] = useState(false);
-  const [posted, setPosted] = useState<string[] | null>(null);
   // (whom the comment pings: picked from the ticket's project's people — @Name before it, a Jira mention)
   const [ping, setPing] = useState<string[]>([]);
   // (where it goes: Jira's ticket — or Teams, to the people picked)
@@ -29,28 +28,31 @@ export function JiraDraft({ rowId, panel }: { rowId: number; panel: JobPanelData
   const people = panel.after?.steps.find((s) => s.kind === "jira-draft" && s.s === "waiting")?.people ?? [];
   const at = panel.delivery?.status === "open" ? panel.delivery.ops.find((o) => o.type === "jira-report")?.at : undefined;
   // (posted: where it went — the comment on Jira, its link)
-  const done = posted || (panel.after?.steps.some((s) => s.kind === "jira-draft" && s.s === "done") && panel.jira?.reported);
+  // (sent in the background — what went out comes with the card)
+  const sentNow = panel.jira?.posting?.state === "done" ? panel.jira.posting.done ?? [] : null;
+  const done = sentNow || (panel.after?.steps.some((s) => s.kind === "jira-draft" && s.s === "done") && panel.jira?.reported);
   if (done && panel.jira)
     return (
       <span className="mt-1 block space-y-1">
-        {posted && !panel.jira.reported && posted.map((line, i) => <span key={i} className="block text-xs text-emerald-800 dark:text-emerald-300">✓ <Linked text={line} /></span>)}
+        {sentNow && !panel.jira.reported && sentNow.map((line, i) => <span key={i} className="block text-xs text-emerald-800 dark:text-emerald-300">✓ <Linked text={line} /></span>)}
         <JiraReport jira={panel.jira} head={panel.head} />
       </span>
     );
+  // (on its way: the draft is the messages being sent now — said so, not a box that went away)
+  if (panel.jira?.posting?.state === "running" && at === undefined) return <span className="mt-1 block text-xs text-amber-700 dark:text-amber-300">⏳ {t("Sending …")}</span>;
   if (!panel.jira?.draft || at === undefined || !draftWaits(panel)) return null;
   const jira = panel.jira;
-  // (through its route, not a server action: the board's own reads keep that line full — the button turned long after the comment was there)
+  // (through its route, in the background: the click answers at once and the card shows it on its way, then sent — or what failed;
+  // a Teams message through the automation Chrome may take a while, and nobody waits at a turning button or loses the answer on the way)
   const post = async () => {
     setPosting(true);
-    const r = await postJson<{ done: string[] }>("/api/workspace/job-deliver", { rowId, only: [at], expect: { type: "jira-report" }, mention: ping, via });
+    const r = await postJson<{ done: string[] }>("/api/workspace/job-deliver", { rowId, only: [at], expect: { type: "jira-report" }, mention: ping, via, background: true });
     if (!r.ok) toast(r.error, { tone: "error" });
-    else {
-      setPosted(r.done);
-      toast(r.done.join(" · ") || t("Done."), { tone: "ok" });
-    }
+    else toast(t("Sending … the card shows when it is there."), { tone: "ok" });
     setPosting(false);
     notifyChanged();
   };
+  const busy = posting || jira.posting?.state === "running";
   return (
     <span className="mt-1 block space-y-1.5 rounded-md bg-white p-2 text-xs text-zinc-700 ring-1 ring-indigo-200 dark:bg-zinc-950 dark:text-zinc-200 dark:ring-indigo-900">
       <JiraShots rowId={rowId} jira={jira} />
@@ -74,8 +76,13 @@ export function JiraDraft({ rowId, panel }: { rowId: number; panel: JobPanelData
           })}
         </span>
       )}
-      <button type="button" className="btn btn-primary btn-sm" disabled={posting} aria-busy={posting || undefined} onClick={() => void post()}>
-        {posting ? t("Posting …") : via === "teams" ? `💬 ${t("Send in Teams to {who}", { who: ping.join(", ") || "…" })}` : `🎫 ${t("Post to {ticket}", { ticket: jira.ticket })}`}
+      {jira.posting?.state === "error" && (
+        <span className="block rounded bg-red-50 p-1.5 text-red-800 ring-1 ring-red-200 dark:bg-red-950/30 dark:text-red-300 dark:ring-red-900">
+          {t("Sending failed:")} {jira.posting.error}
+        </span>
+      )}
+      <button type="button" className="btn btn-primary btn-sm" disabled={busy} aria-busy={busy || undefined} onClick={() => void post()}>
+        {busy ? t("Posting …") : via === "teams" ? `💬 ${t("Send in Teams to {who}", { who: ping.join(", ") || "…" })}` : `🎫 ${t("Post to {ticket}", { ticket: jira.ticket })}`}
       </button>
     </span>
   );

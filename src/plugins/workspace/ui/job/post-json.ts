@@ -10,8 +10,30 @@ export async function postJson<T = object>(url: string, body: unknown, fallback 
     const r = (await res.json().catch(() => null)) as Reply<T> | null;
     return r && typeof r === "object" && "ok" in r ? r : { ok: false, error: res.statusText || fallback };
   } catch (e) {
+    // No answer at all ("Failed to fetch"): the connection dropped — Zeff restarting, or its server gone. Kept as a problem once Zeff answers
+    // again (lib/problems), so it is seen and can be repaired; said in words that tell what to do.
+    if (e instanceof TypeError) {
+      noteLost(url, body, e.message);
+      return { ok: false, error: "Zeff didn't answer — the connection dropped (restarting?). It may have gone through: the card shows it in a moment; else click again." };
+    }
     return { ok: false, error: e instanceof Error && e.message ? e.message : fallback };
   }
+}
+
+/** A click whose answer was lost, kept as a problem — asked again until Zeff answers (a minute at most). */
+function noteLost(url: string, body: unknown, message: string): void {
+  const keys = body && typeof body === "object" ? Object.keys(body as object).join(", ") : "";
+  const report = async (tries: number): Promise<void> => {
+    try {
+      const { reportProblemAction } = await import("@/app/problems/actions");
+      const r = await reportProblemAction({ kind: "job", ref: `route:${url}`, title: `A click got no answer (${url})`, href: location.pathname, error: message, detail: { note: `POST ${url} (${keys}) from ${location.pathname}: the connection dropped before Zeff answered — the server restarting or gone, or the request held open too long.` } });
+      if (r.ok) return;
+    } catch {
+      // (Zeff not back yet)
+    }
+    if (tries > 0) setTimeout(() => void report(tries - 1), 5000);
+  };
+  void report(12);
 }
 
 /** A route that answers line by line (one JSON object a line): each line handed on as it arrives. Rejects when the answer can't be read. */

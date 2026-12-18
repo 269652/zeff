@@ -286,8 +286,16 @@ export async function runJobDeliveryAction(rowId: number, only?: number[], /** W
       const text = op.body.replace(/!\[[^\]]*\]\([^)]*\)\s*/g, "").trim();
       const msgs = ping.map((to) => ({ type: "teams-message" as const, to, body: text }));
       setTodoOps(now.id, [...now.ops.slice(0, at), ...msgs, ...now.ops.slice(at + 1)], undefined, true);
-      const sent = await runTodoOpsNow(Number(todoId), { only: msgs.map((_, i) => at + i) });
-      return { done: sent.done };
+      try {
+        const sent = await runTodoOpsNow(Number(todoId), { only: msgs.map((_, i) => at + i) });
+        return { done: sent.done };
+      } catch (e) {
+        // (nothing went out: the draft back where it was — to send again, or to Jira; one that went to someone stays as it is)
+        const after = getTodo(Number(todoId));
+        const untouched = after && msgs.every((m, i) => { const o = after.ops[at + i] as { type?: string; to?: string; done?: unknown }; return o?.type === "teams-message" && o.to === m.to && !o.done; });
+        if (after && untouched) setTodoOps(after.id, [...after.ops.slice(0, at), op, ...after.ops.slice(at + msgs.length)], undefined, true);
+        throw e;
+      }
     }
     if (ping.length && at >= 0) {
       const now = getTodo(Number(todoId));

@@ -304,9 +304,12 @@ test("posting in the background: the click returns, the card knows it runs, a fa
   assert.deepEqual({ state: p.postingOf(4242)?.state, error: p.postingOf(4242)?.error }, { state: "error", error: "GitLab didn't answer" });
   p.clearPosting(4242);
   assert.equal(p.postingOf(4242), null);
-  assert.equal(p.startPosting(4242, async () => ({ ok: true })), true);
+  // (the failure kept as a problem, for the Problems page and the AI's repair)
+  const { listProblems } = await import("@/lib/problems");
+  assert.ok(listProblems({ all: true }).some((x) => x.ref === "job-deliver:4242" && x.error === "GitLab didn't answer"), "the failure is a problem");
+  assert.equal(p.startPosting(4242, async () => ({ ok: true, done: ["Teams message sent to A"] })), true);
   await new Promise((r) => setTimeout(r, 10));
-  assert.equal(p.postingOf(4242), null, "done: nothing left to show");
+  assert.deepEqual({ state: p.postingOf(4242)?.state, done: p.postingOf(4242)?.done }, { state: "done", done: ["Teams message sent to A"] }, "done: what went out, for the card");
 });
 
 test("a row's suggested action through its route (not a server action the board's reading holds up): a foreign page is refused, a failure comes back as an answer", async () => {
