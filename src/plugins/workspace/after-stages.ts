@@ -34,6 +34,8 @@ export type StepState = {
   again?: boolean;
   /** Your words for its next run ("Again" with an instruction): told under its task, for that run. */
   extra?: string;
+  /** Ended with ✗, continued by you ("Continue anyway"): counted as done, its open points handed to the next steps as known gaps. */
+  accepted?: boolean;
   run?: number;
   todo?: number;
   /** feedback: since when it waits; the newest message already read. */
@@ -474,7 +476,9 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
   const before = stage.steps.slice(0, stage.steps.findIndex((x) => x.id === step.id)).flatMap((x) => {
     const text = String(row.props[jobs.stepProp(stage.id, x.id)] ?? "").trim();
     const st = stepStates(rowId)[keyOf(stage, x)];
-    return text ? ["", `#### ${x.name}`, text] : st?.note ? ["", `#### ${x.name}`, st.note] : [];
+    // (ended with ✗ and continued by you: what it left open is known — it goes into this step's report or comment as such, not found anew)
+    const head = st?.accepted ? `#### ${x.name} (endete mit ✗ — vom Nutzer trotzdem fortgesetzt: seine offenen Punkte sind bekannte Lücken; nimm sie als solche in deinen Bericht bzw. Kommentar auf und prüf, welche Akzeptanzkriterien sie betreffen)` : `#### ${x.name}`;
+    return text ? ["", head, text] : st?.note ? ["", head, st.note] : [];
   });
   const draft = step.kind === "jira-draft";
   // (its own report from its last run — read before the start empties the field: a run goes on from what the last one made, it doesn't
@@ -1444,7 +1448,7 @@ const firstLine = (s: string) => {
 // ---- your hand on a step
 
 /** A step ticked off, taken back, started anew or skipped by you. */
-export type StepWhat = "tick" | "untick" | "retry" | "skip" | "handoff" | "on" | "back" | "wait" | "merge" | "stop" | "logins" | "fix";
+export type StepWhat = "tick" | "untick" | "retry" | "skip" | "handoff" | "on" | "back" | "wait" | "merge" | "stop" | "logins" | "fix" | "accept";
 export async function stepAction(rowId: number, key: string, what: StepWhat, v: { assignee?: string; comment?: string; instruction?: string; /** "back" without code review and QA */ skip?: boolean } = {}): Promise<string | void> {
   const row = getPage(rowId);
   if (!row?.dbId) throw new Error("Not a job.");
@@ -1552,6 +1556,14 @@ export async function stepAction(rowId: number, key: string, what: StepWhat, v: 
     setStep(rowId, key, { s: "waiting", note: t("Check the test system's addresses and logins — then run the step again."), login: { repo, env, kind: "all", url: sys?.url ?? "" }, ...(st?.run ? { run: st.run } : {}) });
     jobs.jobLog(rowId, `${x.stage.name}: ${step.name} — logins asked for again (by you)`);
     return;
+  }
+  // A step that ended with ✗, continued by you: done with its gaps — the next steps run and take them along (its report stays)
+  if (what === "accept") {
+    if (st?.s !== "failed") throw new Error(t("Only a step that ended with ✗ can be continued anyway."));
+    setStep(rowId, key, { ...st, s: "done", accepted: true, note: t("Continued by you despite ✗ — its open points go to the next steps as known gaps.") });
+    jobs.jobLog(rowId, `${x.stage.name}: ${step.name} — continued despite ✗ (by you); its open points go along as known gaps`);
+    void settleAfter(rowId, row.dbId, await jobs.jobDeps()).catch((e) => jobs.jobLog(rowId, "the stage couldn't go on", e));
+    return t("Continued — the next steps run.");
   }
   if (what === "tick") setStep(rowId, key, { s: "done", note: t("Ticked off by you.") });
   else if (what === "untick") setStep(rowId, key, { s: "open" });

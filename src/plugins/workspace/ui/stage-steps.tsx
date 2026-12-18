@@ -197,6 +197,18 @@ export function StageSteps({ rowId, after, jiraMove, draft }: { rowId: number; a
                           🩹 {t("Fix")}
                         </button>
                       )}
+                      {state === "failed" && (s.kind === "agent" || s.kind === "jira-draft") && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          disabled={!!busy}
+                          aria-busy={busy === `${s.key}:accept` || undefined}
+                          onClick={() => void step(s.key, "accept", "done")}
+                          title={t("Count it as done with its gaps: the next steps run (check, Jira comment, screenshots) and take its open points along as known gaps")}
+                        >
+                          → {t("Continue anyway")}
+                        </button>
+                      )}
                       {(state === "failed" || state === "skipped" || (state === "waiting" && (s.kind === "reachable" || s.kind === "agent"))) && (
                         <button type="button" className="btn btn-sm" disabled={!!busy} aria-busy={busy === `${s.key}:retry` || undefined} onClick={() => void step(s.key, "retry", "running")}>
                           ↻ {s.kind === "reachable" ? t("Check now") : t("Again")}

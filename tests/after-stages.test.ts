@@ -1001,3 +1001,44 @@ test("Again with your words: told for that run — and a step pointed at the wro
     server.close();
   }
 });
+
+test("a step that ended with ✗ continued by you (Continue anyway): done with its gaps — the next step runs and is told them as known gaps", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const st = await import("@/plugins/workspace/after-stages");
+  const dbId = j.createJobsDatabase(null, "Trotzdem");
+  j.ensureJobStates(dbId, { review: true });
+  const d0 = w.getDatabase(dbId)!;
+  w.updateSchema(dbId, { ...d0.schema, properties: [...d0.schema.properties, { id: "ticketkey", name: "Key", type: "text" }], agents: { parallel: 1, perDay: 20, ...(d0.schema.agents ?? {}), after: [{ id: "testing", name: "Testing", steps: [
+    { id: "setup", kind: "agent", name: "Einrichten", instruction: "Richte es ein." },
+    { id: "look", kind: "agent", name: "Auf Test prüfen", instruction: "Prüf es." },
+  ] }] } });
+  j.ensureJobStates(dbId, { review: true });
+  const { deps, runs, calls } = fakeDeps();
+  const mine = () => calls.instructions.filter((x) => x.includes("Deine Aufgabe: Einrichten") || x.includes("Deine Aufgabe: Auf Test prüfen"));
+  j.useJobDeps(deps);
+  try {
+    const id = j.addJob(dbId, { title: "Liste", instruction: "x" });
+    w.setCell(id, "ticketkey", "AGN-91");
+    j.setState(id, "Testing");
+    for (let n = 0; n < 1000 && mine().length < 1; n++) await new Promise((r) => setTimeout(r, 10));
+    w.setCell(id, j.stepProp("testing", "setup"), "## Erledigt\n- Liste angelegt\n## Offen\n- Die schönen Adressen gehen nicht (Code).\n\nUrteil: ÄNDERUNGEN NÖTIG");
+    runs.get(st.stepStates(id)["testing.setup"]!.run!)!.status = "done";
+    await j.settleJobs(deps);
+    assert.equal(st.stepStates(id)["testing.setup"]?.s, "failed");
+    await assert.rejects(() => st.stepAction(id, "testing.look", "accept"), /Only a step that ended with ✗/);
+
+    const said = await st.stepAction(id, "testing.setup", "accept");
+    assert.match(String(said), /Continued/);
+    const s = st.stepStates(id)["testing.setup"]!;
+    assert.equal(s.s, "done");
+    assert.equal(s.accepted, true);
+    for (let n = 0; n < 1000 && mine().length < 2; n++) await new Promise((r) => setTimeout(r, 10));
+    const next = mine()[1];
+    assert.match(next, /Deine Aufgabe: Auf Test prüfen/, "the next step runs");
+    assert.match(next, /#### Einrichten \(endete mit ✗ — vom Nutzer trotzdem fortgesetzt: seine offenen Punkte sind bekannte Lücken/);
+    assert.match(next, /Die schönen Adressen gehen nicht/, "its report goes along");
+  } finally {
+    j.useJobDeps(undefined);
+  }
+});
