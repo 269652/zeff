@@ -68,13 +68,18 @@ export function registerProblemTools(server: McpServer, h: Helpers): void {
       inputSchema: z.object({
         problem: z.number().int().optional().describe("The problem it reproduces. None: a test for a new part, an optimization's target or a refactor's pin."),
         mode: z.enum(["red", "green"]).optional().describe('red (default): saved only when it fails now — the failure, an optimization\'s target (expect.maxMs, expect.maxCalls: "ai." → 1), a new part\'s test (before the part exists). green: a refactor\'s pin of what it does now — saved only when it passes now.'),
-        part: z.object({ kind: z.enum(["lambda", "flow"]), name: z.string().min(1).max(200) }),
+        part: z.object({ kind: z.enum(["lambda", "flow", "block"]), name: z.string().min(1).max(200) }),
+        params: z.record(z.string(), z.string()).optional().describe("A block: the parameters it is drawn with."),
+        data: z.record(z.string(), z.unknown()).optional().describe("A block: the data its view has (<data name=…>)."),
+        use: z.string().max(2000).optional().describe('A block: the markup that draws it, when it isn\'t just <use block="…"/> — one made for a row stands in a list: <list source="rows"><use block="x.y"/></list>.'),
+        database: z.number().int().optional().describe("A block made for rows: the database (page id) it is drawn on — its rows and fields."),
+        secrets: z.record(z.string(), z.string()).optional().describe("A function: made-up secrets for the run (never real ones)."),
         name: z.string().trim().min(1).max(120),
         from_situation: z.boolean().optional(),
         event: z.unknown().optional(),
         input: z.record(z.string(), z.unknown()).optional(),
         tape: z.object({ fetches: z.array(z.record(z.string(), z.unknown())).default([]), calls: z.array(z.record(z.string(), z.unknown())).default([]) }).optional(),
-        expect: z.object({ ok: z.boolean().optional(), error: z.string().max(500).optional(), result: z.unknown().optional(), maxMs: z.number().positive().optional(), maxCalls: z.record(z.string(), z.number().int().min(0)).optional() }).optional(),
+        expect: z.object({ contains: z.array(z.string()).optional(), notContains: z.array(z.string()).optional(), ok: z.boolean().optional(), error: z.string().max(500).optional(), result: z.unknown().optional(), maxMs: z.number().positive().optional(), maxCalls: z.record(z.string(), z.number().int().min(0)).optional() }).optional(),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false },
     },
@@ -92,6 +97,11 @@ export function registerProblemTools(server: McpServer, h: Helpers): void {
           ...(a.event !== undefined ? { event: a.event } : {}),
           ...(a.input ? { input: a.input } : {}),
           ...(a.tape ? { tape: a.tape as never } : {}),
+          ...(a.params ? { params: a.params } : {}),
+          ...(a.data ? { data: a.data } : {}),
+          ...(a.database ? { database: a.database } : {}),
+          ...(a.use ? { use: a.use } : {}),
+          ...(a.secrets ? { secrets: a.secrets } : {}),
           expect: a.expect ?? { ok: true },
         };
         const r = await t.addReproTest({ part, name: a.name, spec, problemId: a.problem ?? null, mode: a.mode });
@@ -104,7 +114,7 @@ export function registerProblemTools(server: McpServer, h: Helpers): void {
     {
       title: "Run a part's tests",
       description: "Runs every test of a function (lambda) or a flow (workspace_repro_test saved them): a function played from its recordings (nothing done), a flow dry. Each one green or red, with why. After a repair every one must be green.",
-      inputSchema: z.object({ kind: z.enum(["lambda", "flow"]), name: z.string().min(1).max(200) }),
+      inputSchema: z.object({ kind: z.enum(["lambda", "flow", "block"]), name: z.string().min(1).max(200) }),
       annotations: { readOnlyHint: true },
     },
     (a) =>
@@ -114,6 +124,22 @@ export function registerProblemTools(server: McpServer, h: Helpers): void {
         if (!rs.length) return h.ok(`${a.kind} ${a.name} has no tests yet — save one with workspace_repro_test.`);
         const red = rs.filter((r) => !r.outcome.ok).length;
         return h.ok([`${rs.length - red} green, ${red} red`, ...rs.map((r) => `${r.outcome.ok ? "✓" : "✗"} ${r.test.name}${r.test.problemId ? ` (problem ${r.test.problemId})` : ""}${r.outcome.ok ? "" : ` — ${r.outcome.why ?? "fails"}`}`)].join("\n"));
+      }),
+  );
+
+  server.registerTool(
+    "workspace_test_report",
+    {
+      title: "The test report: what is covered, what fails",
+      description: "Every test of a plugin's parts (functions, flows, blocks) run now, and the coverage: a part is covered when it has tests and all pass. plugin: a plugin's id (its files' parts); none: every part there is. A plugin that offers or uses building blocks, or brings tests, must be covered 100% — a part with NO TEST is the next thing to write (workspace_repro_test, a block: its params and what it must draw). Kept as the last report of its scope.",
+      inputSchema: z.object({ plugin: z.string().optional() }),
+      annotations: { readOnlyHint: true },
+    },
+    (a) =>
+      guarded(h, async () => {
+        const { testReport, reportText } = await import("@/rsi/coverage");
+        const r = await testReport({ plugin: a.plugin?.trim() || undefined });
+        return h.ok(reportText(r));
       }),
   );
 

@@ -307,11 +307,11 @@ export async function prewarmLambda(l: Lambda): Promise<void> {
  * now, not the answer its own recording kept.
  */
 const through = ((globalThis as { __zeffPlayedThrough?: AsyncLocalStorage<Set<string>> }).__zeffPlayedThrough ??= new AsyncLocalStorage<Set<string>>());
-export const withPlayedThrough = <T>(names: string[], fn: () => Promise<T>): Promise<T> => through.run(new Set(names), fn);
+export const withPlayedThrough = <T>(names: string[], fn: () => Promise<T>): Promise<T> => through.run(new Set([...(through.getStore() ?? []), ...names]), fn);
 const EMPTY_TAPE = (): LambdaTape => ({ fetches: [], calls: [] });
 
 /** A lambda run with this event — and noted as one use (lib/usage: its name, how long, whether it failed; never the event or the result). */
-export async function runLambda(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean; /** How it was started (a view reading its data: "view") and from which Workspace page (its number) — for what is noted only. */ via?: string; page?: string; /** A sync's driver session: its own lane (slot). */ background?: boolean; /** Played again from a recording (a test, a repair's check): every call out answered from it — no network, nothing done; also when it is switched off; never a problem. */ replay?: LambdaTape; /** Its recording wanted back (a test made from a real run). */ keepTape?: boolean } = {}): Promise<LambdaRun> {
+export async function runLambda(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean; /** How it was started (a view reading its data: "view") and from which Workspace page (its number) — for what is noted only. */ via?: string; page?: string; /** A sync's driver session: its own lane (slot). */ background?: boolean; /** Played again from a recording (a test, a repair's check): every call out answered from it — no network, nothing done; also when it is switched off; never a problem. */ replay?: LambdaTape; /** Its recording wanted back (a test made from a real run). */ keepTape?: boolean; /** Made-up secrets for a replay (a test's — never real ones). */ secrets?: Record<string, string> } = {}): Promise<LambdaRun> {
   if (opts.replay) return runLambdaNow(l, event, opts);
   const { tape, ...r } = await runLambdaKept(l, event, opts);
   // (its recording goes with its problem, or to who asked for it — not along with every answer)
@@ -336,7 +336,7 @@ async function runLambdaKept(l: Lambda, event: unknown, opts: Parameters<typeof 
   return r;
 }
 
-async function runLambdaNow(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean; via?: string; background?: boolean; replay?: LambdaTape }): Promise<LambdaRun> {
+async function runLambdaNow(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean; via?: string; background?: boolean; replay?: LambdaTape; secrets?: Record<string, string> }): Promise<LambdaRun> {
   const t0 = Date.now();
   // (a replay does nothing for real — no network, every call answered from its recording: a function switched off may be played; a
   // driver, outside the sandbox, never)
@@ -352,7 +352,7 @@ async function runLambdaNow(l: Lambda, event: unknown, opts: { resolve?: (host: 
     const no = driverRefused(l, opts.asDriver === true);
     if (no) return { ok: false, error: no, logs: [], ms: 0 };
   }
-  const secrets = secretsFor(l.manifest, l.plugin);
+  const secrets = opts.replay && opts.secrets ? opts.secrets : secretsFor(l.manifest, l.plugin);
   const { dir, install } = await materialize(l);
   if (!install.ok) return { ok: false, error: `Its dependencies couldn't be installed: ${install.log}`, logs: [], ms: Date.now() - t0 };
   const release = await slot(driver ? (opts.background ? "sync" : "driver") : opts.via === "view" ? "view" : "background");

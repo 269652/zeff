@@ -33,7 +33,7 @@ runtime) can read, repair and change it without a new version of Zeff — no com
 - **Everything RSI or an agent writes or changes goes red first** (docs/rsi.md, "Changes go red first"): the failing test (the failure,
   or an optimization's target; a refactor's green pin; a new part's test before the part), then the change, then the part's tests and the
   tests of everything built on it green. A change that breaks something built on it is put back unless it declares it (`breaks`) — then
-  the broken parts get an offer to adapt. A test is never changed, loosened or removed to get green.
+  the broken parts get an offer to adapt. A test is never changed, loosened or removed to get green. Blocks are tested too (`workspace_repro_test`, part kind `block`); a plugin that offers or uses building blocks, or brings tests, is covered 100% (a test for each function, flow and block) or it isn't installed — one report for all (`workspace_test_report`, `src/rsi/coverage.ts`).
 - Tests: a plugin's blocks render without errors and only use actions a view may do (see `tests/setup-guide.test.ts`); run the
   related tests and eslint, never `tsc`.
 

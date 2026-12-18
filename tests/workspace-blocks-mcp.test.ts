@@ -48,11 +48,19 @@ test("a block saved with its flow, checked on the rows; mistakes refused with no
   assert.match(text(bad), /Not saved — line 1: There is no “Nope”/);
   assert.match(text(await call("workspace_blocks", {})), /No blocks yet/);
 
+  // (no change without its test first: the new block's test before the block — red, as nothing is there yet)
+  const refused = await call("workspace_save_block", { ...card, database: db });
+  assert.equal(refused.isError, true);
+  assert.match(text(refused), /No test first/);
+  assert.match(text(await call("workspace_blocks", {})), /No blocks yet/);
+  const red = await call("workspace_repro_test", { part: { kind: "block", name: "crm.card" }, name: "it draws the deal", database: db, use: '<list source="rows"><use block="crm.card"/></list>', expect: { ok: true, contains: ["Alpha", "Anna"] } });
+  assert.ok(!red.isError, text(red));
   const saved = await call("workspace_save_block", { ...card, database: db });
   assert.ok(!saved.isError, text(saved));
   assert.match(text(saved), /<use block="crm\.card" amount="text"\?\/>/);
 
   // With a flow: saved as block.<name>.<flow> under "🧩 Blocks"; its permission only asked for.
+  assert.ok(!(await call("workspace_repro_test", { part: { kind: "block", name: "web.finder" }, name: "it draws", expect: { ok: true, contains: ["Go"] } })).isError);
   const finder = await call("workspace_save_block", {
     name: "web.finder",
     description: "Finds",
@@ -67,6 +75,7 @@ test("a block saved with its flow, checked on the rows; mistakes refused with no
   assert.deepEqual(f.permissions, {}, "granted: nothing — the user grants it");
   assert.equal(w.getPage(w.getPage(f.pageId)!.parentId!)!.title, "Blocks");
   // A template calling a flow it hasn't got: said.
+  assert.ok(!(await call("workspace_repro_test", { part: { kind: "block", name: "x.y" }, name: "it draws", expect: { ok: true } })).isError);
   assert.match(text(await call("workspace_save_block", { name: "x.y", description: "", template: '<button run="@later" label="Go"/>' })), /hasn't got yet: @later/);
 
   const one = text(await call("workspace_blocks", { name: "web.finder" }));

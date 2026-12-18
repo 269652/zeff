@@ -28,4 +28,5 @@ export { ownerLine, ownerOf } from "./owners";
 export { askToSwitchOn, toolsToSwitchOn } from "./tools-to-switch-on";
 export { noteToolFailures, pluginToolUses } from "./tool-failures";
 export { rsiAttention } from "./attention";
+export { isStrict, lastReport, missingTests, partsFromFiles, testReport, reportText, type Report } from "./coverage";
 export { adoptPluginTests, dependentParts, guardedChange, noteHeldUpdate, type ChangeKind, type ChangeResult } from "./change";

@@ -42,6 +42,10 @@ export async function dependentParts(part: TestPart): Promise<TestPart[]> {
     const calls = part.kind === "lambda" ? /"lambda\.invoke"/.test(text) : /"kind":"call"/.test(text);
     if (calls) out.set(`flow:${f.name}`, { kind: "flow", name: f.name });
   }
+  if (part.kind === "block") {
+    const { listBlocks } = await import("@/plugins/workspace/block-store");
+    for (const b of listBlocks()) if (b.name !== part.name && b.template && new RegExp(`<use\\b[^>]*\\bblock="${part.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`).test(b.template)) out.set(`block:${b.name}`, { kind: "block", name: b.name });
+  }
   if (part.kind === "lambda") {
     const { listLambdas } = await import("@/plugins/workspace/lambdas/store");
     for (const l of listLambdas()) {
@@ -113,14 +117,14 @@ export async function adoptPluginTests(pluginId: string): Promise<{ kept: number
   if (!p || !file) return { kept: 0, red: [] };
   const fs = await import("node:fs");
   const path = await import("node:path");
-  let list: { name: string; part: TestPart; event?: unknown; input?: Record<string, unknown>; tape?: TestSpec["tape"]; expect?: TestSpec["expect"] }[];
+  let list: (TestSpec & { name: string; part: TestPart })[];
   try {
     list = JSON.parse(fs.readFileSync(path.join(p.dir, file), "utf8"));
     if (!Array.isArray(list)) return { kept: 0, red: [] };
   } catch {
     return { kept: 0, red: [] };
   }
-  const tests = list.filter((x) => x && typeof x.name === "string" && x.part && (x.part.kind === "lambda" || x.part.kind === "flow") && typeof x.part.name === "string").map((x) => ({ part: x.part, name: x.name, spec: { ...(x.event !== undefined ? { event: x.event } : {}), ...(x.input ? { input: x.input } : {}), ...(x.tape ? { tape: x.tape } : {}), expect: x.expect ?? { ok: true } } as TestSpec }));
+  const tests = list.filter((x) => x && typeof x.name === "string" && x.part && (x.part.kind === "lambda" || x.part.kind === "flow" || x.part.kind === "block") && typeof x.part.name === "string").map((x) => ({ part: x.part, name: x.name, spec: { ...(x.event !== undefined ? { event: x.event } : {}), ...(x.input ? { input: x.input } : {}), ...(x.params ? { params: x.params } : {}), ...(x.data ? { data: x.data } : {}), ...(x.secrets ? { secrets: x.secrets } : {}), ...(x.tape ? { tape: x.tape } : {}), expect: x.expect ?? { ok: true } } as TestSpec }));
   keepPluginTests(pluginId, tests);
   const red: string[] = [];
   for (const t of tests) {

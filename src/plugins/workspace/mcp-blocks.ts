@@ -77,6 +77,8 @@ export function registerBlockTools(server: McpServer, h: Helpers): void {
         example: z.string().optional().describe('How it is used: <use block="name" …/> (in a <list> when it is made for a row) — it is drawn so to check it.'),
         flows: z.array(node).optional().describe("Its flows: { name (short: \"search\"), title, inputs, nodes, output, permissions } as in workspace_save_flow."),
         database: z.union([z.number().int(), z.string()]).optional().describe("A database (id or title) to check it on: its rows and fields."),
+        change: z.enum(["fix", "optimize", "refactor", "new"]).optional().describe("What the change is — it goes red first (workspace_repro_test, part kind block: params, data, expect.contains): a new block its test before it exists, a fix a test that fails now, a refactor a pin that passes now. Left out: Zeff takes it from the tests."),
+        breaks: z.array(z.string()).optional().describe('Parts built on it this change is meant to break ("block:name", "flow:name", "lambda:name") — kept and offered to be adapted; any other break puts it back.'),
       }),
     },
     async (v) =>
@@ -117,7 +119,21 @@ export function registerBlockTools(server: McpServer, h: Helpers): void {
           flows.push({ def, cur });
         }
         const bs = await import("./block-store");
-        const block = bs.saveBlock(r.block, { source: "ai", note: String(v.description ?? "").slice(0, 120) });
+        // Strict TDD for everything the assistant writes (rsi/change.ts): the block's test first, the change, the chain still green.
+        const { guardedChange } = await import("@/rsi/change");
+        const { runTestsOf } = await import("@/rsi/tests");
+        const part = { kind: "block" as const, name: r.block.name };
+        const had = bs.getBlock(r.block.name);
+        const kind = v.change ?? (!had ? "new" : (await runTestsOf(part)).some((x) => !x.outcome.ok) ? "fix" : "refactor");
+        let block!: ReturnType<typeof bs.saveBlock>;
+        const gate = await guardedChange({
+          part,
+          kind,
+          breaks: v.breaks,
+          apply: () => void (block = bs.saveBlock(r.block, { source: "ai", note: String(v.description ?? "").slice(0, 120) })),
+          revert: () => void (had ? bs.saveBlock(had, { source: "restore", note: "put back: a test failed" }) : void bs.deleteBlock(r.block.name)),
+        });
+        if (!gate.ok) return h.fail(`Not saved — ${gate.why}`);
         const asks: string[] = [];
         const folder = flows.some((f) => !f.cur) ? await bs.blocksFolder() : null;
         for (const { def, cur } of flows) {

@@ -14,10 +14,11 @@ import type { Problem } from "@/lib/problems";
  * part does now with a test saved green ("green" mode). A plugin ships its own (its manifest's `tests`): kept here as the plugin's.
  */
 
-export type TestPart = { kind: "lambda" | "flow"; name: string };
+/** What a test is of: a function (lambda), a flow, or a block (drawn with its params and data). Everything above the RSI layer is one of these. */
+export type TestPart = { kind: "lambda" | "flow" | "block"; name: string };
 /** What must hold: it works (or fails with …), its result has …; an optimization's target: within maxMs, at most n calls whose name starts with each key ("ai." → 1, "*": any). */
-export type Expect = { ok?: boolean; error?: string; result?: unknown; maxMs?: number; maxCalls?: Record<string, number> };
-export type TestSpec = { event?: unknown; input?: Record<string, unknown>; tape?: import("@/plugins/workspace/lambdas/run").LambdaTape; expect?: Expect };
+export type Expect = { ok?: boolean; error?: string; result?: unknown; maxMs?: number; maxCalls?: Record<string, number>; /** A block's drawn text has all of these / none of these. */ contains?: string[]; notContains?: string[] };
+export type TestSpec = { event?: unknown; input?: Record<string, unknown>; /** A block: its parameters, and the data its view has. */ params?: Record<string, string>; data?: Record<string, unknown>; /** A block made for rows: the database (its page id) whose rows and fields it is drawn on. */ database?: number; /** A block: the markup that draws it, when not just `<use block=…/>` (a block made for a row stands in a list: `<list source="rows"><use block="x.y"/></list>`). */ use?: string; /** A function: made-up secrets (never real ones) for the run. */ secrets?: Record<string, string>; tape?: import("@/plugins/workspace/lambdas/run").LambdaTape; expect?: Expect };
 export type ReproTest = { id: number; part: TestPart; name: string; problemId: number | null; spec: TestSpec; createdAt: string; by: string };
 export type TestOutcome = { ok: boolean; why?: string };
 
@@ -53,21 +54,24 @@ export function testsForProblem(problemId: number): ReproTest[] {
   return (table().prepare("select * from rsi_tests where problem_id = ? order by id").all(problemId) as Raw[]).map(toTest);
 }
 
-/** Whether `got` has everything `want` has (objects: their keys, recursively; lists and the rest: equal). */
+/** Whether `got` has everything `want` has (objects: their keys, recursively; lists: as long, element by element; the rest: equal). */
 export function hasAll(got: unknown, want: unknown): boolean {
   if (want === null || typeof want !== "object") return Object.is(got, want) || JSON.stringify(got) === JSON.stringify(want);
-  if (Array.isArray(want)) return JSON.stringify(got) === JSON.stringify(want);
+  // (lists: as long, and each element holds what its wanted element has — objects by their keys)
+  if (Array.isArray(want)) return Array.isArray(got) && got.length === want.length && want.every((w, i) => hasAll(got[i], w));
   if (!got || typeof got !== "object") return false;
   return Object.entries(want as Record<string, unknown>).every(([k, v]) => hasAll((got as Record<string, unknown>)[k], v));
 }
 
 /** What a run gave, held against what must hold. */
-export function judgeRun(run: { ok: boolean; error?: string | null; result?: unknown; ms?: number; calls?: string[] }, expect: Expect = {}): TestOutcome {
+export function judgeRun(run: { ok: boolean; error?: string | null; result?: unknown; ms?: number; calls?: string[]; text?: string }, expect: Expect = {}): TestOutcome {
   const wantOk = expect.ok ?? !expect.error;
   if (wantOk && !run.ok) return { ok: false, why: `it fails: ${String(run.error ?? "").slice(0, 300)}` };
   if (!wantOk && run.ok) return { ok: false, why: "it works, where it should fail" };
   if (expect.error && !String(run.error ?? "").includes(expect.error)) return { ok: false, why: `its error is “${String(run.error ?? "").slice(0, 200)}”, not one with “${expect.error}”` };
   if (expect.result !== undefined && !hasAll(run.result, expect.result)) return { ok: false, why: `its result ${JSON.stringify(run.result ?? null).slice(0, 300)} lacks ${JSON.stringify(expect.result).slice(0, 200)}` };
+  for (const s of expect.contains ?? []) if (!(run.text ?? "").includes(s)) return { ok: false, why: `what it draws lacks “${s}”` };
+  for (const s of expect.notContains ?? []) if ((run.text ?? "").includes(s)) return { ok: false, why: `what it draws has “${s}”` };
   if (expect.maxMs !== undefined && (run.ms ?? 0) > expect.maxMs) return { ok: false, why: `it took ${run.ms} ms, more than ${expect.maxMs} ms` };
   for (const [prefix, max] of Object.entries(expect.maxCalls ?? {})) {
     const n = (run.calls ?? []).filter((c) => prefix === "*" || c.startsWith(prefix)).length;
@@ -78,14 +82,43 @@ export function judgeRun(run: { ok: boolean; error?: string | null; result?: unk
 
 /** A test run now, against the part as it is: a function played from its recording (nothing done), a flow dry. */
 export async function runTest(part: TestPart, spec: TestSpec): Promise<TestOutcome> {
+  // (the building blocks other plugins are built on are played themselves, not answered from a recording: a test of what is built on them meets them as they are)
+  const { enabledPlugins } = await import("@/os/apps");
+  const { withPlayedThrough } = await import("@/plugins/workspace/lambdas/run");
+  return withPlayedThrough(
+    enabledPlugins().flatMap((p) => p.manifest.exports?.lambdas ?? []),
+    () => runTestNow(part, spec),
+  );
+}
+
+type VText = string | { t: string; a: Record<string, string>; c: VText[] };
+const textOf = (nodes: VText[]): string => nodes.map((n) => (typeof n === "string" ? n : [n.a.label, n.a.title, n.a.text, n.a.placeholder, textOf(n.c)].filter(Boolean).join(" "))).join(" ");
+
+async function runTestNow(part: TestPart, spec: TestSpec): Promise<TestOutcome> {
   try {
+    if (part.kind === "block") {
+      const { listBlocks } = await import("@/plugins/workspace/block-store");
+      const { renderView } = await import("@/plugins/workspace/view-template");
+      const { viewMay } = await import("@/os/rights");
+      const blocks = listBlocks();
+      const b = blocks.find((x) => x.name === part.name);
+      if (!b) return { ok: false, why: `there is no block “${part.name}”` };
+      const params = Object.entries(spec.params ?? {}).map(([k, v]) => ` ${k}="${String(v).replace(/"/g, "&quot;")}"`).join("");
+      const t0 = Date.now();
+      const { getDatabase, rowsOf } = await import("@/plugins/workspace/store");
+      const d = spec.database ? getDatabase(Number(spec.database)) : null;
+      const r = renderView(spec.use?.trim() || `<use block="${b.name}" id="t"${params}/>`, { rows: d ? rowsOf(d.page.id).rows.slice(0, 50) : [], props: d?.schema.properties ?? [], titleName: d?.schema.titleName ?? "Name", state: {}, app: {}, data: Object.fromEntries(Object.entries(spec.data ?? {}).map(([k, v]) => [`_t_${k}`, v])), db: { id: 0, title: "" }, labels: { person: String, page: String, todo: String }, locale: "en", texts: {}, outputs: {}, settings: {}, now: new Date() } as never, { blocks });
+      const refused = [...b.template.matchAll(/<data\b[^>]*\bdo="([^"]+)"/g)].filter((m) => !viewMay(m[1], "view")).map((m) => `it can't read ${m[1]} by itself`).concat([...b.template.matchAll(/<(?:button|on)\b[^>]*\bdo="([^"]+)"/g)].filter((m) => !viewMay(m[1], "click")).map((m) => `its button can't do ${m[1]}`));
+      const errors = [...r.errors.map((e) => (e.line ? `line ${e.line}: ${e.message}` : e.message)), ...refused];
+      return judgeRun({ ok: !errors.length, error: errors.slice(0, 3).join("; "), result: { text: textOf(r.nodes as VText[]) }, text: textOf(r.nodes as VText[]), ms: Date.now() - t0 }, spec.expect);
+    }
     if (part.kind === "lambda") {
       const { getLambda } = await import("@/plugins/workspace/lambdas/store");
       const l = getLambda(part.name);
       if (!l) return { ok: false, why: `there is no function “${part.name}”` };
       if (l.manifest.kind === "driver") return { ok: false, why: "a driver isn't played from a recording" };
       const { runLambda } = await import("@/plugins/workspace/lambdas/run");
-      const r = await runLambda(l, spec.event ?? {}, { replay: spec.tape ?? { fetches: [], calls: [] } });
+      const r = await runLambda(l, spec.event ?? {}, { replay: spec.tape ?? { fetches: [], calls: [] }, ...(spec.secrets ? { secrets: spec.secrets } : {}) });
       const calls = (r.tape?.calls ?? []).map((c) => c.name);
       return judgeRun(r.ok ? { ok: true, result: r.result, ms: r.ms, calls } : { ok: false, error: r.error, ms: r.ms, calls }, spec.expect);
     }

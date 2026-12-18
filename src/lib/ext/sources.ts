@@ -676,6 +676,15 @@ async function installNow(sourceId: string, pluginId: string): Promise<InstallRe
   const bases = baseBackend && before?.sha ? await baseBackend.files(relList.map((rel) => ({ sha: before.sha!, file: `${basePrefix}${rel}` }))).catch(() => relList.map(() => null)) : relList.map(() => null);
   // (a file made here that the plugin never had and the update doesn't bring: not part of the merge — it stays)
   for (const [i, rel] of relList.entries()) plans.push(await planFile(rel, bases[i], mine.get(rel) ?? null, theirs.get(rel) ?? null));
+  // Everything above the RSI layer is tested (docs/rsi.md): a plugin that offers or uses building blocks, or brings tests, brings a test for
+  // every function, flow and block of its own — from its files, before anything is written.
+  {
+    const { isStrict, missingTests, partRef } = await import("@/rsi/coverage");
+    if (isStrict(parsed.manifest)) {
+      const miss = missingTests(theirs);
+      if (miss.length) throw new Error(`Not installed — “${pluginId}” offers or uses building blocks, so every part of it needs a test (its manifest's tests file); none for: ${miss.slice(0, 8).map(partRef).join(", ")}${miss.length > 8 ? ` … (${miss.length})` : ""}.`);
+    }
+  }
   // Building blocks (docs/rsi.md): what it uses must be here, in a version it fits; an update that an installed plugin built on it doesn't
   // fit (a declared break) waits until that plugin is adapted — nothing that works breaks. (RSI offers the adapting: rsi/change.ts.)
   {
@@ -712,6 +721,7 @@ async function installNow(sourceId: string, pluginId: string): Promise<InstallRe
     if (!had) report.enabled = true;
     // Its own tests (manifest `tests`) taken up and run once: one that is red where it was installed is offered to be fixed (rsi/change.ts).
     await (await import("@/rsi/change")).adoptPluginTests(pluginId).catch(() => undefined);
+    await (await import("@/rsi/coverage")).testReport({ plugin: pluginId }).catch(() => undefined);
     return report;
   });
 }
