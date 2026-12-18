@@ -1042,3 +1042,60 @@ test("a step that ended with ✗ continued by you (Continue anyway): done with i
     j.useJobDeps(undefined);
   }
 });
+
+test("a check that finds something not set up on the test system sends it back to the step that sets things up — then checks again; not counted against the change, at most three rounds", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const st = await import("@/plugins/workspace/after-stages");
+  const dbId = j.createJobsDatabase(null, "Zurück");
+  j.ensureJobStates(dbId, { review: true });
+  const d0 = w.getDatabase(dbId)!;
+  w.updateSchema(dbId, { ...d0.schema, properties: [...d0.schema.properties, { id: "ticketkey", name: "Key", type: "text" }], agents: { parallel: 1, perDay: 20, ...(d0.schema.agents ?? {}), after: [{ id: "testing", name: "Testing", steps: [
+    { id: "setup", kind: "agent", name: "Einrichten", instruction: "Richte es ein." },
+    { id: "look", kind: "agent", name: "Auf Test prüfen", instruction: "Prüf es." },
+  ] }] } });
+  j.ensureJobStates(dbId, { review: true });
+  const { deps, runs, calls } = fakeDeps();
+  const setups = () => calls.instructions.filter((x) => x.includes("Deine Aufgabe: Einrichten"));
+  const looks = () => calls.instructions.filter((x) => x.includes("Deine Aufgabe: Auf Test prüfen"));
+  const finish = async (key: string, report: string) => {
+    w.setCell(id, j.stepProp("testing", key), report);
+    runs.get(st.stepStates(id)[`testing.${key}`]!.run!)!.status = "done";
+    await j.settleJobs(deps);
+  };
+  const wait = async (f: () => boolean) => {
+    for (let n = 0; n < 1000 && !f(); n++) await new Promise((r) => setTimeout(r, 10));
+  };
+  j.useJobDeps(deps);
+  let id = 0;
+  try {
+    id = j.addJob(dbId, { title: "Liste mit Treffern", instruction: "x" });
+    w.setCell(id, "ticketkey", "AGN-92");
+    j.setState(id, "Testing");
+    await wait(() => setups().length >= 1);
+    await finish("setup", "Liste angelegt.\n\nUrteil: FREIGEGEBEN");
+    await wait(() => looks().length >= 1);
+    // the check is told to look at the setup before it finds against the change
+    assert.match(looks()[0], /### Liegt es an der Einrichtung\?/);
+    assert.match(looks()[0], /Zeff schickt diese Punkte an „Einrichten“ zurück/);
+    assert.doesNotMatch(setups()[0], /Liegt es an der Einrichtung\?/, "not the setting-up step itself");
+
+    // it finds a setting missing: back to the setup, with what is missing as its words — not failed, no findings
+    for (let round = 1; round <= 3; round++) {
+      await finish("look", "## Offen\n- Einrichtung fehlt: Detailseite für Interviews in den Einstellungen (detailPid) — laut README Abschnitt 4\n\nUrteil: BLOCKIERT");
+      const s = st.stepStates(id)["testing.setup"]!;
+      assert.equal(s.backs, round);
+      assert.equal(st.stepStates(id)["testing.look"], undefined, "the check starts over after the setup");
+      await wait(() => setups().length >= round + 1);
+      assert.match(setups()[round], /Zurück aus „Auf Test prüfen“ \(Runde \d von 3\)[\s\S]*Detailseite für Interviews in den Einstellungen/);
+      await finish("setup", "Detailseite gesetzt.\n\nUrteil: FREIGEGEBEN");
+      await wait(() => looks().length >= round + 1);
+    }
+    // a fourth time: its findings stand
+    await finish("look", "- Einrichtung fehlt: noch immer die Detailseite\n\nUrteil: BLOCKIERT");
+    assert.equal(st.stepStates(id)["testing.look"]?.s, "failed");
+    assert.equal(st.stepStates(id)["testing.setup"]?.backs, 3);
+  } finally {
+    j.useJobDeps(undefined);
+  }
+});

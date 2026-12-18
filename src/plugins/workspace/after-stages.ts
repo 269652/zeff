@@ -36,6 +36,8 @@ export type StepState = {
   extra?: string;
   /** Ended with ✗, continued by you ("Continue anyway"): counted as done, its open points handed to the next steps as known gaps. */
   accepted?: boolean;
+  /** A setting-up step: how often a later check sent it back with what is missing ("Einrichtung fehlt:") — kept through its runs, at most BACKS_MAX. */
+  backs?: number;
   run?: number;
   todo?: number;
   /** feedback: since when it waits; the newest message already read. */
@@ -130,6 +132,8 @@ function setStep(rowId: number, key: string, v: StepState | null): void {
   const was = all[key];
   // (your words for the step stay with it — through its run, a stop for a login, "Again" — until it is done or skipped; new words replace them)
   if (v && !("extra" in v) && was?.extra && v.s !== "done" && v.s !== "skipped") v = { ...v, extra: was.extra };
+  // (how often a check sent it back: kept through its runs — the stage started anew forgets it)
+  if (v && !("backs" in v) && was?.backs) v = { ...v, backs: was.backs };
   if (v) all[key] = { ...v, at: new Date().toISOString() };
   else delete all[key];
   // (looked at again with the same outcome — a test system that still doesn't answer: only its time moves on, the activity isn't filled with it)
@@ -562,6 +566,15 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
     step.instruction || (draft ? DEFAULT_DRAFT() : "Erledige den Schritt gründlich."),
     // (your words for this run — "Again" with an instruction: they go with the task, over the general flow below)
     ...(stepStates(rowId)[keyOf(stage, step)]?.extra?.trim() ? ["", "### Zusätzlich für diesen Lauf (vom Nutzer — geht vor)", stepStates(rowId)[keyOf(stage, step)]!.extra!.trim()] : []),
+    // (a check with a setting-up step before it: what is missing on the test system goes back there — not judged against the change)
+    ...(!draft && setupStepBefore(stage, step)
+      ? [
+          "",
+          "### Liegt es an der Einrichtung? (vor jedem Befund prüfen)",
+          `Bevor du etwas als Fehler der Umsetzung meldest: Kann es daran liegen, dass auf dem Testsystem etwas nicht eingerichtet ist — eine Einstellung (Site Settings, Plugin-Einstellungen), eine Detailseite, ein Ordner, Content, die Seite an der Stelle, die das Ticket meint? Sieh nach, wovon die Ausgabe abhängt (Einrichtung laut Code, Templates, TypoScript, Einstellungen im Backend) und ob das auf dem Testsystem so eingerichtet ist.`,
+          `Liegt es an der Einrichtung, ist es kein Befund gegen die Umsetzung: schreib je Punkt eine eigene Zeile „Einrichtung fehlt: <was genau, wo, welcher Wert — und laut welcher Anleitung oder Codestelle>“ und ende mit „Urteil: BLOCKIERT“. Zeff schickt diese Punkte an „${setupStepBefore(stage, step)!.name}“ zurück und lässt dich danach neu prüfen. Nur was auch bei vollständiger Einrichtung nicht stimmt, ist ein Befund.`,
+        ]
+      : []),
     // (the right system first: pointed at another one — an older platform, another project — nothing is set up there)
     ...(sys ? ["", "### Erst prüfen: das richtige System?", `Bevor du irgendetwas einrichtest oder änderst: prüf, ob ${sys.url} das System ist, um das es im Ticket, im Briefing und in deinem Auftrag geht (das Projekt, die Plattform und ihre Version — die neue statt einer alten —, die Website). Passt es nicht oder ist es zweifelhaft: richte NICHTS ein und ändere NICHTS. Schreib in deinen Bericht eine eigene Zeile „Falsches System: <warum — was du erwartet hast, was du vorfindest>“, ende mit „Urteil: BLOCKIERT“ und beende deinen Zug. Zeff zeigt das dem Nutzer, der die Adresse richtigstellt.`] : []),
     // (a CMS: the test content made in its backend first, then looked at on the website)
@@ -1081,6 +1094,8 @@ async function follow(rowId: number, stage: AfterStage, step: StageStep, st: Ste
   if (await wrongSystem(rowId, stage, step, st, ticket, report)) return true;
   // A login it needs: the card asks you for it (kept for the project's environment), then it runs again
   if (await askLogin(rowId, stage, step, st, ticket, report, false)) return true;
+  // What is missing on the test system is no finding against the change: back to the step that sets it up, then checked again
+  if (step.kind === "agent" && (await backToSetup(rowId, stage, step, st, report))) return true;
   if (step.kind === "agent") {
     // (a step only when something holds, judged not to: skipped — the next one goes on)
     if (step.when?.trim() && notAsked(report)) {
@@ -1101,6 +1116,68 @@ async function follow(rowId: number, stage: AfterStage, step: StageStep, st: Ste
     return true;
   }
   await offerDraft(rowId, stage, step, ticket, report, st.run);
+  return true;
+}
+
+/** How often a check may send its setting-up step back in a row — then its findings stand, for you to look at. */
+export const BACKS_MAX = 3;
+const MISSING_SETUP = /^[\s*>-]*\**Einrichtung fehlt\**\s*:\s*(.+)$/gim;
+
+/** The agent step before this one in its stage that sets things up (the nearest) — a check's "Einrichtung fehlt" goes there. */
+function setupStepBefore(stage: AfterStage, step: StageStep): StageStep | null {
+  const at = stage.steps.findIndex((x) => x.id === step.id);
+  return [...stage.steps.slice(0, Math.max(0, at))].reverse().find((x) => x.kind === "agent") ?? null;
+}
+
+/**
+ * A check found that something isn't set up on the test system — a setting, a detail page, a plugin's value, content where the ticket needs
+ * it: its "Einrichtung fehlt: …" lines go back to the step before it that sets things up, as that run's words (with yours, if you gave
+ * some), and the steps after it start over — it is checked again once set up. Not counted against the change, no Jira findings. At most
+ * BACKS_MAX times in a row: then the check ends as it judged, with a note.
+ */
+export async function backToSetup(rowId: number, stage: AfterStage, step: StageStep, st: StepState, report: string): Promise<boolean> {
+  const missing = [...report.matchAll(MISSING_SETUP)].map((m) => m[1].trim()).filter(Boolean);
+  if (!missing.length) return false;
+  const setup = setupStepBefore(stage, step);
+  if (!setup) return false;
+  const setupKey = keyOf(stage, setup);
+  const all = stepStates(rowId);
+  const was = all[setupKey];
+  const backs = (was?.backs ?? 0) + 1;
+  if (backs > BACKS_MAX) {
+    jobs.jobLog(rowId, `${stage.name}: ${step.name} — still missing in the setup after ${BACKS_MAX} rounds; its findings stand`);
+    return false;
+  }
+  // (the steps after the setting-up one: their workers stopped, they start over once it is done — this check among them)
+  const d = await jobs.jobDeps();
+  for (const l of stage.steps.slice(stage.steps.indexOf(setup) + 1)) {
+    const ls = all[keyOf(stage, l)];
+    if (!ls || !(l.kind === "agent" || l.kind === "jira-draft")) continue;
+    if (ls.run && l.id !== step.id && (ls.s === "running" || ls.asked))
+      try {
+        d.cancel?.(ls.run);
+      } catch {
+        // (gone already)
+      }
+    if (ls.todo && l.kind === "jira-draft") {
+      try {
+        d.closeTodo(ls.todo);
+      } catch {
+        // (closed already)
+      }
+    }
+    setStep(rowId, keyOf(stage, l), null);
+  }
+  const words = [
+    `Zurück aus „${step.name}“ (Runde ${backs} von ${BACKS_MAX}) — das fehlt noch auf dem Testsystem, richte es ein (nicht im Code ändern; was nur im Code geht, nennst du genau):`,
+    ...missing.map((m) => `- ${m}`),
+  ].join("\n");
+  const extra = [was?.extra?.replace(/\n*Zurück aus „[\s\S]*$/, "").trim(), words].filter(Boolean).join("\n\n").slice(0, 8000);
+  setStep(rowId, setupKey, { s: "open", again: true, extra, backs, note: t("Sent back by “{check}”: {n} point(s) missing in the setup — set up, then checked again.", { check: step.name, n: missing.length }) });
+  jobs.jobLog(rowId, `${stage.name}: ${step.name} — ${missing.length} point(s) missing in the setup: back to ${setup.name} (round ${backs}/${BACKS_MAX}, W-${st.run})`);
+  // (the setup again at once — not at the scheduler's next turn)
+  const dbId = getPage(rowId)?.dbId;
+  if (dbId) setTimeout(() => void settleAfter(rowId, dbId, d).catch((e) => jobs.jobLog(rowId, "the stage couldn't go on", e)), 0);
   return true;
 }
 
