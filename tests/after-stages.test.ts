@@ -980,6 +980,22 @@ test("Again with your words: told for that run — and a step pointed at the wro
     assert.match(s.note ?? "", /Wrong system — nothing was set up: das ist Plattform 1, das Ticket ist für Plattform 2\./);
     assert.equal(s.login?.kind, "all");
     assert.equal(s.login?.repo, repo.id);
+
+    // the system put right, the step again — without new words: yours still stand (until it is done); through a stop for its logins too
+    await st.stepAction(id, "testing.content", "retry");
+    for (let n = 0; n < 1000 && mine().length < 3; n++) await new Promise((r) => setTimeout(r, 10));
+    assert.match(mine()[2], /Zusätzlich für diesen Lauf \(vom Nutzer — geht vor\)\nRichte die Suchseite mit allen Index-Einstellungen ein\./);
+    await st.stepAction(id, "testing.content", "logins");
+    assert.equal(st.stepStates(id)["testing.content"]!.s, "waiting");
+    await st.stepAction(id, "testing.content", "retry");
+    for (let n = 0; n < 1000 && mine().length < 4; n++) await new Promise((r) => setTimeout(r, 10));
+    assert.match(mine()[3], /Richte die Suchseite mit allen Index-Einstellungen ein\./);
+    // new words replace them
+    await st.stepAction(id, "testing.content", "logins");
+    await st.stepAction(id, "testing.content", "retry", { instruction: "Nur die Speicherordner." });
+    for (let n = 0; n < 1000 && mine().length < 5; n++) await new Promise((r) => setTimeout(r, 10));
+    assert.match(mine()[4], /Nur die Speicherordner\./);
+    assert.doesNotMatch(mine()[4], /Index-Einstellungen/);
   } finally {
     j.useJobDeps(undefined);
     server.close();

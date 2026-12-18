@@ -106,6 +106,12 @@ export function afterStageOf(dbId: number, state: string | null | undefined): { 
   return at < 0 ? null : { stage: stages[at], at, stages };
 }
 
+/** A job's ticket: its Jira link, else the ticket it names, else its own ticket field — one way for every step and button (a click that
+ * looked in fewer places than the run found no ticket, and its project's test system couldn't be shown). */
+async function ticketOfJob(rowId: number): Promise<string> {
+  return (jiraOfJob(rowId)?.ticket || (await jobs.linkedTicket(rowId)).key?.trim().toUpperCase() || String(getPage(rowId)?.props.ticketkey ?? "").trim().toUpperCase() || "");
+}
+
 const keyOf = (stage: AfterStage, step: StageStep) => `${stage.id}.${step.id}`;
 
 export function stepStates(rowId: number): Record<string, StepState> {
@@ -120,6 +126,8 @@ export function stepStates(rowId: number): Record<string, StepState> {
 function setStep(rowId: number, key: string, v: StepState | null): void {
   const all = stepStates(rowId);
   const was = all[key];
+  // (your words for the step stay with it — through its run, a stop for a login, "Again" — until it is done or skipped; new words replace them)
+  if (v && !("extra" in v) && was?.extra && v.s !== "done" && v.s !== "skipped") v = { ...v, extra: was.extra };
   if (v) all[key] = { ...v, at: new Date().toISOString() };
   else delete all[key];
   // (looked at again with the same outcome — a test system that still doesn't answer: only its time moves on, the activity isn't filled with it)
@@ -1246,7 +1254,7 @@ let FEEDBACK_MS = 5 * 60_000;
  * `notes`: the threads it answers (none: every open thread on the ticket's merge requests). `from`: where the feedback came from, said.
  */
 export async function backWithFeedback(rowId: number, instruction: string, opts: { from: string; skip?: boolean; notes?: import("./mr-rework").MrNote[] }): Promise<string> {
-  const ticket = jiraOfJob(rowId)?.ticket ?? (await jobs.linkedTicket(rowId)).key?.trim().toUpperCase() ?? "";
+  const ticket = await ticketOfJob(rowId);
   const rw = await import("./mr-rework");
   // (the merge request it has — read before it moves: after its merge the round needs its own; the GitLab threads it answers, resolved once that is there)
   const me = [...(await myNames())];
@@ -1443,7 +1451,7 @@ export async function stepAction(rowId: number, key: string, what: StepWhat, v: 
   if (what === "handoff") {
     const who = (v.assignee ?? "").trim();
     if (!who) throw new Error(t("Pick who tests it."));
-    const ticket = jiraOfJob(rowId)?.ticket ?? (await jobs.linkedTicket(rowId)).key?.trim().toUpperCase();
+    const ticket = await ticketOfJob(rowId);
     if (!ticket) throw new Error(t("No Jira ticket linked."));
     const comment = (v.comment ?? "").trim();
     const { runJiraOps } = await import("@/plugins/jira/run");
@@ -1508,7 +1516,7 @@ export async function stepAction(rowId: number, key: string, what: StepWhat, v: 
   }
   // (an open session that asked for a login: told to go on — not started anew)
   if (what === "retry" && st?.asked) {
-    const ticket = jiraOfJob(rowId)?.ticket ?? (await jobs.linkedTicket(rowId)).key?.trim().toUpperCase() ?? "";
+    const ticket = await ticketOfJob(rowId);
     const r = await resumeAsked(rowId, x.stage, step, st, ticket, await jobs.jobDeps());
     if (r) return r;
   }
@@ -1531,7 +1539,7 @@ export async function stepAction(rowId: number, key: string, what: StepWhat, v: 
   }
   if (what === "logins") {
     // (its worker stopped; the test system's addresses and logins shown to change — the step runs again when you say so)
-    const ticket = jiraOfJob(rowId)?.ticket ?? (await jobs.linkedTicket(rowId)).key?.trim().toUpperCase() ?? "";
+    const ticket = await ticketOfJob(rowId);
     const sys = await testSystem(ticket, rowId);
     const repo = sys?.repoId ?? (await repoOfTicket(ticket, rowId))?.id;
     if (!repo) throw new Error(t("No code project known for this ticket — its environments can't be shown."));
