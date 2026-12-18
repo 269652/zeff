@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
-import { cleanupJobAction } from "../../actions/pages";
+import { cleanupJobAction, proposeJobDeliveryAction } from "../../actions/pages";
 import type { JobPanel as JobPanelData } from "../../jobs";
 import { AskAgain, Notice, NoticeTitle, BODY } from "./notice";
 import { postJson } from "./post-json";
@@ -234,6 +234,33 @@ export function Uncommitted({ rowId, files }: { rowId: number; files: string[] }
 }
 
 /**
+ * The branch's new commits pushed from where it says they aren't: the delivery proposed (push, and the merge request's step after) and its
+ * push run at once, in the background — the card shows it on its way, then pushed.
+ */
+function PushNow({ rowId, n }: { rowId: number; n: number }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const push = async () => {
+    setBusy(true);
+    const p = await proposeJobDeliveryAction(rowId);
+    if (!p.ok) toast(p.error, { tone: "error" });
+    else if (p.pushAt < 0) toast(t("Delivery proposed."), { tone: "ok" });
+    else {
+      const r = await postJson("/api/workspace/job-deliver", { rowId, only: [p.pushAt], expect: { todoId: p.todoId, type: "git-push" }, background: true });
+      if (!r.ok) toast(r.error, { tone: "error" });
+      else toast(t("Pushing … the card shows when it is there."), { tone: "ok" });
+    }
+    setBusy(false);
+    notifyChanged();
+  };
+  return (
+    <button type="button" className="btn btn-primary btn-sm ml-auto !py-0" disabled={busy} aria-busy={busy || undefined} onClick={() => void push()} title={t("Push the {n} new commit(s) to GitLab", { n })}>
+      {busy ? t("Pushing …") : `⬆ ${t("Push")}`}
+    </button>
+  );
+}
+
+/**
  * Where the delivery stands, always said: the branch (pushed or not) and the merge request (its number, its state, its approvals) — and
  * right below, the row's suggested actions (the Teams draft for the one the merge request was given to, the AI's): a click each.
  */
@@ -245,6 +272,9 @@ export function WhereItStands({ rowId, panel }: { rowId: number; panel: JobPanel
   if (!g && !mr) return suggested;
   const pushed = g ? g.onRemote && g.ahead === 0 : !!panel.links?.branch;
   const row = "flex min-w-0 items-center gap-1.5";
+  // (commits not on GitLab and no open step that pushes them — a delivery dismissed, or none yet: Push right here)
+  const pushOpen = panel.delivery?.status === "open" && panel.delivery.ops.some((o) => o.type === "git-push");
+  const pushHere = !!g?.onRemote && g.ahead > 0 && !pushOpen;
   return (
     <>
     <div className="space-y-0.5 rounded bg-zinc-50 px-1.5 py-1 text-[11px] ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
@@ -253,6 +283,7 @@ export function WhereItStands({ rowId, panel }: { rowId: number; panel: JobPanel
         <span className={pushed ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400"}>
           {pushed ? t("Branch pushed") : g?.onRemote ? t("{n} commit(s) not pushed yet", { n: g.ahead }) : t("Branch not on GitLab yet")}
         </span>
+        {pushHere && <PushNow rowId={rowId} n={g!.ahead} />}
         {(g?.branch ?? panel.links?.branch?.name) && (
           panel.links?.branch?.url ? (
             <a className="truncate font-mono text-zinc-500 underline" href={panel.links.branch.url} target="_blank" rel="noreferrer">{g?.branch ?? panel.links.branch.name}</a>

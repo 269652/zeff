@@ -901,17 +901,21 @@ export async function deliveryPlan(r: WorkRun, res?: { summary?: string; entry?:
   if (!on || on === "HEAD") return null;
   // Delivered into the default branch (main) — whatever branch the worker started from.
   const base = (await gitAsync(r.cwd, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).catch(() => "origin/main")).replace(/^origin\//, "") || "main";
+  // The branch as it is now: a worker may have renamed it to say what the change is (git branch -m) — that name is the one to push. But
+  // a folder that has ANOTHER branch checked out now while the run's own is still there (a later round, a look at main) delivers the
+  // run's branch, counted at its own tip — not the folder's HEAD: that said "nothing to deliver" or "pushed" beside new commits.
+  const current = await gitAsync(r.cwd, ["rev-parse", "--abbrev-ref", "HEAD"]).catch(() => "");
+  const ownElsewhere = !!r.branch && current !== r.branch && !!(await gitAsync(r.cwd, ["rev-parse", "--verify", "--quiet", `refs/heads/${r.branch}`]).catch(() => ""));
+  const tip = ownElsewhere ? `refs/heads/${r.branch}` : "HEAD";
+  const local = ownElsewhere ? r.branch! : current && current !== "HEAD" ? current : on;
   // What there is to deliver: the commits beyond the default branch — also the ones of earlier runs on this branch (a run that went on
   // from one, another round or an answered question, made none of its own). Unknown default branch: the run's own.
-  const ahead = await gitAsync(r.cwd, ["rev-list", "--count", `origin/${base}..HEAD`]).catch(() => "");
-  const commits = ahead !== "" ? ahead : await gitAsync(r.cwd, ["rev-list", "--count", `${r.baseSha}..HEAD`]).catch(() => "0");
+  const ahead = await gitAsync(r.cwd, ["rev-list", "--count", `origin/${base}..${tip}`]).catch(() => "");
+  const commits = ahead !== "" ? ahead : await gitAsync(r.cwd, ["rev-list", "--count", `${r.baseSha}..${tip}`]).catch(() => "0");
   if (!Number(commits)) return null;
   const todo = getTodo(r.todoId);
   // (its folder may be a worktree of the repo: the repo's settings count)
   const repo = listRepos().find((x) => x.path === r.repo) ?? listRepos().find((x) => x.path.toLowerCase() === mainRepoOf(r.repo!).toLowerCase());
-  // The branch as it is now: a worker may have renamed it to say what the change is (git branch -m) — that name is the one to push.
-  const current = await gitAsync(r.cwd, ["rev-parse", "--abbrev-ref", "HEAD"]).catch(() => "");
-  const local = current && current !== "HEAD" ? current : on;
   const what = res?.entry || r.entryLine || todo?.text || on;
   const summary = res?.summary || r.summary || "";
   const title = `${r.ticket}: ${what}`;
@@ -924,7 +928,7 @@ export async function deliveryPlan(r: WorkRun, res?: { summary?: string; entry?:
   // merges straight instead) — or merge straight in, for a repo that delivers so.
   const direct = repo?.delivery === "direct" || !repo?.gitlabProject;
   // Already on the remote (the remote-tracking branch is at this commit — pushed by you or by an earlier step): only the merge request is left.
-  const head = await gitAsync(r.cwd, ["rev-parse", "HEAD"]).catch(() => "");
+  const head = await gitAsync(r.cwd, ["rev-parse", tip]).catch(() => "");
   const onRemote = !!head && (await gitAsync(r.cwd, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${remote}`]).catch(() => "")) === head;
   // A merge request is open for this branch already (an earlier round's): the new commits are only pushed to it.
   const openMr = direct ? undefined : listGitlabItems({ kind: "mr", limit: 500 }).find((m) => m.project === repo!.gitlabProject && m.branch === remote && /opened/i.test(m.state ?? ""));

@@ -137,12 +137,19 @@ export async function headCommitAsync(folder: string, branch?: string): Promise<
   const [sha, at] = (await keptRead(folder, ["log", "-1", "--format=%H %cI", ...(branch ? [`refs/heads/${branch}`] : [])])).trim().split(" ");
   return sha && at ? { sha, at } : null;
 }
+/**
+ * Where a branch's own commits end: its local branch when there is one — not the folder's HEAD, which may be another branch now (a later
+ * round, a look at main): counted at HEAD, new commits of the branch read as "pushed" and no Push was offered.
+ */
+async function tipOfA(folder: string, branch: string): Promise<string> {
+  return (await keptRead(folder, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])).trim() ? `refs/heads/${branch}` : "HEAD";
+}
 /** pushState, without blocking (kept a few seconds). */
 export async function pushStateAsync(folder: string, branch: string): Promise<{ onRemote: boolean; ahead: number; sha?: string; at?: string }> {
   if (!branch) return { onRemote: false, ahead: 0 };
   const [sha, at] = (await keptRead(folder, ["log", "-1", "--format=%h %cI", `refs/remotes/origin/${branch}`])).trim().split(" ");
   if (!sha) return { onRemote: false, ahead: 0 };
-  return { onRemote: true, ahead: Number((await keptRead(folder, ["rev-list", "--count", `origin/${branch}..HEAD`])).trim()) || 0, sha, ...(at ? { at } : {}) };
+  return { onRemote: true, ahead: Number((await keptRead(folder, ["rev-list", "--count", `origin/${branch}..${await tipOfA(folder, branch)}`])).trim()) || 0, sha, ...(at ? { at } : {}) };
 }
 /**
  * Of the names a branch may go by (the merge request's, the one the delivery proposed, the run's), the first that is on the remote, with
@@ -337,7 +344,7 @@ export function pushState(folder: string, branch: string): { onRemote: boolean; 
   if (!branch) return { onRemote: false, ahead: 0 };
   const [sha, at] = tryGit(folder, ["log", "-1", "--format=%h %cI", `refs/remotes/origin/${branch}`]).trim().split(" ");
   if (!sha) return { onRemote: false, ahead: 0 };
-  return { onRemote: true, ahead: Number(tryGit(folder, ["rev-list", "--count", `origin/${branch}..HEAD`]).trim()) || 0, sha, ...(at ? { at } : {}) };
+  return { onRemote: true, ahead: Number(tryGit(folder, ["rev-list", "--count", `origin/${branch}..${tryGit(folder, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).trim() ? `refs/heads/${branch}` : "HEAD"}`]).trim()) || 0, sha, ...(at ? { at } : {}) };
 }
 
 /** What is changed in a folder but not committed — git's tracked files only ("M path/file.ts"); a new file nobody added doesn't count. */

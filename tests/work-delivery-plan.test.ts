@@ -133,3 +133,42 @@ test("deliveryPlan: a branch with a merge request open already: its new commits 
   const merge = await deliveryPlan(run);
   assert.deepEqual(merge!.ops.map((o) => o.type), ["gitlab-merge"]);
 });
+
+/**
+ * The run's branch pushed once, then new commits on it — while its folder has another branch checked out now (a later round, a look at
+ * main): counted at the folder's HEAD, the card said "Branch pushed" and the delivery "nothing to deliver" / "only the merge request".
+ * Counted at the branch's own tip: the new commits are there to push.
+ */
+test("deliveryPlan and the push state: counted at the run's branch, not at whatever its folder has checked out", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plan-"));
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "config", "user.email", "t@example.com");
+  git(dir, "config", "user.name", "T");
+  fs.writeFileSync(path.join(dir, "a.txt"), "a");
+  git(dir, "add", ".");
+  git(dir, "commit", "-q", "-m", "base");
+  git(dir, "update-ref", "refs/remotes/origin/main", "HEAD");
+  git(dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+  const base = git(dir, "rev-parse", "HEAD");
+  const branch = "feature/PROJ-7-gruppen";
+  git(dir, "checkout", "-q", "-b", branch);
+  fs.writeFileSync(path.join(dir, "b.txt"), "b");
+  git(dir, "add", ".");
+  git(dir, "commit", "-q", "-m", "feat(PROJ-7): b");
+  // pushed (as Zeff last saw it) …
+  git(dir, "update-ref", `refs/remotes/origin/${branch}`, "HEAD");
+  // … then a new commit on it, and the folder back on main
+  fs.writeFileSync(path.join(dir, "c.txt"), "c");
+  git(dir, "add", ".");
+  git(dir, "commit", "-q", "-m", "fix(PROJ-7): header partial");
+  git(dir, "checkout", "-q", "main");
+
+  const { pushStateAsync, pushState } = await import("@/lib/work/git");
+  assert.equal((await pushStateAsync(dir, branch)).ahead, 1, "one commit not pushed");
+  assert.equal(pushState(dir, branch).ahead, 1);
+  const { deliveryPlan } = await import("@/lib/work/runner");
+  const plan = await deliveryPlan({ id: 93, cwd: dir, branch, baseSha: base, repo: dir, todoId: 0, ticket: "PROJ-7", entryLine: "Gruppen", summary: "s" } as never);
+  assert.ok(plan, "something to deliver");
+  assert.equal(plan.local, branch);
+  assert.ok(plan.ops.some((o) => o.type === "git-push"), "its push is a step");
+});

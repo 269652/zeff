@@ -54,7 +54,9 @@ export async function proposeJobDeliveryAction(rowId: number) {
   return run(async () => {
     const p = await (await import("../jobs")).proposeJobDelivery(Number(rowId));
     if (!p) throw new Error(t("Nothing to deliver: the worker's branch has no commits."));
-    return { text: p.text };
+    // (where its push is: the card's Push runs that one step at once)
+    const { getTodo } = await import("@/lib/todos/store");
+    return { text: p.text, todoId: p.todoId, pushAt: getTodo(p.todoId)?.ops.findIndex((o) => o.type === "git-push") ?? -1 };
   });
 }
 
