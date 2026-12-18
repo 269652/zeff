@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { t } from "@/lib/i18n/server";
 import { redirect } from "@/lib/redirect";
-import { reportLink } from "@/plugins/zeiterfassung/to-plugin";
-import { fullScreen } from "@/lib/full-screen";
+import { homeTarget } from "@/lib/home";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: t("Weekly report") };
@@ -14,13 +13,8 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function WeekPage({ searchParams }: { searchParams: Promise<{ week?: string; by?: string }> }) {
   await connection();
-  if (!(await import("@/lib/ai")).getAppSettings().setupDoneAt) return null;
-  const { isInstalled } = await import("@/plugins/state");
-  if (!isInstalled("weekly-report")) {
-    const { firstAppTab } = await import("@/plugins/tabs");
-    return redirect(firstAppTab());
-  }
-  const sp = await searchParams;
-  // (From the header menu: the app full screen — no header, no Workspace sidebar; Esc or ⤡ brings them back.)
-  return redirect(fullScreen(await reportLink({ view: "week", week: sp.week, by: sp.by })));
+  // (A page load of "/" doesn't come here: the proxy sends it to /api/home, a redirect before anything is sent. This is "/" reached
+  // from within the app — a link, router.push — and a new Zeff before its setup.)
+  const target = await homeTarget(await searchParams);
+  return target ? redirect(target) : null;
 }

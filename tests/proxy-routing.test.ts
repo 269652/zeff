@@ -37,3 +37,27 @@ test("a prefixed path is routed by its prefix — also when it comes with the he
   assert.equal(pathOf(rewriteOf(followed)), "/todos");
   assert.equal(followed.headers.get("x-middleware-request-" + ACCOUNT_HEADER), "test2");
 });
+
+test("a page load of Home goes to /api/home (a redirect before anything is sent, no stream that redirects later and overrules a click) — not an RSC request, a fetch, nor ?start", async () => {
+  const { NextRequest } = await import("next/server");
+  const { proxy } = await import("@/proxy");
+  const { ACCOUNT_HEADER } = await import("@/lib/lock/shared");
+  const rewriteOf = (res: Response) => res.headers.get("x-middleware-rewrite");
+  const pathOf = (u: string | null) => (u ? new URL(u).pathname : null);
+  const doc = { "sec-fetch-dest": "document" };
+  assert.equal(pathOf(rewriteOf(proxy(new NextRequest("http://localhost:9333/", { headers: doc })))), "/api/home");
+  assert.equal(new URL(rewriteOf(proxy(new NextRequest("http://localhost:9333/?week=2026-W51", { headers: doc })))!).search, "?week=2026-W51", "its query along");
+  const prefixed = proxy(new NextRequest("http://localhost:9333/test2/", { headers: doc }));
+  assert.equal(pathOf(rewriteOf(prefixed)), "/api/home");
+  assert.equal(prefixed.headers.get("x-middleware-request-" + ACCOUNT_HEADER), "test2", "under its account");
+  assert.equal(rewriteOf(proxy(new NextRequest("http://localhost:9333/", { headers: { ...doc, rsc: "1" } }))), null, "the app's own navigation: the page, as before");
+  assert.equal(rewriteOf(proxy(new NextRequest("http://localhost:9333/"))), null, "a fetch");
+  assert.equal(rewriteOf(proxy(new NextRequest("http://localhost:9333/?start=1", { headers: doc }))), null, "a new Zeff's own Home");
+  assert.equal(rewriteOf(proxy(new NextRequest("http://localhost:9333/todos", { headers: doc }))), null, "another page");
+});
+
+test("Home before the setup is \"/\" itself (the way into the setup assistant): no target, /api/home sends it to /?start", async () => {
+  const { homeTarget, HOME_STAY } = await import("@/lib/home");
+  assert.equal(await homeTarget(), null);
+  assert.equal(HOME_STAY, "start");
+});

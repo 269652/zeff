@@ -5,6 +5,7 @@ import { lockPage } from "@/lib/lock/page";
 import { ACCOUNT_HEADER, accountForHost, accountRoutes, activeAccountNow, lockCookieFor, lockOpenFor, readConfig, readState, sessionValid } from "@/lib/lock/shared";
 import { DEFAULT_ACCOUNT_ID, PREFIX_HEADER, refererAccount, splitPrefix } from "@/lib/account-routes";
 import { movedPage } from "@/lib/moved-pages";
+import { HOME_STAY } from "@/lib/home-stay";
 
 /** Whether the request is a page load (the address bar, a link, a form) — not a fetch, an RSC request, an EventSource. */
 const isDocument = (req: NextRequest) => {
@@ -92,8 +93,13 @@ export function proxy(req: NextRequest) {
   if (account) headers.set(ACCOUNT_HEADER, account);
   headers.set(PREFIX_HEADER, r.prefix);
   if (r.rewrite) headers.set(ROUTED_HEADER, ROUTED);
+  // A page load of Home ("/"): its redirect answered at once by /api/home (a 307) — as a page, "/" streamed the header and redirected
+  // seconds later, overruling a click made meanwhile. Not "/?start" (a new Zeff's own "/"), nor a fetch or an RSC request.
+  const home = req.method === "GET" && isDocument(req) && (r.rewrite?.pathname ?? req.nextUrl.pathname) === "/" && !req.nextUrl.searchParams.has(HOME_STAY);
+  const rewriteTo = home ? Object.assign((r.rewrite ?? req.nextUrl).clone(), { pathname: "/api/home", protocol: "http:" }) : r.rewrite;
+  if (home) headers.set(ROUTED_HEADER, ROUTED);
   const next = () => {
-    const res = r.rewrite ? NextResponse.rewrite(r.rewrite, { request: { headers } }) : NextResponse.next({ request: { headers } });
+    const res = rewriteTo ? NextResponse.rewrite(rewriteTo, { request: { headers } }) : NextResponse.next({ request: { headers } });
     if (r.oauthAccount) res.cookies.set(OAUTH_ACCOUNT_COOKIE, r.oauthAccount, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 600 });
     return res;
   };
