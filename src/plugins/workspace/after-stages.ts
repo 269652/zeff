@@ -494,6 +494,10 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
       : ["", "### Was dieser Schritt beim letzten Mal gemacht hat (sein Bericht — darauf baust du auf)", mine.length > 6000 ? `${mine.slice(0, 6000)} …` : mine]
     : [];
   const chats = await chatLines(rowId, ticket.key);
+  // (what the code says is to be set up for this change — the README of the packages it touched: site settings, folders, plugins …)
+  const codeSetup = draft
+    ? []
+    : await (await import("./setup-docs")).setupDocsForJob({ projects: (await import("@/lib/repos")).listRepos(), review: jobs.reviewOf(row.props), repoId: sys?.repoId ?? null, ticket: ticket.key || null });
   // (the environment's other logins — the CMS backend's …: given like the basic auth, never to be written down)  const { logins, cms } = await loginsOf(sys);
   const envNotes = sys?.repoId && sys.envId ? (listEnvironments(sys.repoId).find((e) => e.id === sys.envId)?.notes?.trim() ?? "") : "";
   const rest = logins.filter((l) => !cms || l.kind !== "backend" || l.user !== cms.user);
@@ -535,6 +539,7 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
     "Die Umsetzung ist geprüft und gemergt — es geht jetzt um den Stand auf dem Testsystem, nicht um den Code.",
     // (the briefing first — the addresses after it: what they say counts, the briefing may be older)
     ...(briefing ? ["", "### Briefing des Projekts", briefing] : []),
+    ...codeSetup,
     ...(sys ? ["", ...testSystemLines(sys, cms)] : []),
     // (what the project says about testing on this environment — the page for tests, how things are named …: kept with the environment, over the briefing)
     ...(envNotes ? ["", "### Hinweise des Projekts zum Testen auf dieser Umgebung (gehen vor — auch vor dem Briefing und dem allgemeinen Ablauf unten)", envNotes] : []),
