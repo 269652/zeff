@@ -240,11 +240,31 @@ Rules:
 /** Problems handed over in one session at most (the rest: a next Fix all). */
 export const FIX_ALL_MAX = 25;
 
+/** Problems one turn of the assistant looks at together, at most: a turn has 12 rounds — enough for a few, not for 18. */
+export const FIX_GROUP_MAX = 5;
+
+/**
+ * The problems of one Fix all in groups that are looked at together — those of one plugin and kind (the pages, a probe, one plugin's
+ * tools), so a cause they share is seen at once — each group at most FIX_GROUP_MAX, the largest first.
+ */
+export function fixGroups(ps: Problem[]): Problem[][] {
+  const by = new Map<string, Problem[]>();
+  for (const p of ps) {
+    const key = `${p.owner?.plugin ?? p.ref.split(":")[0].split("/")[0]}|${p.kind}`;
+    by.set(key, [...(by.get(key) ?? []), p]);
+  }
+  const out: Problem[][] = [];
+  for (const g of [...by.values()].sort((a, b) => b.length - a.length)) for (let i = 0; i < g.length; i += FIX_GROUP_MAX) out.push(g.slice(i, i + FIX_GROUP_MAX));
+  return out;
+}
+
 /** What the assistant is asked for several problems: each in short (its whole: workspace_problems), the looks of their kinds once. */
-export async function fixAllRequest(ps: Problem[]): Promise<string> {
+export async function fixAllRequest(ps: Problem[], earlier: string[] = []): Promise<string> {
   const { fillPrompt } = await import("@/lib/prompts");
   const each = Math.max(300, Math.floor(9000 / Math.max(1, ps.length)));
-  const problems = ps.map((p) => cut(problemBlock(p), each)).join("\n\n");
+  // (what the session's earlier groups found — a cause they share may be repaired already)
+  const before = earlier.length ? `\n\nEarlier in this session (other problems):\n${earlier.map((e) => cut(e, Math.floor(1500 / earlier.length) + 200)).join("\n")}` : "";
+  const problems = ps.map((p) => cut(problemBlock(p), each)).join("\n\n") + before;
   const kinds = [...new Map(ps.map((p) => [p.kind, p])).values()];
   const look = kinds.map((p) => `- ${p.kind}: ${lookFor(p)}`).join("\n");
   return fillPrompt("problems-fix", FIX_ALL_INSTRUCTIONS, { problems, look });
@@ -291,8 +311,26 @@ export async function startProblemsFix(ids: number[], account: string, /** A sta
         pre.push({ tool: "zeff.check-before", summary: `${p.id} · ${cut(p.title, 80)} — ${said(c)}`, ok: true });
         show();
       }
-      const request = await fixAllRequest(ps.map((p) => getProblem(p.id) ?? p));
-      const out = await asUndoable(`Repair of ${ps.length} problems`, () => workspaceChat([{ role: "user", text: request }], undefined, ask, (s) => ((ai = s), show()), answerLanguage(), "builder"), "ai");
+      // (the problems in groups of related ones, each a turn of the assistant of its own — all in one action: one undo entry, one patch)
+      const groups = fixGroups(ps.map((p) => getProblem(p.id) ?? p));
+      const found: string[] = [];
+      const out = await asUndoable(`Repair of ${ps.length} problems`, async () => {
+        const replies: string[] = [];
+        let done: import("@/plugins/workspace/agent").ChatStep[] = [];
+        for (const [i, g] of groups.entries()) {
+          const head = { tool: "zeff.group", summary: `${i + 1}/${groups.length} · ${g.map((p) => p.id).join(", ")} — ${cut(g[0].title, 60)}${g.length > 1 ? ` (+${g.length - 1})` : ""}`, ok: true };
+          done = [...done, head];
+          ai = done;
+          show();
+          const request = await fixAllRequest(g.map((p) => getProblem(p.id) ?? p), found);
+          const r = await workspaceChat([{ role: "user", text: request }], undefined, ask, (s) => ((ai = [...done, ...s]), show()), answerLanguage(), "builder");
+          done = [...done, ...r.steps];
+          ai = done;
+          replies.push(r.reply);
+          found.push(`- ${g.map((p) => p.id).join(", ")}: ${cut(r.reply, 400)}`);
+        }
+        return { reply: replies.join("\n\n"), steps: done, changed: false };
+      }, "ai");
       const guard = out.undoId ? await guardChange(out.undoId) : [];
       const { getProposal } = await import("@/lib/proposals");
       const { noteRepair } = await import("./ledger");
@@ -300,13 +338,17 @@ export async function startProblemsFix(ids: number[], account: string, /** A sta
         const now = getProblem(p.id) ?? p;
         const after = out.undoId ? await checkPart(now) : null;
         const check = after ? judge(before.get(p.id)!, after) : undefined;
-        post.push({ tool: "zeff.check-after", summary: `${p.id} · ${cut(p.title, 80)} — ${after ? said(after) : "nothing was changed"}`, ok: !check || !failsCheck(check) });
-        show();
         const fix: ProblemFix = { ...(now.fix ?? {}), at: new Date().toISOString(), reply: out.reply, undo: out.undoId };
         for (const k of ["check", "guard", "error", "kept", "rolledBack", "verifiedAt", "countAtChange", "auto", "trial", "autoFailed"] as const) delete fix[k];
         if (check) fix.check = check;
         if (guard.length) fix.guard = guard;
         const waiting = (fix.proposals ?? []).some((n) => getProposal(n)?.status === "open");
+        // (what came of it for this problem, said as such — the box counts them: works, still fails, with the developer, a proposal waits,
+        // changed without a check for its kind, unchanged)
+        const outcome = now.status === "developer" ? "developer" : waiting ? "proposed" : check && failsCheck(check) ? "fails" : after?.checked && after.ok ? "works" : out.undoId ? "changed" : "unchanged";
+        const words = { developer: "handed to the developer", proposed: "a change proposed — it waits for you", fails: `still fails${after?.why ? `: ${cut(after.why, 120)}` : ""}`, works: "works now", changed: "something was changed — no check for this kind", unchanged: "nothing was changed for it" }[outcome];
+        post.push({ tool: `zeff.after-${outcome}`, summary: `${p.id} · ${cut(p.title, 80)} — ${words}`, ok: outcome !== "fails" });
+        show();
         // (fixed: something changed and its own check doesn't still fail — a check without a verdict counts as the single 🩹's does)
         const fixed = !!out.undoId && !(check && failsCheck(check)) && now.status !== "developer" && !waiting;
         if (fixed) fix.countAtChange = now.count;

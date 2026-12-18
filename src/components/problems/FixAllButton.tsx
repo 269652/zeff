@@ -72,7 +72,9 @@ export function FixAllButton({ ids, onStarted, onDone }: { ids: number[]; onStar
 }
 
 const BEFORE = "zeff.check-before";
-const AFTER = "zeff.check-after";
+/** After: each problem's outcome its own kind of step (zeff.after-works, -fails, -developer, -proposed, -changed, -unchanged). */
+const isAfter = (tool: string) => tool.startsWith("zeff.after-");
+const GROUP = "zeff.group";
 
 /** A tool's name in words: workspace_read_flow → read flow. */
 const toolWords = (tool: string) => tool.replace(/^workspace_/, "").replace(/_/g, " ");
@@ -99,8 +101,13 @@ export function FixAllResult() {
   }, [s.list.length]);
   if (!s.busy && s.reply === undefined && !s.error) return null;
   const before = s.list.filter((x) => x.tool === BEFORE).length;
-  const after = s.list.filter((x) => x.tool === AFTER).length;
-  const work = s.list.filter((x) => x.tool !== BEFORE && x.tool !== AFTER).length;
+  const afters = s.list.filter((x) => isAfter(x.tool));
+  const after = afters.length;
+  const outcomes = (["works", "fails", "developer", "proposed", "changed", "unchanged"] as const).map((k) => [k, afters.filter((x) => x.tool === `zeff.after-${k}`).length] as const).filter(([, n]) => n > 0);
+  const OUTCOME: Record<(typeof outcomes)[number][0], string> = { works: "{n} work now", fails: "{n} still fail", developer: "{n} with the developer", proposed: "{n} proposals wait for you", changed: "{n} changed, no check", unchanged: "{n} unchanged" };
+  const work = s.list.filter((x) => x.tool !== BEFORE && !isAfter(x.tool) && x.tool !== GROUP).length;
+  const groups = s.list.filter((x) => x.tool === GROUP);
+  const group = groups.at(-1)?.summary.split(" · ")[0];
   const phase = after ? 3 : work || before >= s.n ? 2 : 1;
   const secs = Math.max(0, Math.round(((s.busy ? now : s.ended || now) - s.since) / 1000));
   const took = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
@@ -116,19 +123,29 @@ export function FixAllResult() {
           {mark(1)} {t("Each problem checked first: does it still fail?")} <span className="text-zinc-500 tabular-nums">{before}/{s.n}</span>
         </li>
         <li>
-          {mark(2)} {t("The AI looks into them together and repairs")} <span className="text-zinc-500 tabular-nums">· {t("{n} steps", { n: work })}</span>
+          {mark(2)} {t("The AI looks into them together and repairs")}{" "}
+          <span className="text-zinc-500 tabular-nums">
+            {group ? `· ${t("group {at}", { at: group })} ` : ""}· {t("{n} steps", { n: work })}
+          </span>
         </li>
         <li>
           {mark(3)} {t("Each problem checked again: does it work now?")} <span className="text-zinc-500 tabular-nums">{after}/{s.n}</span>
+          {outcomes.length > 0 && <span className="ml-1 text-zinc-600 dark:text-zinc-400">— {outcomes.map(([k, n]) => t(OUTCOME[k], { n })).join(" · ")}</span>}
         </li>
       </ol>
       {s.list.length > 0 && (
         <ol ref={list} className="max-h-56 space-y-0.5 overflow-y-auto rounded bg-white/70 p-1.5 font-mono text-[11px] dark:bg-zinc-950/50">
           {s.list.map((x, i) => (
-            <li key={i} className={x.ok ? "text-zinc-700 dark:text-zinc-300" : "text-red-700 dark:text-red-400"}>
-              <span className="text-zinc-400">{x.tool === BEFORE ? t("before") : x.tool === AFTER ? t("after") : toolWords(x.tool)}</span> {x.ok ? "" : "✗ "}
-              {x.summary}
-            </li>
+            x.tool === GROUP ? (
+              <li key={i} className="pt-1 font-sans font-semibold text-indigo-800 dark:text-indigo-300">
+                {t("Group")} {x.summary}
+              </li>
+            ) : (
+              <li key={i} className={x.ok ? "text-zinc-700 dark:text-zinc-300" : "text-red-700 dark:text-red-400"}>
+                <span className="text-zinc-400">{x.tool === BEFORE ? t("before") : isAfter(x.tool) ? t("after") : toolWords(x.tool)}</span> {x.ok ? "" : "✗ "}
+                {x.summary}
+              </li>
+            )
           ))}
         </ol>
       )}

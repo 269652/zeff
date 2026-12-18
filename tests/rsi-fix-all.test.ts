@@ -42,8 +42,9 @@ test("Fix all hands the open problems to the AI in one session: one request with
   // What the box shows: each problem checked first, the AI's steps, each checked again — in that order, as the job's steps.
   const { chatJob } = await import("@/plugins/workspace/chat-jobs");
   const steps = chatJob(started.job)!.steps;
-  const kinds = steps.map((x) => (x.tool === "zeff.check-before" ? "before" : x.tool === "zeff.check-after" ? "after" : "ai"));
-  assert.deepEqual(kinds, ["before", "before", "before", "ai", "ai", "after", "after", "after"]);
+  const kinds = steps.map((x) => (x.tool === "zeff.check-before" ? "before" : x.tool.startsWith("zeff.after-") ? "after" : x.tool === "zeff.group" ? "group" : "ai"));
+  assert.deepEqual(kinds, ["before", "before", "before", "group", "ai", "ai", "after", "after", "after"]);
+  assert.deepEqual(steps.slice(-3).map((x) => x.tool), ["zeff.after-works", "zeff.after-works", "zeff.after-fails"], "each problem's outcome said as such");
   assert.match(steps[0].summary, new RegExp(`^${ids[0]} · Flow 0 failed — fails`));
   assert.deepEqual(steps.slice(-3).map((x) => x.ok), [true, true, false], "the one that still fails marked");
   assert.equal(asked.length, 1, "one session");
@@ -67,4 +68,43 @@ test("Fix all hands the open problems to the AI in one session: one request with
   assert.deepEqual([fixes[0].problems, fixes[0].origin, fixes[0].undo], [ids, "fix-all", pa.fix!.undo]);
 
   await assert.rejects(startProblemsFix([pa.id + 1000], "default", ai as never), /no open problem/);
+});
+
+test("many problems go in groups of related ones, one turn each — the later told what the earlier found; one handed to the developer is said so, not counted as working", async () => {
+  const p = await import("@/lib/problems");
+  for (const x of p.listProblems({ all: true })) p.setProblemStatus(x.id, "dismissed");
+  // Seven pages of Zeff's own code that failed (one group of five, one of two) and a sync of a plugin.
+  const pages = Array.from({ length: 7 }, (_, i) => p.recordProblem({ kind: "page", ref: `/p${i}/page`, title: `The page /p${i}/page failed`, error: `TypeError: x${i} is undefined`, owner: { layer: "kernel" } })!);
+  const sync = p.recordProblem({ kind: "sync", ref: "clock", title: "Sync clock failed", error: "signed out", owner: { layer: "app", plugin: "clock-plugin" } })!;
+  const asked: string[] = [];
+  let first = true;
+  const ai = async (prompt: string) => {
+    // (each group's turn: its first answer hands the first page of the request to the developer; then its words)
+    if (!prompt.includes("Was du in dieser Antwort schon getan hast")) {
+      asked.push(prompt);
+      const id = Number(/Problem (\d+):/.exec(prompt.split("# Gespräch")[1] ?? prompt)?.[1]);
+      if (first && pages.includes(id)) {
+        first = false;
+        return { calls: [{ tool: "workspace_problem_for_developer", args: { problem: id, analysis: "The page reads a value that isn't there." } }], reply: "" };
+      }
+      return { calls: [], reply: "Nothing to change in what was built in Zeff." };
+    }
+    return { calls: [], reply: "One for the developer; the rest is Zeff's own code too." };
+  };
+  const { startProblemsFix, fixGroups, FIX_GROUP_MAX } = await import("@/rsi/repair");
+  assert.deepEqual(fixGroups([...pages, sync].map((id) => p.getProblem(id)!)).map((g) => g.length), [FIX_GROUP_MAX, 2, 1]);
+  const started = await startProblemsFix([...pages, sync], "default", ai as never);
+  for (let i = 0; i < 400 && [...pages, sync].some((id) => p.getProblem(id)!.status === "fixing"); i++) await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(asked.length, 3, "a turn per group");
+  assert.match(asked[1], /Earlier in this session/, "the next group is told what the earlier found");
+  assert.doesNotMatch(asked[0], /Earlier in this session/);
+  const { chatJob } = await import("@/plugins/workspace/chat-jobs");
+  const steps = chatJob(started.job)!.steps;
+  assert.equal(steps.filter((x) => x.tool === "zeff.group").length, 3);
+  const after = steps.filter((x) => x.tool.startsWith("zeff.after-")).map((x) => x.tool);
+  assert.equal(after.filter((x) => x === "zeff.after-developer").length, 1, "the one handed over said so");
+  assert.equal(after.filter((x) => x === "zeff.after-works").length, 0, "nothing counted as working that wasn't checked");
+  assert.equal(after.filter((x) => x === "zeff.after-unchanged").length, 7);
+  assert.equal(pages.filter((id) => p.getProblem(id)!.status === "developer").length, 1);
 });

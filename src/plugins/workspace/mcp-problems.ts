@@ -68,7 +68,8 @@ export function registerProblemTools(server: McpServer, h: Helpers): void {
       guarded(h, async () => {
         const { markForDeveloper } = await import("@/lib/problems");
         markForDeveloper(a.problem, { analysis: a.analysis, ...(a.where ? { where: a.where } : {}), ...(a.suggestion ? { suggestion: a.suggestion } : {}) });
-        return h.ok(`Problem ${a.problem} is with the developer now — say so to the person, in a sentence.`);
+        // (not an end: with several problems to look at — Fix all — the others come next; the reply names it with the rest)
+        return h.ok(`Problem ${a.problem} is with the developer now. Go on with any other problem you were given; in your reply, say in a sentence that this one waits for the developer.`);
       }),
   );
 }
