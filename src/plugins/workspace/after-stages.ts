@@ -32,6 +32,8 @@ export type StepState = {
   at?: string;
   /** Started anew by you ("Again"): its next run checks everything itself — its last report is only background, nothing of it taken over. */
   again?: boolean;
+  /** Your words for its next run ("Again" with an instruction): told under its task, for that run. */
+  extra?: string;
   run?: number;
   todo?: number;
   /** feedback: since when it waits; the newest message already read. */
@@ -541,6 +543,10 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
     // (a step only when something holds: judged first — not asked for, it ends there, skipped)
     ...(step.when?.trim() && step.kind === "agent" ? [rulesOf("stage-step-when", STAGE_STEP_WHEN, { when: step.when.trim() }), "Gilt er nicht: tu nichts weiter, schreib als Bericht nur eine Zeile „Urteil: ENTFÄLLT — <warum>“ und ende. Gilt er: dann so —", ""] : []),
     step.instruction || (draft ? DEFAULT_DRAFT() : "Erledige den Schritt gründlich."),
+    // (your words for this run — "Again" with an instruction: they go with the task, over the general flow below)
+    ...(stepStates(rowId)[keyOf(stage, step)]?.extra?.trim() ? ["", "### Zusätzlich für diesen Lauf (vom Nutzer — geht vor)", stepStates(rowId)[keyOf(stage, step)]!.extra!.trim()] : []),
+    // (the right system first: pointed at another one — an older platform, another project — nothing is set up there)
+    ...(sys ? ["", "### Erst prüfen: das richtige System?", `Bevor du irgendetwas einrichtest oder änderst: prüf, ob ${sys.url} das System ist, um das es im Ticket, im Briefing und in deinem Auftrag geht (das Projekt, die Plattform und ihre Version — die neue statt einer alten —, die Website). Passt es nicht oder ist es zweifelhaft: richte NICHTS ein und ändere NICHTS. Schreib in deinen Bericht eine eigene Zeile „Falsches System: <warum — was du erwartet hast, was du vorfindest>“, ende mit „Urteil: BLOCKIERT“ und beende deinen Zug. Zeff zeigt das dem Nutzer, der die Adresse richtigstellt.`] : []),
     // (a CMS: the test content made in its backend first, then looked at on the website)
     ...(sys && (cms || (sys.backend && sys.backend.url !== sys.url)) ? ["", ...cmsFlow(!!qaCdp, makeContent)] : []),
     "",
@@ -1054,6 +1060,8 @@ async function follow(rowId: number, stage: AfterStage, step: StageStep, st: Ste
     report = said.trim();
     if (report) setCell(rowId, field, report);
   }
+  // Pointed at the wrong system: nothing set up — the card says so and shows the test system's addresses to put right
+  if (await wrongSystem(rowId, stage, step, st, ticket, report)) return true;
   // A login it needs: the card asks you for it (kept for the project's environment), then it runs again
   if (await askLogin(rowId, stage, step, st, ticket, report, false)) return true;
   if (step.kind === "agent") {
@@ -1113,6 +1121,27 @@ async function quickDraft(rowId: number, stage: AfterStage, step: StageStep, tic
   const report = [...passed, ...(passed.length ? [""] : []), "*Bereit zum Testen auf dem Testsystem.*", "", `Testseite: [${link}](${link})`, ...(shotsSection ? ["", shotsSection] : [])].join("\n");
   setCell(rowId, jobs.stepProp(stage.id, step.id), report);
   await offerDraft(rowId, stage, step, ticket, report);
+  return true;
+}
+
+/**
+ * A report saying the step was pointed at the wrong system ("Falsches System: …" — it set nothing up): the card flags it with why, and
+ * shows the project's test system — its addresses and logins — to put right; the step runs again when you say so.
+ */
+export async function wrongSystem(rowId: number, stage: AfterStage, step: StageStep, st: StepState, ticket: string, report: string): Promise<boolean> {
+  const said = /^[\s*>-]*Falsches System:?\s*(.+)$/im.exec(report);
+  if (!said) return false;
+  const why = said[1].replace(/[*_`]+/g, "").trim().slice(0, 300);
+  const sys = await testSystem(ticket, rowId);
+  const repo = sys?.repoId ?? (await repoOfTicket(ticket, rowId))?.id;
+  const env = repo ? (sys?.envId ?? listEnvironments(repo).find((e) => e.kind === "test")?.id ?? "") : "";
+  setStep(rowId, keyOf(stage, step), {
+    s: "waiting",
+    note: t("Wrong system — nothing was set up: {why}. Put the test system's address right, then run the step again.", { why }),
+    ...(st.run ? { run: st.run } : {}),
+    ...(repo ? { login: { repo, env, kind: "all", url: sys?.url ?? "" } } : {}),
+  });
+  jobs.jobLog(rowId, `${stage.name}: ${step.name} — ⚠ wrong system (${sys?.url ?? "?"}): ${why} — nothing set up`);
   return true;
 }
 
@@ -1519,7 +1548,7 @@ export async function stepAction(rowId: number, key: string, what: StepWhat, v: 
     const all = stepStates(rowId);
     all[key] = { ...st, s: "waiting", at: new Date(0).toISOString() };
     setCell(rowId, jobs.JOB.steps, JSON.stringify(all), { unlogged: true });
-  } else setStep(rowId, key, what === "retry" && step.kind === "agent" ? { s: "open", again: true } : null);
+  } else setStep(rowId, key, what === "retry" && step.kind === "agent" ? { s: "open", again: true, ...(v.instruction?.trim() ? { extra: v.instruction.trim().slice(0, 8000) } : {}) } : null);
   jobs.jobLog(rowId, `${x.stage.name}: ${step.name} — ${what} (by you)`);
   // (run again: the stage's later agent steps and drafts start over after it — they build on what it does, a check of the test system on the
   // content this one makes; their workers stopped. What you did yourself — a tick, a handoff — stays.)

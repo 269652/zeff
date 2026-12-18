@@ -925,3 +925,63 @@ test("the rail shows a step's end as its panel does: a failed check ✗ (where t
     j.useJobDeps(undefined);
   }
 });
+
+test("Again with your words: told for that run — and a step pointed at the wrong system sets up nothing: the card flags it with the test system to put right", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const st = await import("@/plugins/workspace/after-stages");
+  const { saveRepo } = await import("@/lib/repos");
+  const envs = await import("@/lib/repo-environments");
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end("<html>Portal</html>");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-repo-"));
+  fs.mkdirSync(path.join(dir, ".git"));
+  const repo = saveRepo({ name: "agn-portal", path: dir, gitlabProject: null, boards: [], tickets: ["AGN-77"], instructions: "", delivery: "mr" });
+  envs.saveEnvironment(repo.id, { kind: "test", label: "Test", url });
+  const dbId = j.createJobsDatabase(null, "Falsch");
+  j.ensureJobStates(dbId, { review: true });
+  const d0 = w.getDatabase(dbId)!;
+  w.updateSchema(dbId, { ...d0.schema, properties: [...d0.schema.properties, { id: "ticketkey", name: "Key", type: "text" }], agents: { parallel: 1, perDay: 20, ...(d0.schema.agents ?? {}), after: [{ id: "testing", name: "Testing", steps: [{ id: "content", kind: "agent", name: "Inhalte anlegen", instruction: "Leg die Testinhalte an." }] }] } });
+  j.ensureJobStates(dbId, { review: true });
+  const { deps, runs, calls } = fakeDeps();
+  // (this job's own step — a job of an earlier test may still be asked)
+  const mine = () => calls.instructions.filter((x) => x.includes("Deine Aufgabe: Inhalte anlegen"));
+  j.useJobDeps(deps);
+  try {
+    const id = j.addJob(dbId, { title: "Suche", instruction: "x" });
+    w.setCell(id, "ticketkey", "AGN-77");
+    j.setState(id, "Testing");
+    for (let n = 0; n < 1000 && mine().length < 1; n++) await new Promise((r) => setTimeout(r, 10));
+    // every run on a test system checks first that it is the right one
+    assert.match(mine()[0], /Erst prüfen: das richtige System\?/);
+    assert.match(mine()[0], /Falsches System: <warum/);
+    w.setCell(id, j.stepProp("testing", "content"), "Urteil: BLOCKIERT");
+    runs.get(st.stepStates(id)["testing.content"]!.run!)!.status = "done";
+    await j.settleJobs(deps);
+
+    // Again, with your words for that run
+    await st.stepAction(id, "testing.content", "retry", { instruction: "Richte die Suchseite mit allen Index-Einstellungen ein." });
+    for (let n = 0; n < 1000 && mine().length < 2; n++) await new Promise((r) => setTimeout(r, 10));
+    assert.match(mine()[1], /Zusätzlich für diesen Lauf \(vom Nutzer — geht vor\)\nRichte die Suchseite mit allen Index-Einstellungen ein\./);
+
+    // it finds itself on the wrong system: nothing set up — flagged, the test system's addresses offered to put right
+    w.setCell(id, j.stepProp("testing", "content"), "Falsches System: das ist Plattform 1, das Ticket ist für Plattform 2.\n\nUrteil: BLOCKIERT");
+    runs.get(st.stepStates(id)["testing.content"]!.run!)!.status = "done";
+    await j.settleJobs(deps);
+    const s = st.stepStates(id)["testing.content"]!;
+    assert.equal(s.s, "waiting");
+    assert.match(s.note ?? "", /Wrong system — nothing was set up: das ist Plattform 1, das Ticket ist für Plattform 2\./);
+    assert.equal(s.login?.kind, "all");
+    assert.equal(s.login?.repo, repo.id);
+  } finally {
+    j.useJobDeps(undefined);
+    server.close();
+  }
+});
