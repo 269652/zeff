@@ -93,7 +93,7 @@ testKitsPoint.contribute("typo3", [
                   `Zum Nachsehen nimmst du die Lesewerkzeuge des TYPO3-MCP (${t3}) — schneller als durchs Backend zu klicken, und mit wenigen Aufrufen:`,
                   "- `typo3_page_info` (uids) — viele Seiten auf einmal: gibt es sie, was sind sie, wo hängen sie. Damit prüfst du die IDs aus Konfiguration und Anleitung in EINEM Aufruf.",
                   "- `typo3_tree` (uid, Tiefe) — den Seitenbaum unter einer Seite auf einmal, statt Ebene für Ebene",
-                  "- `typo3_find_pages` (texts: mehrere Titel auf einmal), `typo3_content` (was auf einer Seite liegt und ihre Adresse), `typo3_record` (die echten Felder und Plugin-Einstellungen eines Datensatzes — mit fields nur die, die du brauchst)",
+                  "- `typo3_find_pages` (texts: mehrere Titel auf einmal), `typo3_content` (was auf einer Seite liegt und ihre Adresse), `typo3_record` (die echten Felder und Plugin-Einstellungen eines Datensatzes — mit fields nur die, die du brauchst; mit new_on_page und ctype die Felder, die ein neues Element hätte — nur Lesen, es legt nichts an)",
                   "Geschrieben wird im Backend, nicht mit `typo3_write`, `typo3_hide_page` oder `typo3_delete`.",
                   toolNamesLine(t3, ["typo3_status", "typo3_page_info", "typo3_tree", "typo3_find_pages", "typo3_children", "typo3_content", "typo3_record"]),
                 ]

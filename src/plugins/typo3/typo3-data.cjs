@@ -215,7 +215,8 @@ async function runCommand(cmd, args, say) {
     const layout = async (uid) => {
       const tab = await page.context().newPage();
       try {
-        await tab.goto(`${base}module/web/layout?id=${encodeURIComponent(uid)}`, { waitUntil: "load", timeout: 60_000 });
+        // (not "load": the form or page module is what is waited for, below — an asset that never finishes held the call up to 60 s)
+        await tab.goto(`${base}module/web/layout?id=${encodeURIComponent(uid)}`, { waitUntil: "domcontentloaded", timeout: 60_000 });
         const frame = () => tab.frames().find((f) => /module\/web\/layout\?token=/.test(f.url())) ?? tab.mainFrame();
         await frame().waitForSelector(".module-body, .t3-page-ce, [data-module-name]", { timeout: 15_000 }).catch(() => undefined);
         return await frame().evaluate(() => {
@@ -251,7 +252,7 @@ async function runCommand(cmd, args, say) {
       const tab = await page.context().newPage();
       try {
         const q = uid === "new" ? `edit[${table}][${pid}]=new${ctype ? `&defVals[${table}][CType]=${encodeURIComponent(ctype)}` : ""}` : `edit[${table}][${uid}]=edit`;
-        await tab.goto(`${base}record/edit?${q}`, { waitUntil: "load", timeout: 60_000 });
+        await tab.goto(`${base}record/edit?${q}`, { waitUntil: "domcontentloaded", timeout: 60_000 });
         const frame = () => tab.frames().find((f) => /record\/edit\?token=/.test(f.url())) ?? tab.mainFrame();
         await frame().waitForSelector("form[name='editform'], .typo3-TCEforms, .alert-danger", { timeout: 20_000 }).catch(() => undefined);
         return await frame().evaluate(({ table, uid }) => {
