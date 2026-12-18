@@ -53,6 +53,17 @@ export async function fixProblemAction(id: number) {
   });
 }
 
+/** Fix all: the open problems handed to the AI in one session (rsi/repair.ts startProblemsFix) — follow it with problemFixJobAction. */
+export async function fixAllProblemsAction(ids: number[]) {
+  return run(async () => {
+    const { isInstalled } = await import("@/plugins/state");
+    const { t } = await import("@/lib/i18n/server");
+    if (!isInstalled("llm") || !isInstalled("workspace")) throw new Error(t("The LLM plugin and the Workspace are needed for this (Menu → Plugins)."));
+    const { currentAccountId } = await import("@/db/accounts");
+    return await (await import("@/rsi/repair")).startProblemsFix((Array.isArray(ids) ? ids : []).map(Number).filter(Number.isInteger), currentAccountId());
+  });
+}
+
 /** How far a repair is: its steps; when done, the problem as it is now (fixed with its undo entry, for the developer, or open again). */
 export async function problemFixJobAction(job: string, id: number) {
   return run(async () => {

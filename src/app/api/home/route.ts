@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { requestPrefix } from "@/db/accounts";
 import { withPrefix } from "@/lib/account-routes";
-import { HOME_STAY, homeTarget } from "@/lib/home";
+import { HOME_STAY, homeTarget } from "@/app/home-target";
 
 /**
  * GET /api/home — a page load of "/" (the proxy sends it here): a 307 to Home's page before any of "/" is sent. Rendered as a page, "/"

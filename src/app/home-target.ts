@@ -13,4 +13,4 @@ export async function homeTarget(sp: { week?: string; by?: string } = {}): Promi
   return fullScreen(await reportLink({ view: "week", week: sp.week, by: sp.by }));
 }
 
-export { HOME_STAY } from "./home-stay";
+export { HOME_STAY } from "@/lib/home-stay";

@@ -215,3 +215,100 @@ export async function startProblemFix(id: number, account: string, /** A stand-i
   running().set(key, job);
   return { job };
 }
+
+/** What the assistant is asked when several problems are handed over at once (Fix all): the same rules, all of them side by side. */
+export const FIX_ALL_INSTRUCTIONS = `Several things in Zeff went wrong. Look at them together, then repair them.
+
+{{problems}}
+
+How to look into each kind:
+{{look}}
+
+First look for what they have in common: problems of one part, or of parts that call each other (a flow, the function it runs, the sync that starts it), often have one cause — repair that once, not each symptom. Then the rest, one by one.
+
+Rules:
+- Change the smallest thing that repairs it, in what was built in Zeff: a view's template, a flow, a function (lambda), a block, a widget, a package's part. Keep what it does and how it looks; repair, don't rebuild.
+- When the cause is how an AI step or a jobs board's agents are told to work — a prompt (workspace_prompts) or a board's agent settings (workspace_board_agents) — propose the change with workspace_propose_change (with the problem's number); a person applies it.
+- Don't delete anyone's data. Don't widen what a flow or function may do — a flow's new permission is only asked for, the user grants it.
+- What you write into a function stays switched off until the user switches it on — say so.
+- When only a change to Zeff's own code can repair one: call workspace_problem_for_developer with that problem's number, what you found and the change you suggest — then go on with the others.
+- When the cause is outside Zeff (a sign-in ran out, a server is down, a password changed): change nothing for it, and say what the person has to do.
+- End with a short list for the person who pressed the button — one line per problem (its number): what was wrong, what you changed (or why nothing), how they see it works now.`;
+
+/** Problems handed over in one session at most (the rest: a next Fix all). */
+export const FIX_ALL_MAX = 25;
+
+/** What the assistant is asked for several problems: each in short (its whole: workspace_problems), the looks of their kinds once. */
+export async function fixAllRequest(ps: Problem[]): Promise<string> {
+  const { fillPrompt } = await import("@/lib/prompts");
+  const each = Math.max(300, Math.floor(9000 / Math.max(1, ps.length)));
+  const problems = ps.map((p) => cut(problemBlock(p), each)).join("\n\n");
+  const kinds = [...new Map(ps.map((p) => [p.kind, p])).values()];
+  const look = kinds.map((p) => `- ${p.kind}: ${lookFor(p)}`).join("\n");
+  return fillPrompt("problems-fix", FIX_ALL_INSTRUCTIONS, { problems, look });
+}
+
+const allKey = (account: string) => `${account}:all`;
+
+/**
+ * Fix all: the open problems (`ids`, at most FIX_ALL_MAX) handed to the assistant in ONE session — it sees them side by side, so a
+ * cause they share is repaired once. Like 🩹 on each: red before and green after per problem (verify.ts), what it changed one undo
+ * entry (the change card), each problem's status said by what came of it — fixed (changed, and its check doesn't still fail), for the
+ * developer, a proposal waiting, or open again — and each noted in the ledger. One at a time per account: asked again while it runs,
+ * the same job. Problems being repaired one by one already are left out.
+ */
+export async function startProblemsFix(ids: number[], account: string, /** A stand-in for the AI (tests). */ ask?: Parameters<typeof import("@/plugins/workspace/agent").workspaceChat>[2]): Promise<{ job: string; ids: number[] }> {
+  const { chatJob, startChatJob } = await import("@/plugins/workspace/chat-jobs");
+  const known = running().get(allKey(account));
+  if (known && chatJob(known) && !chatJob(known)!.done) return { job: known, ids: [] };
+  const busy = new Set([...running().keys()].filter((k) => k.startsWith(`${account}:`)).map((k) => Number(k.split(":")[1])));
+  const ps = [...new Set(ids.map(Number))]
+    .map((id) => getProblem(id))
+    .filter((p): p is Problem => !!p && (p.status === "open" || p.status === "fixed") && !busy.has(p.id))
+    .slice(0, FIX_ALL_MAX);
+  if (!ps.length) throw new Error("There is no open problem to repair.");
+  const { workspaceChat } = await import("@/plugins/workspace/agent");
+  const { asUndoable } = await import("@/plugins/workspace/actions/shared");
+  const { answerLanguage } = await import("@/plugins/workspace/agent-run");
+  const { checkPart, judge, failsCheck } = await import("./verify");
+  const { guardChange } = await import("./guard");
+  for (const p of ps) setProblemStatus(p.id, "fixing");
+  const job = startChatJob(async (onStep) => {
+    const before = new Map<number, Awaited<ReturnType<typeof checkPart>>>();
+    try {
+      for (const p of ps) before.set(p.id, await checkPart(p));
+      const request = await fixAllRequest(ps.map((p) => getProblem(p.id) ?? p));
+      const out = await asUndoable(`Repair of ${ps.length} problems`, () => workspaceChat([{ role: "user", text: request }], undefined, ask, onStep, answerLanguage(), "builder"), "ai");
+      const guard = out.undoId ? await guardChange(out.undoId) : [];
+      const { getProposal } = await import("@/lib/proposals");
+      const { noteRepair } = await import("./ledger");
+      for (const p of ps) {
+        const now = getProblem(p.id) ?? p;
+        const check = out.undoId ? judge(before.get(p.id)!, await checkPart(now)) : undefined;
+        const fix: ProblemFix = { ...(now.fix ?? {}), at: new Date().toISOString(), reply: out.reply, undo: out.undoId };
+        for (const k of ["check", "guard", "error", "kept", "rolledBack", "verifiedAt", "countAtChange", "auto", "trial", "autoFailed"] as const) delete fix[k];
+        if (check) fix.check = check;
+        if (guard.length) fix.guard = guard;
+        const waiting = (fix.proposals ?? []).some((n) => getProposal(n)?.status === "open");
+        // (fixed: something changed and its own check doesn't still fail — a check without a verdict counts as the single 🩹's does)
+        const fixed = !!out.undoId && !(check && failsCheck(check)) && now.status !== "developer" && !waiting;
+        if (fixed) fix.countAtChange = now.count;
+        setProblemStatus(p.id, now.status === "developer" ? "developer" : fixed ? "fixed" : "open", fix);
+        const done = getProblem(p.id);
+        if (done) noteRepair(done, [{ n: 1, at: fix.at!, undo: out.undoId, reply: cut(out.reply ?? "", 400), ...(check ? { check } : {}), ...(guard.length ? { guard } : {}), kept: fixed, ...(out.undoId ? {} : { unchanged: true }) }], now.status === "developer" || waiting ? "handed" : !out.undoId ? "none" : check && failsCheck(check) ? "failed" : "changed");
+      }
+      return out;
+    } catch (e) {
+      const at = new Date().toISOString();
+      for (const p of ps) {
+        const now = getProblem(p.id);
+        if (now?.status === "fixing") setProblemStatus(p.id, "open", { ...(now.fix ?? {}), at, error: e instanceof Error ? e.message : String(e) });
+      }
+      throw e;
+    } finally {
+      running().delete(allKey(account));
+    }
+  });
+  running().set(allKey(account), job);
+  return { job, ids: ps.map((p) => p.id) };
+}

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { t } from "@/lib/i18n/server";
 import { redirect } from "@/lib/redirect";
-import { homeTarget } from "@/lib/home";
+import { homeTarget } from "@/app/home-target";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: t("Weekly report") };

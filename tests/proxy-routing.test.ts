@@ -57,7 +57,7 @@ test("a page load of Home goes to /api/home (a redirect before anything is sent,
 });
 
 test("Home before the setup is \"/\" itself (the way into the setup assistant): no target, /api/home sends it to /?start", async () => {
-  const { homeTarget, HOME_STAY } = await import("@/lib/home");
+  const { homeTarget, HOME_STAY } = await import("@/app/home-target");
   assert.equal(await homeTarget(), null);
   assert.equal(HOME_STAY, "start");
 });

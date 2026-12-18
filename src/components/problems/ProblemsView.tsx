@@ -8,6 +8,7 @@ import { problemsAction, setProblemStatusAction } from "@/app/problems/actions";
 import { keepRepairAction, rollBackRepairAction, setAutoFixAction } from "@/rsi/actions";
 import type { Problem } from "@/lib/problems";
 import { DeveloperNote, FixButton } from "./FixButton";
+import { FixAllButton, FixAllResult } from "./FixAllButton";
 
 const ICON: Record<Problem["kind"], string> = { flow: "⚡", lambda: "ƒ", view: "▦", widget: "▣", sync: "🔄", page: "📄", action: "⚙", job: "🤖", task: "⏱", probe: "🔎", drift: "〰", tool: "🔧", other: "•" };
 
@@ -84,10 +85,16 @@ export function ProblemsView({ initial, autoFix: autoFixInitial = true }: { init
         .filter((g) => g.items.length)
         .map((g) => (
           <section key={g.title} className="space-y-2">
-            <h2 className="text-sm font-semibold">
-              {g.title} <span className="font-normal text-zinc-500">· {g.items.length}</span>
+            <h2 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+              <span>
+                {g.title} <span className="font-normal text-zinc-500">· {g.items.length}</span>
+              </span>
+              {g.title === t("Open") && g.items.filter((p) => p.status === "open").length > 1 && (
+                <FixAllButton ids={g.items.filter((p) => p.status === "open").map((p) => p.id)} onStarted={() => void reload()} onDone={() => void reload()} />
+              )}
             </h2>
             <p className="text-xs text-zinc-500">{g.hint}</p>
+            {g.title === t("Open") && <FixAllResult />}
             <ul className="divide-y divide-zinc-100 rounded-lg border border-zinc-200 dark:divide-zinc-900 dark:border-zinc-800">
               {g.items.map((p) => (
                 <li key={p.id} id={`problem-${p.id}`} className="scroll-mt-20 space-y-1 p-3 text-sm">

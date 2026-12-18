@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { setupTempData } from "./helpers";
+
+setupTempData();
+
+/**
+ * Fix all (the Problems page): the open problems handed to the assistant in ONE session — it is shown all of them side by side and
+ * asked to repair a cause they share once; each problem then checked red before / green after on its own, said fixed or open, and
+ * noted in the ledger; what it changed is one undo entry.
+ */
+test("Fix all hands the open problems to the AI in one session: one request with all of them, one undo entry, each checked and noted on its own", async () => {
+  const { setInstalled } = await import("@/plugins/state");
+  for (const id of ["workspace", "todos", "llm", "studio"]) setInstalled(id, true);
+  await import("@/plugins/contributions");
+  const p = await import("@/lib/problems");
+  const { FAULTS } = await import("@/rsi/bench");
+  const fault = FAULTS.find((f) => f.id === "flow-missing-action")!;
+  const a = await fault.plant("first");
+  const b = await fault.plant("second");
+  const c = await fault.plant("third");
+  const ids = [a, b, c].map((x, i) => p.recordProblem({ kind: "flow", ref: x.ref, title: `Flow ${i} failed`, error: "There is no action “bench.nothere”.", owner: { layer: "app", plugin: "bench", part: "flow" } })!);
+
+  // The stand-in AI: asked once, it repairs two of the three flows in that one turn, then says what it did.
+  const asked: string[] = [];
+  let turn = 0;
+  const ai = async (prompt: string) => {
+    if (turn++ === 0) {
+      asked.push(prompt);
+      const save = (ref: string) => ({ tool: "workspace_save_flow", args: { name: ref.split(":").slice(1).join(":"), nodes: [{ id: "r", kind: "return", value: { ok: true } }] } });
+      return { calls: [save(a.ref), save(b.ref)], reply: "" };
+    }
+    return { calls: [], reply: `- ${ids[0]}, ${ids[1]}: the step named a missing action — taken out.\n- ${ids[2]}: left as it was.` };
+  };
+  const { startProblemsFix } = await import("@/rsi/repair");
+  const started = await startProblemsFix(ids, "default", ai as never);
+  assert.deepEqual(started.ids, ids);
+  assert.ok(ids.every((id) => p.getProblem(id)!.status === "fixing"), "all of them being repaired at once");
+  assert.equal((await startProblemsFix(ids, "default", ai as never)).job, started.job, "pressed again while it runs: the same job");
+  for (let i = 0; i < 400 && ids.some((id) => p.getProblem(id)!.status === "fixing"); i++) await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(asked.length, 1, "one session");
+  for (const id of ids) assert.match(asked[0], new RegExp(`Problem ${id}:`), "each problem in the one request");
+  assert.match(asked[0], /in common/, "told to look for a cause they share");
+
+  const [pa, pb, pc] = ids.map((id) => p.getProblem(id)!);
+  assert.equal(pa.status, "fixed");
+  assert.equal(pb.status, "fixed");
+  assert.equal(pc.status, "open", "its own check still fails: open, not fixed by the others' change");
+  assert.ok(pa.fix?.undo && pa.fix.undo === pb.fix?.undo && pb.fix.undo === pc.fix?.undo, "one undo entry for all of it");
+  assert.deepEqual([pc.fix?.check?.reproduced, pc.fix?.check?.ok], [true, false], "red before, still red after");
+  assert.deepEqual([pa.fix?.check?.reproduced, pa.fix?.check?.ok], [true, true], "red before, green after");
+
+  const { ledger } = await import("@/rsi/ledger");
+  assert.equal(ledger().length, 3, "each noted for the benchmark");
+  assert.deepEqual(ledger().map((l) => l.ended).sort(), ["changed", "changed", "failed"]);
+
+  await assert.rejects(startProblemsFix([pa.id + 1000], "default", ai as never), /no open problem/);
+});

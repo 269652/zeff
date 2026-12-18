@@ -142,7 +142,9 @@ const askAi = async (prompt: string): Promise<Answer> => (await runAi<Answer>(pr
 export async function workspaceChat(messages: ChatMessage[], pageId?: number, ask: (prompt: string) => Promise<Answer> = askAi, onStep?: (steps: ChatStep[]) => void, /** The language to answer in, when the messages don't tell it (an order from a flow). */ language?: string, mode: "chat" | "builder" = "chat"): Promise<ChatResult> {
   const tools = collectTools(mode === "builder");
   const catalog = [...tools.values()].map((t) => `### ${t.name}\n${t.description}\nargs: ${shape(z.toJSONSchema(t.schema) as JsonSchema)}`).join("\n\n");
-  const talk = messages.slice(-12).map((m) => `${m.role === "user" ? "Nutzer" : "Du"}: ${m.text.slice(0, 4000)}`).join("\n");
+  // (the newest message whole up to 16000 — an order like Fix all's, its rules at its end, isn't cut; the earlier ones 4000 each)
+  const recent = messages.slice(-12);
+  const talk = recent.map((m, i) => `${m.role === "user" ? "Nutzer" : "Du"}: ${m.text.slice(0, i === recent.length - 1 ? 16000 : 4000)}`).join("\n");
   const steps: ChatStep[] = [];
   const embeds: ChatEmbed[] = [];
   let changed = false;
