@@ -28,7 +28,8 @@ test("Fix all hands the open problems to the AI in one session: one request with
     if (turn++ === 0) {
       asked.push(prompt);
       const save = (ref: string) => ({ tool: "workspace_save_flow", args: { name: ref.split(":").slice(1).join(":"), nodes: [{ id: "r", kind: "return", value: { ok: true } }] } });
-      return { calls: [save(a.ref), save(b.ref)], reply: "" };
+      const test = (ref: string) => ({ tool: "workspace_repro_test", args: { part: { kind: "flow", name: ref.split(":").slice(1).join(":") }, name: "it works", expect: { ok: true } } });
+      return { calls: [test(a.ref), save(a.ref), test(b.ref), save(b.ref)], reply: "" };
     }
     return { calls: [], reply: `- ${ids[0]}, ${ids[1]}: the step named a missing action — taken out.\n- ${ids[2]}: left as it was.` };
   };
@@ -43,7 +44,7 @@ test("Fix all hands the open problems to the AI in one session: one request with
   const { chatJob } = await import("@/plugins/workspace/chat-jobs");
   const steps = chatJob(started.job)!.steps;
   const kinds = steps.map((x) => (x.tool === "zeff.check-before" ? "before" : x.tool.startsWith("zeff.after-") ? "after" : x.tool === "zeff.group" ? "group" : "ai"));
-  assert.deepEqual(kinds, ["before", "before", "before", "group", "ai", "ai", "after", "after", "after"]);
+  assert.deepEqual(kinds, ["before", "before", "before", "group", "ai", "ai", "ai", "ai", "after", "after", "after"]);
   assert.deepEqual(steps.slice(-3).map((x) => x.tool), ["zeff.after-works", "zeff.after-works", "zeff.after-fails"], "each problem's outcome said as such");
   assert.match(steps[0].summary, new RegExp(`^${ids[0]} · Flow 0 failed — fails`));
   assert.deepEqual(steps.slice(-3).map((x) => x.ok), [true, true, false], "the one that still fails marked");

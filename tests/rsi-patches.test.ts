@@ -25,7 +25,7 @@ async function brokenFlow(tag: string) {
   let turn = 0;
   const ai = async () =>
     turn++ === 0
-      ? { calls: [{ tool: "workspace_save_flow", args: { name: planted.ref.split(":").slice(1).join(":"), nodes: [{ id: "r", kind: "return", value: { ok: true } }] } }], reply: "" }
+      ? { calls: [{ tool: "workspace_repro_test", args: { part: { kind: "flow", name: planted.ref.split(":").slice(1).join(":") }, name: "it works", expect: { ok: true } } }, { tool: "workspace_save_flow", args: { name: planted.ref.split(":").slice(1).join(":"), nodes: [{ id: "r", kind: "return", value: { ok: true } }] } }], reply: "" }
       : { calls: [], reply: "The step named a missing action — replaced it." };
   const pageId = Number(planted.ref.split(":")[0]);
   const { getFlow } = await import("@/plugins/workspace/flows/store");

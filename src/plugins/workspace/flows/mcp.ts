@@ -151,6 +151,8 @@ export function registerFlowTools(server: McpServer, h: Helpers): void {
         enabled: z.boolean().optional(),
         parent: z.number().int().optional().describe("The page it goes under (an app's page) — a new flow only."),
         page: z.number().int().optional().describe("The flow's page, to rename it."),
+        change: z.enum(["fix", "optimize", "refactor", "new"]).optional().describe("What the change is — it goes red first (workspace_repro_test): a fix has a failing test, an optimization a target test that fails now, a refactor tests that pass now (mode green), a new flow its test saved before it exists. Left out: Zeff takes it from the tests."),
+        breaks: z.array(z.string()).optional().describe('Parts built on it that this change is meant to break: "flow:name", "lambda:name", "plugin:id" — kept and offered to be adapted; any other break puts the change back.'),
       }),
     },
     async (v) =>
@@ -165,7 +167,21 @@ export function registerFlowTools(server: McpServer, h: Helpers): void {
         const def = normalizeFlow(withAskedCommands({ ...v, permissions: cur?.permissions ?? {}, requested: (v.permissions ?? cur?.requested) as FlowPermissions | undefined }));
         const problems = checkFlow(def);
         if (problems.length) return h.fail(`Not saved — ${problems.join(" · ")}`);
-        const saved = cur ? s.saveFlow(cur.pageId, def) : s.createFlow(def, v.parent ?? null);
+        // Strict TDD for everything the assistant writes (rsi/change.ts): the test first, the change, the chain still green.
+        const { guardedChange } = await import("@/rsi/change");
+        const { runTestsOf } = await import("@/rsi/tests");
+        const part = { kind: "flow" as const, name: def.name };
+        const kind = v.change ?? (!cur ? "new" : (await runTestsOf(part)).some((r) => !r.outcome.ok) ? "fix" : "refactor");
+        let saved!: ReturnType<typeof s.saveFlow>;
+        const before = cur ? { ...cur } : null;
+        const gate = await guardedChange({
+          part,
+          kind,
+          breaks: v.breaks,
+          apply: () => void (saved = cur ? s.saveFlow(cur.pageId, def) : s.createFlow(def, v.parent ?? null)),
+          revert: () => (before ? void s.saveFlow(saved.pageId, before) : s.deleteFlow(saved.pageId)),
+        });
+        if (!gate.ok) return h.fail(`Not saved — ${gate.why}`);
         const missing = saved.requested ? Object.keys(saved.requested).filter((k) => JSON.stringify(saved.requested![k as keyof typeof saved.requested]) !== JSON.stringify(saved.permissions[k as keyof typeof saved.permissions])) : [];
         return h.ok(`Saved “${saved.name}” (page ${saved.pageId}).${missing.length ? ` It asks for ${missing.join(", ")} — the user grants that in the Studio (open the flow's page); until then those nodes fail.` : ""}`);
       }),

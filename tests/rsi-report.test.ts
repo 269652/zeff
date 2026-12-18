@@ -29,7 +29,7 @@ function fixer() {
     called = true;
     const { listProblems } = await import("@/lib/problems");
     const p = listProblems({ all: true }).find((x) => x.status === "fixing")!;
-    return { calls: [{ tool: "workspace_save_flow", args: { name: p.ref.split(":").slice(1).join(":"), nodes: [{ id: "r", kind: "return", value: { ok: true } }] } }], reply: "" };
+    return { calls: [{ tool: "workspace_repro_test", args: { part: { kind: "flow", name: p.ref.split(":").slice(1).join(":") }, name: "it works", expect: { ok: true } } }, { tool: "workspace_save_flow", args: { name: p.ref.split(":").slice(1).join(":"), nodes: [{ id: "r", kind: "return", value: { ok: true } }] } }], reply: "" };
   };
 }
 

@@ -27,6 +27,13 @@ runtime) can read, repair and change it without a new version of Zeff — no com
 - **A rebuild is 1:1**: what the old screen did, the kit version does too; the old built-in goes only once the new one matches.
 - **Failures are visible to Zeff**: what can fail at runtime records a problem (`src/lib/problems`) with enough context for the
   assistant to repair the block, flow or lambda it came from.
+- **Above the RSI layer there is no TypeScript** — apps and the building blocks they share (a plugin's `exports`; other plugins list it
+  in `uses`) are Zeff's own language, so the RSI layer can create or change them ([docs/rsi.md](docs/rsi.md), "The building-block
+  layer"). A shared helper that more than one plugin needs is a building block, not a copy.
+- **Everything RSI or an agent writes or changes goes red first** (docs/rsi.md, "Changes go red first"): the failing test (the failure,
+  or an optimization's target; a refactor's green pin; a new part's test before the part), then the change, then the part's tests and the
+  tests of everything built on it green. A change that breaks something built on it is put back unless it declares it (`breaks`) — then
+  the broken parts get an offer to adapt. A test is never changed, loosened or removed to get green.
 - Tests: a plugin's blocks render without errors and only use actions a view may do (see `tests/setup-guide.test.ts`); run the
   related tests and eslint, never `tsc`.
 

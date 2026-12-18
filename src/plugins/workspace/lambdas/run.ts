@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { fork, spawn, type ChildProcess } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -299,6 +300,16 @@ export async function prewarmLambda(l: Lambda): Promise<void> {
   }
 }
 
+/**
+ * Played through (a change's check, rsi/change.ts): while it runs, the lambdas named are played — from an empty recording, so with no
+ * network and nothing done, also when the AI wrote them and they are switched off — wherever something calls them: a flow's
+ * lambda.invoke (a dry run), another lambda's zeff.call("lambda.invoke") in its replay. So a dependent's test meets the block as it is
+ * now, not the answer its own recording kept.
+ */
+const through = ((globalThis as { __zeffPlayedThrough?: AsyncLocalStorage<Set<string>> }).__zeffPlayedThrough ??= new AsyncLocalStorage<Set<string>>());
+export const withPlayedThrough = <T>(names: string[], fn: () => Promise<T>): Promise<T> => through.run(new Set(names), fn);
+const EMPTY_TAPE = (): LambdaTape => ({ fetches: [], calls: [] });
+
 /** A lambda run with this event — and noted as one use (lib/usage: its name, how long, whether it failed; never the event or the result). */
 export async function runLambda(l: Lambda, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean; /** How it was started (a view reading its data: "view") and from which Workspace page (its number) — for what is noted only. */ via?: string; page?: string; /** A sync's driver session: its own lane (slot). */ background?: boolean; /** Played again from a recording (a test, a repair's check): every call out answered from it — no network, nothing done; also when it is switched off; never a problem. */ replay?: LambdaTape; /** Its recording wanted back (a test made from a real run). */ keepTape?: boolean } = {}): Promise<LambdaRun> {
   if (opts.replay) return runLambdaNow(l, event, opts);
@@ -332,6 +343,8 @@ async function runLambdaNow(l: Lambda, event: unknown, opts: { resolve?: (host: 
   if (opts.replay && l.manifest.kind === "driver") return { ok: false, error: "A driver isn't played from a recording (it runs outside the sandbox).", logs: [], ms: 0 };
   const replay = opts.replay ? { fetches: opts.replay.fetches.map((x) => ({ ...x })), calls: opts.replay.calls.map((x) => ({ ...x })) } : null;
   const tape: LambdaTape = { fetches: [], calls: [] };
+  // (taken now: the process's messages come in another context)
+  const played = through.getStore();
   // What the AI wrote is inert until you switch it on (the Studio tries it out as it is in the editor: that never comes here held).
   if (l.held && !replay) return { ok: false, error: `The function “${l.manifest.name}” was written by the AI and is switched off — look at it in the Studio (Functions) and switch it on there.`, logs: [], ms: 0 };
   const driver = l.manifest.kind === "driver";
@@ -399,7 +412,14 @@ async function runLambdaNow(l: Lambda, event: unknown, opts: { resolve?: (host: 
           );
         } else if (msg.type === "call") {
           const name = String(msg.name);
-          const got = replay
+          const inner = msg.input && typeof msg.input === "object" ? (msg.input as { name?: unknown; event?: unknown }) : {};
+          const playIt = replay && played && name === "lambda.invoke" && typeof inner.name === "string" && played.has(inner.name);
+          const got = playIt
+            ? through.run(played, () => invokeLambda(String(inner.name), inner.event ?? {})).then((r) => {
+                if (!r.ok) throw new Error(r.error);
+                return r.result;
+              })
+            : replay
             ? Promise.resolve().then(() => {
                 const calls = replay.calls as (LambdaTape["calls"][number] & { used?: boolean })[];
                 // (the same input first; else the next call of that name — an input with the time in it differs each run)
@@ -461,7 +481,7 @@ export async function lookupDetails(name: string, id: string, language: string, 
 export async function invokeLambda(name: string, event: unknown, opts: { resolve?: (host: string) => Promise<string[]>; asDriver?: boolean; /** A sync's driver session: its own lane. */ background?: boolean } = {}): Promise<LambdaRun & { problems?: string[] }> {
   const l = getLambda(name);
   if (!l) throw new Error(`There is no lambda “${name}”.`);
-  const r = await runLambda(l, event, opts);
+  const r = await runLambda(l, event, through.getStore()?.has(name) ? { ...opts, replay: EMPTY_TAPE() } : opts);
   if (!r.ok) return r;
   const mode = (event as { mode?: string } | null)?.mode;
   const problems = l.manifest.kind === "lookup" ? (mode === "search" ? checkHits(r.result) : checkFields(r.result, l.manifest)) : l.manifest.output ? { ok: false as const, problems: checkSchema(r.result, l.manifest.output) } : { ok: true as const };

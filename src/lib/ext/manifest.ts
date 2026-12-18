@@ -609,6 +609,19 @@ export const manifestSchema = z
     category: z.enum(PLUGIN_CATEGORIES).optional().describe("Where the marketplace files it: app, connector, communication, ai, time, finance, knowledge, language, developer or system."),
     icon: z.string().trim().min(1).max(200).optional().describe("An emoji, or the path of a small image in the folder (png, svg, jpg, webp; up to 32 kB) — the marketplace's card."),
     screenshots: z.array(relPath).max(8).default([]).describe("Images in the folder shown in the marketplace's details (up to 8)."),
+    exports: z
+      .object({
+        lambdas: z.array(z.string().regex(/^[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)*$/)).max(100).default([]).describe("Its lambdas other plugins may use (by name: a flow's lambda.invoke, a view's <data lambda=…>, another lambda's zeff.call)."),
+        flows: z.array(z.string().min(1).max(80)).max(100).default([]).describe("Its flows other plugins may call (a flow's call node)."),
+        blocks: z.array(blockName).max(100).default([]).describe("Its blocks other plugins may draw (<block name=…>)."),
+      })
+      .optional()
+      .describe("The building blocks it offers to other plugins (docs/rsi.md, \"The building-block layer\"): what is listed here is its contract — a change that breaks one is a new major version."),
+    uses: z
+      .record(z.string().regex(/^[a-z][a-z0-9-]{1,39}$/), z.string().max(40))
+      .default({})
+      .describe('The building-block plugins it is built on, each with the versions it works with: { "kit-core": "^1.0.0" }. Not installed, or none that fits: it is not installed; an update of one that it doesn\'t fit waits until it is adapted.'),
+    tests: relPath.optional().describe("A JSON file of its tests: [{ name, part: { kind: \"lambda\"|\"flow\", name }, event | input, tape?, expect }] — run on install and on every change of what it uses (src/rsi/tests.ts)."),
     requires: z
       .object({ plugins: z.array(z.string().regex(/^[a-z][a-z0-9-]{1,39}$/)).max(20).default([]).describe("The ids of other plugins it needs (the marketplace says so).") })
       .optional()
@@ -626,6 +639,7 @@ export const manifestSchema = z
     contributes: contributes.default({ workerRules: [], workCommands: [], workerMcpServers: {}, workPanels: [], apps: [], hooks: {}, workspacePackages: [], functions: [], flowActions: [], lookups: [], sources: [], fieldTypes: [], chats: [], schedules: [], locales: {}, formulaFunctions: [], metrics: [], personFormulas: [], docGenerators: [], knowledgeDocs: [], aiTasks: [], stores: [], appViews: [], rowBadges: [], seriesProviders: [], tabMenus: [], widgets: [], pageNav: [], reviewSources: [], reviewLinks: [], setupSteps: [], todayCards: [], ticketPanels: [], headerItems: [], rowActions: [], offers: [], probes: [], tools: [], settings: [], services: [], oauth: [], prompts: [], rules: [], slotItems: [] }),
   })
   .superRefine((m, ctx) => {
+    if (Object.hasOwn(m.uses, m.id)) ctx.addIssue({ code: "custom", path: ["uses", m.id], message: "a plugin can't be built on itself" });
     const has = (p: Permission) => m.permissions.includes(p);
     const need = (p: Permission, path: (string | number)[], what: string) => {
       if (!has(p)) ctx.addIssue({ code: "custom", path, message: `${what} needs the "${p}" permission` });

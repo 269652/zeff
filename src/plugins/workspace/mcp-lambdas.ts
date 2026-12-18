@@ -45,7 +45,7 @@ RECORDED AND REPLAYED: every run's calls out — each fetch with its answer, eac
 failed run's problem keeps the event and that recording (workspace_problem_situation). Played again (a test, a repair's check), every
 call is answered from the recording: no network, nothing done — also for a function that is switched off. TESTS of a function
 (workspace_repro_test, saved only when they fail now; workspace_run_tests) are such replays with what must hold: { ok: true },
-{ error: "…" } or { result: {…} }. A repair is strict TDD: the test first (red), then the change, then every test of it green.`;
+{ error: "…" } or { result: {…} }. Everything you write or change is strict TDD (workspace_repro_test): the test first — red: the failure, an optimization's target (expect.maxMs, expect.maxCalls), a new function's test before it exists; for a refactor a pin that passes now (mode green) — then the change, then every test of it and of what is built on it green. workspace_save_lambda refuses without that, and puts a change back that breaks what is built on it (unless it says so: breaks).`;
 
 /** A syntax error in a lambda's code, with its place — or null. (esbuild ships with Zeff: no code is run.) */
 export async function syntaxProblem(files: Record<string, string>): Promise<string | null> {
@@ -130,10 +130,15 @@ export function registerLambdaTools(server: McpServer, h: Helpers): void {
       title: "Write or change a lambda",
       description:
         "Saves a lambda — a new one, or a change of one that is there (send every file: what you leave out is gone; a plugin's lambda changed is kept beside the plugin's own). Read workspace_lambda_docs first. The code must parse and index.mjs must export handler, or nothing is saved. What was there before is kept as a version (workspace_restore_lambda). It is saved SWITCHED OFF: nothing runs it until the user switches it on — tell them what it does and what it may reach.",
-      inputSchema: z.object({ manifest: z.record(z.string(), z.unknown()), files: z.record(z.string(), z.string().max(400000)) }),
+      inputSchema: z.object({
+        manifest: z.record(z.string(), z.unknown()),
+        files: z.record(z.string(), z.string().max(400000)),
+        change: z.enum(["fix", "optimize", "refactor", "new"]).optional().describe("What the change is — it goes red first (workspace_repro_test): a fix has a failing test, an optimization a target test (maxMs, maxCalls) that fails now, a refactor tests that pass now (mode green), a new one its test saved before it exists. Left out: Zeff takes it from the tests."),
+        breaks: z.array(z.string()).optional().describe('Parts built on it that this change is meant to break: "flow:name", "lambda:name", "plugin:id". Zeff keeps the change and offers to adapt each; any other break puts the change back.'),
+      }),
       annotations: { readOnlyHint: false, destructiveHint: false },
     },
-    async ({ manifest, files }) =>
+    async ({ manifest, files, change, breaks }) =>
       guarded(h, async () => {
         const { normalizeFiles, normalizeManifest } = await import("./lambdas/types");
         const m = normalizeManifest(manifest);
@@ -143,11 +148,25 @@ export function registerLambdaTools(server: McpServer, h: Helpers): void {
         if (bad) return h.fail(`Not saved — ${bad}`);
         const store = await import("./lambdas/store");
         const had = store.getLambda(m.name);
-        const l = store.saveLambda({ manifest: m, files: clean }, { by: "ai" });
+        // Strict TDD for everything the assistant writes (rsi/change.ts): the test first, the change, the chain still green.
+        const { guardedChange } = await import("@/rsi/change");
+        const { runTestsOf } = await import("@/rsi/tests");
+        const part = { kind: "lambda" as const, name: m.name };
+        const kind = change ?? (!had ? "new" : (await runTestsOf(part)).some((r) => !r.outcome.ok) ? "fix" : "refactor");
+        let saved: ReturnType<typeof store.saveLambda> | null = null;
+        const gate = await guardedChange({
+          part,
+          kind,
+          breaks,
+          apply: () => void (saved = store.saveLambda({ manifest: m, files: clean }, { by: "ai" })),
+          revert: () => (had ? void store.saveLambda({ manifest: had.manifest, files: had.files }, { by: had.held ? "ai" : "you" }) : store.deleteLambda(m.name, { by: "ai" })),
+        });
+        if (!gate.ok) return h.fail(`Not saved — ${gate.why}`);
+        const l = saved!;
         const reach = lambdaReach(l.manifest);
         const { withEmbeds } = await import("./chat-embed");
         return withEmbeds(
-          h.ok(`Saved the lambda “${l.manifest.name}” (${had ? "changed — what it was is kept as a version" : "new"}). It is SWITCHED OFF until the user switches it on (Studio → Functions, or the card under your answer). It may reach: ${reach.length ? reach.join("; ") : "nothing but its own files"}.`),
+          h.ok(`Saved the lambda “${l.manifest.name}” (${had ? "changed — what it was is kept as a version" : "new"}). Its ${gate.green} test(s) pass; ${gate.dependents} part(s) built on it checked${gate.unverified.length ? ` (no tests to check: ${gate.unverified.join(", ")} — save some)` : ""}${gate.expected.length ? `; declared breaks kept, adapting offered: ${gate.expected.join(", ")}` : ""}. It is SWITCHED OFF until the user switches it on (Studio → Functions, or the card under your answer). It may reach: ${reach.length ? reach.join("; ") : "nothing but its own files"}.`),
           [{ kind: "lambda", href: "/studio", name: l.manifest.name, label: l.manifest.label, what: l.manifest.what, reach, isNew: !had }],
         );
       }),

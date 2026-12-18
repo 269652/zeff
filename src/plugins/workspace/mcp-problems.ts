@@ -64,27 +64,28 @@ export function registerProblemTools(server: McpServer, h: Helpers): void {
     {
       title: "Save a test that reproduces a problem (red first)",
       description:
-        "Strict TDD's first step, before any change: a test of a function (lambda) or a flow that fails NOW the way the problem does. A function is played from a recording of what its calls got — no network, nothing done; a flow runs dry. from_situation: true takes the event and the recording from the problem's situation (workspace_problem_situation); else give event (function) or input (flow), and for a function its recording (tape: { fetches: [{ method, url, status, headers, body: base64 }], calls: [{ name, input, value }] }) if it calls out. expect: what must hold once repaired — { ok: true } (it works), { error: \"…\" } (its error says …), { result: {…} } (its result has these fields). It is saved only when it fails now (red); one that passes already is refused — it wouldn't reproduce anything. Then repair the part, and run workspace_run_tests: every test of the part must pass (green). A test stays with the part; you never remove one.",
+        "Strict TDD's first step, before any change: a test of a function (lambda) or a flow that fails NOW the way the problem does. A function is played from a recording of what its calls got — no network, nothing done; a flow runs dry. from_situation: true takes the event and the recording from the problem's situation (workspace_problem_situation); else give event (function) or input (flow), and for a function its recording (tape: { fetches: [{ method, url, status, headers, body: base64 }], calls: [{ name, input, value }] }) if it calls out. expect: what must hold once repaired — { ok: true } (it works), { error: \"…\" } (its error says …), { result: {…} } (its result has these fields). It is saved only when it fails now (red); one that passes already is refused — it wouldn't reproduce anything. Then repair the part, and run workspace_run_tests: every test of the part must pass (green). A test stays with the part; you never remove or change one (a new one gets a new name). Not only repairs: every change you make goes red first — a new part's test before the part, an optimization's target (maxMs, maxCalls) before it, a refactor's pin (mode green) before it.",
       inputSchema: z.object({
-        problem: z.number().int(),
+        problem: z.number().int().optional().describe("The problem it reproduces. None: a test for a new part, an optimization's target or a refactor's pin."),
+        mode: z.enum(["red", "green"]).optional().describe('red (default): saved only when it fails now — the failure, an optimization\'s target (expect.maxMs, expect.maxCalls: "ai." → 1), a new part\'s test (before the part exists). green: a refactor\'s pin of what it does now — saved only when it passes now.'),
         part: z.object({ kind: z.enum(["lambda", "flow"]), name: z.string().min(1).max(200) }),
         name: z.string().trim().min(1).max(120),
         from_situation: z.boolean().optional(),
         event: z.unknown().optional(),
         input: z.record(z.string(), z.unknown()).optional(),
         tape: z.object({ fetches: z.array(z.record(z.string(), z.unknown())).default([]), calls: z.array(z.record(z.string(), z.unknown())).default([]) }).optional(),
-        expect: z.object({ ok: z.boolean().optional(), error: z.string().max(500).optional(), result: z.unknown().optional() }).optional(),
+        expect: z.object({ ok: z.boolean().optional(), error: z.string().max(500).optional(), result: z.unknown().optional(), maxMs: z.number().positive().optional(), maxCalls: z.record(z.string(), z.number().int().min(0)).optional() }).optional(),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false },
     },
     (a) =>
       guarded(h, async () => {
         const { getProblem } = await import("@/lib/problems");
-        const p = getProblem(a.problem);
-        if (!p) return h.fail(`There is no problem ${a.problem}.`);
+        const p = a.problem ? getProblem(a.problem) : null;
+        if (a.problem && !p) return h.fail(`There is no problem ${a.problem}.`);
         const t = await import("@/rsi/tests");
-        const from = a.from_situation ? t.specFromProblem(p) : null;
-        if (a.from_situation && !from) return h.fail(`Problem ${a.problem} has no situation a test can be made from — give event / input (and tape) yourself.`);
+        const from = a.from_situation && p ? t.specFromProblem(p) : null;
+        if (a.from_situation && !from) return h.fail(`There is no problem with a situation a test can be made from — give event / input (and tape) yourself.`);
         const part = { kind: a.part.kind, name: a.part.name.trim() } as import("@/rsi/tests").TestPart;
         const spec: import("@/rsi/tests").TestSpec = {
           ...(from?.spec ?? {}),
@@ -93,8 +94,8 @@ export function registerProblemTools(server: McpServer, h: Helpers): void {
           ...(a.tape ? { tape: a.tape as never } : {}),
           expect: a.expect ?? { ok: true },
         };
-        const r = await t.addReproTest({ part, name: a.name, spec, problemId: a.problem });
-        return r.saved ? h.ok(`Saved the test “${a.name}” (${part.kind} ${part.name}) — RED now, as it should be: ${r.why}. Now repair the part; then workspace_run_tests must show every test of it green.`) : h.fail(`Not saved: ${r.why}`);
+        const r = await t.addReproTest({ part, name: a.name, spec, problemId: a.problem ?? null, mode: a.mode });
+        return r.saved ? h.ok(`Saved the test “${a.name}” (${part.kind} ${part.name}) — ${a.mode === "green" ? "GREEN now: the refactor's pin" : "RED now, as it should be"}: ${r.why}. Now change the part (workspace_save_${part.kind === "lambda" ? "lambda" : "flow"}); every test of it, and of what is built on it, must be green.`) : h.fail(`Not saved: ${r.why}`);
       }),
   );
 

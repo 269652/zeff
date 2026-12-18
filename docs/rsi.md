@@ -7,7 +7,10 @@ what comes next.
 
 ```
 Apps       ../zeff-plugins and src/plugins: packages, blocks, flows, lambdas, manifests
-  ↓ may use
+  ↓ may use                                  ⇢ may also report to / ask the RSI layer directly (signals, rules, attempt())
+Building   plugins that other plugins are built on (manifest `exports`, `uses`): the shared blocks, flows and
+blocks     functions every app composes — written 100% in Zeff's own language, so RSI can change them
+  ↓ may use                                  ⇠ RSI changes them (as data, through the gate below), it is not below them
 RSI        src/rsi: a superset of the OS (@/rsi re-exports @/os) plus everything that makes Zeff better by itself
   ↓ may use
 OS         src/os: rights, the app runtime, AI, the clock, the 🔔's ground
@@ -41,6 +44,51 @@ Kernel     src/kernel: storage, events, signals, clock, sandboxes, connections, 
 
 Still below and next to move (their lower users signal first): the uses (`@/lib/usage`, it signals `use.<kind>` already), the
 proposals and the learning ledger.
+
+## The building-block layer
+
+Above the RSI layer there is no TypeScript: apps and the building blocks they share are made of Zeff's own language (packages, view
+blocks, flows, functions, manifests). So the RSI layer can **create** new blocks, mechanisms, helpers and server actions, or **change
+the business logic** of existing ones — it works on them as stored parts, with the versions, undo and tests every part has.
+
+- **Two kinds of arrow, not one.** *Uses* (a plugin calls a block, a block calls RSI's `attempt()`, an app signals or asks RSI) and
+  *changes* (RSI edits a part as data). Only *uses* are layering, and `tests/layers.test.ts` checks only those. RSI changes a block;
+  it never imports one.
+- **A block is offered and used by name.** A plugin lists what other plugins may build on in `exports` (lambdas, flows, blocks) and what
+  it is built on in `uses` ({ "kit-core": "^1.0.0" }, [manifest](plugins/manifest.md)). Installing it needs those there, in a version
+  that fits; `src/plugins/workspace/uses.ts` holds the rules (pure).
+- **Elements stay in the kernel, blocks are above it.** The kit's *elements* (`<graph>`, tables, flow nodes: TypeScript) are the
+  kernel's. A *building block* is stored, composed from them, and changeable. Apps may use both.
+- **A block's contract is its `exports`.** A change that breaks one is a new major version. A plugin pinned to `^1` keeps version 1
+  until it is adapted: **an update that an installed plugin doesn't fit waits** (nothing that works breaks), and Zeff offers to adapt that
+  plugin (the review queue's *Adapt*).
+- **Apps may talk to RSI directly** — to report and to ask (signals, rules, `attempt()`, `improve()`). They don't edit each other.
+
+## Changes go red first
+
+Everything the assistant writes or changes — and what an agent that writes plugins writes — is strict TDD (`src/rsi/change.ts`; the
+save tools `workspace_save_lambda` and `workspace_save_flow` go through it, the test tool is `workspace_repro_test`):
+
+| The change is | Its first test | It passes |
+| --- | --- | --- |
+| a **fix** | the failure, red now | green |
+| an **optimization** | the target, red now: `expect.maxMs`, `expect.maxCalls` ("ai." → 1) | green, every other test still green |
+| a **refactor** | a pin of what the part does now, saved green (`mode: "green"`) | green → green |
+| a **new** part | its test, saved before the part exists (red: nothing is there) | green |
+
+No test, no change: the save is refused and says what to save first. Then the **chain** runs — the part's tests and the tests of every
+part built on it (flows that run the function or call the flow, functions that call it, the tests a plugin brought), each played through
+the block as it is now, not through the answers its own recording kept. What was green and is red now breaks the change: it is **put
+back** and refused, naming the parts — unless the change declared it (`breaks: ["flow:x", "plugin:y"]`):
+
+- a **declared break** is kept; each part that goes red is offered an **adapt** — its red test is the failure, the fix turns it green
+  (the same loop, one level down);
+- an update that breaks plugins **not installed** is not a runtime failure: their tests (the manifest's `tests`) run when they are
+  installed, and one that is red is offered to be fixed right then; the plugin keeps working on the version it was built on;
+- **tests are never changed** to get green: the same name again is refused (a new test gets a new name), RSI doesn't remove one (a
+  person does, on the Problems page), and a guard names a change that takes a test or a check out (`guard.ts`).
+
+A part without tests of its own is *unverified* — the answer says so and asks for tests; it is not a pass.
 
 ## The parts
 

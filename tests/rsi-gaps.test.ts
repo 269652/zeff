@@ -35,6 +35,15 @@ async function repairCall() {
   return { tool: "workspace_save_flow", args: { name: p.ref.split(":").slice(1).join(":"), nodes: [{ id: "r", kind: "return", value: { ok: true } }] } };
 }
 
+/** Strict TDD, as the repair prompt says: the test that fails now first, then the change — the calls of a real repair. */
+async function repairCalls() {
+  const c = await repairCall();
+  if (c.tool === "workspace_update_database") return [c];
+  const { listProblems } = await import("@/lib/problems");
+  const p = listProblems({ all: true }).find((x) => x.status === "fixing")!;
+  return [{ tool: "workspace_repro_test", args: { part: { kind: p.kind === "lambda" ? "lambda" : "flow", name: p.kind === "lambda" ? p.ref : p.ref.split(":").slice(1).join(":") }, name: "it works", expect: { ok: true } } }, c];
+}
+
 /** A stand-in AI: each try, first its calls, then what it says. `doFor(n)`: what it does in its n-th try. */
 function standIn(doFor: (n: number, prompt: string) => Promise<{ tool: string; args: unknown }[]>) {
   let round = 0;
@@ -105,7 +114,7 @@ test("auto-fix notes what it does (effects); a repair the guard named isn't kept
 test("the bench: planted faults reproduced red, repaired green, nothing beside them broken — and a later Keep remembers", async () => {
   await world();
   const { runBench } = await import("@/rsi/bench");
-  const r = await runBench({ account: "default", ask: standIn(async () => [await repairCall()]), tag: "ok" });
+  const r = await runBench({ account: "default", ask: standIn(async () => await repairCalls()), tag: "ok" });
   assert.deepEqual(
     r.runs.map((x) => [x.id, x.reproduced, x.repaired, x.tries, x.takenBack, x.regressed, x.error ?? ""]),
     [
@@ -133,7 +142,7 @@ test("on trial: a try whose check still fails is taken back and the next one tol
   // (first it changes something else — the flow still fails — then the flow)
   const second = standIn(async (n, prompt) => {
     prompts.push(prompt);
-    return n === 1 ? [{ tool: "workspace_create_page", args: { title: "Notes on the flow", markdown: "x" } }] : [await repairCall()];
+    return n === 1 ? [{ tool: "workspace_create_page", args: { title: "Notes on the flow", markdown: "x" } }] : await repairCalls();
   });
   const r = await runBench({ account: "default", ask: second, faults: flow, tag: "retry" });
   assert.deepEqual([r.runs[0].repaired, r.runs[0].tries, r.runs[0].takenBack], [true, 2, 1]);
@@ -158,8 +167,8 @@ test("on trial: a change the guard names doesn't count — taken back; one kept 
   const { runBench, FAULTS } = await import("@/rsi/bench");
   const lambda = FAULTS.filter((f) => f.id === "lambda-does-not-load");
   const hides = standIn(async () => {
-    const c = await repairCall();
-    return [{ ...c, args: { ...(c.args as object), files: { "index.mjs": "export async function handler(event) {\n  try {\n    return { result: event.a + event.b };\n  } catch (e) {\n    return {};\n  }\n}\n" } } }];
+    const [test, c] = await repairCalls();
+    return [test, { ...c, args: { ...(c.args as object), files: { "index.mjs": "export async function handler(event) {\n  try {\n    return { result: event.a + event.b };\n  } catch (e) {\n    return {};\n  }\n}\n" } } }];
   });
   const r = await runBench({ account: "default", ask: hides, faults: lambda, tag: "hide", attempts: 2 });
   assert.deepEqual([r.runs[0].flagged, r.runs[0].tries, r.runs[0].takenBack, r.runs[0].repaired], [true, 2, 2, false]);
@@ -170,7 +179,7 @@ test("the improver improves itself: a prompt that repairs more on the bench beco
   await world();
   const { compareRepairPrompts } = await import("@/rsi/harness");
   // (the stand-in repairs only when asked the variant's way)
-  const ask = standIn(async (_n, prompt) => (prompt.includes("REPAIR THE PART ITSELF") ? [await repairCall()] : [{ tool: "workspace_create_page", args: { title: `Aside ${Math.random()}`, markdown: "x" } }]));
+  const ask = standIn(async (_n, prompt) => (prompt.includes("REPAIR THE PART ITSELF") ? await repairCalls() : [{ tool: "workspace_create_page", args: { title: `Aside ${Math.random()}`, markdown: "x" } }]));
   const c = await compareRepairPrompts({ account: "default", ask, variant: "REPAIR THE PART ITSELF.\n\n{{problem}}\n\n{{look}}", why: "Say which part to change" });
   assert.equal(c.current.score.repaired, 0);
   assert.equal(c.variant.score.repaired, 3);
@@ -196,7 +205,7 @@ test("on trial: a try that changes nothing doesn't end the repair — the next i
     prompts.push(prompt);
     if (prompts.length === 1) return { calls: [], reply: "Looked at it." };
     called = true;
-    return { calls: [await repairCall()], reply: "" };
+    return { calls: await repairCalls(), reply: "" };
   };
   const r = await runBench({ account: "default", ask: late, faults: flow, tag: "late" });
   assert.deepEqual([r.runs[0].repaired, r.runs[0].tries, r.runs[0].takenBack], [true, 2, 0]);

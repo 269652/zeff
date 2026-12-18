@@ -23,7 +23,7 @@ proposalSources.contribute("core:rsi", [
     },
     async entries(list: Proposal[]) {
       const { t } = await import("@/lib/i18n/server");
-      const what: Record<string, string> = { automate: t("Automate"), "build-tool": t("Build a tool"), learn: t("Learn"), propose: t("Improve"), improve: t("Improve") };
+      const what: Record<string, string> = { automate: t("Automate"), "build-tool": t("Build a tool"), learn: t("Learn"), propose: t("Improve"), improve: t("Improve"), adapt: t("Adapt") };
       return list.map((p) => {
         const x = p.payload as { situation?: { title?: string; href?: string }; rule?: string };
         return { title: `${what[p.kind] ?? p.kind}: ${p.why}`, detail: [p.subjectRef, x.rule ? `${t("Rule")}: ${x.rule}` : ""].filter(Boolean).join("\n"), ...(x.situation?.href ? { href: x.situation.href } : {}) };

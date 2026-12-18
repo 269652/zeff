@@ -62,6 +62,13 @@ test("a function the AI writes is kept switched off: nothing runs it until you s
   // The AI writes no driver: that runs outside the sandbox.
   assert.match(text(await call("workspace_save_lambda", { manifest: { ...fn("lab.driver").manifest, kind: "driver" }, files: fn("lab.driver").files })), /doesn't write one here/);
 
+  // No change without its test first: a new function's test is saved before it is there (red), then it is written.
+  const refused = await call("workspace_save_lambda", fn("lab.totals"));
+  assert.ok(refused.isError);
+  assert.match(text(refused), /No test first/);
+  assert.equal(store.getLambda("lab.totals"), null);
+  const red = await call("workspace_repro_test", { part: { kind: "lambda", name: "lab.totals" }, name: "it works", expect: { ok: true } });
+  assert.ok(!red.isError, text(red));
   const saved = await call("workspace_save_lambda", fn("lab.totals"));
   assert.ok(!saved.isError, text(saved));
   assert.match(text(saved), /SWITCHED OFF until the user switches it on/);

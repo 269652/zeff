@@ -676,6 +676,19 @@ async function installNow(sourceId: string, pluginId: string): Promise<InstallRe
   const bases = baseBackend && before?.sha ? await baseBackend.files(relList.map((rel) => ({ sha: before.sha!, file: `${basePrefix}${rel}` }))).catch(() => relList.map(() => null)) : relList.map(() => null);
   // (a file made here that the plugin never had and the update doesn't bring: not part of the merge — it stays)
   for (const [i, rel] of relList.entries()) plans.push(await planFile(rel, bases[i], mine.get(rel) ?? null, theirs.get(rel) ?? null));
+  // Building blocks (docs/rsi.md): what it uses must be here, in a version it fits; an update that an installed plugin built on it doesn't
+  // fit (a declared break) waits until that plugin is adapted — nothing that works breaks. (RSI offers the adapting: rsi/change.ts.)
+  {
+    const { unmetUses, heldBy, unmetText } = await import("@/plugins/workspace/uses");
+    const here = scanPlugins(true).plugins.filter((p) => p.id !== pluginId).map((p) => ({ id: p.id, version: p.manifest.version, uses: p.manifest.uses }));
+    const unmet = unmetUses({ id: pluginId, version: parsed.manifest.version, uses: parsed.manifest.uses }, here);
+    if (unmet.length) throw new Error(`Not installed — “${pluginId}” is built on ${unmetText(unmet)}. Install that first.`);
+    const held = had ? heldBy(pluginId, parsed.manifest.version, here) : [];
+    if (held.length) {
+      (await import("@/rsi/change")).noteHeldUpdate({ plugin: pluginId, from: had!.manifest.version, to: parsed.manifest.version, dependents: held.map((h) => h.id) });
+      throw new Error(`Not updated to ${parsed.manifest.version} — ${held.map((h) => `${h.id} works with ${pluginId} ${h.range}`).join(", ")}. Zeff offers to adapt it (the 🔔); the update goes on after.`);
+    }
+  }
   const to: PendingMerge["to"] = { url: s.url, path: remote.path, branch: tree.branch, sha: tree.sha, version: parsed.manifest.version, files: [...theirs.keys()], ...(release.status === "signed" ? { signed: release.key } : {}) };
   const conflicts = plans.filter((p) => p.outcome === "conflict");
   const report: InstallReport = {
@@ -697,6 +710,8 @@ async function installNow(sourceId: string, pluginId: string): Promise<InstallRe
     // (new here: on at once — its app set up with it; an update leaves it as you had it)
     report.app = await finish(pluginId, dest, plans, to, sourceId, { enable: !had });
     if (!had) report.enabled = true;
+    // Its own tests (manifest `tests`) taken up and run once: one that is red where it was installed is offered to be fixed (rsi/change.ts).
+    await (await import("@/rsi/change")).adoptPluginTests(pluginId).catch(() => undefined);
     return report;
   });
 }

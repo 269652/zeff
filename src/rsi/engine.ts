@@ -125,9 +125,11 @@ What each means:
 - build-tool: an agent was stuck — it had no way to do something. Write the tool it lacks as a plugin with an MCP server for the agents (workspace_save_plugin: no hooks); it is saved switched off and the person switches it on.
 - propose: a part is slow, or two pages are used together again and again — make it faster (read less, keep what it read), or put what is needed on one page (a block of the one on the other).
 - learn: something is taken back right after it is done — it does what the person didn't want. Find what (its flow, its button, its default) and change it so it asks first or does what was meant.
+- adapt: a part built on another one fails a test since that one changed (a declared break), or an update waits because a plugin isn't adapted to it. Its failing test is the red: change the part so the test passes again (for a plugin waiting: adapt it to the new version of what it uses, and its \`uses\` range). Never loosen or remove the test.
 - improve: whichever of these fits.
 
 Rules:
+- Strict TDD, for everything you write or change: first a test that fails now (workspace_repro_test: the failure; an optimization's target — expect.maxMs, expect.maxCalls; a new part's test before it exists) or, for a refactor, a pin that passes now (mode green); then the change; then every test of the part and of what is built on it must pass. A test is never changed, loosened or removed to get there. A change that breaks what is built on it on purpose says so (breaks: [...]) and Zeff offers to adapt those parts.
 - Change the smallest thing that does it, in what was built in Zeff (views, blocks, flows, functions, plugins). Never Zeff's own code.
 - Nothing that writes to the outside (Jira, Teams, mail) runs by itself — it stays a draft or a button for the person.
 - Don't widen what a flow or function may do; a new permission is only asked for.

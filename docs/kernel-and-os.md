@@ -53,6 +53,7 @@ their phase starts.
 
 ```
 Apps       ../zeff-plugins — packages, blocks, flows, lambdas, manifests (and, over time, the vendor drivers)
+  ↓ may use          (the building blocks — plugins others are built on, `exports`/`uses`, docs/rsi.md — sit between the apps and RSI)
   ↓ may use
 OS         src/os — rights, compilers and caches, the app runtime, AI, i18n, repair
   ↓ may use
