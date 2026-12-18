@@ -275,16 +275,31 @@ export async function startProblemsFix(ids: number[], account: string, /** A sta
   for (const p of ps) setProblemStatus(p.id, "fixing");
   const job = startChatJob(async (onStep) => {
     const before = new Map<number, Awaited<ReturnType<typeof checkPart>>>();
+    // (what the box on the Problems page shows while it runs: each problem checked first (zeff.check-before), the AI's own steps, each
+    // checked again (zeff.check-after) — one list, as the job's steps)
+    const pre: import("@/plugins/workspace/agent").ChatStep[] = [];
+    let ai: import("@/plugins/workspace/agent").ChatStep[] = [];
+    const post: import("@/plugins/workspace/agent").ChatStep[] = [];
+    const show = () => onStep?.([...pre, ...ai, ...post]);
+    const said = (c: { checked: boolean; ok?: boolean; why?: string }) => (!c.checked ? "no check for this kind" : c.ok ? "works" : `fails${c.why ? `: ${cut(c.why, 120)}` : ""}`);
     try {
-      for (const p of ps) before.set(p.id, await checkPart(p));
+      for (const p of ps) {
+        const c = await checkPart(p);
+        before.set(p.id, c);
+        pre.push({ tool: "zeff.check-before", summary: `${p.id} · ${cut(p.title, 80)} — ${said(c)}`, ok: true });
+        show();
+      }
       const request = await fixAllRequest(ps.map((p) => getProblem(p.id) ?? p));
-      const out = await asUndoable(`Repair of ${ps.length} problems`, () => workspaceChat([{ role: "user", text: request }], undefined, ask, onStep, answerLanguage(), "builder"), "ai");
+      const out = await asUndoable(`Repair of ${ps.length} problems`, () => workspaceChat([{ role: "user", text: request }], undefined, ask, (s) => ((ai = s), show()), answerLanguage(), "builder"), "ai");
       const guard = out.undoId ? await guardChange(out.undoId) : [];
       const { getProposal } = await import("@/lib/proposals");
       const { noteRepair } = await import("./ledger");
       for (const p of ps) {
         const now = getProblem(p.id) ?? p;
-        const check = out.undoId ? judge(before.get(p.id)!, await checkPart(now)) : undefined;
+        const after = out.undoId ? await checkPart(now) : null;
+        const check = after ? judge(before.get(p.id)!, after) : undefined;
+        post.push({ tool: "zeff.check-after", summary: `${p.id} · ${cut(p.title, 80)} — ${after ? said(after) : "nothing was changed"}`, ok: !check || !failsCheck(check) });
+        show();
         const fix: ProblemFix = { ...(now.fix ?? {}), at: new Date().toISOString(), reply: out.reply, undo: out.undoId };
         for (const k of ["check", "guard", "error", "kept", "rolledBack", "verifiedAt", "countAtChange", "auto", "trial", "autoFailed"] as const) delete fix[k];
         if (check) fix.check = check;

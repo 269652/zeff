@@ -39,6 +39,13 @@ test("Fix all hands the open problems to the AI in one session: one request with
   assert.equal((await startProblemsFix(ids, "default", ai as never)).job, started.job, "pressed again while it runs: the same job");
   for (let i = 0; i < 400 && ids.some((id) => p.getProblem(id)!.status === "fixing"); i++) await new Promise((r) => setTimeout(r, 20));
 
+  // What the box shows: each problem checked first, the AI's steps, each checked again — in that order, as the job's steps.
+  const { chatJob } = await import("@/plugins/workspace/chat-jobs");
+  const steps = chatJob(started.job)!.steps;
+  const kinds = steps.map((x) => (x.tool === "zeff.check-before" ? "before" : x.tool === "zeff.check-after" ? "after" : "ai"));
+  assert.deepEqual(kinds, ["before", "before", "before", "ai", "ai", "after", "after", "after"]);
+  assert.match(steps[0].summary, new RegExp(`^${ids[0]} · Flow 0 failed — fails`));
+  assert.deepEqual(steps.slice(-3).map((x) => x.ok), [true, true, false], "the one that still fails marked");
   assert.equal(asked.length, 1, "one session");
   for (const id of ids) assert.match(asked[0], new RegExp(`Problem ${id}:`), "each problem in the one request");
   assert.match(asked[0], /in common/, "told to look for a cause they share");

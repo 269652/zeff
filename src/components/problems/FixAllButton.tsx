@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
@@ -9,8 +9,9 @@ import { fixAllProblemsAction, problemFixJobAction } from "@/app/problems/action
 const ChangeCard = dynamic(() => import("@/plugins/workspace/ui/change-card").then((m) => m.ChangeCard), { ssr: false });
 
 /** Fix all's state, shared by its button (in the Open heading) and its answer (under it). */
-type State = { busy: boolean; steps: number; n: number; reply?: string; undoId?: number | null; error?: string };
-let state: State = { busy: false, steps: 0, n: 0 };
+type Step = { tool: string; summary: string; ok: boolean };
+type State = { busy: boolean; steps: number; n: number; list: Step[]; since: number; ended: number; reply?: string; undoId?: number | null; error?: string };
+let state: State = { busy: false, steps: 0, n: 0, list: [], since: 0, ended: 0 };
 const subs = new Set<() => void>();
 const set = (s: Partial<State>) => {
   state = { ...state, ...s };
@@ -32,7 +33,7 @@ export function FixAllButton({ ids, onStarted, onDone }: { ids: number[]; onStar
   const t = useT();
   const s = useFixAll();
   const go = async () => {
-    set({ busy: true, steps: 0, n: 0, reply: undefined, undoId: undefined, error: undefined });
+    set({ busy: true, steps: 0, n: 0, list: [], since: Date.now(), ended: 0, reply: undefined, undoId: undefined, error: undefined });
     try {
       const started = await fixAllProblemsAction(ids);
       if (!started.ok) throw new Error(started.error);
@@ -47,7 +48,7 @@ export function FixAllButton({ ids, onStarted, onDone }: { ids: number[]; onStar
           continue;
         }
         missed = 0;
-        set({ steps: r.steps.length });
+        set({ steps: r.steps.length, list: r.steps });
         if (!r.done) continue;
         if (r.error) throw new Error(r.error);
         set({ reply: r.reply ?? "", undoId: r.undoId });
@@ -59,7 +60,7 @@ export function FixAllButton({ ids, onStarted, onDone }: { ids: number[]; onStar
       set({ error: msg });
       toast(msg, { tone: "error", ms: 10000 });
     } finally {
-      set({ busy: false });
+      set({ busy: false, ended: Date.now() });
       onDone?.();
     }
   };
@@ -70,16 +71,70 @@ export function FixAllButton({ ids, onStarted, onDone }: { ids: number[]; onStar
   );
 }
 
-/** What Fix all came to: the AI's answer (a line per problem) and everything it changed, to take back in one. */
+const BEFORE = "zeff.check-before";
+const AFTER = "zeff.check-after";
+
+/** A tool's name in words: workspace_read_flow → read flow. */
+const toolWords = (tool: string) => tool.replace(/^workspace_/, "").replace(/_/g, " ");
+
+/**
+ * Fix all's box: while it runs, where it is — each problem checked first, the AI at work, each checked again — with the time it has
+ * taken and what it does, step by step (the newest at the bottom, it follows them); when it is done, its answer (a line per problem)
+ * and everything it changed, to take back in one.
+ */
 export function FixAllResult() {
   const t = useT();
   const s = useFixAll();
-  if (s.busy || (s.reply === undefined && !s.error)) return null;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!s.busy) return;
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, [s.busy]);
+  // (it follows the steps: the newest in view)
+  const list = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    const el = list.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [s.list.length]);
+  if (!s.busy && s.reply === undefined && !s.error) return null;
+  const before = s.list.filter((x) => x.tool === BEFORE).length;
+  const after = s.list.filter((x) => x.tool === AFTER).length;
+  const work = s.list.filter((x) => x.tool !== BEFORE && x.tool !== AFTER).length;
+  const phase = after ? 3 : work || before >= s.n ? 2 : 1;
+  const secs = Math.max(0, Math.round(((s.busy ? now : s.ended || now) - s.since) / 1000));
+  const took = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+  const mark = (n: number) => (!s.busy || phase > n ? "✓" : phase === n ? "⏳" : "○");
   return (
-    <div className="space-y-2 rounded-md border border-zinc-200 p-2 text-sm dark:border-zinc-800">
+    <div className="space-y-2 rounded-md border border-indigo-200 bg-indigo-50/40 p-2 text-sm dark:border-indigo-900 dark:bg-indigo-950/20" role="status" aria-live="polite">
+      <div className="flex flex-wrap items-baseline gap-x-2 font-medium">
+        <span>{s.busy ? t("The AI is repairing {n} problems", { n: s.n }) : s.error ? t("Fix all stopped") : t("Fix all is done")}</span>
+        {s.since > 0 && <span className="text-xs font-normal text-zinc-500 tabular-nums">{took}</span>}
+      </div>
+      <ol className="space-y-0.5 text-xs">
+        <li>
+          {mark(1)} {t("Each problem checked first: does it still fail?")} <span className="text-zinc-500 tabular-nums">{before}/{s.n}</span>
+        </li>
+        <li>
+          {mark(2)} {t("The AI looks into them together and repairs")} <span className="text-zinc-500 tabular-nums">· {t("{n} steps", { n: work })}</span>
+        </li>
+        <li>
+          {mark(3)} {t("Each problem checked again: does it work now?")} <span className="text-zinc-500 tabular-nums">{after}/{s.n}</span>
+        </li>
+      </ol>
+      {s.list.length > 0 && (
+        <ol ref={list} className="max-h-56 space-y-0.5 overflow-y-auto rounded bg-white/70 p-1.5 font-mono text-[11px] dark:bg-zinc-950/50">
+          {s.list.map((x, i) => (
+            <li key={i} className={x.ok ? "text-zinc-700 dark:text-zinc-300" : "text-red-700 dark:text-red-400"}>
+              <span className="text-zinc-400">{x.tool === BEFORE ? t("before") : x.tool === AFTER ? t("after") : toolWords(x.tool)}</span> {x.ok ? "" : "✗ "}
+              {x.summary}
+            </li>
+          ))}
+        </ol>
+      )}
       {s.error ? <p className="text-xs text-red-600 dark:text-red-400">{s.error}</p> : null}
       {s.reply ? <p className="whitespace-pre-wrap">{s.reply}</p> : null}
-      {s.reply !== undefined && (s.undoId ? <ChangeCard undoId={s.undoId} open={false} /> : <p className="text-xs text-zinc-500">{t("Nothing was changed.")}</p>)}
+      {!s.busy && s.reply !== undefined && (s.undoId ? <ChangeCard undoId={s.undoId} open={false} /> : <p className="text-xs text-zinc-500">{t("Nothing was changed.")}</p>)}
     </div>
   );
 }
