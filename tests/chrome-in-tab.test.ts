@@ -168,3 +168,63 @@ test("none of its site open, openUrl given: Chrome opens a tab of its own (nothi
   const never = await evaluateInTab("http://127.0.0.1:9222", { origin: "https://git.example.com", openUrl: "https://git.example.com/", loadMs: 30 }, fn, null, { ...deps, evaluate: async () => ({ state: "loading", url: "about:blank" }), wait: (ms: number) => new Promise((res) => setTimeout(res, ms)) } as never);
   assert.equal(never, null);
 });
+
+test("a Chrome too busy to list its tabs in 5 s is asked again with 20 s and said busy — only a port that refuses is a browser not running", async () => {
+  const { connectToChrome, isRefused } = await import("../scripts/chrome-cdp.mjs");
+  const timeout = () => Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+  const refused = () => Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:9222"), { code: "ECONNREFUSED" }) });
+  assert.equal(isRefused(refused()), true);
+  assert.equal(isRefused(timeout()), false);
+  assert.equal(isRefused(Object.assign(new TypeError("fetch failed"), { cause: timeout() })), false);
+
+  const asked: (number | undefined)[] = [];
+  const busy = connectToChrome("http://127.0.0.1:9222", {}, { list: async (_cdp: string, ms?: number) => { asked.push(ms); throw timeout(); } });
+  await assert.rejects(busy, /running but too busy/);
+  assert.deepEqual(asked, [undefined, 20000], "asked again, with more time");
+
+  const gone = connectToChrome("http://127.0.0.1:9222", {}, { list: async () => { throw refused(); } });
+  await assert.rejects(gone, /isn't running \(nothing answers/);
+});
+
+test("the tab Zeff opened for a site is taken again — sent back when it went on to a sign-in elsewhere — not one more at every try", async () => {
+  const { reuseTab } = await import("../scripts/chrome-cdp.mjs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const fs = await import("node:fs");
+  const file = path.join(os.tmpdir(), `zeff-reuse-test-${process.pid}.json`);
+  let tabs: Tab[] = [tab("mail", "https://mail.example.com/")];
+  const opened: string[] = [];
+  const sent: string[] = [];
+  const fronted: string[] = [];
+  const deps = {
+    file,
+    list: async () => tabs,
+    open: async (u: string) => {
+      opened.push(u);
+      const t = tab(`new${opened.length}`, u);
+      tabs = [...tabs, t];
+      return t;
+    },
+    activate: async (t: Tab) => void fronted.push(t.id),
+    go: async (t: Tab, u: string) => void sent.push(`${t.id} ${u}`),
+  };
+  try {
+    const first = await reuseTab("http://127.0.0.1:9222", "https://git.example.com/", deps as never);
+    assert.equal(first?.id, "new1");
+    // It went on to the company's sign-on: the same tab, sent back to the site — none opened.
+    tabs = tabs.map((t) => (t.id === "new1" ? { ...t, url: "https://login.sso.example.net/authorize" } : t));
+    const again = await reuseTab("http://127.0.0.1:9222", "https://git.example.com/", deps as never);
+    assert.equal(again?.id, "new1");
+    assert.deepEqual(opened, ["https://git.example.com/"]);
+    assert.deepEqual(sent, ["new1 https://git.example.com/"]);
+    assert.deepEqual(fronted, ["new1"]);
+    // Another site: its own tab. The noted one closed meanwhile: a new one, noted.
+    assert.equal((await reuseTab("http://127.0.0.1:9222", "https://gitlab.example.org/", deps as never))?.id, "new2");
+    tabs = tabs.filter((t) => t.id !== "new1");
+    assert.equal((await reuseTab("http://127.0.0.1:9222", "https://git.example.com/", deps as never))?.id, "new3");
+    assert.equal((await reuseTab("http://127.0.0.1:9222", "https://git.example.com/", deps as never))?.id, "new3");
+    assert.equal(opened.length, 3);
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+});

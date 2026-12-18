@@ -212,8 +212,8 @@ export async function evaluateInTab(cdp, { origin, skip = () => false, timeout =
     ping = pingTab,
     activate = (t) => fetch(`${base}/json/activate/${t.id}`, { signal: AbortSignal.timeout(3000) }),
     evaluate = tabEvaluate,
-    // (Chrome takes a new tab only by PUT since 111.)
-    open = async (url) => (await fetch(`${base}/json/new?${encodeURI(url)}`, { method: "PUT", signal: AbortSignal.timeout(5000), headers: { connection: "close" } })).json(),
+    // (Chrome takes a new tab only by PUT since 111 — the one opened for the site before, when it is still there: reuseTab)
+    open = (url) => reuseTab(base, url),
     wait = sleep,
   } = deps;
   const targets = await list(base).catch(() => null);
@@ -240,11 +240,13 @@ export async function evaluateInTab(cdp, { origin, skip = () => false, timeout =
     .then(() => open(openUrl))
     .catch(() => null);
   if (!made?.webSocketDebuggerUrl) return null;
-  const until = Date.now() + loadMs;
+  const start = Date.now();
+  const until = start + loadMs;
   let at = null;
   while (Date.now() < until) {
     at = await evaluate(made.webSocketDebuggerUrl, "(() => ({ state: document.readyState, url: location.href }))()", 3000).catch(() => null);
-    if (at && at.state !== "loading" && /^https?:/.test(at.url ?? "")) break;
+    // (a tab taken again and sent back may still show the page it was on for a moment: elsewhere counts once it had two seconds to go)
+    if (at && at.state !== "loading" && /^https?:/.test(at.url ?? "") && (originOf(at.url) === origin || Date.now() - start > 2000)) break;
     at = null;
     await wait(150);
   }
@@ -252,6 +254,50 @@ export async function evaluateInTab(cdp, { origin, skip = () => false, timeout =
   if (originOf(at.url) !== origin || skip(at.url)) return { value: null, url: String(at.url), refused: true };
   const r = await evaluate(made.webSocketDebuggerUrl, expression, timeout);
   return { value: r?.value ?? null, url: String(r?.url ?? at.url) };
+}
+
+/** Where the tabs Zeff opened are noted (per Chrome: its debug address), so the next time takes the same tab again. */
+const openedFile = (cdp) => path.join(os.tmpdir(), `zeff-opened-tabs-${String(cdp).replace(/[^\w]+/g, "_").slice(-60)}.json`);
+
+/**
+ * A tab for `url`'s site that Zeff opens — the one it opened for that site before when it is still there (it may have gone on to a sign-in
+ * elsewhere, the company's single sign-on, or to another page: then it is sent back to `url` and brought to the front), else a new one by
+ * Chrome's own /json/new, noted. Not a tab more at every try: a tab that left its site was taken for none and another one opened (six
+ * GitLab tabs, three sign-in pages). Answers the tab ({ id, url, webSocketDebuggerUrl }) or null. `deps` are there for the tests.
+ */
+export async function reuseTab(cdp, url, deps = {}) {
+  const base = String(cdp).replace(/\/+$/, "");
+  const site = originOf(url);
+  if (!site) return null;
+  const {
+    list = listTargets,
+    open = async (u) => (await fetch(`${base}/json/new?${encodeURI(u)}`, { method: "PUT", signal: AbortSignal.timeout(5000), headers: { connection: "close" } })).json(),
+    activate = (t) => fetch(`${base}/json/activate/${t.id}`, { signal: AbortSignal.timeout(3000) }),
+    go = (t, u) => tabEvaluate(t.webSocketDebuggerUrl, `(() => { location.assign(${JSON.stringify(u)}); return true; })()`, 5000),
+    file = openedFile(base),
+  } = deps;
+  let noted = {};
+  try {
+    noted = JSON.parse(readFileSync(file, "utf8")) ?? {};
+  } catch {
+    // (none noted yet)
+  }
+  const all = await list(base).catch(() => null);
+  if (!Array.isArray(all)) return null;
+  const had = all.find((t) => t.id === noted[site] && t.type === "page" && t.webSocketDebuggerUrl);
+  if (had) {
+    if (originOf(had.url) !== site) await Promise.resolve().then(() => go(had, url)).catch(() => {});
+    await Promise.resolve().then(() => activate(had)).catch(() => {});
+    return had;
+  }
+  const made = await Promise.resolve().then(() => open(url)).catch(() => null);
+  if (!made?.id) return null;
+  try {
+    writeFileSync(file, JSON.stringify({ ...noted, [site]: made.id }));
+  } catch {
+    // (not noted: the next try opens one more, as before)
+  }
+  return made;
 }
 
 /** Whether hung tabs are replaced: one or two, fewer than half of all (most of them silent: a busy Chrome, not hung tabs). */
@@ -312,11 +358,21 @@ export class ChromeConnectError extends Error {}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function listTargets(cdp) {
+async function listTargets(cdp, ms = 5000) {
   // (connection: close — the list's connection kept open beside a tab's socket, a driver's process that then ends dies on Windows
   // with Node's own assertion, UV_HANDLE_CLOSING, instead of ending)
-  const res = await fetch(`${cdp}/json/list`, { signal: AbortSignal.timeout(5000), headers: { connection: "close" } });
+  const res = await fetch(`${cdp}/json/list`, { signal: AbortSignal.timeout(ms), headers: { connection: "close" } });
   return res.json();
+}
+
+/** Whether a failed request found nothing listening (the browser not running) — not one that only took too long (a busy browser). */
+export function isRefused(e) {
+  for (let x = e, i = 0; x && i < 4; x = x.cause, i++) {
+    const code = x.code ?? x.errno;
+    if (code === "ECONNREFUSED" || code === "ECONNRESET" || code === "ENOTFOUND" || code === "EADDRNOTAVAIL") return true;
+    if (x.name === "TimeoutError" || x.name === "AbortError") return false;
+  }
+  return !/timeout|aborted/i.test(String(e?.message ?? e));
 }
 
 /**
@@ -363,11 +419,19 @@ async function waitForLaunch(cdp, urls) {
  * Attach to the automation Chrome. When it isn't running and `launchUrls` is given (Chrono /
  * Punch), start it first — so the export buttons work without "npm run chrono:chrome".
  */
-export async function connectToChrome(cdp, { timeout = 20000, launchUrls = [] } = {}) {
+export async function connectToChrome(cdp, { timeout = 20000, launchUrls = [] } = {}, deps = {}) {
+  const { list = listTargets } = deps;
   let targets;
   try {
-    targets = await listTargets(cdp).catch(async () => (await sleep(1500), listTargets(cdp)));
-  } catch {
+    // (A Chrome with many tabs can take seconds to list them while it is busy: it answers, only slowly — asked again with more time,
+    // and said as busy, not as "not running", when it still doesn't. Only a port that refuses is a browser not running.)
+    targets = await list(cdp).catch(async (e) => {
+      if (!isRefused(e)) return list(cdp, 20000);
+      await sleep(1500);
+      return list(cdp);
+    });
+  } catch (e) {
+    if (!isRefused(e)) throw new ChromeConnectError(`The automation browser is running but too busy to answer (${cdp} took longer than 20 s) — close tabs you don't need there, or wait a moment, and try again.`);
     const { hostname, port } = new URL(cdp);
     // In a container the browser is the host's: started by asking the bridge (scripts/chrome-bridge.mjs).
     const bridged = bridgedPort(cdp);

@@ -14,7 +14,7 @@
  * Prints JSON { results: { <key>: { user?, signin?, closed?, error? } } } (user: signed in, as whom). The account's automation Chrome
  * comes from the environment (lib/drivers automationEnv: CHRONO_CDP_ENDPOINT).
  */
-import { connectToChrome } from "./chrome-cdp.mjs";
+import { connectToChrome, reuseTab } from "./chrome-cdp.mjs";
 
 const CDP = (process.env.CHRONO_CDP_ENDPOINT || "http://127.0.0.1:9222").replace(/\/+$/, "");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -92,7 +92,9 @@ async function tabOn(base, open) {
   }
   const there = all.find((t) => originOf(t.url) === origin);
   if (there || !open) return there ?? null;
-  const made = await fetch(`${CDP}/json/new?${encodeURI(`${base}/`)}`, { method: "PUT", signal: AbortSignal.timeout(5000) }).then((r) => r.json());
+  // (the tab opened for the site before, when it is still there — gone on to a sign-in elsewhere: sent back; else a new one)
+  const made = await reuseTab(CDP, `${base}/`);
+  if (!made) return null;
   // (on its way: through a sign-in elsewhere, or back on the site — up to 20 s)
   for (let i = 0; i < 20; i++) {
     await sleep(1000);
