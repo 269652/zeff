@@ -212,6 +212,17 @@ export type LoginSource = { id: string; title: string; url: string; /** The page
 /** A line that may carry a login: a user, a password, a basic-auth or .htaccess note — or an address with a login in it. */
 const LOGIN_CUE = /\b(user(name)?|benutzer(name)?|nutzer|login|anmeld|passw(or)?d|passwort|kennwort|pw|pwd|pass|htaccess|htpasswd|basic[\s-]?auth|credentials?|zugang(sdaten)?|zugriff|auth)\b|:\/\/[^\s/:@]+:[^\s/@]+@/i;
 
+/** The pages that write `text` out (an address, a part of one): found by its words as a phrase in the full-text index, then checked. */
+export function pagesNaming(text: string, limit = 40): { id: string; title: string; url: string; body: string }[] {
+  const t = text.toLowerCase();
+  const words = t.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  if (!words.length) return [];
+  const ids = [...new Set((db().prepare("select page_id from chunks_fts where chunks_fts match ? limit 400").all(`"${words.join(" ")}"`) as { page_id: string }[]).map((r) => r.page_id))].slice(0, limit * 2);
+  if (!ids.length) return [];
+  const rows = db().prepare(`select id, title, url, body from pages where id in (${ids.map(() => "?").join(",")})`).all(...ids) as { id: string; title: string; url: string; body: string }[];
+  return rows.filter((r) => String(r.body ?? "").toLowerCase().includes(t)).slice(0, limit);
+}
+
 /**
  * Where the knowledge may hold the login of a system (HTTP basic auth in front of a test server, …), for one address: the pages
  * that name its host, then those the project's terms find with login words — each with only the lines around the login words

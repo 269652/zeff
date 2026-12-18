@@ -32,7 +32,10 @@ async function call<T>(path: string, init: { method?: "GET" | "POST"; body?: unk
   let r: Response;
   try {
     r = await fetch(`${conn.url}${path}`, { method: init.method ?? "GET", headers, body: init.body === undefined ? undefined : JSON.stringify(init.body), signal: AbortSignal.timeout(init.timeoutMs ?? 10000), cache: "no-store" });
-  } catch {
+  } catch (e) {
+    // (asked too long — it is there but busy — is another thing than not there at all)
+    if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError"))
+      throw new Error(t("The knowledge server took longer than {s} s to answer ({path}) — it is running, but busy or slow.", { s: Math.round((init.timeoutMs ?? 10000) / 1000), path }));
     throw new Error(t("This account's knowledge server isn't answering ({url}) — is it running? The launcher (Zeff.exe) starts it.", { url: conn.url }));
   }
   const data = (await r.json().catch(() => null)) as (T & { error?: string }) | null;
@@ -57,7 +60,7 @@ export const knowledgeLoginSources = (url: string, terms: string[], limit = 8) =
   call<{
     accesses?: { system: string; url: string; kind: string; user: string; password: string; note: string; pageId: string; title: string; pageUrl: string }[];
     pages: { id: string; title: string; url: string; host: boolean; lines: string[] }[];
-  }>("/api/logins", { method: "POST", body: { url, terms, limit }, timeoutMs: 15000 }).then((r) => ({ accesses: r.accesses ?? [], pages: r.pages ?? [] }));
+  }>("/api/logins", { method: "POST", body: { url, terms, limit }, timeoutMs: 30000 }).then((r) => ({ accesses: r.accesses ?? [], pages: r.pages ?? [] }));
 export const knowledgeAsk = (question: string, history: KnowledgeTurn[]) => call<KnowledgeAnswer>("/api/ask", { method: "POST", body: { question, history }, timeoutMs: 360000 });
 /** Pages by id: compiled in their current version, their abstract and concepts (the Documents plugin's hover cards). */
 export const knowledgePages = (ids: string[]) =>
