@@ -235,3 +235,30 @@ test("whether a repo's remote answers: asked as git does, for any host — and n
   assert.equal(web.host, "git.example.invalid");
   assert.ok(!JSON.stringify(web).includes("s3cret"), "never the login in it");
 });
+
+test("a remote's host out of reach is known in a second, not after git's 12: its host (never the login), the answer kept as git's own, each port asked apart", async () => {
+  const repo = repoWithBranch("feature/PU-11-remote");
+  const { remoteHost, noteRemote, remoteReachable, forgetRemote } = await import("@/lib/work/git");
+  const { hostReachable } = await import("@/lib/gitlab/reach");
+  git(repo, "remote", "set-url", "origin", "https://user:s3cret@git.example.invalid/group/repo.git");
+  assert.equal(remoteHost(repo), "git.example.invalid");
+  git(repo, "remote", "set-url", "origin", "git@git.example.invalid:group/repo.git");
+  assert.equal(remoteHost(repo), "git.example.invalid");
+  forgetRemote(repo);
+  noteRemote(repo, { ok: false, host: "git.example.invalid", error: "out of reach" });
+  const t0 = Date.now();
+  assert.equal((await remoteReachable(repo)).error, "out of reach", "the noted answer, not git asked again");
+  assert.ok(Date.now() - t0 < 500);
+  // (a port nobody listens on, then one that answers: each its own answer, not the other's kept)
+  const net = await import("node:net");
+  const server = net.createServer().listen(0, "127.0.0.1");
+  await new Promise((r) => server.once("listening", r));
+  const open = (server.address() as { port: number }).port;
+  const closed = net.createServer().listen(0, "127.0.0.1");
+  await new Promise((r) => closed.once("listening", r));
+  const shut = (closed.address() as { port: number }).port;
+  await new Promise((r) => closed.close(r));
+  assert.equal((await hostReachable("127.0.0.1", shut, 1500)).ok, false);
+  assert.equal((await hostReachable("127.0.0.1", open, 1500)).ok, true);
+  server.close();
+});

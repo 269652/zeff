@@ -116,3 +116,55 @@ test("over the tab's own socket: its answer (a large one too) and where the tab 
     await closing.close();
   }
 });
+
+test("none of its site open, openUrl given: Chrome opens a tab of its own (nothing attached), the function runs once it has loaded — a sign-in is said, not run into", async () => {
+  const { evaluateInTab } = await import("../scripts/chrome-cdp.mjs");
+  const opened: string[] = [];
+  let loads = 0;
+  let landing = "https://git.example.com/";
+  const ran: string[] = [];
+  const deps = {
+    list: async () => [tab("mail", "https://mail.example.com/inbox")],
+    ping: async () => true,
+    activate: async () => {},
+    open: async (url: string) => (opened.push(url), { id: "new", webSocketDebuggerUrl: "ws://x/new" }),
+    wait: async () => {},
+    evaluate: async (ws: string, expression: string) => {
+      assert.equal(ws, "ws://x/new");
+      if (/readyState/.test(expression)) return ++loads < 3 ? { state: "loading", url: "about:blank" } : { state: "complete", url: landing };
+      ran.push(expression);
+      return { value: "made", url: landing };
+    },
+  };
+  const fn = () => "made";
+  const r = await evaluateInTab("http://127.0.0.1:9222", { origin: "https://git.example.com", skip: signIn, openUrl: "https://git.example.com/" }, fn, null, deps as never);
+  assert.deepEqual(r, { value: "made", url: "https://git.example.com/" });
+  assert.deepEqual(opened, ["https://git.example.com/"]);
+  assert.equal(loads, 3, "asked until it had loaded");
+  assert.equal(ran.length, 1);
+
+  // It lands on the sign-in page: said, the function not run there.
+  landing = "https://git.example.com/users/sign_in";
+  loads = 0;
+  ran.length = 0;
+  const s = await evaluateInTab("http://127.0.0.1:9222", { origin: "https://git.example.com", skip: signIn, openUrl: "https://git.example.com/" }, fn, null, deps as never);
+  assert.deepEqual(s, { value: null, url: "https://git.example.com/users/sign_in", refused: true });
+  assert.equal(ran.length, 0);
+
+  // A tab of the site waits on its sign-in page already: that one is brought to the front and said — none opened, nothing run.
+  opened.length = 0;
+  ran.length = 0;
+  const fronted: string[] = [];
+  const waits = await evaluateInTab("http://127.0.0.1:9222", { origin: "https://git.example.com", skip: signIn, openUrl: "https://git.example.com/" }, fn, null, { ...deps, list: async () => [tab("login", "https://git.example.com/users/sign_in")], activate: async (t: Tab) => void fronted.push(t.id) } as never);
+  assert.deepEqual(waits, { value: null, url: "https://git.example.com/users/sign_in", refused: true });
+  assert.deepEqual(fronted, ["login"]);
+  assert.deepEqual(opened, [], "no second sign-in tab");
+  assert.equal(ran.length, 0);
+
+  // Without openUrl, an address of another site, no Chrome, or one that never loads: null — the long way, as before.
+  assert.equal(await evaluateInTab("http://127.0.0.1:9222", { origin: "https://git.example.com", skip: signIn }, fn, null, deps as never), null);
+  assert.equal(await evaluateInTab("http://127.0.0.1:9222", { origin: "https://git.example.com", openUrl: "https://evil.example.com/" }, fn, null, deps as never), null);
+  assert.equal(await evaluateInTab("http://127.0.0.1:9222", { origin: "https://git.example.com", openUrl: "https://git.example.com/" }, fn, null, { ...deps, list: async () => { throw new Error("no Chrome"); } } as never), null);
+  const never = await evaluateInTab("http://127.0.0.1:9222", { origin: "https://git.example.com", openUrl: "https://git.example.com/", loadMs: 30 }, fn, null, { ...deps, evaluate: async () => ({ state: "loading", url: "about:blank" }), wait: (ms: number) => new Promise((res) => setTimeout(res, ms)) } as never);
+  assert.equal(never, null);
+});

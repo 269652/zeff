@@ -21,7 +21,7 @@ const DRIVER = path.join(PLUGINS, "plugins", "gitlab-ext", "lambdas", "gitlab.dr
 const have = fs.existsSync(path.join(DRIVER, "index.mjs")) && /evaluateInTab/.test(fs.readFileSync(path.join(DRIVER, "driver.mjs"), "utf8"));
 
 /** A Chrome with one GitLab tab, whose fetch answers like GitLab's API (`api(method, path, body)`); what was asked is kept. */
-async function fakeChrome(tabUrl: string, api: (method: string, p: string, body?: any) => { status: number; body: unknown }) {
+async function fakeChrome(tabUrl: string, api: (method: string, p: string, body?: any) => { status: number; body: unknown }, { closed = false } = {}) {
   const require = createRequire(import.meta.url);
   const { wsServer } = require("playwright-core/lib/utilsBundle");
   const server = http.createServer();
@@ -31,7 +31,12 @@ async function fakeChrome(tabUrl: string, api: (method: string, p: string, body?
   const ws = `ws://127.0.0.1:${port}/devtools/page/T1`;
   server.on("request", (req, res) => {
     asked.push(`http ${req.url}`);
-    if (req.url === "/json/list") return res.end(JSON.stringify([{ id: "T1", type: "page", url: tabUrl, webSocketDebuggerUrl: ws }]));
+    // (closed: no GitLab tab open — until one is opened by /json/new)
+    if (req.url === "/json/list") return res.end(JSON.stringify(closed ? [] : [{ id: "T1", type: "page", url: tabUrl, webSocketDebuggerUrl: ws }]));
+    if (req.method === "PUT" && req.url?.startsWith("/json/new?")) {
+      closed = false;
+      return res.end(JSON.stringify({ id: "T1", type: "page", url: tabUrl, webSocketDebuggerUrl: ws }));
+    }
     res.statusCode = 404;
     res.end();
   });
@@ -41,7 +46,7 @@ async function fakeChrome(tabUrl: string, api: (method: string, p: string, body?
     const r = api(method, p, init.body ? JSON.parse(init.body) : undefined);
     return { ok: r.status < 400, status: r.status, json: async () => r.body, text: async () => JSON.stringify(r.body) };
   };
-  const document = { querySelector: () => ({ getAttribute: () => "csrf-1" }) };
+  const document = { readyState: "complete", querySelector: () => ({ getAttribute: () => "csrf-1" }) };
   wss.on("connection", (sock: any) =>
     sock.on("message", async (data: any) => {
       const msg = JSON.parse(String(data));
@@ -112,6 +117,29 @@ test("Open MR goes through the open GitLab tab at once — even while a sync hol
     } finally {
       await expired.close();
     }
+  } finally {
+    fs.rmSync(lock, { force: true });
+    await chrome.close();
+  }
+});
+
+test("Switch to the API makes the token in a second — no GitLab tab open: Chrome opens one by itself, nothing attached, no lock waited for", { skip: !have && "no zeff-plugins with the in-tab GitLab driver beside this checkout" }, async () => {
+  const base = "https://git.example.com";
+  const chrome = await fakeChrome(`${base}/`, (method, p) => {
+    if (p === "/api/v4/user") return { status: 200, body: { username: "someone" } };
+    if (method === "POST" && p === "/-/user_settings/personal_access_tokens") return { status: 200, body: { new_token: "glpat-test" } };
+    return { status: 404, body: {} };
+  }, { closed: true });
+  const lock = path.join(os.tmpdir(), `zeff-gitlab-${chrome.port}-mcp.lock`);
+  fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, tool: "gitlab_items", at: Date.now() }));
+  try {
+    const t0 = Date.now();
+    const r = await runTool(chrome.cdp, "gitlab_create_token", { baseUrl: base, scopes: ["api"], days: 30 });
+    assert.equal(r.ok, true, r.error);
+    assert.equal((typeof r.result === "string" ? JSON.parse(r.result) : r.result).token, "glpat-test");
+    assert.ok(Date.now() - t0 < 10000, `answered at once (${Date.now() - t0} ms)`);
+    assert.ok(chrome.asked.some((a) => a.startsWith("http /json/new?")), "a GitLab tab opened by Chrome itself");
+    assert.ok(!chrome.asked.some((a) => a.startsWith("http /json/version")), "Chrome not attached as a whole");
   } finally {
     fs.rmSync(lock, { force: true });
     await chrome.close();

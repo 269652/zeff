@@ -360,14 +360,7 @@ export function remoteReachable(folder: string, remote = "origin", timeoutMs = 1
   const was = reached.get(key);
   if (was && Date.now() - was.at < 60000) return Promise.resolve(was.v);
   const url = tryGit(folder, ["remote", "get-url", remote]);
-  const host = (() => {
-    if (!url) return null;
-    try {
-      return new URL(url).hostname || null;
-    } catch {
-      return /^[^@/]+@([^:/]+)[:/]/.exec(url)?.[1] ?? null; // git@host:group/repo.git
-    }
-  })();
+  const host = remoteHost(folder, remote, url);
   if (!url) return Promise.resolve({ ok: false, host: null, error: t("No remote “{remote}” set up.", { remote }) });
   return new Promise((resolve) =>
     execFile(
@@ -382,6 +375,21 @@ export function remoteReachable(folder: string, remote = "origin", timeoutMs = 1
       },
     ),
   );
+}
+
+/** The host of a repo's remote (gitlab.example.com) — never its address with a login in it; null when there is none. */
+export function remoteHost(folder: string, remote = "origin", url = tryGit(folder, ["remote", "get-url", remote])): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).hostname || null;
+  } catch {
+    return /^[^@/]+@([^:/]+)[:/]/.exec(url)?.[1] ?? null; // git@host:group/repo.git
+  }
+}
+
+/** The answer of a folder's remote noted (a host found out of reach another way): kept a minute, as remoteReachable's own. */
+export function noteRemote(folder: string, v: RemoteState, remote = "origin"): void {
+  reached.set(`${path.resolve(folder).toLowerCase()}|${remote}`, { at: Date.now(), v });
 }
 
 /** The last answer of a folder's remote forgotten: the next question asks it anew. */

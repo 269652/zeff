@@ -151,11 +151,22 @@ export async function jobRemoteAction(rowId: number, again = false) {
     if (!repo) return { remote: null };
     const git = await import("@/lib/work/git");
     if (again) git.forgetRemote(repo);
+    // Its host not answering on its port at all (the VPN off): said in two seconds — not after git's own question has waited its 12.
+    const host = git.remoteHost(repo);
+    const reach = await import("@/lib/gitlab/reach");
+    if (host && /^[\w.-]+$/.test(host)) {
+      const tcp = await reach.hostReachable(host, 443, 2500);
+      if (!tcp.ok && !(await reach.hostReachable(host, 22, 1500)).ok) {
+        const down = { ok: false, host, error: t("{host} can't be reached — the VPN or the network?", { host }) };
+        git.noteRemote(repo, down);
+        return { remote: down };
+      }
+    }
     const remote = await git.remoteReachable(repo);
     // The host answers on its port, only git's own check said no (a login it can't give without asking, a slow answer): not a reason to
     // switch the buttons off — a push that fails says why itself. Out of reach (the VPN): off.
     if (!remote.ok && remote.host) {
-      const tcp = await (await import("@/lib/gitlab/reach")).hostReachable(remote.host);
+      const tcp = await reach.hostReachable(remote.host);
       if (tcp.ok) return { remote: { ...remote, ok: true } };
     }
     return { remote };

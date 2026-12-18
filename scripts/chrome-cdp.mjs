@@ -199,10 +199,23 @@ const originOf = (u) => {
  * answers JSON. Answers { value, url } (url: where the tab is after it ran) — or null when Chrome isn't there or no tab of `origin`
  * answers: then go the long way (connectToChrome, a tab opened). What `fn` throws is thrown; a tab closed while it ran is an error, not
  * null (what it did may have happened). `deps` are there for the tests.
+ *
+ * `openUrl` (an address on `origin`): with Chrome there but no tab of `origin` answering, one is opened at it — by Chrome's own
+ * /json/new, nothing attached — and `fn` runs there once it has loaded (within `loadMs`): a second, not the minutes of the long way.
+ * The tab stays open for the next time. Landed on a page `skip` refuses (a sign-in), or one of its tabs is on such a page already (brought
+ * to the front, none opened): { value: null, url, refused: true } — `fn` not run.
  */
-export async function evaluateInTab(cdp, { origin, skip = () => false, timeout = 120000 } = {}, fn, arg, deps = {}) {
+export async function evaluateInTab(cdp, { origin, skip = () => false, timeout = 120000, openUrl, loadMs = 30000 } = {}, fn, arg, deps = {}) {
   const base = String(cdp).replace(/\/+$/, "");
-  const { list = listTargets, ping = pingTab, activate = (t) => fetch(`${base}/json/activate/${t.id}`, { signal: AbortSignal.timeout(3000) }), evaluate = tabEvaluate } = deps;
+  const {
+    list = listTargets,
+    ping = pingTab,
+    activate = (t) => fetch(`${base}/json/activate/${t.id}`, { signal: AbortSignal.timeout(3000) }),
+    evaluate = tabEvaluate,
+    // (Chrome takes a new tab only by PUT since 111.)
+    open = async (url) => (await fetch(`${base}/json/new?${encodeURI(url)}`, { method: "PUT", signal: AbortSignal.timeout(5000), headers: { connection: "close" } })).json(),
+    wait = sleep,
+  } = deps;
   const targets = await list(base).catch(() => null);
   if (!Array.isArray(targets) || !origin) return null;
   const tabs = targets.filter((t) => t.type === "page" && t.webSocketDebuggerUrl && originOf(t.url) === origin && !skip(t.url));
@@ -215,7 +228,30 @@ export async function evaluateInTab(cdp, { origin, skip = () => false, timeout =
     const r = await evaluate(t.webSocketDebuggerUrl, expression, timeout);
     return { value: r?.value ?? null, url: String(r?.url ?? t.url) };
   }
-  return null;
+  if (!openUrl || originOf(openUrl) !== origin) return null;
+  // (one of its tabs waits for a sign-in already: that one brought to the front and said — not one more opened at each try)
+  const waiting = targets.find((t) => t.type === "page" && originOf(t.url) === origin && skip(t.url));
+  if (waiting) {
+    await Promise.resolve().then(() => activate(waiting)).catch(() => {});
+    return { value: null, url: String(waiting.url), refused: true };
+  }
+  // (none to use: a tab of its own, opened by Chrome itself — then asked until its page has loaded, wherever it went: a sign-in, a redirect)
+  const made = await Promise.resolve()
+    .then(() => open(openUrl))
+    .catch(() => null);
+  if (!made?.webSocketDebuggerUrl) return null;
+  const until = Date.now() + loadMs;
+  let at = null;
+  while (Date.now() < until) {
+    at = await evaluate(made.webSocketDebuggerUrl, "(() => ({ state: document.readyState, url: location.href }))()", 3000).catch(() => null);
+    if (at && at.state !== "loading" && /^https?:/.test(at.url ?? "")) break;
+    at = null;
+    await wait(150);
+  }
+  if (!at) return null;
+  if (originOf(at.url) !== origin || skip(at.url)) return { value: null, url: String(at.url), refused: true };
+  const r = await evaluate(made.webSocketDebuggerUrl, expression, timeout);
+  return { value: r?.value ?? null, url: String(r?.url ?? at.url) };
 }
 
 /** Whether hung tabs are replaced: one or two, fewer than half of all (most of them silent: a busy Chrome, not hung tabs). */

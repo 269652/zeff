@@ -138,7 +138,7 @@ export function DeliverySteps({ rowId, d, jira, busy, running, held = false, onR
     <div className="space-y-1.5">
       {pending && (
         <Notice tone="zinc" size="xs" className="flex items-center gap-1.5 text-zinc-600 dark:text-zinc-300">
-          <span>⏳ {t("Asking the remote …")}</span>
+          <span>⏳ {t("Asking the remote … push and merge wait for its answer")}</span>
         </Notice>
       )}
       {unreachable && (

@@ -4,11 +4,12 @@ import net from "node:net";
 const seen = new Map<string, { at: number; v: { ok: boolean; host: string; error?: string } }>();
 
 export function hostReachable(host: string, port = 443, timeoutMs = 4000): Promise<{ ok: boolean; host: string; error?: string }> {
-  const was = seen.get(host);
+  const key = `${host}:${port}`;
+  const was = seen.get(key);
   if (was && Date.now() - was.at < 5000) return Promise.resolve(was.v);
   return new Promise((resolve) => {
     const done = (v: { ok: boolean; host: string; error?: string }) => {
-      seen.set(host, { at: Date.now(), v });
+      seen.set(key, { at: Date.now(), v });
       resolve(v);
     };
     const s = net.connect({ host, port });
