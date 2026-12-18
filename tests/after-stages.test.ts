@@ -15,11 +15,12 @@ let nextRun = 900;
 let nextTodo = 9100;
 function fakeDeps() {
   const runs = new Map<number, Run>();
-  const calls = { instructions: [] as string[] };
+  const calls = { instructions: [] as string[], approved: [] as string[][] };
   const deps = {
     addTodo: () => ({ id: nextTodo++ }),
-    dispatch: (todoId: number, v: { instruction: string }) => {
+    dispatch: (todoId: number, v: { instruction: string; approvedTools?: string[] }) => {
       calls.instructions.push(v.instruction);
+      calls.approved.push(v.approvedTools ?? []);
       const id = nextRun++;
       runs.set(id, { status: "running", todoId, summary: null, error: null, result: null });
       return { id };
@@ -1100,6 +1101,59 @@ test("a check that finds something not set up on the test system sends it back t
     await finish("look", "- Einrichtung fehlt: noch immer die Detailseite\n\nUrteil: BLOCKIERT");
     assert.equal(st.stepStates(id)["testing.look"]?.s, "failed");
     assert.equal(st.stepStates(id)["testing.setup"]?.backs, 3);
+  } finally {
+    j.useJobDeps(undefined);
+  }
+});
+
+test("a step whose AI was refused something by a safety check asks you to approve it — then runs again with it allowed, doing only what is left", async () => {
+  const w = await import("@/plugins/workspace/store");
+  const j = await import("@/plugins/workspace/jobs");
+  const st = await import("@/plugins/workspace/after-stages");
+  const dbId = j.createJobsDatabase(null, "Freigabe");
+  j.ensureJobStates(dbId, { review: true });
+  const d0 = w.getDatabase(dbId)!;
+  w.updateSchema(dbId, { ...d0.schema, properties: [...d0.schema.properties, { id: "ticketkey", name: "Key", type: "text" }], agents: { parallel: 1, perDay: 20, ...(d0.schema.agents ?? {}), after: [{ id: "testing", name: "Testing", steps: [{ id: "setup", kind: "agent", name: "Einrichten", instruction: "Richte es ein." }] }] } });
+  j.ensureJobStates(dbId, { review: true });
+  const { deps, runs, calls } = fakeDeps();
+  const setups = () => calls.instructions.filter((x) => x.includes("Deine Aufgabe: Einrichten"));
+  const wait = async (f: () => boolean) => {
+    for (let n = 0; n < 1000 && !f(); n++) await new Promise((r) => setTimeout(r, 10));
+  };
+  j.useJobDeps(deps);
+  let id = 0;
+  try {
+    id = j.addJob(dbId, { title: "Detailseiten", instruction: "x" });
+    w.setCell(id, "ticketkey", "AGN-93");
+    j.setState(id, "Testing");
+    await wait(() => setups().length >= 1);
+    // every worker is told what to do when something is refused
+    assert.match(setups()[0], /### Wenn eine Aktion blockiert wird/);
+    assert.match(setups()[0], /Ergebnisfeld `blocked`/);
+    // it ends — refused four page changes, named in its result
+    w.setCell(id, j.stepProp("testing", "setup"), "Konfiguration steht.\n\n## Offen\n- 4 Seiten sichtbar schalten (blockiert)\n\nUrteil: BLOCKIERT");
+    const run = runs.get(st.stepStates(id)["testing.setup"]!.run!)!;
+    run.result = JSON.stringify({ outcome: "partial", summary: "x", blocked: [{ tool: "mcp__browser__browser_click", action: "Seiten 860, 863, 866, 869: „Page visible“ setzen und speichern", why: "classifier: contradicts the task" }] });
+    run.status = "done";
+    await j.settleJobs(deps);
+    const s = st.stepStates(id)["testing.setup"]!;
+    assert.equal(s.s, "waiting", "not failed: it waits for you");
+    assert.deepEqual(s.approve?.map((b) => [b.tool, b.action.includes("860")]), [["mcp__browser__browser_click", true]]);
+    // approved by you: it runs again, the tool allowed, the words in its task, its last report as what to build on
+    await st.stepAction(id, "testing.setup", "approve");
+    await wait(() => setups().length >= 2);
+    assert.match(setups()[1], /Der Nutzer hat diese Aktionen ausdrücklich freigegeben[\s\S]*Seiten 860, 863, 866, 869/);
+    assert.match(setups()[1], /### Inkrementell: nur den Rest/);
+    assert.deepEqual(calls.approved.at(-1), ["mcp__browser__browser_click"]);
+    assert.equal(st.stepStates(id)["testing.setup"]?.approved?.length, 1);
+    // refused again on the same tool: not asked again — its report stands
+    const again = runs.get(st.stepStates(id)["testing.setup"]!.run!)!;
+    w.setCell(id, j.stepProp("testing", "setup"), "Wieder blockiert.\n\nUrteil: BLOCKIERT");
+    again.result = JSON.stringify({ outcome: "partial", summary: "x", blocked: [{ tool: "mcp__browser__browser_click", action: "dasselbe", why: "" }] });
+    again.status = "done";
+    await j.settleJobs(deps);
+    assert.equal(st.stepStates(id)["testing.setup"]?.s, "failed");
+    await assert.rejects(() => st.stepAction(id, "testing.setup", "approve"), /Nothing waits for your approval/);
   } finally {
     j.useJobDeps(undefined);
   }

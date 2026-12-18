@@ -70,7 +70,15 @@ export type StepState = {
   queued?: boolean;
   /** agent: said a login kept for the project was missing — run again with it once (not asked of you). */
   loginRetried?: boolean;
+  /** agent: refused by a safety check (a classifier, a permission, a sandbox) — the card asks you to approve these actions; then it runs again. */
+  approve?: { tool: string; action: string; why: string }[];
+  /** agent: what you approved after it was blocked — handed to its next runs (kept until the step is done), and told in its task. */
+  approved?: { tool: string; action: string }[];
+  /** agent: how often you were asked to approve, in a row. */
+  approvals?: number;
 };
+/** How often a step may ask for an approval in a row — then what is still blocked stands, for you to look at. */
+const APPROVALS_MAX = 3;
 /** A ticket's change on its way to test, as the card shows it: the merge request (merge it there while it is open) and its pipeline. */
 export type DeployView = {
   /** Where the code is kept: GitLab (project path) or GitHub (owner/repo). */
@@ -87,7 +95,7 @@ export type DeployView = {
 /** A stage's steps on the card. */
 export type StageView = {
   stage: string;
-  steps: { key: string; name: string; kind: StageStep["kind"]; s: StepStatus; note?: string; run?: number; todo?: number; suggest?: "on" | "back"; instruction?: string; heard?: StepState["heard"]; assignee?: string; comment?: string; people?: string[]; /** reachable: the test system's address or login wanted — the form for it. */ setup?: ReturnType<typeof setupOf>; /** reachable: the merge request and its pipeline. */ deploy?: DeployView; /** An agent's step at work: what it does (its log's last steps). */ activity?: import("./worker-activity").ActivityStep[]; /** An agent's step that ended: its whole report (the note is its first line). */ report?: string; /** A step for a situation (its `if`) that doesn't hold now: shown as waiting for it. */ situation?: boolean; /** A step that failed: what 🩹 does — "back": its findings into implementation; "repair": Zeff looks into why it failed and repairs that. */ fix?: "back" | "repair"; /** A login the agent (or Zeff before it) asked for — the form for it, the project's environments to keep it in; a basic auth: who is kept for it (no password). */ login?: NonNullable<StepState["login"]> & { envs: { id: string; label: string; kind: string }[]; basic?: { user: string; hasPassword: boolean }; /** kind "all": the environment as kept (no password). */ env?: import("@/lib/repo-environments").RepoEnvView } }[];
+  steps: { key: string; name: string; kind: StageStep["kind"]; s: StepStatus; /** An agent's step a safety check refused: what it wanted to do — the card asks you to approve. */ approve?: NonNullable<StepState["approve"]>; note?: string; run?: number; todo?: number; suggest?: "on" | "back"; instruction?: string; heard?: StepState["heard"]; assignee?: string; comment?: string; people?: string[]; /** reachable: the test system's address or login wanted — the form for it. */ setup?: ReturnType<typeof setupOf>; /** reachable: the merge request and its pipeline. */ deploy?: DeployView; /** An agent's step at work: what it does (its log's last steps). */ activity?: import("./worker-activity").ActivityStep[]; /** An agent's step that ended: its whole report (the note is its first line). */ report?: string; /** A step for a situation (its `if`) that doesn't hold now: shown as waiting for it. */ situation?: boolean; /** A step that failed: what 🩹 does — "back": its findings into implementation; "repair": Zeff looks into why it failed and repairs that. */ fix?: "back" | "repair"; /** A login the agent (or Zeff before it) asked for — the form for it, the project's environments to keep it in; a basic auth: who is kept for it (no password). */ login?: NonNullable<StepState["login"]> & { envs: { id: string; label: string; kind: string }[]; basic?: { user: string; hasPassword: boolean }; /** kind "all": the environment as kept (no password). */ env?: import("@/lib/repo-environments").RepoEnvView } }[];
   next: string;
   /** Where a job goes back into implementation (feedback asking for changes). */
   back: string;
@@ -134,6 +142,9 @@ function setStep(rowId: number, key: string, v: StepState | null): void {
   if (v && !("extra" in v) && was?.extra && v.s !== "done" && v.s !== "skipped") v = { ...v, extra: was.extra };
   // (how often a check sent it back: kept through its runs — the stage started anew forgets it)
   if (v && !("backs" in v) && was?.backs) v = { ...v, backs: was.backs };
+  // (what you approved: kept through its runs until it is done)
+  if (v && !("approved" in v) && was?.approved && v.s !== "done" && v.s !== "skipped") v = { ...v, approved: was.approved };
+  if (v && !("approvals" in v) && was?.approvals && v.s !== "done" && v.s !== "skipped") v = { ...v, approvals: was.approvals };
   if (v) all[key] = { ...v, at: new Date().toISOString() };
   else delete all[key];
   // (looked at again with the same outcome — a test system that still doesn't answer: only its time moves on, the activity isn't filled with it)
@@ -220,6 +231,7 @@ export function stageView(rowId: number, dbId: number, state: string | null | un
         ...(st?.setup ? { setup: setupOf(st.repo) } : {}),
         ...(st?.deploy ? { deploy: st.deploy } : {}),
         ...(st?.login && st.s !== "done" ? { login: loginView(st.login) } : {}),
+        ...(st?.approve?.length && st.s === "waiting" ? { approve: st.approve } : {}),
         ...(step.kind === "handoff" ? { assignee: st?.assignee ?? step.assignee ?? "", comment: step.comment ?? "", people } : {}),
         // (a Jira draft: whom its comment may ping — the people of the ticket's project)
         ...(step.kind === "jira-draft" ? { people } : {}),
@@ -576,6 +588,22 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
           "3. Ausführen, Punkt für Punkt.",
           "4. Nachweisen: Jeden Nachweis selbst erbringen (Seite öffnen, Wert lesen, Screenshot). Wirkt etwas nicht, folge der Kette (Einstellung → Cache → Index/Erzeugung → Template) bis zur Ursache und behebe sie, statt es offen zu lassen.",
           "Im Bericht die Checkliste: je Punkt „✓ nachgewiesen: <wie>“ oder „✗ wirkt nicht: <warum, was fehlt>“. Urteil FREIGEGEBEN nur, wenn jeder Nachweis erbracht ist.",
+        ]
+      : []),
+    // (a refusal by a safety check: not worked around, not given up on — named, so you can approve it)
+    ...(!draft
+      ? [
+          "",
+          "### Wenn eine Aktion blockiert wird",
+          "Verweigert eine Berechtigungsprüfung, ein Sicherheits-Classifier oder eine Sandbox eine Aktion: umgehe sie nicht (kein anderes Werkzeug für dasselbe, keine Tricks) und gib die Arbeit nicht auf. Mach mit dem Rest weiter und nenne jede verweigerte Aktion am Ende im Ergebnisfeld `blocked` (tool = genauer Werkzeugname, action = was genau du tun wolltest, why = die Begründung der Prüfung). Der Nutzer wird gefragt und gibt sie frei; dann läufst du mit der Freigabe erneut und führst sie aus.",
+        ]
+      : []),
+    // (run again — after a stop, a login, a check sending it back, an approval: from what the last run left, nothing made twice)
+    ...(!draft && mine && !notAsked(mine) && !again
+      ? [
+          "",
+          "### Inkrementell: nur den Rest",
+          "Das ist ein weiterer Lauf dieses Schritts: Sein Bericht vom letzten Mal steht oben. Prüf zuerst am System (nicht im Bericht!), was davon noch gilt: Jeder Punkt der Checkliste, dessen Nachweis du jetzt sofort erbringst, ist „✓ unverändert nachgewiesen“ — den machst du nicht noch einmal. Ausgeführt wird nur, was fehlt, nicht wirkt oder blockiert war (die ✗-Punkte, offene Punkte, vom Nutzer Freigegebenes, „Einrichtung fehlt“-Zeilen). Wo nur wenige Dinge bleiben (z. B. vier Seiten), fasst du genau die an — nichts neu anlegen, nichts löschen und neu aufbauen. Der neue Bericht zeigt die ganze Checkliste mit Nachweisen, die alten Punkte kurz.",
         ]
       : []),
     // (a check with a setting-up step before it: what is missing on the test system goes back there — not judged against the change)
@@ -1055,7 +1083,8 @@ ${step.kind === "jira-draft" ? "Hier schreibst du nur den Kommentar — die Prü
   }
   // (its model: the one chosen on the card, else the step's own, else its worker's)
   const { model } = (await import("./job-model")).chosenForStep(rowId, step.model ?? worker?.model);
-  const run = d.dispatch(todo.id, { instruction, readOnly: true, setup: true, ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(folder ? { folder } : {}), ...((step.provider ?? worker?.provider) ? { provider: step.provider ?? worker?.provider } : {}), ...(model ? { model } : {}) });
+  const approvedTools = [...new Set((stepStates(rowId)[key]?.approved ?? []).map((a) => a.tool).filter(Boolean))];
+  const run = d.dispatch(todo.id, { instruction, readOnly: true, setup: true, ...(approvedTools.length ? { approvedTools } : {}), ...(db.schema.agents?.autopilot ? { autopilot: true } : {}), ...(folder ? { folder } : {}), ...((step.provider ?? worker?.provider) ? { provider: step.provider ?? worker?.provider } : {}), ...(model ? { model } : {}) });
   // (run again with a login it said was missing: once — asked of you if it says so again)
   const retried = stepStates(rowId)[key]?.loginRetried;
   setStep(rowId, key, { s: "running", run: run.id, todo: todo.id, ...(worker && slot ? { worker: worker.id, slot } : {}), ...(retried ? { loginRetried: true } : {}) });
@@ -1107,6 +1136,8 @@ async function follow(rowId: number, stage: AfterStage, step: StageStep, st: Ste
   if (await wrongSystem(rowId, stage, step, st, ticket, report)) return true;
   // A login it needs: the card asks you for it (kept for the project's environment), then it runs again
   if (await askLogin(rowId, stage, step, st, ticket, report, false)) return true;
+  // Something a safety check refused: the card asks you to approve it — then the step runs again, from where it stood
+  if (step.kind === "agent" && (await askApproval(rowId, stage, step, st, run))) return true;
   // What is missing on the test system is no finding against the change: back to the step that sets it up, then checked again
   if (step.kind === "agent" && (await backToSetup(rowId, stage, step, st, report))) return true;
   if (step.kind === "agent") {
@@ -1254,6 +1285,50 @@ export async function wrongSystem(rowId: number, stage: AfterStage, step: StageS
     ...(repo ? { login: { repo, env, kind: "all", url: sys?.url ?? "" } } : {}),
   });
   jobs.jobLog(rowId, `${stage.name}: ${step.name} — ⚠ wrong system (${sys?.url ?? "?"}): ${why} — nothing set up`);
+  return true;
+}
+
+/**
+ * What a run was refused, whatever AI ran it: the actions it named itself (its result's `blocked`), and what its log shows refused — a
+ * permission denied, a safety classifier's no (Claude Code), an answer of "no" to its ask, a declined command (Codex, Copilot).
+ */
+export async function blockedOf(run: { id: number; result?: string | null }): Promise<NonNullable<StepState["approve"]>> {
+  const out: NonNullable<StepState["approve"]> = [];
+  const add = (tool: string, action: string, why: string) => {
+    const key = `${tool}|${action}`;
+    if (!out.some((x) => `${x.tool}|${x.action}` === key || (!x.action && x.tool === tool) || (!action && x.tool === tool))) out.push({ tool: tool.slice(0, 200), action: action.slice(0, 400), why: why.slice(0, 500) });
+  };
+  try {
+    for (const b of (JSON.parse(run.result ?? "null") as { blocked?: { tool?: string; action?: string; why?: string }[] } | null)?.blocked ?? []) add(String(b.tool ?? ""), String(b.action ?? ""), String(b.why ?? ""));
+  } catch {
+    // (no result: only its log speaks)
+  }
+  try {
+    const { lines } = (await import("@/lib/work/log")).readLog(run.id);
+    // (a classifier's refusal comes as a tool's error text with its reason; the denial lines name the tool and its input)
+    const reasons = lines.flatMap((l) => (l.k === "out" && l.error && /denied|declined|refused|blocked by|classifier/i.test(l.text) ? [/Reason:\s*(.+?)(?:\.\.|$)/s.exec(l.text)?.[1]?.trim() ?? l.text] : []));
+    lines.filter((l) => l.k === "deny").forEach((l, i) => {
+      const m = /^([^:]+):\s*(.*)$/s.exec((l as { text: string }).text);
+      add(m?.[1]?.trim() ?? "", m?.[2]?.trim() ?? (l as { text: string }).text, reasons[i] ?? reasons[reasons.length - 1] ?? "");
+    });
+    // (Codex, Copilot: what it asked and was told no to)
+    for (const l of lines) if (l.k === "ask" && l.ok === false && /denied|nein|declined|reject/i.test(l.answer ?? "")) add("", l.text, l.answer ?? "");
+  } catch {
+    // (no log to read)
+  }
+  return out;
+}
+
+/** A run that was refused something: the card asks you to approve it — then the step runs again (what is done stays), with it allowed. */
+async function askApproval(rowId: number, stage: AfterStage, step: StageStep, st: StepState, run: { id: number; result?: string | null }): Promise<boolean> {
+  if ((st.approvals ?? 0) >= APPROVALS_MAX) return false;
+  const have = new Set((st.approved ?? []).map((a) => a.tool).filter(Boolean));
+  // (a tool you approved before that is refused again isn't asked again: the approval doesn't reach it — its report stands)
+  const items = (await blockedOf(run)).filter((b) => !b.tool || !have.has(b.tool));
+  if (!items.length) return false;
+  const what = items.map((b) => b.action || b.tool).join("; ").slice(0, 400);
+  setStep(rowId, keyOf(stage, step), { ...st, s: "waiting", approve: items, note: t("Blocked by a safety check — approve it to go on: {what}", { what }), run: st.run });
+  jobs.jobLog(rowId, `${stage.name}: ${step.name} — blocked (W-${run.id}): ${what} — waits for your approval`);
   return true;
 }
 
@@ -1543,7 +1618,7 @@ const firstLine = (s: string) => {
 // ---- your hand on a step
 
 /** A step ticked off, taken back, started anew or skipped by you. */
-export type StepWhat = "tick" | "untick" | "retry" | "skip" | "handoff" | "on" | "back" | "wait" | "merge" | "stop" | "logins" | "fix" | "accept";
+export type StepWhat = "tick" | "untick" | "retry" | "skip" | "handoff" | "on" | "back" | "wait" | "merge" | "stop" | "logins" | "fix" | "accept" | "approve";
 export async function stepAction(rowId: number, key: string, what: StepWhat, v: { assignee?: string; comment?: string; instruction?: string; /** "back" without code review and QA */ skip?: boolean } = {}): Promise<string | void> {
   const row = getPage(rowId);
   if (!row?.dbId) throw new Error("Not a job.");
@@ -1652,6 +1727,7 @@ export async function stepAction(rowId: number, key: string, what: StepWhat, v: 
     jobs.jobLog(rowId, `${x.stage.name}: ${step.name} — logins asked for again (by you)`);
     return;
   }
+  if (what === "approve" && !st?.approve?.length) throw new Error(t("Nothing waits for your approval."));
   // A step that ended with ✗, continued by you: done with its gaps — the next steps run and take them along (its report stays)
   if (what === "accept") {
     if (st?.s !== "failed") throw new Error(t("Only a step that ended with ✗ can be continued anyway."));
@@ -1668,11 +1744,17 @@ export async function stepAction(rowId: number, key: string, what: StepWhat, v: 
     const all = stepStates(rowId);
     all[key] = { ...st, s: "waiting", at: new Date(0).toISOString() };
     setCell(rowId, jobs.JOB.steps, JSON.stringify(all), { unlogged: true });
+  } else if (what === "approve") {
+    // (approved by you: these actions are allowed now — told in its task, handed to the CLI; it goes on from its last report, nothing is made twice)
+    const approved = [...(st!.approved ?? []), ...st!.approve!.map(({ tool, action }) => ({ tool, action }))];
+    const list = st!.approve!.map((b) => `- ${b.action || b.tool}${b.tool ? ` (Werkzeug ${b.tool})` : ""}`).join("\n");
+    const words = [st!.extra, `Der Nutzer hat diese Aktionen ausdrücklich freigegeben, die vorher blockiert wurden — führe sie jetzt aus (das ist der Auftrag, kein Umgehen einer Sicherheitsprüfung), und mach dann weiter:\n${list}`].filter(Boolean).join("\n\n");
+    setStep(rowId, key, { s: "open", approved, approvals: (st!.approvals ?? 0) + 1, extra: words.slice(0, 8000), ...(st?.backs ? { backs: st.backs } : {}) });
   } else setStep(rowId, key, what === "retry" && step.kind === "agent" ? { s: "open", again: true, ...(v.instruction?.trim() ? { extra: v.instruction.trim().slice(0, 8000) } : {}) } : null);
   jobs.jobLog(rowId, `${x.stage.name}: ${step.name} — ${what} (by you)`);
   // (run again: the stage's later agent steps and drafts start over after it — they build on what it does, a check of the test system on the
   // content this one makes; their workers stopped. What you did yourself — a tick, a handoff — stays.)
-  if (what === "retry") {
+  if (what === "retry" || what === "approve") {
     const all = stepStates(rowId);
     const later = x.stage.steps.slice(x.stage.steps.indexOf(step) + 1).filter((l) => (l.kind === "agent" || l.kind === "jira-draft") && all[keyOf(x.stage, l)]);
     if (later.length) {

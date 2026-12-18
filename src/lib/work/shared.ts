@@ -117,6 +117,8 @@ export type WorkResult = {
   checks?: string[];
   /** What Zeff did not take as written (a field it doesn't know, a value changed or moved): shown on the todo, so the worker's format gets fixed. */
   warnings?: string[];
+  /** Actions a permission system, a safety classifier or a sandbox refused (whatever the AI): the worker doesn't work around them — Zeff asks you, and starts it again with your approval. */
+  blocked?: { tool: string; action: string; why: string }[];
   /** Draft mode: the message, and where it goes. */
   draft?: string;
   channel?: Channel | "none";
@@ -163,6 +165,20 @@ export const WORK_RESULT_SCHEMA = {
     },
     changes: { type: "array", items: { type: "string" }, description: "Jede geänderte Datei oder Stelle in einer Zeile (Pfad: was) und die Commits (Hash: Titel) — vollständig." },
     checks: { type: "array", items: { type: "string" }, description: "Jede Prüfung in einer Zeile, auch die nicht gelaufenen: \"Befehl/Art: Ergebnis\" bzw. \"nicht gelaufen: Grund\"." },
+    blocked: {
+      type: "array",
+      description:
+        "Jede Aktion, die eine Berechtigungsprüfung, ein Sicherheits-Classifier oder eine Sandbox verweigert hat. Umgehe sie nicht und gib die Arbeit nicht auf: mach mit dem Rest weiter und nenne sie hier — Zeff fragt den Nutzer und startet dich mit seiner Freigabe neu.",
+      items: {
+        type: "object",
+        required: ["tool", "action"],
+        properties: {
+          tool: { type: "string", description: "Der genaue Name des Werkzeugs, das verweigert wurde (z. B. mcp__server__browser_click, Bash)." },
+          action: { type: "string", description: "Was du damit tun wolltest, in einem Satz, prüfbar (z. B. „Seite 860: Häkchen „Page visible“ setzen und speichern“)." },
+          why: { type: "string", description: "Warum es verweigert wurde (die Begründung der Prüfung, kurz)." },
+        },
+      },
+    },
     draft: { type: "string", description: "Nur beim Entwurf-Auftrag: die fertige Nachricht." },
     channel: { type: "string", enum: ["jira", "teams", "gitlab", "none"], description: "Nur beim Entwurf-Auftrag: wohin die Nachricht geht." },
     target: { type: "string", description: "Nur beim Entwurf-Auftrag: Ticket-Key, teams:<Kennung> oder gitlab:note:<id>." },

@@ -90,6 +90,33 @@ back** and refused, naming the parts — unless the change declared it (`breaks:
 
 A part without tests of its own is *unverified* — the answer says so and asks for tests; it is not a pass.
 
+## Everything above the RSI layer is tested
+
+One mechanism for functions, flows and blocks (`src/rsi/tests.ts`, `coverage.ts`):
+
+- **Tests of a block** draw it (`workspace_repro_test`, part kind `block`): with its `params`, the `data` its view has, a `database`
+  whose rows it is drawn on, or the `use` markup that draws it (a block made for a row stands in a list). What must hold: no
+  mistakes in the drawing, no action a view may not do (the one rights check, `src/os/rights.ts`), `expect.contains` /
+  `notContains` in what is drawn. Functions: `expect.result`, `maxMs`, `maxCalls`, made-up `secrets`; flows run dry.
+- **Covered** = the part has a test and all its tests pass (part coverage). The report adds, for flows, how many steps the dry runs
+  reached. Lines inside a function aren't counted (it runs in a sandbox process).
+- **The report** is one function, used by all: `testReport({ plugin })` (the assistant: `workspace_test_report`; the install; `tests/plugin-coverage.test.ts`
+  for every plugin of the plugins repository that offers or uses building blocks or brings tests). It is kept as the last report of its scope.
+- **100% is required** of a plugin that offers or uses building blocks, or brings a `tests` file: its install is refused without a test
+  for each of its functions, flows and blocks (read from its files, before anything is written), and what it brings is run once it is in.
+  Everything the assistant writes needs its test first (the gate above). Other plugins are reported, not refused — until they bring
+  tests or become building blocks.
+- A test of what is built on a building block meets the block itself (the plugins' `exports` are played, not answered from a recording).
+
+## A refusal by a safety check is asked of you, not given up on
+
+An agent's action that a permission system, a safety classifier or a sandbox refuses (any provider: Claude Code's auto-mode classifier,
+Codex, Copilot) isn't worked around and isn't the end of the step. The worker names it in its result (`blocked`: tool, action, why) —
+and what the log shows refused is read too (`blockedOf` in after-stages.ts). The step then **waits** with the card asking:
+*Approve and continue*. Approving allows exactly these actions for the step: they are told in its task as your explicit approval, and
+the tools are handed to the CLI (`approvedTools`); the step runs again from its last report (*incremental*: it proves each point first
+and does only what is missing or was blocked). A tool refused again after you approved it isn't asked twice — the report stands.
+
 ## The parts
 
 **Situations** (`situations.ts`). What is going on with a part. They are read from what Zeff keeps; nothing new is recorded:

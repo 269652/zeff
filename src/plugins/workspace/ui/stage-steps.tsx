@@ -197,6 +197,22 @@ export function StageSteps({ rowId, after, jiraMove, draft }: { rowId: number; a
                           🩹 {t("Fix")}
                         </button>
                       )}
+                      {s.approve?.length ? (
+                        <div className="flex flex-col gap-1 text-sm">
+                          <span className="font-medium">{t("A safety check refused this — approve it and the step goes on from where it stood:")}</span>
+                          <ul className="list-disc pl-5">
+                            {s.approve.map((b, i) => (
+                              <li key={i}>
+                                {b.action || b.tool}
+                                {b.why ? <span className="text-muted"> — {b.why}</span> : null}
+                              </li>
+                            ))}
+                          </ul>
+                          <button type="button" className="btn btn-sm btn-primary self-start" disabled={!!busy} aria-busy={busy === `${s.key}:approve` || undefined} onClick={() => void step(s.key, "approve", "running")} title={t("Allows exactly these actions for this step — it runs again and does them; what it did before stays")}>
+                            ✓ {t("Approve and continue")}
+                          </button>
+                        </div>
+                      ) : null}
                       {state === "failed" && (s.kind === "agent" || s.kind === "jira-draft") && (
                         <button
                           type="button"

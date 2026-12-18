@@ -61,6 +61,14 @@ export function normalizeResult(raw: unknown): WorkResult | null {
     }).slice(0, 20),
     changes: list(o.changes),
     checks: list(o.checks),
+    ...(Array.isArray(o.blocked) && o.blocked.length
+      ? {
+          blocked: o.blocked.flatMap((b) => {
+            const x = (b ?? {}) as Record<string, unknown>;
+            return str(x.tool, 200) || str(x.action, 400) ? [{ tool: str(x.tool, 200), action: str(x.action, 400), why: str(x.why, 500) }] : [];
+          }).slice(0, 10),
+        }
+      : {}),
     draft: str(o.draft, 8000) || undefined,
     channel: channelOf(o.channel) ?? undefined,
     target: str(o.target, 300) || undefined,
