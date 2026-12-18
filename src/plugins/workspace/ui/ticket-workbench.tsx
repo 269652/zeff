@@ -102,8 +102,9 @@ export function TicketWorkbench({ rowId }: { rowId: number }) {
       <div className="grid gap-4 lg:grid-cols-12">
         <div className="min-w-0 space-y-4 lg:col-span-8">
           <NextStep wb={wb} panel={panel} rowId={rowId} onChanged={notifyChanged} />
-          <TicketPanels wb={wb} rowId={rowId} />
+          {/* (the chat right under the steps it steers — not below the ticket's panels, far down the page) */}
           {wb.job && <JobChat rowId={wb.job.rowId} />}
+          <TicketPanels wb={wb} rowId={rowId} />
           {/* (your todos on the ticket, each with where it came from — what its agents are given too) */}
           {wb.key && <TicketTodos rowId={rowId} Box={Box} />}
           {wb.criteria.length > 0 && (
