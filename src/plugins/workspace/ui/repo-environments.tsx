@@ -4,9 +4,10 @@ import { useCallback, useEffect, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import type { LoginCheck } from "../login-check";
-import { checkEnvLoginAction, checkLoginInputAction,deleteEnvLoginAction,deleteRepoEnvironmentAction, findEnvLoginAction, repoAgentDocAction, repoAgentDocsAction, repoBriefingAction, repoEnvironmentsAction, repoTicketStyleAction, saveEnvBasicAuthAction, saveEnvLoginAction, saveRepoBriefingAction, saveRepoEnvironmentAction, saveRepoTicketStyleAction, useFoundLoginAction } from "../actions";
+import { checkEnvLoginAction, checkLoginInputAction,deleteEnvLoginAction,deleteRepoEnvironmentAction, findEnvLoginAction, repoAgentDocAction, repoAgentDocsAction, repoBriefingAction, repoEnvironmentsAction, repoTicketStyleAction, saveEnvBasicAuthAction, saveEnvLoginAction, saveRepoBriefingAction, saveRepoTicketStyleAction, useFoundLoginAction } from "../actions";
 import type { FoundLogin, LoginSearch, LoginTarget } from "@/plugins/knowledge/env-logins";
 import { WS_CHANGED } from "./ChatPanel";
+import { postJson } from "./job/post-json";
 
 /**
  * A code project's environments — test, stage, live: each its address, the HTTP basic-auth login in front of it (the password is entered
@@ -31,7 +32,8 @@ export function EnvForm({ repoId, env, rowId, compact = false, logins, onSaved, 
     try {
       // (the short form asks only for the address and its login: the backend, CMS and notes kept stay as they are)
       const fields = compact ? { kind: v.kind, label: v.label, url: v.url, user: v.user } : v;
-      const r = await saveRepoEnvironmentAction(repoId, { ...(env?.id ? { id: env.id } : {}), ...fields }, password, false, rowId, backendPassword);
+      // (through its route: on a card the board's own reading holds the page's server actions up — the click waited behind it)
+      const r = await postJson<{ env: unknown }>("/api/workspace/repo-env", { repoId, env: { ...(env?.id ? { id: env.id } : {}), ...fields }, password, backendPassword, rowId });
       if (!r.ok) return toast(r.error, { tone: "error" });
       setPassword("");
       setBackendPassword("");

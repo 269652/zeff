@@ -523,11 +523,9 @@ export async function saveRepoEnvironmentAction(repoId: number, env: { id?: stri
     const { saveEnvironment } = await import("@/lib/repo-environments");
     const kind = ["test", "stage", "prod", "dev", "other"].includes(String(env?.kind)) ? (env.kind as import("@/lib/repo-environments").EnvKind) : "test";
     const saved = saveEnvironment(Number(repoId), { ...env, kind, url: String(env?.url ?? "") }, clearPassword ? "" : password ? String(password) : undefined, backendPassword ? String(backendPassword) : undefined);
-    // (the card's check that asked for it: again now)
-    if (rowId) {
-      const st = await import("../after-stages");
-      await st.recheckReachable(Number(rowId)).catch(() => undefined);
-    }
+    // (the card's check that asked for it: again now — in the background: it asks the test system, which may take its time; the
+    // button answered only after it, and turned and turned)
+    if (rowId) void import("../after-stages").then((st) => st.recheckReachable(Number(rowId))).catch(() => undefined);
     return { env: saved };
   });
 }
