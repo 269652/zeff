@@ -349,6 +349,11 @@ export type JobPanel = {
       /** From an earlier round: a new one is being written, or still to come. */ stale?: boolean;
     }[];
     howto?: string;
+    /**
+     * The test guide (and its links) is from before the work as it stands: the job is back in implementation, a checker is at it again
+     * or its report is from an earlier round, or a verdict no longer counts (the work changed since).
+     */
+    howtoOutdated?: boolean;
     /** Your notes for the checkers (set on the card): in the task of each of their next rounds. */
     notes?: string;
     rounds?: number;
@@ -625,7 +630,8 @@ export async function jobPanels(rows: { id: number; cells: Record<string, unknow
       const notes = String(r.cells[JOB.notes] ?? "").trim();
       const rounds = Number(r.cells[JOB.rounds]) || 0;
       const v = String(r.cells[JOB.verdict] ?? "").trim();
-      if (reports.length || howto || checks.length) panel.team = { reports, ...(gates.length ? { lastGate: gates[gates.length - 1].name } : {}), ...(checks.length ? { checks } : {}), ...(howto ? { howto } : {}), ...(notes ? { notes } : {}), ...(rounds ? { rounds } : {}), ...(v.startsWith("⚠") ? { note: v.replace(/^⚠\s*/, "") } : {}) };
+      const howtoOutdated = !!howto && (state === "In Arbeit" || reports.some((x) => x.now || x.stale || x.was));
+      if (reports.length || howto || checks.length) panel.team = { reports, ...(howtoOutdated ? { howtoOutdated } : {}), ...(gates.length ? { lastGate: gates[gates.length - 1].name } : {}), ...(checks.length ? { checks } : {}), ...(howto ? { howto } : {}), ...(notes ? { notes } : {}), ...(rounds ? { rounds } : {}), ...(v.startsWith("⚠") ? { note: v.replace(/^⚠\s*/, "") } : {}) };
     }
     if (todo) panel.delivery = { todoId: todo.id, ref: todo.ref, text: todo.text, delivers: todo.ops.some((o) => o.type === "git-push" || o.type === "git-merge-main" || o.type === "gitlab-open-mr" || o.type === "gitlab-merge"), ops: todo.ops.map((o, at) => ({ at, type: o.type, label: opLabel(o) })), status: todo.status as "open" | "done" | "dismissed", note: todo.note ?? null };
     // (with a team the branch is the implementer's — a checker only looks at it)

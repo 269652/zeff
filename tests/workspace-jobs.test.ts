@@ -542,6 +542,7 @@ test("a team: implement → Code Review (sends it back with its findings) → ag
     assert.deepEqual(panel.team?.reports.map((r) => [r.name, r.verdict]), [["Code Review", "pass"], ["QA", "pass"]]);
     assert.match(panel.team?.howto ?? "", /localhost:3000/);
     assert.equal(panel.team?.rounds, 1);
+    assert.equal(panel.team?.howtoOutdated, undefined, "checked as the work stands: the test guide is current (green)");
     // every verdict kept in the Prüfverlauf, oldest first
     assert.deepEqual(panel.team?.checks?.map((c) => [c.name, c.verdict]), [["Code Review", "changes"], ["Code Review", "pass"], ["QA", "pass"]]);
     // the verdicts that count cleared (a change from the chat, a fresh start): the last ones stay readable — as earlier ones
@@ -550,6 +551,7 @@ test("a team: implement → Code Review (sends it back with its findings) → ag
     const cleared = (await j.jobPanels([{ id, cells: w.getPage(id)!.props }]))[id];
     assert.deepEqual(cleared.team?.reports.map((r) => [r.name, r.verdict ?? null, r.was?.verdict]), [["Code Review", null, "pass"], ["QA", null, "pass"]]);
     assert.equal(cleared.team?.checks?.length, 3, "the history isn't cleared with them");
+    assert.equal(cleared.team?.howtoOutdated, true, "the work changed since the checks: the test guide is outdated (grey)");
     w.setCell(id, JOB.verdicts, verdicts);
 
     // checked anew: the checker gets its own last report and the test guide, so it needn't find it all out again

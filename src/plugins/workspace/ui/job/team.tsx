@@ -52,7 +52,7 @@ function ReportText({ text }: { text: string }) {
 }
 
 /** The places to test it, taken from the how-to-test text: each link by its name, with what its line says about it — always in view. */
-function TestLinks({ rowId, text }: { rowId: number; text: string }) {
+function TestLinks({ rowId, text, outdated }: { rowId: number; text: string; /** From before the work as it stands: grey, not green. */ outdated?: boolean }) {
   const t = useT();
   const links = testLinks(text);
   // Does each page answer now? Asked when shown, every 10 seconds while the tab is looked at, and at once when you come back to it —
@@ -79,8 +79,11 @@ function TestLinks({ rowId, text }: { rowId: number; text: string }) {
   if (!links.length) return null;
   const down = links.some((l) => states[l.href] && !states[l.href].ok);
   return (
-    <Notice tone="emerald" size="sm" className="text-inherit" data-test-links>
-      <div className="mb-1 font-semibold">🔗 {t("Test it here")}</div>
+    <Notice tone={outdated ? "zinc" : "emerald"} size="sm" className={`text-inherit ${outdated ? "opacity-75" : ""}`} data-test-links data-outdated={outdated || undefined}>
+      <div className="mb-1 font-semibold">
+        🔗 {t("Test it here")}
+        {outdated && <span className="ml-1.5 font-normal text-zinc-500">· {t("outdated — from before the latest changes")}</span>}
+      </div>
       <ul className="space-y-1">
         {links.map((l) => (
           <li key={l.href} className="text-xs [overflow-wrap:anywhere]">
@@ -177,7 +180,7 @@ export function TeamReports({ rowId, team, activity, waiting }: { rowId: number;
         </Notice>
       )}
       {team.howto && team.reports.some((r) => r.now || r.stale) && <div className="text-[11px] font-medium text-amber-700 dark:text-amber-400">⏳ {t("Being checked again — the links and test instructions may be outdated until it is done.")}</div>}
-      {team.howto && <TestLinks rowId={rowId} text={team.howto} />}
+      {team.howto && <TestLinks rowId={rowId} text={team.howto} outdated={team.howtoOutdated} />}
       <ul className="space-y-1">
         {team.reports.map((r) =>
           item(
