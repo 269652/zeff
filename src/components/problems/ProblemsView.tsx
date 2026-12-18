@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
@@ -18,7 +18,21 @@ const onTrial = (p: Problem) => !!p.fix?.trial && !p.fix.kept && !p.fix.rolledBa
 export function ProblemsView({ initial, autoFix: autoFixInitial = true }: { initial: Problem[]; /** Zeff repairs by itself, on trial (src/rsi/auto-fix.ts). */ autoFix?: boolean }) {
   const t = useT();
   const [list, setList] = useState(initial);
+  // (the page read anew — the 🔔's View clicked while on it, a refresh: its list taken, not the one it first came with)
+  const [was, setWas] = useState(initial);
+  if (was !== initial) {
+    setWas(initial);
+    setList(initial);
+  }
   const [autoFix, setAutoFix] = useState(autoFixInitial);
+  // The problem a link points at (#problem-12 — the 🔔's View): brought into view, once it is in the list — also when the link is
+  // followed while on this page (only the address's # changes then).
+  useEffect(() => {
+    const go = () => document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView({ block: "start", behavior: "smooth" });
+    go();
+    window.addEventListener("hashchange", go);
+    return () => window.removeEventListener("hashchange", go);
+  }, [list]);
   const [pending, start] = useTransition();
   const reload = async () => {
     const r = await problemsAction(true);

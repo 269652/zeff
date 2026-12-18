@@ -136,7 +136,15 @@ export function NotificationsMenu({ items }: { items: Attention[] }) {
                     </button>
                   )}
                   {a.href && (
-                    <Link href={a.href} className="btn btn-sm" onClick={() => setOpen(false)}>
+                    <Link
+                      href={a.href}
+                      className="btn btn-sm"
+                      onClick={() => {
+                        setOpen(false);
+                        // (the page you are on already — Problems, its View: read anew, so what is new on it shows)
+                        if (a.href!.split(/[?#]/)[0] === location.pathname) router.refresh();
+                      }}
+                    >
                       {a.kind === "permissions" ? t("Look at them") : t("View")}
                     </Link>
                   )}
