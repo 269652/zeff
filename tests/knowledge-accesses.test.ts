@@ -46,3 +46,21 @@ test("compiling as data: an entity's attributes (searchable, on its page) and th
   d.prepare("delete from pages where id = 'd1'").run();
   assert.deepEqual(accessesFor("https://test.bmg.example.org/"), []);
 });
+
+test("a system's login sources: the pages that write its address out (found through the index), the project's pages with a login word — not a page that only names the address", async () => {
+  const { db } = await import("../knowledge/lib/db");
+  const { loginSources, pagesNaming } = await import("../knowledge/lib/search");
+  const d = db();
+  const page = (id: string, title: string, body: string) => {
+    d.prepare("insert into pages (id, space, title, url, body, fetched_at, version) values (?, 'S', ?, ?, ?, '2026-12-18T00:00:00.000Z', 1)").run(id, title, `https://wiki/${id}`, body);
+    d.prepare("insert into chunks_fts (title, heading, text, concepts, chunk_id, page_id) values (?, '', ?, '', ?, ?)").run(title, body, Number(id.replace(/\D/g, "")), id);
+  };
+  page("l1", "Testsysteme", "Das neue Testsystem:\nhttps://red-shop-new-de.public.example.net/\nBenutzer: shop / Passwort: geheim");
+  page("l2", "Erwähnt", "Siehe red-shop-new-de.public.example.net für die Vorschau.");
+  page("l3", "Shopprojekt Zugänge", "Zugang zum Shopprojekt Staging: user demo");
+  page("l4", "Anderes", "Zugang zu etwas ganz anderem");
+  assert.deepEqual(pagesNaming("red-shop-new-de.public.example.net").map((p) => p.id).sort(), ["l1", "l2"]);
+  const got = loginSources("https://red-shop-new-de.public.example.net/typo3/", ["Shopprojekt"]);
+  assert.deepEqual(got.map((p) => [p.id, p.host]), [["l1", true], ["l3", false]]);
+  assert.ok(got[0].lines.some((l) => /Passwort/.test(l)));
+});

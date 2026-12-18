@@ -241,12 +241,18 @@ export function loginSources(url: string, terms: string[], limit = 8): LoginSour
   const add = (rows: { id: string; title: string; url: string; body: string }[], byHost: boolean) => {
     for (const r of rows) if (!/^zeff:/.test(r.id) && !found.has(r.id)) found.set(r.id, { ...r, host: byHost });
   };
-  // (the address itself — written out on the page, or its first name part: "test-www-example-de")
-  add(db().prepare("select id, title, url, body from pages where instr(lower(body), ?) > 0 limit 40").all(host) as never[], true);
-  if (label.length >= 6 && label !== host) add(db().prepare("select id, title, url, body from pages where instr(lower(body), ?) > 0 limit 40").all(label) as never[], true);
-  // (the project's pages about logins)
-  for (const term of terms.slice(0, 8)) {
-    const ids = searchPages(`${term} Zugang Login Passwort Zugangsdaten htaccess credentials`, 8).map((p) => p.id).filter((id) => !found.has(id));
+  // (the address itself — written out on the page, or its first name part: "test-www-example-de"; found through the full-text index, and
+  // only those pages read whole: reading every page's text for it took longer than Zeff waits)
+  add(pagesNaming(host), true);
+  if (label.length >= 6 && label !== host) add(pagesNaming(label), true);
+  // (the project's pages about logins — one search: a project's word and a login word on the same piece of a page; one search per word,
+  // each ranking every page with a login word, took seconds apiece)
+  const projectWords = terms.slice(0, 8).map((x) => ftsQuery(x, 4)).filter(Boolean);
+  if (projectWords.length) {
+    const q = `(${projectWords.join(" OR ")}) AND (${ftsQuery("Zugang Login Passwort Zugangsdaten htaccess credentials")})`;
+    const ids = [...new Set((db().prepare("select page_id from chunks_fts where chunks_fts match ? order by rank limit 80").all(q) as { page_id: string }[]).map((r) => r.page_id))]
+      .filter((id) => !found.has(id))
+      .slice(0, 16);
     if (ids.length) add(db().prepare(`select id, title, url, body from pages where id in (${ids.map(() => "?").join(",")})`).all(...ids) as never[], false);
   }
   const out: LoginSource[] = [];
