@@ -94,8 +94,8 @@ testKitsPoint.contribute("typo3", [
                   "- `typo3_page_info` (uids) — viele Seiten auf einmal: gibt es sie, was sind sie, wo hängen sie. Damit prüfst du die IDs aus Konfiguration und Anleitung in EINEM Aufruf.",
                   "- `typo3_tree` (uid, Tiefe) — den Seitenbaum unter einer Seite auf einmal, statt Ebene für Ebene",
                   "- `typo3_find_pages` (texts: mehrere Titel auf einmal), `typo3_content` (was auf einer Seite liegt und ihre Adresse), `typo3_record` (die echten Felder und Plugin-Einstellungen eines Datensatzes — mit fields nur die, die du brauchst; mit new_on_page und ctype die Felder, die ein neues Element hätte — nur Lesen, es legt nichts an)",
-                  "Geschrieben wird im Backend, nicht mit `typo3_write`, `typo3_hide_page` oder `typo3_delete`.",
-                  toolNamesLine(t3, ["typo3_status", "typo3_page_info", "typo3_tree", "typo3_find_pages", "typo3_children", "typo3_content", "typo3_record"]),
+                  "Was das TYPO3-MCP direkt speichern kann, machst du damit und nicht mit Klicken: Seiten sichtbar oder verborgen (`typo3_set_pages_hidden`, mehrere auf einmal), Felder von Seiten und Inhalten, neue Seiten und Elemente (`typo3_write`, wie TYPO3s DataHandler sie nimmt), `typo3_clear_cache`. Im Backend klickst du nur, was diese Werkzeuge nicht können (die Einstellungen eines Plugins im Formular, Site Settings, Scheduler, Index Queue). Danach prüfst du mit `typo3_record`.",
+                  toolNamesLine(t3, ["typo3_status", "typo3_page_info", "typo3_tree", "typo3_find_pages", "typo3_children", "typo3_content", "typo3_record", "typo3_write", "typo3_set_pages_hidden", "typo3_hide_page", "typo3_clear_cache"]),
                 ]
               : []),
             "",

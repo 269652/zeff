@@ -1130,6 +1130,12 @@ test("a step whose AI was refused something by a safety check asks you to approv
     // every worker is told what to do when something is refused
     assert.match(setups()[0], /### Wenn eine Aktion blockiert wird/);
     assert.match(setups()[0], /Ergebnisfeld `blocked`/);
+    // refused something while it still works: the card asks at once, the worker isn't stopped
+    const live = runs.get(st.stepStates(id)["testing.setup"]!.run!)!;
+    live.result = JSON.stringify({ outcome: "partial", summary: "x", blocked: [{ tool: "mcp__browser__browser_click", action: "Seite 860 speichern", why: "" }] });
+    await j.settleJobs(deps);
+    assert.equal(st.stepStates(id)["testing.setup"]?.s, "running");
+    assert.equal(st.stepStates(id)["testing.setup"]?.approve?.length, 1);
     // it ends — refused four page changes, named in its result
     w.setCell(id, j.stepProp("testing", "setup"), "Konfiguration steht.\n\n## Offen\n- 4 Seiten sichtbar schalten (blockiert)\n\nUrteil: BLOCKIERT");
     const run = runs.get(st.stepStates(id)["testing.setup"]!.run!)!;

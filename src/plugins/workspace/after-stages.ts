@@ -1114,6 +1114,8 @@ async function follow(rowId: number, stage: AfterStage, step: StageStep, st: Ste
         jobs.jobLog(rowId, `${stage.name}: ${step.name} — its session couldn't be wrapped up`, e);
       }
     }
+    // (refused something while it still works: the card asks at once — it goes on with what it can; your approval restarts it with the tool allowed)
+    if (step.kind === "agent") await noteRefusals(rowId, stage, step, st, run);
     return false;
   }
   d.closeTodo(run.todoId);
@@ -1340,6 +1342,17 @@ export async function blockedOf(run: { id: number; result?: string | null }): Pr
 }
 
 /** A run that was refused something: the card asks you to approve it — then the step runs again (what is done stays), with it allowed. */
+/** A step still at work that was refused something (its log shows it): said on its card now, with the button — not only when it has ended. */
+async function noteRefusals(rowId: number, stage: AfterStage, step: StageStep, st: StepState, run: { id: number; result?: string | null }): Promise<void> {
+  if ((st.approvals ?? 0) >= APPROVALS_MAX) return;
+  const have = new Set((st.approved ?? []).map((a) => a.tool).filter(Boolean));
+  const items = (await blockedOf(run)).filter((b) => !b.tool || !have.has(b.tool));
+  if (!items.length || JSON.stringify(items) === JSON.stringify(st.approve ?? [])) return;
+  const what = items.map((b) => b.action || b.tool).join("; ").slice(0, 400);
+  setStep(rowId, keyOf(stage, step), { ...st, approve: items, note: t("Blocked by a safety check — approve it and it goes on with it allowed: {what}", { what }) });
+  jobs.jobLog(rowId, `${stage.name}: ${step.name} — refused something while at work (W-${run.id}): ${what} — waits for your approval`);
+}
+
 async function askApproval(rowId: number, stage: AfterStage, step: StageStep, st: StepState, run: { id: number; result?: string | null }): Promise<boolean> {
   if ((st.approvals ?? 0) >= APPROVALS_MAX) return false;
   const have = new Set((st.approved ?? []).map((a) => a.tool).filter(Boolean));
@@ -1719,7 +1732,7 @@ export async function stepAction(rowId: number, key: string, what: StepWhat, v: 
     const r = await resumeAsked(rowId, x.stage, step, st, ticket, await jobs.jobDeps());
     if (r) return r;
   }
-  if (what === "retry" || what === "skip" || what === "stop" || what === "logins") {
+  if (what === "retry" || what === "skip" || what === "stop" || what === "logins" || what === "approve") {
     // (its worker stopped if it is still at it — a session waiting for a login too)
     if (st?.run && (st.s === "running" || st.asked)) {
       const d = await jobs.jobDeps();
