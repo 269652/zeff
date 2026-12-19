@@ -123,6 +123,8 @@ export type WorkResult = {
   verdict?: "pass" | "changes" | "blocked";
   /** A checking step: what isn't set up on the test system (one point each) — Zeff sends these back to the step that sets things up. */
   setupMissing?: string[];
+  /** A checking step that found something: its findings as the ticket comment, written for people (short) — the draft the findings step offers instead of the report. */
+  ticketComment?: string;
   /** Draft mode: the message, and where it goes. */
   draft?: string;
   channel?: Channel | "none";
@@ -178,6 +180,10 @@ export const WORK_RESULT_SCHEMA = {
       type: "array",
       items: { type: "string" },
       description: "Nur ein prüfender Schritt: jede Einrichtung, die auf dem Testsystem fehlt und keine Umsetzung betrifft (Einstellung, Seite, Plugin-Wert, Inhalt), ein Punkt je Eintrag: was genau, wo, welcher Wert. Zeff schickt sie an den einrichtenden Schritt zurück — sie sind kein Befund gegen die Änderung.",
+    },
+    ticketComment: {
+      type: "string",
+      description: "Nur ein prüfender Schritt, der etwas gefunden hat: der Kommentar fürs Ticket, so wie ihn eine Kollegin im Team schreibt — kurz und natürlich, auf Deutsch. Ein Satz, wo es steht, dann je Befund eine Zeile: was nicht stimmt und woran man es sieht (wo nötig mit Datei und Zeile). Keine Werkzeugnamen, keine Überschriften wie „Erledigt/Geprüft/Ort“, keine Wiederholungen, nichts über Zeff oder frühere Läufe, kein Urteil-Satz. Höchstens etwa 10 Zeilen. Zeff legt ihn dir als Entwurf hin, statt des Berichts.",
     },
     blocked: {
       type: "array",

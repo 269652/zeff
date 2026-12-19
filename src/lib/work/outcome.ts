@@ -62,6 +62,7 @@ export function normalizeResult(raw: unknown): WorkResult | null {
     changes: list(o.changes),
     checks: list(o.checks),
     ...(o.verdict === "pass" || o.verdict === "changes" || o.verdict === "blocked" ? { verdict: o.verdict } : {}),
+    ...(str(o.ticketComment, 4000) ? { ticketComment: str(o.ticketComment, 4000) } : {}),
     ...(Array.isArray(o.setupMissing) && o.setupMissing.length ? { setupMissing: o.setupMissing.flatMap((m) => (str(m, 600) ? [str(m, 600)] : [])).slice(0, 20) } : {}),
     ...(Array.isArray(o.blocked) && o.blocked.length
       ? {

@@ -809,6 +809,19 @@ test("a step for a situation: a Jira draft only when the check failed — its fi
     await tick(() => calls.instructions.length === 2);
     await j.settleJobs(deps);
     assert.equal(st.stepStates(id)["testing.findings"], undefined);
+    assert.match(calls.instructions[1], /ticketComment/, "the check is told to write its findings for people as well");
+    // … and fails again, with its findings written for people: that is the draft, not its report
+    w.setCell(id, j.stepProp("testing", "look"), "## Erledigt\n- browser_find \"Rede\": kein Treffer\n\nUrteil: ÄNDERUNGEN NÖTIG");
+    const again = runs.get(st.stepStates(id)["testing.look"]!.run!)!;
+    again.result = JSON.stringify({ outcome: "partial", summary: "x", verdict: "changes", ticketComment: "Fast fertig, eins fehlt noch:\n- Der Filter „Rede“ zeigt nichts." });
+    again.status = "done";
+    await j.settleJobs(deps);
+    await tick(() => st.stepStates(id)["testing.findings"]?.s === "waiting");
+    assert.equal(String(w.getPage(id)!.props[j.stepProp("testing", "findings")]), "Fast fertig, eins fehlt noch:\n- Der Filter „Rede“ zeigt nichts.");
+    await st.stepAction(id, "testing.look", "retry");
+    await tick(() => calls.instructions.length === 3);
+    await j.settleJobs(deps);
+    assert.equal(st.stepStates(id)["testing.findings"], undefined);
     // … and passes: the stage goes on past the draft — a situation's step never holds it up; the passing draft says it was approved
     const shots = (await import("@/plugins/workspace/job-shots")).newShotsDir(id);
     (await import("node:fs")).writeFileSync((await import("node:path")).join(shots, "01-seite.png"), "png");

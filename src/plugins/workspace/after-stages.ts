@@ -38,6 +38,8 @@ export type StepState = {
   accepted?: boolean;
   /** A setting-up step: how often a later check sent it back with what is missing ("Einrichtung fehlt:") — kept through its runs, at most BACKS_MAX. */
   backs?: number;
+  /** A check that found something: its findings as the ticket comment it wrote for people (the result's `ticketComment`) — the findings draft takes it instead of the report. */
+  comment?: string;
   run?: number;
   todo?: number;
   /** feedback: since when it waits; the newest message already read. */
@@ -630,6 +632,7 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
     draft
       ? `- Schreib mit workspace_update_row (row: ${rowId}) ins Feld „${field}“ den Kommentar für das Jira-Ticket (Markdown, für Menschen, die das Ticket testen). Er geht nicht von selbst raus: Er wartet als Entwurf, den der Nutzer liest, ändert und selbst postet. Poste NICHTS selbst in Jira.`
       : `- Schreib mit workspace_update_row (row: ${rowId}) ins Feld „${field}“ deinen Bericht (Markdown): was du gemacht und gefunden hast. Nenn darin in einer eigenen Zeile „Testlink: <vollständige Adresse der Seite mit deinen Testinhalten>“ — daraus und aus deinen Screenshots macht Zeff den Jira-Kommentar. Beende ihn mit einer Zeile „Urteil: FREIGEGEBEN“ (der Schritt ist erledigt), „Urteil: ÄNDERUNGEN NÖTIG“ (etwas stimmt nicht — sag was) oder „Urteil: BLOCKIERT“ (du kannst es nicht zu Ende bringen — sag, was du brauchst).`,
+    ...(!draft ? ["- Stimmt etwas nicht: schreib die Befunde außerdem ins Ergebnisfeld `ticketComment` — als Kommentar fürs Ticket, so wie ihn eine Kollegin schreibt: kurz, natürlich, je Befund eine Zeile, was nicht stimmt und woran man es sieht; keine Werkzeugnamen, keine Abschnitte wie im Bericht, höchstens etwa 10 Zeilen. Den bekommt der Nutzer als Entwurf, nicht deinen Bericht."] : []),
     "- Fehlt dir ein Zugang oder geht einer nicht, den du bekommen hast: schreib in deinen Bericht eine eigene Zeile „Zugang fehlt: <art> <Adresse>“ (fehlt) bzw. „Zugang falsch: <art> <Adresse>“ (abgelehnt), schreib dazu, wo du stehst, ende mit „Urteil: BLOCKIERT“ und beende deinen Zug — Zeff fragt den Nutzer danach (und sucht ihn im Wissen). Sobald der Zugang da ist, bekommst du in dieser Sitzung eine Nachricht und machst dort weiter, wo du warst (der QA-Browser ist dann neu angemeldet). <art>: basic-frontend (HTTP Basic Auth vor dem Testsystem), basic-backend (HTTP Basic Auth vor dem Backend), backend (die Anmeldung im CMS-Backend selbst, z. B. TYPO3), frontend (eine Anmeldung auf der Website), app, other. Probier nicht herum und rate keine Passwörter: ein 401 ist die Basic Auth, eine abgelehnte Anmeldemaske der Login dahinter.",
     rulesOf("stage-step-rules", STAGE_STEP_RULES),
     ...(shotsDir ? ["", (await import("./job-shots")).shotsInstruction(shotsDir)] : []),
@@ -995,6 +998,16 @@ async function startOnce(rowId: number, stage: AfterStage, step: StageStep, tick
     const at = situationOf(step);
     const failed = at ? stage.steps.find((s) => s.id === at.id) : undefined;
     const report = failed ? String(getPage(rowId)?.props[jobs.stepProp(stage.id, failed.id)] ?? "").trim() : "";
+    // (the comment the check wrote for people, when it gave one — its report is the fallback)
+    const said = failed && at!.is === "failed" ? stepStates(rowId)[keyOf(stage, failed)]?.comment?.trim() : "";
+    if (said) {
+      // (the pictures keep their captions from the report)
+      const shotsSection = /\n?##\s*Screenshots[^\n]*\n[\s\S]*?(?=\n##\s|$)/i.exec(report)?.[0]?.trim();
+      const body = [said, ...(shotsSection ? ["", shotsSection] : [])].join("\n");
+      setCell(rowId, jobs.stepProp(stage.id, step.id), body);
+      await offerDraft(rowId, stage, step, ticket, body);
+      return true;
+    }
     if (report) {
       const body = [`*${failed!.name}: ${at!.is === "failed" ? "Änderungen nötig" : "bestanden"}*`, "", report.replace(/^[\s*#>-]*Urteil:?[^\n]*$/gim, "").trim()].join("\n");
       setCell(rowId, jobs.stepProp(stage.id, step.id), body);
@@ -1148,7 +1161,7 @@ async function follow(rowId: number, stage: AfterStage, step: StageStep, st: Ste
   if (step.kind === "agent" && (await askApproval(rowId, stage, step, st, run))) return true;
   // What is missing on the test system is no finding against the change: back to the step that sets it up, then checked again
   // (read from the result's fields — the report's words only as the fallback)
-  let said: { verdict?: "pass" | "changes" | "blocked"; setupMissing?: string[] } = {};
+  let said: { verdict?: "pass" | "changes" | "blocked"; setupMissing?: string[]; ticketComment?: string } = {};
   try {
     said = (JSON.parse(run.result ?? "null") as typeof said | null) ?? {};
   } catch {
@@ -1165,7 +1178,8 @@ async function follow(rowId: number, stage: AfterStage, step: StageStep, st: Ste
     const verdict = said.verdict ?? jobs.verdictOf(report);
     // (only its "Urteil: FREIGEGEBEN" passes it — a report without a verdict is an agent that didn't finish: cut off, or unsure)
     const ok = verdict === "pass";
-    setStep(rowId, key, { s: ok ? "done" : "failed", verdict, note: verdict === null ? t("No verdict — the agent didn't finish its check: {line}", { line: firstLine(report) || "—" }) : firstLine(report) || (ok ? t("Done.") : t("Not passed.")), run: st.run });
+    const comment = !ok && typeof said.ticketComment === "string" && said.ticketComment.trim() ? { comment: said.ticketComment.trim() } : {};
+    setStep(rowId, key, { s: ok ? "done" : "failed", verdict, ...comment, note: verdict === null ? t("No verdict — the agent didn't finish its check: {line}", { line: firstLine(report) || "—" }) : firstLine(report) || (ok ? t("Done.") : t("Not passed.")), run: st.run });
     jobs.jobLog(rowId, `${stage.name}: ${step.name} ${ok ? "✓" : `✗ (${verdict})`} (W-${st.run})`);
     return true;
   }
