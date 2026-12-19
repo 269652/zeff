@@ -1136,6 +1136,27 @@ test("a step whose AI was refused something by a safety check asks you to approv
     await j.settleJobs(deps);
     assert.equal(st.stepStates(id)["testing.setup"]?.s, "running");
     assert.equal(st.stepStates(id)["testing.setup"]?.approve?.length, 1);
+    // its live session asks for a permission: the card asks you, your answer reaches the session
+    const runId = st.stepStates(id)["testing.setup"]!.run!;
+    const answered: unknown[] = [];
+    let asks = [{ requestId: "r1", tool: "mcp__typo3__typo3_clear_cache", input: { page: 35 }, description: null, reason: null, suggestions: [], at: "" }];
+    const { registerLiveDriver } = await import("@/lib/work/live-driver");
+    registerLiveDriver({
+      provider: "test-asks",
+      has: (r: number) => r === runId,
+      view: (r: number) => (r === runId ? { live: {}, session: { asks } } : undefined),
+      answer: async (_r: number, requestId: string, a: unknown) => {
+        answered.push([requestId, a]);
+        asks = [];
+      },
+    } as unknown as Parameters<typeof registerLiveDriver>[0]);
+    await j.settleJobs(deps);
+    assert.deepEqual(st.stepStates(id)["testing.setup"]?.perm?.map((p) => p.requestId), ["r1"]);
+    assert.match(st.stepStates(id)["testing.setup"]!.perm![0].text, /typo3_clear_cache/);
+    await st.stepAction(id, "testing.setup", "allow", { requestId: "r1" });
+    assert.equal((answered[0] as [string, { behavior: string }])[1].behavior, "allow");
+    assert.deepEqual(st.stepStates(id)["testing.setup"]?.perm, []);
+    await assert.rejects(() => st.stepAction(id, "testing.setup", "allow", { requestId: "r1" }), /isn't open any more/);
     // it ends — refused four page changes, named in its result
     w.setCell(id, j.stepProp("testing", "setup"), "Konfiguration steht.\n\n## Offen\n- 4 Seiten sichtbar schalten (blockiert)\n\nUrteil: BLOCKIERT");
     const run = runs.get(st.stepStates(id)["testing.setup"]!.run!)!;

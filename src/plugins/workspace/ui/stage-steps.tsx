@@ -46,7 +46,7 @@ export function StageSteps({ rowId, after, jiraMove, draft }: { rowId: number; a
   useEffect(() => {
     for (const u of ["/api/workspace/step", "/api/workspace/jira-move"]) warmUp(u);
   }, []);
-  const step = async (key: string, what: StepWhat, optimistic: string, v?: { assignee?: string; comment?: string; instruction?: string; skip?: boolean }) => {
+  const step = async (key: string, what: StepWhat, optimistic: string, v?: { assignee?: string; comment?: string; instruction?: string; skip?: boolean; requestId?: string }) => {
     setBusy(`${key}:${what}`);
     setMine((m) => ({ ...m, [key]: optimistic }));
     // (the card in its new column at once — a step that sends the job on or back)
@@ -180,6 +180,24 @@ export function StageSteps({ rowId, after, jiraMove, draft }: { rowId: number; a
                       ))}
                     {s.kind === "jira-draft" && ((state === "waiting" && !s.login) || state === "done") && draft}
                     {s.kind === "handoff" && state === "waiting" && <Handoff s={s} busy={!!busy} onGo={(v) => void step(s.key, "handoff", "running", v)} />}
+                    {!!s.perm?.length && state === "running" && (
+                      <span className="mt-1 flex flex-col gap-1 rounded-md bg-amber-50 p-2 text-xs ring-1 ring-amber-200 dark:bg-amber-950/40 dark:ring-amber-900">
+                        <span className="font-medium">{t("The agent asks for your permission — it waits for it:")}</span>
+                        {s.perm.map((p) => (
+                          <span key={p.requestId} className="flex flex-col gap-1">
+                            <code className="[overflow-wrap:anywhere]">{p.text}</code>
+                            <span className="flex gap-1">
+                              <button type="button" className="btn btn-primary btn-sm" disabled={!!busy} onClick={() => void step(s.key, "allow", "running", { requestId: p.requestId })}>
+                                ✓ {t("Allow")}
+                              </button>
+                              <button type="button" className="btn btn-sm" disabled={!!busy} onClick={() => void step(s.key, "deny", "running", { requestId: p.requestId })}>
+                                ✗ {t("Deny")}
+                              </button>
+                            </span>
+                          </span>
+                        ))}
+                      </span>
+                    )}
                     {s.toSetup && (state === "done" || state === "failed") && <ToSetup s={s} busy={busy} onGo={(text) => void step(s.key, "setup", "running", { instruction: text })} />}
                     {s.kind === "feedback" && state === "waiting" && <Feedback s={s} next={after.next} back={after.back} busy={busy} onGo={(what, v) => void step(s.key, what, what === "wait" ? "waiting" : "done", v)} />}
                   </span>

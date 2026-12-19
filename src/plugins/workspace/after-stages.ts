@@ -72,6 +72,8 @@ export type StepState = {
   loginRetried?: boolean;
   /** agent: refused by a safety check (a classifier, a permission, a sandbox) — the card asks you to approve these actions; then it runs again. */
   approve?: { tool: string; action: string; why: string }[];
+  /** A live session of the step asks for a permission now (its CLI waits for the answer): each ask, answered on the card. */
+  perm?: { requestId: string; text: string }[];
   /** agent: what you approved after it was blocked — handed to its next runs (kept until the step is done), and told in its task. */
   approved?: { tool: string; action: string }[];
   /** agent: how often you were asked to approve, in a row. */
@@ -95,7 +97,7 @@ export type DeployView = {
 /** A stage's steps on the card. */
 export type StageView = {
   stage: string;
-  steps: { key: string; name: string; kind: StageStep["kind"]; s: StepStatus; /** An agent's step a safety check refused: what it wanted to do — the card asks you to approve. */ approve?: NonNullable<StepState["approve"]>; /** A check that ended: it can be sent back to the step before it that sets things up (its name) — with what it found missing, to change. */ toSetup?: { name: string; missing: string[] }; note?: string; run?: number; todo?: number; suggest?: "on" | "back"; instruction?: string; heard?: StepState["heard"]; assignee?: string; comment?: string; people?: string[]; /** reachable: the test system's address or login wanted — the form for it. */ setup?: ReturnType<typeof setupOf>; /** reachable: the merge request and its pipeline. */ deploy?: DeployView; /** An agent's step at work: what it does (its log's last steps). */ activity?: import("./worker-activity").ActivityStep[]; /** An agent's step that ended: its whole report (the note is its first line). */ report?: string; /** A step for a situation (its `if`) that doesn't hold now: shown as waiting for it. */ situation?: boolean; /** A step that failed: what 🩹 does — "back": its findings into implementation; "repair": Zeff looks into why it failed and repairs that. */ fix?: "back" | "repair"; /** A login the agent (or Zeff before it) asked for — the form for it, the project's environments to keep it in; a basic auth: who is kept for it (no password). */ login?: NonNullable<StepState["login"]> & { envs: { id: string; label: string; kind: string }[]; basic?: { user: string; hasPassword: boolean }; /** kind "all": the environment as kept (no password). */ env?: import("@/lib/repo-environments").RepoEnvView } }[];
+  steps: { key: string; name: string; kind: StageStep["kind"]; s: StepStatus; /** An agent's step a safety check refused: what it wanted to do — the card asks you to approve. */ approve?: NonNullable<StepState["approve"]>; /** Its live session asks for a permission now: allow or deny it on the card. */ perm?: NonNullable<StepState["perm"]>; /** A check that ended: it can be sent back to the step before it that sets things up (its name) — with what it found missing, to change. */ toSetup?: { name: string; missing: string[] }; note?: string; run?: number; todo?: number; suggest?: "on" | "back"; instruction?: string; heard?: StepState["heard"]; assignee?: string; comment?: string; people?: string[]; /** reachable: the test system's address or login wanted — the form for it. */ setup?: ReturnType<typeof setupOf>; /** reachable: the merge request and its pipeline. */ deploy?: DeployView; /** An agent's step at work: what it does (its log's last steps). */ activity?: import("./worker-activity").ActivityStep[]; /** An agent's step that ended: its whole report (the note is its first line). */ report?: string; /** A step for a situation (its `if`) that doesn't hold now: shown as waiting for it. */ situation?: boolean; /** A step that failed: what 🩹 does — "back": its findings into implementation; "repair": Zeff looks into why it failed and repairs that. */ fix?: "back" | "repair"; /** A login the agent (or Zeff before it) asked for — the form for it, the project's environments to keep it in; a basic auth: who is kept for it (no password). */ login?: NonNullable<StepState["login"]> & { envs: { id: string; label: string; kind: string }[]; basic?: { user: string; hasPassword: boolean }; /** kind "all": the environment as kept (no password). */ env?: import("@/lib/repo-environments").RepoEnvView } }[];
   next: string;
   /** Where a job goes back into implementation (feedback asking for changes). */
   back: string;
@@ -232,7 +234,8 @@ export function stageView(rowId: number, dbId: number, state: string | null | un
         ...(st?.setup ? { setup: setupOf(st.repo) } : {}),
         ...(st?.deploy ? { deploy: st.deploy } : {}),
         ...(st?.login && st.s !== "done" ? { login: loginView(st.login) } : {}),
-        ...(st?.approve?.length && st.s === "waiting" ? { approve: st.approve } : {}),
+        ...(st?.approve?.length && (st.s === "waiting" || st.s === "running") ? { approve: st.approve } : {}),
+        ...(st?.perm?.length && st.s === "running" ? { perm: st.perm } : {}),
         ...(step.kind === "handoff" ? { assignee: st?.assignee ?? step.assignee ?? "", comment: step.comment ?? "", people } : {}),
         // (a Jira draft: whom its comment may ping — the people of the ticket's project)
         ...(step.kind === "jira-draft" ? { people } : {}),
@@ -1116,6 +1119,8 @@ async function follow(rowId: number, stage: AfterStage, step: StageStep, st: Ste
     }
     // (refused something while it still works: the card asks at once — it goes on with what it can; your approval restarts it with the tool allowed)
     if (step.kind === "agent") await noteRefusals(rowId, stage, step, st, run);
+    // (its session waits for a permission — asked on the card, not only in the session's own view)
+    if (step.kind === "agent") await notePermissionAsks(rowId, stage, step);
     return false;
   }
   d.closeTodo(run.todoId);
@@ -1351,6 +1356,19 @@ async function noteRefusals(rowId: number, stage: AfterStage, step: StageStep, s
   const what = items.map((b) => b.action || b.tool).join("; ").slice(0, 400);
   setStep(rowId, keyOf(stage, step), { ...st, approve: items, note: t("Blocked by a safety check — approve it and it goes on with it allowed: {what}", { what }) });
   jobs.jobLog(rowId, `${stage.name}: ${step.name} — refused something while at work (W-${run.id}): ${what} — waits for your approval`);
+}
+
+/** A live session's open permission asks (its CLI waits for them): kept on the step, so its card asks you — gone when answered. */
+async function notePermissionAsks(rowId: number, stage: AfterStage, step: StageStep): Promise<void> {
+  const key = keyOf(stage, step);
+  const st = stepStates(rowId)[key];
+  if (!st?.run) return;
+  const { liveDriverOf } = await import("@/lib/work/live-driver");
+  const asks = liveDriverOf(st.run)?.view(st.run)?.session.asks ?? [];
+  const perm = asks.map((a) => ({ requestId: a.requestId, text: `${a.tool}: ${JSON.stringify(a.input ?? {}).slice(0, 300)}${a.reason ? ` — ${a.reason.slice(0, 200)}` : ""}` }));
+  if (JSON.stringify(perm) === JSON.stringify(st.perm ?? [])) return;
+  setStep(rowId, key, { ...st, perm, ...(perm.length ? { note: t("Waits for your permission: {what}", { what: perm.map((p) => p.text.split(":")[0]).join(", ") }) } : {}) });
+  if (perm.length) jobs.jobLog(rowId, `${stage.name}: ${step.name} — its session asks for a permission (W-${st.run}): ${perm.map((p) => p.text.split(":")[0]).join(", ")}`);
 }
 
 async function askApproval(rowId: number, stage: AfterStage, step: StageStep, st: StepState, run: { id: number; result?: string | null }): Promise<boolean> {
@@ -1651,8 +1669,8 @@ const firstLine = (s: string) => {
 // ---- your hand on a step
 
 /** A step ticked off, taken back, started anew or skipped by you. */
-export type StepWhat = "tick" | "untick" | "retry" | "skip" | "handoff" | "on" | "back" | "wait" | "merge" | "stop" | "logins" | "fix" | "accept" | "approve" | "setup";
-export async function stepAction(rowId: number, key: string, what: StepWhat, v: { assignee?: string; comment?: string; instruction?: string; /** "back" without code review and QA */ skip?: boolean } = {}): Promise<string | void> {
+export type StepWhat = "tick" | "untick" | "retry" | "skip" | "handoff" | "on" | "back" | "wait" | "merge" | "stop" | "logins" | "fix" | "accept" | "approve" | "setup" | "allow" | "deny";
+export async function stepAction(rowId: number, key: string, what: StepWhat, v: { assignee?: string; comment?: string; instruction?: string; /** "back" without code review and QA */ skip?: boolean; /** allow / deny: the permission ask answered. */ requestId?: string } = {}): Promise<string | void> {
   const row = getPage(rowId);
   if (!row?.dbId) throw new Error("Not a job.");
   const x = afterStageOf(row.dbId, jobs.stateOf(rowId));
@@ -1761,6 +1779,16 @@ export async function stepAction(rowId: number, key: string, what: StepWhat, v: 
     return;
   }
   if (what === "approve" && !st?.approve?.length) throw new Error(t("Nothing waits for your approval."));
+  // A live session's permission ask, answered on the card: its CLI goes on (allowed) or is told no
+  if (what === "allow" || what === "deny") {
+    const ask = st?.perm?.find((p) => p.requestId === v.requestId);
+    if (!st?.run || !ask) throw new Error(t("That question isn't open any more."));
+    const { liveDo } = await import("@/lib/work/live-actions");
+    await liveDo(st.run, { do: "answer", requestId: ask.requestId, answer: { behavior: what } } as Parameters<typeof liveDo>[1]);
+    setStep(rowId, key, { ...st, perm: (st.perm ?? []).filter((p) => p.requestId !== ask.requestId) });
+    jobs.jobLog(rowId, `${x.stage.name}: ${step.name} — ${what === "allow" ? "allowed" : "denied"} by you: ${ask.text.split(":")[0]}`);
+    return what === "allow" ? t("Allowed — it goes on.") : t("Denied — it is told so.");
+  }
   // A check sent back to the step before it that sets things up — with what you wrote (or what it found missing): that step does it, then the check runs again
   if (what === "setup") {
     if (step.kind !== "agent" || !st) throw new Error(t("Only a step's report can be sent back to the setting-up step."));

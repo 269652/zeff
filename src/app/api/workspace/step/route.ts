@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { foreignRequest, refused } from "@/lib/request-guard";
 
-const WHATS = ["tick", "untick", "retry", "skip", "handoff", "on", "back", "wait", "merge", "stop", "logins", "fix", "accept", "approve", "setup"] as const;
+const WHATS = ["tick", "untick", "retry", "skip", "handoff", "on", "back", "wait", "merge", "stop", "logins", "fix", "accept", "approve", "setup", "allow", "deny"] as const;
 
 /**
  * POST /api/workspace/step { rowId, key, what, v? } — a click on a stage step of a card (Stop, Again, Skip …) → { ok, said } or
@@ -12,7 +12,7 @@ export async function POST(req: Request) {
   await connection();
   const why = foreignRequest(req);
   if (why) return refused(why);
-  const body = ((await req.json().catch(() => null)) ?? {}) as { rowId?: unknown; key?: unknown; what?: unknown; v?: { assignee?: unknown; comment?: unknown; instruction?: unknown; skip?: unknown } };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { rowId?: unknown; key?: unknown; what?: unknown; v?: { assignee?: unknown; comment?: unknown; instruction?: unknown; skip?: unknown; requestId?: unknown } };
   try {
     const what = String(body.what) as (typeof WHATS)[number];
     if (!WHATS.includes(what)) throw new Error("No such step action.");
@@ -21,7 +21,7 @@ export async function POST(req: Request) {
     const { recordUse } = await import("@/lib/usage");
     let said: string | void;
     try {
-      said = await stepAction(Number(body.rowId), String(body.key), what, { assignee: str(body.v?.assignee), comment: str(body.v?.comment), instruction: str(body.v?.instruction), skip: body.v?.skip === true });
+      said = await stepAction(Number(body.rowId), String(body.key), what, { assignee: str(body.v?.assignee), comment: str(body.v?.comment), instruction: str(body.v?.instruction), requestId: str(body.v?.requestId), skip: body.v?.skip === true });
     } catch (e) {
       recordUse({ kind: "action", name: `stage-step.${what}`, ref: String(body.rowId), via: "click", ok: false });
       throw e;
