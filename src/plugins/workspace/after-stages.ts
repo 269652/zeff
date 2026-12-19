@@ -614,7 +614,7 @@ async function stepInstruction(rowId: number, stage: AfterStage, step: StageStep
           "### Liegt es an der Einrichtung? (vor jedem Befund prüfen)",
           `Bevor du etwas als Fehler der Umsetzung meldest: Kann es daran liegen, dass auf dem Testsystem etwas nicht eingerichtet ist — eine Einstellung (Site Settings, Plugin-Einstellungen), eine Detailseite, ein Ordner, Content, die Seite an der Stelle, die das Ticket meint? Sieh nach, wovon die Ausgabe abhängt (Einrichtung laut Code, Templates, TypoScript, Einstellungen im Backend) und ob das auf dem Testsystem so eingerichtet ist.`,
           `Die Checkliste von „${setupStepBefore(stage, step)!.name}“ steht oben in seinem Bericht, je Punkt mit seinem Nachweis: Hängt ein Befund an einem Punkt, der fehlt, nicht nachgewiesen ist oder nicht wirkt, ist es Einrichtung.`,
-          `Liegt es an der Einrichtung, ist es kein Befund gegen die Umsetzung: schreib je Punkt eine eigene Zeile „Einrichtung fehlt: <was genau, wo, welcher Wert — und laut welcher Anleitung oder Codestelle>“ und ende mit „Urteil: BLOCKIERT“. Zeff schickt diese Punkte an „${setupStepBefore(stage, step)!.name}“ zurück und lässt dich danach neu prüfen. Nur was auch bei vollständiger Einrichtung nicht stimmt, ist ein Befund.`,
+          `Liegt es an der Einrichtung, ist es kein Befund gegen die Umsetzung: schreib je Punkt eine eigene Zeile „Einrichtung fehlt: <was genau, wo, welcher Wert — und laut welcher Anleitung oder Codestelle>“ und ende mit „Urteil: BLOCKIERT“. Trag sie außerdem im Ergebnis ein (Felder \`setupMissing\`, ein Eintrag je Punkt, und \`verdict\`: blocked) — Zeff liest diese Felder, nicht deinen Text. Zeff schickt diese Punkte an „${setupStepBefore(stage, step)!.name}“ zurück und lässt dich danach neu prüfen. Nur was auch bei vollständiger Einrichtung nicht stimmt, ist ein Befund.`,
         ]
       : []),
     // (the right system first: pointed at another one — an older platform, another project — nothing is set up there)
@@ -1140,7 +1140,14 @@ async function follow(rowId: number, stage: AfterStage, step: StageStep, st: Ste
   // Something a safety check refused: the card asks you to approve it — then the step runs again, from where it stood
   if (step.kind === "agent" && (await askApproval(rowId, stage, step, st, run))) return true;
   // What is missing on the test system is no finding against the change: back to the step that sets it up, then checked again
-  if (step.kind === "agent" && (await backToSetup(rowId, stage, step, st, report))) return true;
+  // (read from the result's fields — the report's words only as the fallback)
+  let said: { verdict?: "pass" | "changes" | "blocked"; setupMissing?: string[] } = {};
+  try {
+    said = (JSON.parse(run.result ?? "null") as typeof said | null) ?? {};
+  } catch {
+    // (no result as data: its report is read)
+  }
+  if (step.kind === "agent" && (await backToSetup(rowId, stage, step, st, report, said.setupMissing))) return true;
   if (step.kind === "agent") {
     // (a step only when something holds, judged not to: skipped — the next one goes on)
     if (step.when?.trim() && notAsked(report)) {
@@ -1148,7 +1155,7 @@ async function follow(rowId: number, stage: AfterStage, step: StageStep, st: Ste
       jobs.jobLog(rowId, `${stage.name}: ${step.name} — not asked for, skipped (W-${st.run})`);
       return true;
     }
-    const verdict = jobs.verdictOf(report);
+    const verdict = said.verdict ?? jobs.verdictOf(report);
     // (only its "Urteil: FREIGEGEBEN" passes it — a report without a verdict is an agent that didn't finish: cut off, or unsure)
     const ok = verdict === "pass";
     setStep(rowId, key, { s: ok ? "done" : "failed", verdict, note: verdict === null ? t("No verdict — the agent didn't finish its check: {line}", { line: firstLine(report) || "—" }) : firstLine(report) || (ok ? t("Done.") : t("Not passed.")), run: st.run });
@@ -1193,8 +1200,8 @@ function setupStepBefore(stage: AfterStage, step: StageStep): StageStep | null {
  * some), and the steps after it start over — it is checked again once set up. Not counted against the change, no Jira findings. At most
  * BACKS_MAX times in a row: then the check ends as it judged, with a note.
  */
-export async function backToSetup(rowId: number, stage: AfterStage, step: StageStep, st: StepState, report: string): Promise<boolean> {
-  return sendToSetup(rowId, stage, step, st, missingSetupOf(report), false);
+export async function backToSetup(rowId: number, stage: AfterStage, step: StageStep, st: StepState, report: string, fields?: string[]): Promise<boolean> {
+  return sendToSetup(rowId, stage, step, st, fields?.length ? fields : missingSetupOf(report), false);
 }
 
 /** `byYou`: your button — whatever the rounds so far (they start over), and what you wrote goes as it is. */

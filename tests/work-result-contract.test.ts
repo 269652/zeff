@@ -49,3 +49,13 @@ test("applyOutcome: the top-level ops end up as a worker todo that carries the j
   const notes = getTodo(own.id)!.userNotes.map((n) => n.text).join("\n");
   assert.match(notes, /Result format/);
 });
+
+test("normalizeResult: a check's verdict and what isn't set up are fields — read as data, not out of its words", async () => {
+  const { normalizeResult } = await import("@/lib/work/outcome");
+  const { WORK_RESULT_SCHEMA } = await import("@/lib/work/shared");
+  const res = normalizeResult({ outcome: "partial", summary: "x", verdict: "blocked", setupMissing: ["Seite 35: ein Plugin wählen", "  ", "Seite „Aktuelles“ anlegen"] })!;
+  assert.equal(res.verdict, "blocked");
+  assert.deepEqual(res.setupMissing, ["Seite 35: ein Plugin wählen", "Seite „Aktuelles“ anlegen"]);
+  assert.equal(normalizeResult({ outcome: "done", summary: "x", verdict: "maybe" })!.verdict, undefined);
+  assert.ok((WORK_RESULT_SCHEMA as { properties: Record<string, unknown> }).properties.verdict && (WORK_RESULT_SCHEMA as { properties: Record<string, unknown> }).properties.setupMissing);
+});

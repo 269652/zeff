@@ -119,6 +119,10 @@ export type WorkResult = {
   warnings?: string[];
   /** Actions a permission system, a safety classifier or a sandbox refused (whatever the AI): the worker doesn't work around them — Zeff asks you, and starts it again with your approval. */
   blocked?: { tool: string; action: string; why: string }[];
+  /** A checking step's verdict as a field (not only in its text): pass · changes (the change must be improved) · blocked (couldn't be checked). */
+  verdict?: "pass" | "changes" | "blocked";
+  /** A checking step: what isn't set up on the test system (one point each) — Zeff sends these back to the step that sets things up. */
+  setupMissing?: string[];
   /** Draft mode: the message, and where it goes. */
   draft?: string;
   channel?: Channel | "none";
@@ -165,6 +169,16 @@ export const WORK_RESULT_SCHEMA = {
     },
     changes: { type: "array", items: { type: "string" }, description: "Jede geänderte Datei oder Stelle in einer Zeile (Pfad: was) und die Commits (Hash: Titel) — vollständig." },
     checks: { type: "array", items: { type: "string" }, description: "Jede Prüfung in einer Zeile, auch die nicht gelaufenen: \"Befehl/Art: Ergebnis\" bzw. \"nicht gelaufen: Grund\"." },
+    verdict: {
+      type: "string",
+      enum: ["pass", "changes", "blocked"],
+      description: "Nur ein prüfender Schritt: sein Urteil — pass (freigegeben) · changes (Änderungen nötig an der Umsetzung) · blocked (konnte nicht geprüft werden). Zeff liest dieses Feld, nicht deinen Text.",
+    },
+    setupMissing: {
+      type: "array",
+      items: { type: "string" },
+      description: "Nur ein prüfender Schritt: jede Einrichtung, die auf dem Testsystem fehlt und keine Umsetzung betrifft (Einstellung, Seite, Plugin-Wert, Inhalt), ein Punkt je Eintrag: was genau, wo, welcher Wert. Zeff schickt sie an den einrichtenden Schritt zurück — sie sind kein Befund gegen die Änderung.",
+    },
     blocked: {
       type: "array",
       description:
