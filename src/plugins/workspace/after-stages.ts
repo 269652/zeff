@@ -95,7 +95,7 @@ export type DeployView = {
 /** A stage's steps on the card. */
 export type StageView = {
   stage: string;
-  steps: { key: string; name: string; kind: StageStep["kind"]; s: StepStatus; /** An agent's step a safety check refused: what it wanted to do — the card asks you to approve. */ approve?: NonNullable<StepState["approve"]>; note?: string; run?: number; todo?: number; suggest?: "on" | "back"; instruction?: string; heard?: StepState["heard"]; assignee?: string; comment?: string; people?: string[]; /** reachable: the test system's address or login wanted — the form for it. */ setup?: ReturnType<typeof setupOf>; /** reachable: the merge request and its pipeline. */ deploy?: DeployView; /** An agent's step at work: what it does (its log's last steps). */ activity?: import("./worker-activity").ActivityStep[]; /** An agent's step that ended: its whole report (the note is its first line). */ report?: string; /** A step for a situation (its `if`) that doesn't hold now: shown as waiting for it. */ situation?: boolean; /** A step that failed: what 🩹 does — "back": its findings into implementation; "repair": Zeff looks into why it failed and repairs that. */ fix?: "back" | "repair"; /** A login the agent (or Zeff before it) asked for — the form for it, the project's environments to keep it in; a basic auth: who is kept for it (no password). */ login?: NonNullable<StepState["login"]> & { envs: { id: string; label: string; kind: string }[]; basic?: { user: string; hasPassword: boolean }; /** kind "all": the environment as kept (no password). */ env?: import("@/lib/repo-environments").RepoEnvView } }[];
+  steps: { key: string; name: string; kind: StageStep["kind"]; s: StepStatus; /** An agent's step a safety check refused: what it wanted to do — the card asks you to approve. */ approve?: NonNullable<StepState["approve"]>; /** A check that ended: it can be sent back to the step before it that sets things up (its name) — with what it found missing, to change. */ toSetup?: { name: string; missing: string[] }; note?: string; run?: number; todo?: number; suggest?: "on" | "back"; instruction?: string; heard?: StepState["heard"]; assignee?: string; comment?: string; people?: string[]; /** reachable: the test system's address or login wanted — the form for it. */ setup?: ReturnType<typeof setupOf>; /** reachable: the merge request and its pipeline. */ deploy?: DeployView; /** An agent's step at work: what it does (its log's last steps). */ activity?: import("./worker-activity").ActivityStep[]; /** An agent's step that ended: its whole report (the note is its first line). */ report?: string; /** A step for a situation (its `if`) that doesn't hold now: shown as waiting for it. */ situation?: boolean; /** A step that failed: what 🩹 does — "back": its findings into implementation; "repair": Zeff looks into why it failed and repairs that. */ fix?: "back" | "repair"; /** A login the agent (or Zeff before it) asked for — the form for it, the project's environments to keep it in; a basic auth: who is kept for it (no password). */ login?: NonNullable<StepState["login"]> & { envs: { id: string; label: string; kind: string }[]; basic?: { user: string; hasPassword: boolean }; /** kind "all": the environment as kept (no password). */ env?: import("@/lib/repo-environments").RepoEnvView } }[];
   next: string;
   /** Where a job goes back into implementation (feedback asking for changes). */
   back: string;
@@ -227,6 +227,7 @@ export function stageView(rowId: number, dbId: number, state: string | null | un
         ...(st?.run ? { run: st.run } : {}),
         ...(st?.todo ? { todo: st.todo } : {}),
         ...(st?.suggest ? { suggest: st.suggest, instruction: st.instruction ?? "" } : {}),
+        ...(step.kind === "agent" && !begun && st && (st.s === "done" || st.s === "failed") && setupStepBefore(x.stage, step) ? { toSetup: { name: setupStepBefore(x.stage, step)!.name, missing: missingSetupOf(report || "") } } : {}),
         ...(st?.heard?.length ? { heard: st.heard } : {}),
         ...(st?.setup ? { setup: setupOf(st.repo) } : {}),
         ...(st?.deploy ? { deploy: st.deploy } : {}),
@@ -1166,6 +1167,14 @@ async function follow(rowId: number, stage: AfterStage, step: StageStep, st: Ste
 /** How often a check may send its setting-up step back in a row — then its findings stand, for you to look at. */
 export const BACKS_MAX = 3;
 const MISSING_SETUP = /^[\s*>-]*\**Einrichtung fehlt\**\s*:\s*(.+)$/gim;
+/** A section headed "Einrichtung fehlt" (a heading, as a check writes it): its bullets, up to the next heading. */
+const MISSING_SECTION = /^#{1,6}\s*\**Einrichtung fehlt\b[^\n]*\n([\s\S]*?)(?=^#{1,6}\s|^\s*Urteil\b|(?![\s\S]))/gim;
+/** What a check says isn't set up: its "Einrichtung fehlt: …" lines, and the bullets of a section of that name. */
+export function missingSetupOf(report: string): string[] {
+  const lines = [...report.matchAll(MISSING_SETUP)].map((m) => m[1].trim());
+  for (const sec of report.matchAll(MISSING_SECTION)) for (const b of sec[1].matchAll(/^\s*(?:[-*•]|\d+[.)])\s+(.+(?:\n(?![ \t]*(?:[-*•]|\d+[.)])\s)[ \t]+\S.*)*)/gm)) lines.push(b[1].replace(/\s*\n\s*/g, " ").trim());
+  return [...new Set(lines.filter(Boolean))];
+}
 
 /** Whether a later agent step of its stage checks what this one sets up (this one is the step before it: setupStepBefore). */
 function checkedAfter(stage: AfterStage, step: StageStep): boolean {
@@ -1185,14 +1194,18 @@ function setupStepBefore(stage: AfterStage, step: StageStep): StageStep | null {
  * BACKS_MAX times in a row: then the check ends as it judged, with a note.
  */
 export async function backToSetup(rowId: number, stage: AfterStage, step: StageStep, st: StepState, report: string): Promise<boolean> {
-  const missing = [...report.matchAll(MISSING_SETUP)].map((m) => m[1].trim()).filter(Boolean);
+  return sendToSetup(rowId, stage, step, st, missingSetupOf(report), false);
+}
+
+/** `byYou`: your button — whatever the rounds so far (they start over), and what you wrote goes as it is. */
+export async function sendToSetup(rowId: number, stage: AfterStage, step: StageStep, st: StepState, missing: string[], byYou: boolean): Promise<boolean> {
   if (!missing.length) return false;
   const setup = setupStepBefore(stage, step);
   if (!setup) return false;
   const setupKey = keyOf(stage, setup);
   const all = stepStates(rowId);
   const was = all[setupKey];
-  const backs = (was?.backs ?? 0) + 1;
+  const backs = byYou ? 1 : (was?.backs ?? 0) + 1;
   if (backs > BACKS_MAX) {
     jobs.jobLog(rowId, `${stage.name}: ${step.name} — still missing in the setup after ${BACKS_MAX} rounds; its findings stand`);
     return false;
@@ -1218,7 +1231,7 @@ export async function backToSetup(rowId: number, stage: AfterStage, step: StageS
     setStep(rowId, keyOf(stage, l), null);
   }
   const words = [
-    `Zurück aus „${step.name}“ (Runde ${backs} von ${BACKS_MAX}) — das fehlt noch auf dem Testsystem, richte es ein (nicht im Code ändern; was nur im Code geht, nennst du genau):`,
+    `Zurück aus „${step.name}“ (${byYou ? "vom Nutzer geschickt" : `Runde ${backs} von ${BACKS_MAX}`}) — das fehlt noch auf dem Testsystem, richte es ein (nicht im Code ändern; was nur im Code geht, nennst du genau):`,
     ...missing.map((m) => `- ${m}`),
   ].join("\n");
   const extra = [was?.extra?.replace(/\n*Zurück aus „[\s\S]*$/, "").trim(), words].filter(Boolean).join("\n\n").slice(0, 8000);
@@ -1618,7 +1631,7 @@ const firstLine = (s: string) => {
 // ---- your hand on a step
 
 /** A step ticked off, taken back, started anew or skipped by you. */
-export type StepWhat = "tick" | "untick" | "retry" | "skip" | "handoff" | "on" | "back" | "wait" | "merge" | "stop" | "logins" | "fix" | "accept" | "approve";
+export type StepWhat = "tick" | "untick" | "retry" | "skip" | "handoff" | "on" | "back" | "wait" | "merge" | "stop" | "logins" | "fix" | "accept" | "approve" | "setup";
 export async function stepAction(rowId: number, key: string, what: StepWhat, v: { assignee?: string; comment?: string; instruction?: string; /** "back" without code review and QA */ skip?: boolean } = {}): Promise<string | void> {
   const row = getPage(rowId);
   if (!row?.dbId) throw new Error("Not a job.");
@@ -1728,6 +1741,15 @@ export async function stepAction(rowId: number, key: string, what: StepWhat, v: 
     return;
   }
   if (what === "approve" && !st?.approve?.length) throw new Error(t("Nothing waits for your approval."));
+  // A check sent back to the step before it that sets things up — with what you wrote (or what it found missing): that step does it, then the check runs again
+  if (what === "setup") {
+    if (step.kind !== "agent" || !st) throw new Error(t("Only a step's report can be sent back to the setting-up step."));
+    const report = String(getPage(rowId)?.props[jobs.stepProp(x.stage.id, step.id)] ?? "");
+    const words = (v.instruction ?? "").trim();
+    const sent = await sendToSetup(rowId, x.stage, step, st, words ? [words.slice(0, 4000)] : missingSetupOf(report), true);
+    if (!sent) throw new Error(t("Nothing to send back: write what is missing."));
+    return t("Sent back to the setup — it is checked again once it is done.");
+  }
   // A step that ended with ✗, continued by you: done with its gaps — the next steps run and take them along (its report stays)
   if (what === "accept") {
     if (st?.s !== "failed") throw new Error(t("Only a step that ended with ✗ can be continued anyway."));

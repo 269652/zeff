@@ -180,6 +180,7 @@ export function StageSteps({ rowId, after, jiraMove, draft }: { rowId: number; a
                       ))}
                     {s.kind === "jira-draft" && ((state === "waiting" && !s.login) || state === "done") && draft}
                     {s.kind === "handoff" && state === "waiting" && <Handoff s={s} busy={!!busy} onGo={(v) => void step(s.key, "handoff", "running", v)} />}
+                    {s.toSetup && (state === "done" || state === "failed") && <ToSetup s={s} busy={busy} onGo={(text) => void step(s.key, "setup", "running", { instruction: text })} />}
                     {s.kind === "feedback" && state === "waiting" && <Feedback s={s} next={after.next} back={after.back} busy={busy} onGo={(what, v) => void step(s.key, what, what === "wait" ? "waiting" : "done", v)} />}
                   </span>
                   {s.kind !== "manual" && s.kind !== "feedback" && s.kind !== "handoff" && (state === "failed" || state === "waiting" || state === "running" || state === "skipped") && (
@@ -319,6 +320,33 @@ function Handoff({ s, busy, onGo }: { s: StepView; busy: boolean; onGo: (v: { as
  * Waiting for the feedback: what came (Jira, Teams, mail) and what the AI makes of it — suggested, never done by itself: on into the next stage,
  * or back into implementation with the wishes (yours to change). Without a suggestion yet you can decide anyway.
  */
+/** A check that ended: back to the step before it that sets things up — with what is missing (what it found, to change or add to). */
+function ToSetup({ s, busy, onGo }: { s: { key: string; toSetup?: { name: string; missing: string[] } }; busy: string | null; onGo: (text: string) => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState((s.toSetup?.missing ?? []).map((m) => `- ${m}`).join("\n"));
+  const name = s.toSetup?.name ?? "";
+  if (!open)
+    return (
+      <button type="button" className={`btn btn-sm mt-1 ${s.toSetup?.missing.length ? "btn-primary" : ""}`} disabled={!!busy} onClick={() => setOpen(true)} title={t("Something isn't set up on the test system: the step before sets it up, then this one checks again")}>
+        ↺ {t("Back to “{step}”", { step: name })}
+      </button>
+    );
+  return (
+    <span className="mt-1 flex flex-col gap-1">
+      <textarea className="input min-h-16 text-xs" value={text} aria-label={t("What is missing in the setup?")} placeholder={t("What is missing in the setup?")} onChange={(e) => setText(e.target.value)} />
+      <span className="flex gap-1">
+        <button type="button" className="btn btn-primary btn-sm" disabled={!!busy || !text.trim()} aria-busy={busy === `${s.key}:setup` || undefined} onClick={() => onGo(text)}>
+          ↺ {t("Send back to “{step}”", { step: name })}
+        </button>
+        <button type="button" className="btn btn-sm" disabled={!!busy} onClick={() => setOpen(false)}>
+          {t("Cancel")}
+        </button>
+      </span>
+    </span>
+  );
+}
+
 function Feedback({ s, next, back, busy, onGo }: { s: StepView; next: string; back: string; busy: string | null; onGo: (what: "on" | "back" | "wait", v?: { instruction: string; skip?: boolean }) => void }) {
   const t = useT();
   const [wish, setWish] = useState(s.instruction ?? "");

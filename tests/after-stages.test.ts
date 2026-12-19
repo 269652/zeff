@@ -1158,3 +1158,24 @@ test("a step whose AI was refused something by a safety check asks you to approv
     j.useJobDeps(undefined);
   }
 });
+
+test("what a check says isn't set up is read from its lines and from a section of that name — and a bullet that runs over lines stays one point", async () => {
+  const { missingSetupOf } = await import("@/plugins/workspace/after-stages");
+  assert.deepEqual(missingSetupOf("- Einrichtung fehlt: Detailseite in den Einstellungen\n\nUrteil: BLOCKIERT"), ["Detailseite in den Einstellungen"]);
+  const report = [
+    "## Befunde",
+    "- etwas anderes",
+    "",
+    "## Einrichtung fehlt (kein Befund gegen die Umsetzung)",
+    "- **`/suche` (Seite 35)**: zeigt „Oops“ statt eines Suchformulars.",
+    "  Kein Plugin ausgewählt.",
+    "- Seite „Aktuelles“ fehlt",
+    "",
+    "## Ort",
+    "- nicht dies",
+    "",
+    "Urteil: ÄNDERUNGEN NÖTIG",
+  ].join("\n");
+  assert.deepEqual(missingSetupOf(report), ["**`/suche` (Seite 35)**: zeigt „Oops“ statt eines Suchformulars. Kein Plugin ausgewählt.", "Seite „Aktuelles“ fehlt"]);
+  assert.deepEqual(missingSetupOf("## Befunde\n- alles gut\n\nUrteil: FREIGEGEBEN"), []);
+});
