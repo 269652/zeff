@@ -101,6 +101,8 @@ import { getTodoDisplayOff } from "@/lib/todo-display-store";
 import { PeopleProvider } from "@/plugins/people/PersonMention";
 import { I18nProvider } from "@/components/I18nProvider";
 import { shownHeaderItems } from "@/os/header-items";
+import { shownBars } from "@/os/bars";
+import { AppBars } from "@/components/AppBars";
 import { applyLanguage, t } from "@/lib/i18n/server";
 import "./globals.css";
 import { todosApp } from "@/plugins/workspace/todos-app";
@@ -195,6 +197,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           {isDemoAccount() && <DemoBar />}
           <SafeModeBar />
           {!setupPending && <AttentionBar items={attention} />}
+          {!setupPending && <AppBars bars={await shownBars()} />}
           <MainArea>
             <PluginFlagsProvider installed={[...on]} off={getTodoDisplayOff()} grants={setupPending ? [] : googleGrants()}>
               <AgentInstructionsProvider templates={getWorkSettings().agentInstructions}>

@@ -7,6 +7,31 @@ import type { FlowAction } from "@/plugins/workspace/flows/actions";
  */
 export const RSI_FLOW_ACTIONS: FlowAction[] = [
   {
+    name: "trail.next",
+    group: "rsi",
+    label: "What you usually do next",
+    summary:
+      "Where you usually go from here, read from what you did (pages only — names and numbers, nothing a page said; nothing is asked of an AI): at a sitting's start where the last one ended (kind resume), then the pages that followed this one in your sittings — the recent ones and those at this time of day counting more (kind next, twice or more). Each with its address, a title (a Workspace page's), how often and its share. path: the address you are at. Reads only.",
+    input: [{ name: "path", type: "text", required: true, help: "The address you are at: /workspace/12" }, { name: "max", type: "number", default: 4 }],
+    output: "{ steps: [{ kind, href, title, n, share }], count }",
+    view: "auto",
+    run: async (i) => {
+      const { usesSince } = await import("@/lib/usage");
+      const { hereOf, nextSteps } = await import("./anticipate");
+      const trail = usesSince(30, 5000).filter((u) => u.kind === "page");
+      const here = hereOf(String(i.path ?? "/"), trail.map((u) => u.name));
+      const steps = nextSteps(trail, here, new Date(), { max: Math.min(8, Math.max(1, Number(i.max) || 4)) });
+      const { isInstalled } = await import("@/plugins/state");
+      const pageTitle = async (s: { name: string; ref: string }) => {
+        if (!s.ref || !s.name.startsWith("/workspace/") || !isInstalled("workspace")) return "";
+        const p = (await import("@/plugins/workspace/store")).getPage(Number(s.ref));
+        return p ? `${p.icon ? `${p.icon} ` : ""}${p.title || "Untitled"}` : "";
+      };
+      const out = await Promise.all(steps.map(async (s) => ({ kind: s.kind, href: s.href, title: (await pageTitle(s)) || titleOfRoute(s.name), n: s.n, share: s.share })));
+      return { steps: out, count: out.length };
+    },
+  },
+  {
     name: "rsi.offers",
     group: "rsi",
     label: "What can be improved",
@@ -180,3 +205,9 @@ export const RSI_FLOW_ACTIONS: FlowAction[] = [
     },
   },
 ];
+
+/** A route in words, when it is no Workspace page: its last part ("/feierabend" → "Feierabend", "/" → "Home"). */
+function titleOfRoute(name: string): string {
+  const part = name.split("/").filter((x) => x && !x.startsWith("[")).pop();
+  return part ? part.charAt(0).toUpperCase() + part.slice(1).replace(/-/g, " ") : "Home";
+}

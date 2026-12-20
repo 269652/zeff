@@ -250,6 +250,17 @@ isn't kept or waits for your tick.
 ]
 ```
 
+### `bars`
+
+A thin strip under the header **on every page** (at most 2 per plugin): a block of its package, drawn with the param `path` — the
+address you are at — and drawn again when you go elsewhere. Shown while its `show` check holds; the person closes it for a day with ×.
+Meant for what helps right where you are: quick buttons for what you usually do next (the view action `trail.next` says it from what
+you did — names and numbers, no AI), a hint for this page. Example: `plugins/proactive-ext`.
+
+```json
+"bars": [{ "id": "next", "block": "proactive.bar" }]
+```
+
 ### `offers`
 
 Offers in the header's 🔔 (at most 5): something the plugin does for you **on one click** — switch to a better way of reaching a
