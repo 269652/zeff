@@ -4,20 +4,21 @@ import { sittings, TRAIL, type TrailEvent } from "./trail";
  * What you are likely to do next — read from the trail (names and numbers only: docs/usage.md), nothing asked of an AI:
  * - next:   the pages that followed this one in your sittings, the recent ones counting more, those at this time of day more still;
  * - resume: at the start of a sitting, where the last one ended (pick up where you left off);
+ * - often:  the pages you use most (oftenPages) — what a small model may pick from besides (proactive-ext);
  * Pure: `nextSteps` can be tried with any trail. The view action `trail.next` (flow-actions.ts) gives it the person's.
  */
 
 export type Here = { name: string; ref: string };
 export type NextStep = {
-  kind: "next" | "resume";
+  kind: "next" | "resume" | "often";
   /** The page's route as the trail has it ("/workspace/[id]") and its number — what it is. */
   name: string;
   ref: string;
   /** Where a click goes (null: a route Zeff can't build an address for — not offered). */
   href: string | null;
-  /** How much it stands out: its share of what followed here (0–1); resume: 1. */
+  /** How much it stands out: its share of what followed here (0–1; often: of all you opened); resume: 1. */
   share: number;
-  /** How often it came after here. */
+  /** How often it came after here (often: how often you opened it). */
   n: number;
 };
 
@@ -45,13 +46,37 @@ export function hrefOf(name: string, ref: string): string | null {
 }
 
 const same = (a: { name: string; ref?: string | null }, b: Here) => a.name === b.name && (a.ref ?? "") === b.ref;
+const recent = (now: Date, at: string) => Math.pow(0.5, (now.getTime() - Date.parse(at)) / (14 * 864e5));
+const within = (trail: TrailEvent[], now: Date, days: number) =>
+  trail.filter((e) => e.kind === "page" && Date.parse(e.at) >= now.getTime() - days * 864e5 && Date.parse(e.at) <= now.getTime()).sort((a, b) => a.at.localeCompare(b.at));
+
+/** The pages you open most — twice or more, the recent counting more (half after two weeks) — but not where you are (at most `max`). */
+export function oftenPages(trail: TrailEvent[], here: Here, now = new Date(), opts: { max?: number; days?: number } = {}): NextStep[] {
+  const weights = new Map<string, { name: string; ref: string; w: number; n: number }>();
+  let total = 0;
+  for (const e of within(trail, now, opts.days ?? 30)) {
+    const key = `${e.name}#${e.ref ?? ""}`;
+    const had = weights.get(key) ?? { name: e.name, ref: e.ref ?? "", w: 0, n: 0 };
+    const w = recent(now, e.at);
+    had.w += w;
+    had.n += 1;
+    total += w;
+    weights.set(key, had);
+  }
+  const out: NextStep[] = [];
+  for (const x of [...weights.values()].sort((a, b) => b.w - a.w)) {
+    const href = hrefOf(x.name, x.ref);
+    if (!href || x.n < 2 || same(x, here)) continue;
+    out.push({ kind: "often", name: x.name, ref: x.ref, href, share: Math.round((x.w / total) * 100) / 100, n: x.n });
+  }
+  return out.slice(0, opts.max ?? 6);
+}
 
 /** What usually comes next here, the most likely first (at most `max`). */
 export function nextSteps(trail: TrailEvent[], here: Here, now = new Date(), opts: { max?: number; days?: number } = {}): NextStep[] {
   const max = opts.max ?? 4;
   const days = opts.days ?? 30;
-  const since = now.getTime() - days * 864e5;
-  const pages = trail.filter((e) => e.kind === "page" && Date.parse(e.at) >= since && Date.parse(e.at) <= now.getTime()).sort((a, b) => a.at.localeCompare(b.at));
+  const pages = within(trail, now, days);
   const runs = sittings(pages).map((s) => s.filter((e, i) => i === 0 || !(e.name === s[i - 1].name && (e.ref ?? "") === (s[i - 1].ref ?? ""))));
   const out: NextStep[] = [];
 
@@ -74,7 +99,7 @@ export function nextSteps(trail: TrailEvent[], here: Here, now = new Date(), opt
       if (!same(run[i], here)) continue;
       const next = run[i + 1];
       const at = new Date(next.at);
-      const w = Math.pow(0.5, (now.getTime() - at.getTime()) / (14 * 864e5)) * (Math.abs(at.getHours() - hour) <= 2 ? 1.5 : 1);
+      const w = recent(now, next.at) * (Math.abs(at.getHours() - hour) <= 2 ? 1.5 : 1);
       const key = `${next.name}#${next.ref ?? ""}`;
       const had = weights.get(key) ?? { name: next.name, ref: next.ref ?? "", w: 0, n: 0 };
       had.w += w;

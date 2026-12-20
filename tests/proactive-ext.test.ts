@@ -71,3 +71,56 @@ test("installed: the bar draws a chip for each step (↩ for where you stopped),
   const { flowAction } = await import("@/plugins/workspace/flows/actions");
   for (const name of [...new Set([...block.template.matchAll(/\bdo="([\w.-]+)"/g)].map((x) => x[1]))]) assert.equal(whyNot({ kind: "click" }, flowAction(name) ?? name), null, name);
 });
+
+test("a small model picks and names the steps — only among the pages the trail knows (an address it makes up is dropped), once per page and hour; the bar shows its picks", { skip: SKIP }, async () => {
+  const { flowByName } = await import("@/plugins/workspace/flows/store");
+  const f = flowByName("proactive.ideas")!;
+  assert.ok(f, "the flow came with the package");
+  assert.equal(f.permissions?.ai, true, "installed with what it asks: the AI");
+  const { pluginAiTasks } = await import("@/plugins/llm/plugin-tasks");
+  assert.equal(pluginAiTasks().find((x) => x.id === "proactive-ext.anticipate")?.idempotent, true, "an idempotent task: a repeat of the same prompt is answered from memory");
+
+  const store = await import("@/plugins/workspace/store");
+  const board = store.createPage({ title: "Board", icon: "📋" });
+  const { recordUse } = await import("@/lib/usage");
+  const t0 = Date.now() - 3 * 864e5;
+  for (let d = 0; d < 3; d++) {
+    recordUse({ kind: "page", name: "/heute" }, new Date(t0 + d * 864e5));
+    recordUse({ kind: "page", name: "/workspace/[id]", ref: String(board) }, new Date(t0 + d * 864e5 + 60000));
+    recordUse({ kind: "page", name: "/mail" }, new Date(t0 + d * 864e5 + 120000));
+  }
+  const { extensionPoint } = await import("@/lib/plugin-kit/extension-point");
+  const { AI_ACTIONS } = await import("@/plugins/workspace/flows/ai-actions");
+  const asked: { prompt: string; task: string }[] = [];
+  const answer = { steps: [{ href: "/evil", label: "Somewhere else", why: "made up" }, { href: `/workspace/${board}`, label: "Plan the day", why: "You start here most mornings." }, { href: `/workspace/${board}`, label: "Twice", why: "" }] };
+  extensionPoint("workspace.flowActions").contribute("core:ai", [...AI_ACTIONS.filter((x) => x.name !== "ai.json"), { name: "ai.json", group: "ai", label: "AI (test)", summary: "", input: [], output: "", run: async (i: Record<string, unknown>) => (asked.push({ prompt: String(i.prompt), task: String(i.task) }), answer) }] as never);
+  try {
+    const { runFlow } = await import("@/plugins/workspace/flows/engine");
+    const r = await runFlow("proactive.ideas", { path: "/heute" });
+    assert.equal(r.status, "done", r.error ?? "");
+    assert.deepEqual((r.output as { steps: { href: string; label: string; why: string }[] }).steps.map((s) => [s.href, s.label, s.why]), [[`/workspace/${board}`, "Plan the day", "You start here most mornings."]]);
+    assert.equal(asked.length, 1);
+    assert.equal(asked[0].task, "proactive-ext.anticipate");
+    assert.match(asked[0].prompt, new RegExp(`/workspace/${board} — 📋 Board`));
+    assert.match(asked[0].prompt, /\/mail — Mail/);
+    assert.match(asked[0].prompt, new RegExp(`, ${new Date().getHours()} o'clock`), "the hour: the same prompt — answered from memory — within it");
+    assert.doesNotMatch(asked[0].prompt, /\/heute —/, "not where you are");
+  } finally {
+    extensionPoint("workspace.flowActions").contribute("core:ai", AI_ACTIONS as never);
+  }
+
+  const { getBlock } = await import("@/plugins/workspace/block-store");
+  const block = getBlock("proactive.bar")!;
+  const { renderView } = await import("@/plugins/workspace/view-template");
+  const use = `<use block="proactive.bar" path="/heute"/>`;
+  const first = JSON.stringify(renderView(use, { rows: [], props: [], state: {}, data: {} } as never, { blocks: [block] }).nodes);
+  const ai = first.match(/"name":"(_[^"]*ai)"/)![1];
+  const t = first.match(/"name":"(_[^"]*t)"/)![1];
+  assert.match(first, /proactive\.ideas/);
+  const picked = renderView(use, { rows: [], props: [], state: {}, data: { [ai]: { steps: [{ href: "/workspace/7", title: "📋 Board", kind: "next", label: "Plan the day", why: "You start here most mornings." }], count: 1 }, [t]: { steps: [{ kind: "next", href: "/mail", title: "Mail", n: 2 }], count: 1 } } } as never, { blocks: [block] });
+  assert.deepEqual(picked.errors, [], JSON.stringify(picked.errors));
+  const nodes = JSON.stringify(picked.nodes);
+  assert.match(nodes, /Plan the day/);
+  assert.match(nodes, /You start here most mornings/);
+  assert.doesNotMatch(nodes, /\/mail/, "the model's picks instead of the trail's");
+});

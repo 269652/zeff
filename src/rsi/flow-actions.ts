@@ -11,13 +11,13 @@ export const RSI_FLOW_ACTIONS: FlowAction[] = [
     group: "rsi",
     label: "What you usually do next",
     summary:
-      "Where you usually go from here, read from what you did (pages only — names and numbers, nothing a page said; nothing is asked of an AI): at a sitting's start where the last one ended (kind resume), then the pages that followed this one in your sittings — the recent ones and those at this time of day counting more (kind next, twice or more). Each with its address, a title (a Workspace page's), how often and its share. path: the address you are at. Reads only.",
+      "Where you usually go from here, read from what you did (pages only — names and numbers, nothing a page said; nothing is asked of an AI): at a sitting's start where the last one ended (kind resume), then the pages that followed this one in your sittings — the recent ones and those at this time of day counting more (kind next, twice or more). Each with its address, a title (a Workspace page's), how often and its share. Besides: where you are (here: its address and title) and the pages you open most (often, twice or more — not here): what a small model may pick from (an AI task of a plugin's flow). path: the address you are at. Reads only.",
     input: [{ name: "path", type: "text", required: true, help: "The address you are at: /workspace/12" }, { name: "max", type: "number", default: 4 }],
-    output: "{ steps: [{ kind, href, title, n, share }], count }",
+    output: "{ steps: [{ kind, href, title, n, share }], count, here: { href, title }, often: [{ kind, href, title, n, share }] }",
     view: "auto",
     run: async (i) => {
       const { usesSince } = await import("@/lib/usage");
-      const { hereOf, nextSteps } = await import("./anticipate");
+      const { hereOf, hrefOf, nextSteps, oftenPages } = await import("./anticipate");
       const trail = usesSince(30, 5000).filter((u) => u.kind === "page");
       const here = hereOf(String(i.path ?? "/"), trail.map((u) => u.name));
       const steps = nextSteps(trail, here, new Date(), { max: Math.min(8, Math.max(1, Number(i.max) || 4)) });
@@ -27,8 +27,10 @@ export const RSI_FLOW_ACTIONS: FlowAction[] = [
         const p = (await import("@/plugins/workspace/store")).getPage(Number(s.ref));
         return p ? `${p.icon ? `${p.icon} ` : ""}${p.title || "Untitled"}` : "";
       };
-      const out = await Promise.all(steps.map(async (s) => ({ kind: s.kind, href: s.href, title: (await pageTitle(s)) || titleOfRoute(s.name), n: s.n, share: s.share })));
-      return { steps: out, count: out.length };
+      const said = (list: typeof steps) => Promise.all(list.map(async (s) => ({ kind: s.kind, href: s.href, title: (await pageTitle(s)) || titleOfRoute(s.name), n: s.n, share: s.share })));
+      const out = await said(steps);
+      const path = String(i.path ?? "/").split(/[?#]/)[0] || "/";
+      return { steps: out, count: out.length, here: { href: hrefOf(here.name, here.ref) ?? path, title: (await pageTitle(here)) || titleOfRoute(here.name) }, often: await said(oftenPages(trail, here, new Date())) };
     },
   },
   {
