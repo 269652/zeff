@@ -2,7 +2,8 @@
 
 Status (2026-12-13): **phases 0 to 4 are done** (see [phases 0 and 1](#done-phases-0-and-1),
 [phase 2](#done-phase-2-the-kernel-extracted), [phase 3](#done-phase-3-speed) and [phase 4](#done-phase-4-the-os)); **phase 5 is
-under way** ([where it stands](#phase-5-where-it-stands)).
+frozen** ([where it stands](#phase-5-where-it-stands)): a built-in moves only when it is changed anyway or blocks the kernel
+contract ([migration policy](migration-policy.md)).
 
 Two goals:
 

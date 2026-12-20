@@ -113,7 +113,8 @@ Kernel     src/kernel: storage, events, clock, sandboxes, connections, secrets, 
   Safe mode switches off everything stored with one switch, and Zeff starts in it by itself after two failed starts.
 
 Phases 0 to 4 (guardrails, self-repair coverage, the kernel extracted, measured speed work, the OS) are done; phase 5,
-built-ins becoming plugins, is under way. [Kernel and OS](docs/kernel-and-os.md) ·
+built-ins becoming plugins, is frozen: a built-in moves only when it is changed anyway or blocks the kernel contract
+([migration policy](docs/migration-policy.md)). [Kernel and OS](docs/kernel-and-os.md) ·
 [The line between kernel and kit](docs/zeff-kernel.md#the-line) · [The manifest](docs/plugins/manifest.md)
 
 ## Self improvement

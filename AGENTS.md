@@ -25,6 +25,8 @@ runtime) can read, repair and change it without a new version of Zeff — no com
   slot, a filter — usable by any plugin, and document it where the AI reads it (the view language's help in
   `src/plugins/workspace/view-template.ts`, docs/plugins/manifest.md). Never a TypeScript screen or route for one feature.
 - **A rebuild is 1:1**: what the old screen did, the kit version does too; the old built-in goes only once the new one matches.
+  A built-in is rebuilt only when it is being changed anyway or blocks the kernel contract (the port programme is frozen:
+  [docs/migration-policy.md](docs/migration-policy.md)).
 - **Failures are visible to Zeff**: what can fail at runtime records a problem (`src/lib/problems`) with enough context for the
   assistant to repair the block, flow or lambda it came from.
 - **Above the RSI layer there is no TypeScript** — apps and the building blocks they share (a plugin's `exports`; other plugins list it

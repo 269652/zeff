@@ -1,5 +1,7 @@
 # Everything but the kernel, from the database — the master plan
 
+> **Frozen (2026-12-20):** built-ins move only when they are changed anyway or block the kernel contract — [migration policy](../migration-policy.md). This list stays as the record and the order for such moves.
+
 Goal (2026-11-15): Zeff's code is the kernel only; every app, connector and screen is a plugin kept in the database (lambdas, views, flows, stores), changeable by
 the AI on a human's instruction — no rebuild. Rules: [runtime-conversion.md](runtime-conversion.md) (composed from the kit, 1:1 parity, the built-in stays until
 the port is 1:1 and switched, nothing plugin-specific in the kernel). Sizes below are lines of TypeScript, counted 2026-11-15.

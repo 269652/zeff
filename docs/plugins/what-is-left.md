@@ -1,5 +1,7 @@
 # What is left before the kernel and the OS are final (2026-12-14)
 
+> **Frozen (2026-12-20):** built-ins move only when they are changed anyway or block the kernel contract — [migration policy](../migration-policy.md). This list stays as the record and the order for such moves.
+
 Measured on 2026-12-14:
 
 - **43 kernel actions are glue for one service:** jira 21, gitlab 14, knowledge 3, teams 2, `gcal.sync`, `connector.sync`, and

@@ -175,13 +175,13 @@ through `contributes.tools` (`mcp-plugin-tools.ts`). Nothing generates tools fro
 
 | Order | Phase | Effort | Why here |
 |---|---|---|---|
-| 1 | **8: migration policy** | S | A doc change that stops churn at once. Needs your decision on AGENTS.md's "A rebuild is 1:1". |
+| 1 | **8: migration policy: done 2026-12-20** ([docs/migration-policy.md](../migration-policy.md)) | S | A doc change that stops churn at once. Needs your decision on AGENTS.md's "A rebuild is 1:1". |
 | 2 | **1: eval harness and baseline** | M–L | Gates everything, as the brief says. Reuse `rsi/bench.ts` for the repair group; headless checks via `renderView`, `checkPluginFolder` and `installTracked` in a temp data dir (as the plugin tests already do). Measure "kit concepts per solution" from the manifest slots, elements and actions a solution uses. |
 | 3 | **2 + 6 together: one Action declaration** | L | One schema: capabilities, typed IO, mode `read`/`propose`/`act`. It maps onto what actions already say (`view: auto/click`, `writes`, `needs`) and becomes the capability manifest. Then generate the MCP list from it, behind a test that diffs it with today's. I'd unify the *declaration* first and keep the runtimes (Node lambda vs QuickJS script) behind it. One sandbox for everything would slow flows and isn't needed for the author's mental model. |
 | 4 | **3: decided 2026-12-20: no TSX; a smaller view language for RSI** ([plan](03-plan.md)). The text below was the option before the decision. | M (pilot) / XL (all) | Two candidates measured on the same eval: (a) TSX on a typed SDK in the widget iframe; (b) the current language cut to the elements actually used, one filter set for views and flows, and a ≤3k-token guide, with the rest fetched by `tags`. If (b) gets close, it costs a fraction. Port `keep-ext`, `gmail-ext` and `todos-ext`'s main view only after the pilot wins. |
 | 5 | **5: connector interface** | L | `pull(since)` / `normalize` / `proposeActions` / click-gated `perform` over today's driver lambda plus sync flow. Synthetic fixtures. Gmail, Calendar, Jira, GitLab first; the rest marked experimental. |
 | 6 | **7: improvement loop** | S–M | Mostly naming plus the missing piece: before/after metrics as the condition for "kept as improvement". |
-| — | **4: unified store** | XL | I recommend not doing this as written. Instead, a typed entity *read* layer over the existing tables and the timeline, with todos as a projection where that is already true. Revisit after the eval shows that storage concepts are what costs pass@1. |
+| — | **4: unified store: deferred (decided 2026-12-20)** | XL | I recommend not doing this as written. Instead, a typed entity *read* layer over the existing tables and the timeline, with todos as a projection where that is already true. Revisit after the eval shows that storage concepts are what costs pass@1. |
 
 ## 7. Commands behind the numbers
 
