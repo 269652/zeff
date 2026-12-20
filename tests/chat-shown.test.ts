@@ -107,3 +107,64 @@ test("a widget built in a plugin's chat is a message of the conversation where i
   assert.equal(page.title, "Bücher");
   assert.equal((page.content.content[0] as { type: string }).type, "zeffApp");
 });
+
+test("a call the guard never saw holds nothing back once the AI has moved on — the chat shows what it says while it works", async () => {
+  const { extChat, ensureChatTodo } = await import("@/lib/work/ext-chat");
+  const todo = ensureChatTodo(extChat("talker.main")!, "c2", "Talker: c2");
+  const work = await import("@/lib/work/store");
+  const run = work.createRun({ ticket: "", todoId: todo, mode: "chat", provider: "claude", model: null, permissionMode: null, repo: null, prompt: "Memes" } as never);
+  work.updateRun(run.id, { status: "running", startedAt: new Date().toISOString() });
+  const { logPath } = await import("@/lib/work/log");
+  const say = (content: unknown[]) => JSON.stringify({ type: "assistant", message: { content } });
+  const result = (id: string) => JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: "docs" }] } });
+  const write = (lines: string[]) => fs.writeFileSync(logPath(run.id), lines.join("\n") + "\n");
+  const lines = [
+    say([{ type: "text", text: "Ich schaue nach, wie das geht." }]),
+    say([{ type: "tool_use", id: "d1", name: "mcp__zeff__workspace_flow_docs", input: {} }]),
+  ];
+  write(lines);
+  const conv = await import("@/plugins/workspace/chat-conversation");
+  const texts = () => conv.messagesOf(todo).map((m) => m.text);
+  conv.syncChat(todo);
+  assert.deepEqual(texts(), ["Ich schaue nach, wie das geht."], "the call may only just be on its way: what follows it waits");
+  write([...lines, result("d1"), say([{ type: "text", text: "Ich baue jetzt den Meme-Scroller." }])]);
+  conv.syncChat(todo);
+  assert.deepEqual(texts(), ["Ich schaue nach, wie das geht.", "Ich baue jetzt den Meme-Scroller."], "moved on: said at once, not when the run is over");
+});
+
+test("what a plugin's chat makes without naming a place goes to its home (manifest chats[].home) — a database, a page, a flow", async () => {
+  const { metaRun } = await import("@/plugins/workspace/meta");
+  const { setEnabled } = await import("@/lib/ext/registry");
+  const store = await import("@/plugins/workspace/store");
+  const apps = store.createPage({ title: "Apps" });
+  metaRun("plugin.save", { id: "maker", manifest: { name: "Maker", apiVersion: 1, contributes: { chats: [{ id: "main", rules: "rules.md", home: String(apps) }] } }, files: { "rules.md": "Build." } });
+  setEnabled("maker", true);
+  const { extChat, ensureChatTodo } = await import("@/lib/work/ext-chat");
+  const todo = ensureChatTodo(extChat("maker.main")!, "m1", "Maker: m1");
+  const work = await import("@/lib/work/store");
+  const run = work.createRun({ ticket: "", todoId: todo, mode: "chat", provider: "claude", model: null, permissionMode: null, repo: null, prompt: "Memes" } as never);
+  work.updateRun(run.id, { status: "running", startedAt: new Date().toISOString() });
+  const other = work.createRun({ ticket: "", todoId: ensureChatTodo(extChat("talker.main")!, "c3", "Talker: c3"), mode: "chat", provider: "claude", model: null, permissionMode: null, repo: null, prompt: "x" } as never);
+
+  const { guardTools } = await import("@/mcp/tool-guard");
+  const handlers = new Map<string, (...a: unknown[]) => Promise<unknown>>();
+  const server = { registerTool: (name: string, _def: unknown, h: (...a: unknown[]) => Promise<unknown>) => void handlers.set(name, h) };
+  guardTools(server as never);
+  const got: unknown[] = [];
+  for (const name of ["workspace_create_database", "workspace_create_page", "workspace_save_flow", "workspace_search"]) server.registerTool(name, {}, async (input: unknown) => (got.push([name, input]), { content: [] }));
+  const { withCallerRun } = await import("@/mcp/caller");
+  for (const name of ["workspace_create_database", "workspace_create_page", "workspace_save_flow"]) await withCallerRun(String(run.id), () => handlers.get(name)!({ title: "Memes" }));
+  await withCallerRun(String(run.id), () => handlers.get("workspace_create_page")!({ title: "Elsewhere", parent: 5 }));
+  await withCallerRun(String(run.id), () => handlers.get("workspace_search")!({ query: "x" }));
+  await withCallerRun(String(other.id), () => handlers.get("workspace_create_page")!({ title: "No home" }));
+  await handlers.get("workspace_create_page")!({ title: "Yours" });
+  assert.deepEqual(got, [
+    ["workspace_create_database", { title: "Memes", parent: apps }],
+    ["workspace_create_page", { title: "Memes", parent: apps }],
+    ["workspace_save_flow", { title: "Memes", parent: apps }],
+    ["workspace_create_page", { title: "Elsewhere", parent: 5 }],
+    ["workspace_search", { query: "x" }],
+    ["workspace_create_page", { title: "No home" }],
+    ["workspace_create_page", { title: "Yours" }],
+  ]);
+});

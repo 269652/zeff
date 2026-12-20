@@ -33,6 +33,7 @@ test("the plugin folder is valid; on, it offers its package and a chat that keep
   const c = extChat("chat-ext.assistant")!;
   assert.ok(c);
   assert.equal(c.conversation?.shown, "Shown");
+  assert.equal(c.home, "@chat-ext.i4", "what it builds goes under its Apps page");
   assert.ok(c.tools.includes("workspace_widget") && c.tools.includes("workspace_widget_docs"));
   assert.ok(!c.only, "a chat with you: its usual tools too");
   // (the view is kept as src/chat.html — the package has the same)

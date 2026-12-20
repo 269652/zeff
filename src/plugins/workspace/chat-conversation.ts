@@ -7,7 +7,7 @@
  */
 import { createHash } from "node:crypto";
 import { getSqlite } from "@/db";
-import { extChat, keyOfTodo, type ExtChat } from "@/lib/work/ext-chat";
+import { chatOfRun, extChat, keyOfTodo, type ExtChat } from "@/lib/work/ext-chat";
 import { registerConversationGuardFor, type ConversationGuard } from "@/lib/work/conversation-guard";
 import { readLog } from "@/lib/work/log";
 import { getRun, runsForTodos } from "@/lib/work/store";
@@ -108,6 +108,14 @@ function toolMessage(w: Where, l: WorkLogLine): { role: Role; kind: MsgKind; tex
 
 const zeffTool = (l: WorkLogLine): string | null => (l.k === "tool" ? (/^(?:mcp__)?zeff__([a-z0-9_]+)$/.exec(l.tool)?.[1] ?? null) : null);
 
+/** Where what a plugin chat's run makes goes when it names no place (manifest chats[].home): the page, while it is there; null: none. */
+export function homeOf(runId: number): number | null {
+  const home = chatOfRun(runId)?.chat.home;
+  if (!home) return null;
+  const id = isPackageRef(home) ? packagePage(home) : Number(home);
+  return id && getPage(id) && !getPage(id)!.archivedAt ? id : null;
+}
+
 /** Whether a run's chat keeps what the tools show (its conversation names a `shown` field). */
 function showsIn(runId: number): boolean {
   const r = getRun(runId);
@@ -128,12 +136,12 @@ export function shownEnd(runId: number, tool: string, n: number, embeds: { kind:
   sql().prepare("update chat_shown set done = 1, shown = ? where run_id = ? and tool = ? and n = ?").run(embeds.length ? JSON.stringify(embeds) : null, runId, tool, n);
 }
 
-/** What the run's calls showed, by tool, in their order — undefined: that call isn't through yet. */
-function shownOf(runId: number): Map<string, ({ kind: string; title?: string; name?: string; board?: string }[] | null | undefined)[]> {
-  const out = new Map<string, ({ kind: string }[] | null | undefined)[]>();
+/** What the run's calls showed, by tool, in their order — "pending": through the guard, not through yet; nothing: the guard never saw it. */
+function shownOf(runId: number): Map<string, ({ kind: string; title?: string; name?: string; board?: string }[] | null | "pending" | undefined)[]> {
+  const out = new Map<string, ({ kind: string }[] | null | "pending" | undefined)[]>();
   for (const r of sql().prepare("select tool, n, done, shown from chat_shown where run_id = ? order by n").all(runId) as { tool: string; n: number; done: number; shown: string | null }[]) {
     const list = out.get(r.tool) ?? [];
-    list[r.n] = r.done ? (r.shown ? (JSON.parse(r.shown) as { kind: string }[]) : null) : undefined;
+    list[r.n] = r.done ? (r.shown ? (JSON.parse(r.shown) as { kind: string }[]) : null) : "pending";
     out.set(r.tool, list);
   }
   return out;
@@ -191,14 +199,18 @@ export function syncChat(todoId: number, opts: { spread?: boolean } = {}): numbe
       const shown = w.p.shown ? shownOf(run.id) : null;
       const calls = new Map<string, number>();
       const shownAt = new Map<WorkLogLine, { kind: string }[] | null | undefined>();
-      const lines = readLog(run.id).lines.filter((l) => {
+      const all = readLog(run.id).lines;
+      const lines = all.filter((l, i) => {
         const tool = shown ? zeffTool(l) : null;
         if (tool) {
           const n = calls.get(tool) ?? 0;
           calls.set(tool, n + 1);
           const said = shown!.get(tool)?.[n];
-          // (a call the guard never saw — refused before it, a run of before — is no message once the run is over)
-          const v = said === undefined && !isActive(run.status) ? null : said;
+          // A call the guard never saw (refused before it, sent with another run's id, a run of before) is no message once the run is over —
+          // or once the AI has moved on past it (a line after it that is no call). One only just on its way waits a moment; one through the
+          // guard but not through yet waits for what it shows.
+          const movedOn = all.slice(i + 1).some((x) => x.k !== "tool");
+          const v = said === undefined && (!isActive(run.status) || movedOn) ? null : said === "pending" ? (isActive(run.status) ? undefined : null) : (said as { kind: string }[] | null | undefined);
           if (v !== null) {
             shownAt.set(l, v);
             return true;

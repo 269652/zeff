@@ -28,11 +28,19 @@ function chatRun(runId: number): boolean {
  * other worker. A tool that reads one source only (Gmail, the time entries …) is refused when that source's label is beyond
  * it; secret is beyond every clearance. The tools that read several (search_context, the Workspace's) filter by it.
  */
+/** The tools that make a page somewhere (their input's `parent`). */
+const PLACED = new Set(["workspace_create_database", "workspace_create_page", "workspace_save_flow"]);
+
 export function guardTools(server: McpServer): void {
   const register = server.registerTool.bind(server) as (name: string, def: unknown, handler: (...a: unknown[]) => unknown) => unknown;
   (server as unknown as { registerTool: typeof register }).registerTool = (name, def, handler) =>
     register(name, def, async (...args: unknown[]) => {
       const run = callerRunId();
+      // (what a plugin's chat makes without naming a place goes to the chat's home — its app's page, not the top of the Workspace)
+      if (run && PLACED.has(name) && args[0] && typeof args[0] === "object" && (args[0] as { parent?: unknown }).parent == null) {
+        const home = (await import("@/plugins/workspace/chat-conversation")).homeOf(run);
+        if (home) args = [{ ...(args[0] as object), parent: home }, ...args.slice(1)];
+      }
       // (a plugin's chat that keeps what the tools show — conversation.shown: each call counted, what it showed kept when it is through)
       const shown = run ? (await import("@/plugins/workspace/chat-conversation")).shownBegin(run, name) : null;
       if (shown === null) return guarded(run, name, handler, args);

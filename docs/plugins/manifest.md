@@ -656,6 +656,9 @@ functions, which do what the user granted them.
 - `conversation` keeps the conversation in a **database you can edit**, one row per message (yours, the agent's, an exercise made, a step
   mastered — `watch` names the plugin functions whose calls are messages of their own). The view shows the conversation from there. What you
   change or delete in the database is what the chat goes on with: the next message starts a fresh session with the stored conversation.
+- `home` (a page id or `@pkg.iN`): where what the chat makes goes when it names no place — the databases, pages and flows its agent
+  makes (`workspace_create_database`, `workspace_create_page`, `workspace_save_flow` get it as their `parent`). The Chat app's is its
+  *Apps* page, so what it builds stays together instead of at the top of the Workspace.
 - `conversation.shown` (a text field) keeps **what Zeff's tools showed** in the chat as messages of their own, where they were said: a
   widget the agent built (`workspace_widget`), a board, a mod or a lambda waiting to be switched on — kind `widget`, `tickets`, `mod` or
   `lambda`, its whole content as JSON in that field. The view draws it with `<embed value="{{ Shown }}" keep="@my-pkg.i1"/>`: the

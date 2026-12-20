@@ -11,6 +11,7 @@ import { StuckRun } from "@/app/chat/StuckRun";
 import type { WorkRunView } from "@/lib/work/shared";
 import { chatStartAction, chatStateAction } from "../actions";
 import { pollWhileVisible } from "@/lib/poll-visible";
+import { ChatProgress } from "./chat-progress";
 
 type State = { todoId: number | null; version: number; live: WorkRunView | null; last: { id: number; status: string; error: string | null } | null; stuck: number | null; queued: boolean; active: boolean };
 
@@ -23,6 +24,8 @@ export function ChatBox({ chat, keyName, title, first, placeholder, begin, onGre
   const t = useT();
   const [s, setS] = useState<State | null>(null);
   const [busy, setBusy] = useState(false);
+  // (a chat app: its work in one line — the whole session on a click)
+  const [details, setDetails] = useState(false);
   const seen = useRef(-1);
   const grew = useRef(onGrew);
   useEffect(() => {
@@ -92,7 +95,23 @@ export function ChatBox({ chat, keyName, title, first, placeholder, begin, onGre
       {s.stuck && <StuckRun runId={s.stuck} />}
       {!s.live && (s.last.status === "failed" || s.last.status === "interrupted") && <FailedRun runId={s.last.id} error={s.last.error} text="" />}
       {!s.live && s.queued && <DanglingSessions waiting />}
-      {s.live ? <ClaudeSession key={s.live.id} run={s.live} wide /> : <ChatComposer runId={s.last.id} stay placeholder={s.active ? t("Working … — your message goes in when it has finished") : placeholder} />}
+      {s.live && write && !details ? (
+        <div className="space-y-1">
+          <ChatProgress runId={s.live.id} startedAt={s.live.startedAt ?? null} />
+          <button type="button" className="text-xs text-zinc-500 hover:underline" onClick={() => setDetails(true)}>
+            {t("Show what it does")}
+          </button>
+        </div>
+      ) : s.live ? (
+        <div className="space-y-1">
+          {write && (
+            <button type="button" className="text-xs text-zinc-500 hover:underline" onClick={() => setDetails(false)}>
+              {t("Hide the details")}
+            </button>
+          )}
+          <ClaudeSession key={s.live.id} run={s.live} wide />
+        </div>
+      ) : <ChatComposer runId={s.last.id} stay placeholder={s.active ? t("Working … — your message goes in when it has finished") : placeholder} />}
     </div>
   );
 }

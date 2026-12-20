@@ -124,3 +124,22 @@ test("a small model picks and names the steps — only among the pages the trail
   assert.match(nodes, /You start here most mornings/);
   assert.doesNotMatch(nodes, /\/mail/, "the model's picks instead of the trail's");
 });
+
+test("its page says what the strip is in plain words and shows what it has learned so far — or that it needs a few days", { skip: SKIP }, async () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(SOURCE, "proactive.package.json"), "utf8"));
+  const page = JSON.stringify(pkg.items.find((i: { id: string }) => i.id === "i1").content);
+  assert.match(page, /What is this\?/);
+  assert.match(page, /proactive\.learned/);
+  assert.match(page, /allow it to use the AI/);
+  const block = pkg.blocks.find((b: { def: { name: string } }) => b.def.name === "proactive.learned").def;
+  const { renderView } = await import("@/plugins/workspace/view-template");
+  const use = `<use block="proactive.learned"/>`;
+  const first = renderView(use, { rows: [], props: [], state: {}, data: {} } as never, { blocks: [block] });
+  assert.deepEqual(first.errors, [], JSON.stringify(first.errors));
+  assert.match(JSON.stringify(first.nodes), /Nothing yet/);
+  const name = JSON.stringify(first.nodes).match(/"name":"(_[^"]*t)"/)![1];
+  const learned = renderView(use, { rows: [], props: [], state: {}, data: { [name]: { steps: [], count: 0, often: [{ kind: "often", href: "/mail", title: "Mail", n: 5 }] } } } as never, { blocks: [block] });
+  assert.deepEqual(learned.errors, []);
+  assert.match(JSON.stringify(learned.nodes), /"href":"\/mail"/);
+  assert.doesNotMatch(JSON.stringify(learned.nodes), /Nothing yet/);
+});

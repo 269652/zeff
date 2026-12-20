@@ -153,6 +153,7 @@ const chatDecl = z.object({
   rules: relPath.describe("A text file with the agent's rules. {{name}} is replaced by what the context function gives (a list becomes lines); {{key}}, {{plugin}} and {{chat}} are always there."),
   context: shortId.optional().describe("The plugin function that gives the values for the rules, called with { key } each time a session starts."),
   tools: z.array(z.string().regex(/^[a-z][a-z0-9_]*$/).max(60)).max(40).default([]).describe("Zeff's MCP tools the agent may use beside the chat's own (workspace_call_function calls the plugin's functions)."),
+  home: z.string().max(60).optional().describe("Where what the chat makes goes when it names no place — a database, a page, a flow: a page's id, or its place in the plugin's package (@my-pkg.i4)."),
   conversation: z
     .object({
       database: z.string().max(60).describe("The database that keeps the conversation, one row per message: its id, or its place in the plugin's package (@my-pkg.i9)."),
