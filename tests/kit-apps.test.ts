@@ -106,6 +106,14 @@ test("a CRM: a view reads another database's rows and adds, changes, ticks and t
   // A row of another database changed by its id.
   const ch = await runUserAction("db.update", { row: String(leads[1].id), "values.Stage": "Lead" });
   assert.ok(ch.ok, ch.ok ? "" : ch.error);
+
+  // Sorted by several fields: the next one where the first is the same (a conversation: its run, then its order in it)
+  store.createPage({ kind: "database", title: "Said", schema: { titleName: "Text", properties: [{ id: "run", name: "Run", type: "number" }, { id: "ord", name: "Order", type: "number" }], views: [] } as never });
+  for (const [title, run, ord] of [["c", 2, 1000], ["b", 1, 1001], ["a", 1, 1000], ["d", 2, 1002]] as const) await runUserAction("db.insert", { database: "Said", title, "values.Run": String(run), "values.Order": String(ord) });
+  const said = (await runUserAction("db.query", { database: "Said", sort: "Run,Order" }, { auto: true })) as { ok: true; output: { rows: { title: string }[] } };
+  assert.deepEqual(said.output.rows.map((x) => x.title), ["a", "b", "c", "d"]);
+  const back = (await runUserAction("db.query", { database: "Said", sort: "-Run, Order" }, { auto: true })) as { ok: true; output: { rows: { title: string }[] } };
+  assert.deepEqual(back.output.rows.map((x) => x.title), ["c", "d", "a", "b"]);
 });
 
 test("a table sorted by a click on a column's head: by what the column says it sorts by, the other way on the next click", () => {

@@ -515,7 +515,7 @@ const CORE: FlowAction[] = [
     name: "db.query", view: "auto",
     group: "data",
     label: "Read rows",
-    summary: 'Rows of a database (by its name or id): ids (these rows only — a list, or "12,13": the rows ticked, as a row action hands them over), where {"Status": "Open"} (the fields that must be so), search (a text), sort ("Field" or "-Field"), limit.',
+    summary: 'Rows of a database (by its name or id): ids (these rows only — a list, or "12,13": the rows ticked, as a row action hands them over), where {"Status": "Open"} (the fields that must be so), search (a text), sort ("Field", "-Field", or several: "Run,Order" — the next one when the first is the same), limit.',
     input: [f("database", "db", { required: true }), f("ids", "json", { help: "these rows only: [12, 13] or \"12,13\"" }), f("where", "json"), f("search", "text"), f("sort", "text"), f("limit", "number", { default: 100 }), f("raw", "boolean", { help: "the values as kept: a relation's row ids, a date as written ({ start, end } for a range), a choice's option name" })],
     output: "{ rows: [{ id, title, <field>: value … }], count }",
     run: async (i) => {
@@ -531,12 +531,16 @@ const CORE: FlowAction[] = [
       const low = (v: unknown) => text(v).trim().toLowerCase();
       for (const [k, want] of Object.entries(where)) rows = rows.filter((r) => { const key = Object.keys(r).find((x) => x.toLowerCase() === k.toLowerCase()); const v = key ? r[key] : undefined; return typeof want === "boolean" ? (v === true) === want : low(v) === low(want); });
       if (text(i.search)) rows = rows.filter((r) => Object.values(r).some((v) => low(v).includes(low(i.search))));
-      const sort = text(i.sort);
-      if (sort) {
-        const desc = sort.startsWith("-");
-        const key = sort.replace(/^-/, "");
-        rows.sort((a, b) => { const c = text(a[key]).localeCompare(text(b[key]), undefined, { numeric: true }); return desc ? -c : c; });
-      }
+      // (several fields: the next one counts where the ones before are the same)
+      const sorts = text(i.sort).split(",").map((s) => s.trim()).filter(Boolean).map((s) => ({ desc: s.startsWith("-"), key: s.replace(/^-/, "") }));
+      if (sorts.length)
+        rows.sort((a, b) => {
+          for (const s of sorts) {
+            const c = text(a[s.key]).localeCompare(text(b[s.key]), undefined, { numeric: true });
+            if (c) return s.desc ? -c : c;
+          }
+          return 0;
+        });
       const count = rows.length;
       return { rows: rows.slice(0, Math.min(5000, Number(i.limit) || 100)), count };
     },
