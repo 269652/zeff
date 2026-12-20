@@ -128,6 +128,25 @@ export async function revokeWidgetAction(key: string, what?: { db?: number; ai?:
 }
 
 /** A widget (the assistant's, shown in its answer) put into a page as a block, at its end. */
+/** A widget kept as an app: a page of its own (under `parent` — a page, or a package's place "@pkg.i1"; none: at the top) with the widget in it. */
+export async function keepWidgetAsPageAction(parent: number | string | null, w: { title: string; html: string; libs: string[]; writes: number[]; ai: boolean; flows?: string[] }) {
+  return run(async () => {
+    const store = await import("../store");
+    const { widgetProblem } = await import("../widget-make");
+    const { isPackageRef, packagePage } = await import("../package-refs");
+    const problem = widgetProblem({ html: String(w?.html ?? "") });
+    if (problem) throw new Error(problem);
+    const under = parent == null || parent === "" ? null : isPackageRef(parent) ? packagePage(parent) : Number(parent);
+    const p = under ? store.getPage(under) : null;
+    if (under && (!p || p.kind === "database")) throw new Error("No page to keep it under.");
+    const wants = wantsOf(w.writes, w.ai, w.flows);
+    const title = String(w.title ?? "").slice(0, 80) || "App";
+    const node = { type: "zeffApp", attrs: { title, prompt: "", html: w.html, libs: (w.libs ?? []).join(","), writes: wants.writes.join(","), ai: !!wants.ai, flows: (wants.flows ?? []).join(","), state: "" } };
+    const id = store.createPage({ parentId: p?.id ?? null, title, icon: "🧩", content: { type: "doc", content: [node] } });
+    return { pageId: id };
+  });
+}
+
 export async function addWidgetBlockAction(pageId: number, w: { title: string; html: string; libs: string[]; writes: number[]; ai: boolean; flows?: string[] }) {
   return run(async () => {
     const store = await import("../store");

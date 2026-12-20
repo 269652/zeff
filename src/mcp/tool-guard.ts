@@ -33,20 +33,34 @@ export function guardTools(server: McpServer): void {
   (server as unknown as { registerTool: typeof register }).registerTool = (name, def, handler) =>
     register(name, def, async (...args: unknown[]) => {
       const run = callerRunId();
-      const pageId = run ? routineOfWorkRun(run) : null;
-      const routine = pageId ? getRoutine(pageId) : null;
-      if (routine && routine.kind === "agent" && !toolsAllowed(routine.permissions, name)) {
-        return { content: [{ type: "text", text: `This agent may not use ${name}: its permissions (the Permissions tab of its page) don't allow it.` }], isError: true };
+      // (a plugin's chat that keeps what the tools show — conversation.shown: each call counted, what it showed kept when it is through)
+      const shown = run ? (await import("@/plugins/workspace/chat-conversation")).shownBegin(run, name) : null;
+      if (shown === null) return guarded(run, name, handler, args);
+      let result: unknown;
+      try {
+        return (result = await guarded(run, name, handler, args));
+      } finally {
+        const { embedsOf } = await import("@/plugins/workspace/chat-embed");
+        (await import("@/plugins/workspace/chat-conversation")).shownEnd(run!, name, shown, embedsOf(result));
       }
-      // (a plugin's chat that has only its own tools — an agent reading the web: nothing else, and only its own plugin's functions)
-      const refused = run ? (await import("@/lib/work/ext-chat")).toolRefusal(run, name, args[0]) : null;
-      if (refused) return { content: [{ type: "text", text: refused }], isError: true };
-      // (A chat — /chat, src/lib/chat.ts — is you talking to Zeff: your clearance, like a session of your own.)
-      const clearance: Clearance = !run || (routine?.kind === "agent" && routine.permissions.personal === true) || chatRun(run) ? "personal" : "open";
-      const source = TOOL_SOURCES[name];
-      const label = source ? sourceLabel(source) : "open";
-      if (!allows(clearance, label)) return { content: [{ type: "text", text: refusal(label, `What ${name} reads`) }], isError: true };
-      // That the tool was called is noted (lib/usage: its name, how long, whether it failed — never what it was given or answered).
-      return noted({ kind: "tool", name, via: run ? "agent" : "session" }, () => withClearance(clearance, () => handler(...args)), (r) => (r as { isError?: boolean } | null)?.isError === true);
     });
+}
+
+/** One call through the guard: the routine's permissions, a chat's own tools, the data boundaries — then the tool, noted. */
+async function guarded(run: number | null | undefined, name: string, handler: (...a: unknown[]) => unknown, args: unknown[]): Promise<unknown> {
+  const pageId = run ? routineOfWorkRun(run) : null;
+  const routine = pageId ? getRoutine(pageId) : null;
+  if (routine && routine.kind === "agent" && !toolsAllowed(routine.permissions, name)) {
+    return { content: [{ type: "text", text: `This agent may not use ${name}: its permissions (the Permissions tab of its page) don't allow it.` }], isError: true };
+  }
+  // (a plugin's chat that has only its own tools — an agent reading the web: nothing else, and only its own plugin's functions)
+  const refused = run ? (await import("@/lib/work/ext-chat")).toolRefusal(run, name, args[0]) : null;
+  if (refused) return { content: [{ type: "text", text: refused }], isError: true };
+  // (A chat — /chat, src/lib/chat.ts — is you talking to Zeff: your clearance, like a session of your own.)
+  const clearance: Clearance = !run || (routine?.kind === "agent" && routine.permissions.personal === true) || chatRun(run) ? "personal" : "open";
+  const source = TOOL_SOURCES[name];
+  const label = source ? sourceLabel(source) : "open";
+  if (!allows(clearance, label)) return { content: [{ type: "text", text: refusal(label, `What ${name} reads`) }], isError: true };
+  // That the tool was called is noted (lib/usage: its name, how long, whether it failed — never what it was given or answered).
+  return noted({ kind: "tool", name, via: run ? "agent" : "session" }, () => withClearance(clearance, () => handler(...args)), (r) => (r as { isError?: boolean } | null)?.isError === true);
 }

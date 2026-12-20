@@ -167,6 +167,11 @@ const chatDecl = z.object({
       run: z.string().max(60).optional(),
       order: z.string().max(60).optional(),
       at: z.string().max(60).optional(),
+      shown: z
+        .string()
+        .max(60)
+        .optional()
+        .describe('A field for what Zeff\'s tools showed in the chat (a widget the agent built, a board): each becomes a message of its own — kind "widget", "tickets", "mod" or "lambda", its whole content as JSON in this field — drawn where it was said with <embed value="{{ Field }}"/>.'),
       watch: z
         .array(z.object({ function: shortId, kind: z.string().min(1).max(40), field: z.string().max(60).optional() }))
         .max(10)

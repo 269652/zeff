@@ -2,6 +2,7 @@
 
 import { TodoWorkflow } from "@/components/todos/TodoWorkflow";
 import { PipelineProgress } from "./pipeline-progress";
+import { ShownEmbed } from "./shown-embed";
 import { forgetShared, shareCall } from "./share-call";
 import { confirmAction } from "@/components/confirm";
 import { ComputeData } from "./compute-data";
@@ -1448,6 +1449,8 @@ export function TemplateView({ src, onErrors, module, meta, current, draftBlocks
         return null; // (drawn beside the view, below — or in the tree)
       case "entry":
         return null;
+      case "embed":
+        return <ShownEmbed key={key} value={a.value ?? ""} keep={a.keep} />;
       case "appwidget":
         return <BlockWidget key={key} block={a.block} params={a.params} title={a.title} height={a.height ? Number(a.height) : undefined} pageId={props.data.id} />;
       case "widget": {

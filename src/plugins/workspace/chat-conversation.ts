@@ -22,6 +22,7 @@ function sql() {
   d.exec(`
     create table if not exists chat_msg_sync (run_id integer primary key, todo_id integer not null, lines integer not null default 0, done integer not null default 0);
     create table if not exists chat_conv_state (todo_id integer primary key, hash text, dirty integer not null default 0);
+    create table if not exists chat_shown (run_id integer not null, tool text not null, n integer not null, done integer not null default 0, shown text, primary key (run_id, tool, n));
   `);
   return d;
 }
@@ -31,7 +32,7 @@ export type Role = "you" | "agent" | "system";
 export type MsgKind = string;
 export type StoredMessage = { id: number; run: number | null; seq: number; role: Role; kind: MsgKind; text: string; at: string };
 
-type Where = { chat: ExtChat; key: string; db: number; p: { text: Property; role: Property; key: Property; kind?: Property; run?: Property; order?: Property; at?: Property } };
+type Where = { chat: ExtChat; key: string; db: number; p: { text: Property; role: Property; key: Property; kind?: Property; run?: Property; order?: Property; at?: Property; shown?: Property } };
 
 /** A chat todo's conversation: the database and its fields, found by name (null: the chat keeps no conversation, or something is not there). */
 function whereOf(todoId: number): Where | null {
@@ -46,7 +47,7 @@ function whereOf(todoId: number): Where | null {
   const role = by(cfg.role);
   const key = by(cfg.key);
   if (!db || !text || !role || !key) return null;
-  return { chat, key: link.key, db, p: { text, role, key, kind: by(cfg.kind), run: by(cfg.run), order: by(cfg.order), at: by(cfg.at) } };
+  return { chat, key: link.key, db, p: { text, role, key, kind: by(cfg.kind), run: by(cfg.run), order: by(cfg.order), at: by(cfg.at), shown: by(cfg.shown) } };
 }
 
 const asText = (p: Property | undefined, r: Row): string => (p ? cellText(p, r.cells[p.id]).trim() : "");
@@ -80,8 +81,9 @@ const titleOf = (role: Role, kind: MsgKind, text: string) => {
   return `${head}${one}`.slice(0, 120) || (role === "agent" ? "…" : "·");
 };
 
-function writeMessage(w: Where, v: { run: number | null; seq: number; role: Role; kind: MsgKind; text: string; at: string }): number {
+function writeMessage(w: Where, v: { run: number | null; seq: number; role: Role; kind: MsgKind; text: string; at: string; shown?: string }): number {
   const cells: Record<string, unknown> = { [w.p.text.id]: v.text.slice(0, 19000), [w.p.role.id]: optionId(w.p.role, w.chat.conversation!.roles[v.role]), [w.p.key.id]: w.key };
+  if (w.p.shown && v.shown) cells[w.p.shown.id] = v.shown;
   if (w.p.kind) cells[w.p.kind.id] = optionId(w.p.kind, v.kind);
   if (w.p.run && v.run !== null) cells[w.p.run.id] = v.run;
   if (w.p.order) cells[w.p.order.id] = v.seq;
@@ -101,6 +103,43 @@ function toolMessage(w: Where, l: WorkLogLine): { role: Role; kind: MsgKind; tex
   }
   return null;
 }
+
+// ---- what Zeff's tools showed in the chat (conversation.shown): each call of a chat's run counted by its tool, its embeds kept when it is through
+
+const zeffTool = (l: WorkLogLine): string | null => (l.k === "tool" ? (/^(?:mcp__)?zeff__([a-z0-9_]+)$/.exec(l.tool)?.[1] ?? null) : null);
+
+/** Whether a run's chat keeps what the tools show (its conversation names a `shown` field). */
+function showsIn(runId: number): boolean {
+  const r = getRun(runId);
+  return !!r && !!whereOf(r.todoId)?.p.shown;
+}
+
+/** A tool call of a chat's run begins (the MCP's guard): counted, so the n-th call in its log is the n-th kept. Null: the chat keeps none. */
+export function shownBegin(runId: number, tool: string): number | null {
+  if (!showsIn(runId)) return null;
+  const d = sql();
+  const n = (d.prepare("select count(*) c from chat_shown where run_id = ? and tool = ?").get(runId, tool) as { c: number }).c;
+  d.prepare("insert into chat_shown (run_id, tool, n) values (?, ?, ?)").run(runId, tool, n);
+  return n;
+}
+
+/** …and is through: what it showed (none: it was no message). */
+export function shownEnd(runId: number, tool: string, n: number, embeds: { kind: string }[]): void {
+  sql().prepare("update chat_shown set done = 1, shown = ? where run_id = ? and tool = ? and n = ?").run(embeds.length ? JSON.stringify(embeds) : null, runId, tool, n);
+}
+
+/** What the run's calls showed, by tool, in their order — undefined: that call isn't through yet. */
+function shownOf(runId: number): Map<string, ({ kind: string; title?: string; name?: string; board?: string }[] | null | undefined)[]> {
+  const out = new Map<string, ({ kind: string }[] | null | undefined)[]>();
+  for (const r of sql().prepare("select tool, n, done, shown from chat_shown where run_id = ? order by n").all(runId) as { tool: string; n: number; done: number; shown: string | null }[]) {
+    const list = out.get(r.tool) ?? [];
+    list[r.n] = r.done ? (r.shown ? (JSON.parse(r.shown) as { kind: string }[]) : null) : undefined;
+    out.set(r.tool, list);
+  }
+  return out;
+}
+
+const shownTitle = (e: { kind: string; title?: string; name?: string; label?: string; board?: string }) => e.title || e.label || e.name || e.board || e.kind;
 
 const asMessage = (w: Where, l: WorkLogLine): { role: Role; kind: MsgKind; text: string } | null => {
   if (l.k === "you") return { role: "you", kind: "message", text: l.text };
@@ -148,7 +187,28 @@ export function syncChat(todoId: number, opts: { spread?: boolean } = {}): numbe
       if (run.status === "queued") continue;
       const st = syncState(run.id);
       if (st?.done) continue;
-      const lines = readLog(run.id).lines.filter((l) => isMessageLine(w, l));
+      // (what the tools showed, when the chat keeps it: the n-th call of a tool in the log is the n-th kept — one not through yet waits)
+      const shown = w.p.shown ? shownOf(run.id) : null;
+      const calls = new Map<string, number>();
+      const shownAt = new Map<WorkLogLine, { kind: string }[] | null | undefined>();
+      const lines = readLog(run.id).lines.filter((l) => {
+        const tool = shown ? zeffTool(l) : null;
+        if (tool) {
+          const n = calls.get(tool) ?? 0;
+          calls.set(tool, n + 1);
+          const said = shown!.get(tool)?.[n];
+          // (a call the guard never saw — refused before it, a run of before — is no message once the run is over)
+          const v = said === undefined && !isActive(run.status) ? null : said;
+          if (v !== null) {
+            shownAt.set(l, v);
+            return true;
+          }
+        }
+        return isMessageLine(w, l);
+      });
+      // (up to the first call not through yet: the rest is read again next time)
+      const waits = lines.findIndex((l) => shownAt.has(l) && shownAt.get(l) === undefined);
+      if (waits >= 0) lines.length = waits;
       const startedAt = run.startedAt ?? run.queuedAt;
       const endAt = run.finishedAt ?? new Date().toISOString();
       const timeAt = (i: number, n: number) => (opts.spread || !isActive(run.status) ? new Date(Date.parse(startedAt) + ((Date.parse(endAt) - Date.parse(startedAt)) * (i + 1)) / (n + 1)).toISOString() : new Date().toISOString());
@@ -162,6 +222,12 @@ export function syncChat(todoId: number, opts: { spread?: boolean } = {}): numbe
       }
       const from = st?.lines ?? 0;
       for (let i = from; i < lines.length; i++) {
+        const embeds = shownAt.get(lines[i]);
+        if (embeds) {
+          for (const e of embeds) writeMessage(w, { run: run.id, seq: 1000 + i, role: "agent", kind: e.kind, text: shownTitle(e as { kind: string }), shown: JSON.stringify(e), at: timeAt(i - from, lines.length - from) });
+          added += embeds.length;
+          continue;
+        }
         const m = asMessage(w, lines[i]);
         if (!m) continue;
         writeMessage(w, { run: run.id, seq: 1000 + i, ...m, at: timeAt(i - from, lines.length - from) });
