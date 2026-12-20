@@ -268,6 +268,7 @@ const aiTaskDecl = z.object({
   label: z.string().min(1).max(60).describe("Its name in Settings → AI."),
   what: z.string().max(300).default("").describe("What the AI does in it, in a sentence."),
   idempotent: z.boolean().optional().describe("The same input gives an equal answer: a repeat within minutes is answered from memory."),
+  small: z.boolean().optional().describe("Short and frequent: when Settings → AI names no model for it, a small one of its backend (Claude: Haiku)."),
 });
 const knowledgeDocsDecl = z.object({
   id: shortId,
@@ -478,6 +479,11 @@ const headerItemDecl = z.object({
   block: blockName.describe("The block of its packages that opens under the button (a popover)."),
   show: checkDecl.optional().describe("While it holds the button is there (none: always)."),
   alert: checkDecl.optional().describe("While it holds a red dot is on the button (something there needs you)."),
+  status: z
+    .object({ flow: z.string().max(80).optional(), do: z.string().max(80).optional() })
+    .refine((s) => !!s.flow !== !!s.do, "status: a flow or a view action (do), one of them")
+    .optional()
+    .describe("How the button is now: a flow of its package or a view action, asked with { path } (the page you are at) when the page changes and every two minutes — its answer { icon, dot, tip } gives the button another emoji, a dot, a tooltip."),
 });
 /** A strip under the header on every page (os/bars.ts): a block of its packages, drawn with the page you are at (param `path`). */
 const barDecl = z.object({

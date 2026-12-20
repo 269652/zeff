@@ -62,7 +62,11 @@ const recall = <T>(task: string, key: string): AiAnswer<T> | undefined => {
   }
 };
 
-/** Which backend and model a task runs with: its own (if that backend is installed), else the default. */
+/** A backend's small model — for a plugin's AI task marked small (short and frequent) when Settings → AI names none. "": its default. */
+export const smallModelOf = (provider: AiProvider): string => (provider === "claude" ? "haiku" : provider === "copilot" ? "claude-haiku-4.5" : "");
+const pluginSmall = (task: string): boolean => task.includes(".") && pluginAiTasks().some((x) => x.id === task && x.small);
+
+/** Which backend and model a task runs with: its own (if that backend is installed), else the default (a small task: a small one). */
 export function llmChoice(task: LlmTaskId): { provider: AiProvider; model: string } {
   const own = getLlmSettings().tasks[task];
   let provider: AiProvider = own?.provider && providerAvailable(own.provider) ? own.provider : aiChoice().provider;
@@ -70,7 +74,7 @@ export function llmChoice(task: LlmTaskId): { provider: AiProvider; model: strin
   if (task === "worker" && provider === "codex" && !liveWorkersOn("codex")) provider = (["claude", "copilot"] as const).find((p) => providerAvailable(p)) ?? "copilot";
   // The local AI answers prompts — it doesn't work in a repo: a worker goes to a CLI.
   if (task === "worker" && provider === "local") provider = (["claude", "copilot", "codex"] as const).find((p) => providerAvailable(p)) ?? "copilot";
-  return { provider, model: (own?.model && own.provider === provider ? own.model : "") || defaultModelOf(provider) };
+  return { provider, model: (own?.model && own.provider === provider ? own.model : "") || (pluginSmall(task) ? smallModelOf(provider) : "") || defaultModelOf(provider) };
 }
 
 /** Workers of a backend that only runs as live sessions (ChatGPT's): possible while Work's Live sessions are on and its plugin is installed. */

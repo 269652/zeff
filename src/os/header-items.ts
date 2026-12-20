@@ -6,7 +6,7 @@ import { enabledPlugins } from "@/lib/ext/registry";
  * while its check holds, with a red dot while its alert holds. The kernel knows none of them. Server only.
  */
 
-export type HeaderItem = { plugin: string; id: string; icon: string; label: string; block: string; alert: boolean };
+export type HeaderItem = { plugin: string; id: string; icon: string; label: string; block: string; alert: boolean; /** Asked in the browser with the page you are at (header-status.ts). */ status: { flow?: string; do?: string } | null };
 
 /** The buttons to show now — one whose check fails is left out, an alert that fails shows no dot (the header is never broken by one). */
 export async function shownHeaderItems(): Promise<HeaderItem[]> {
@@ -22,7 +22,7 @@ export async function shownHeaderItems(): Promise<HeaderItem[]> {
     all.map(async (c) => {
       if (c.show && !(await checkHolds(c.show, `header item ${c.id}`, c.plugin))) return null;
       const alert = !!c.alert && (await checkHolds(c.alert, `header item ${c.id} alert`, c.plugin));
-      return { plugin: c.plugin, id: c.id, icon: c.icon, label: c.label, block: c.block, alert };
+      return { plugin: c.plugin, id: c.id, icon: c.icon, label: c.label, block: c.block, alert, status: c.status ?? null };
     }),
   );
   return shown.filter((c): c is HeaderItem => !!c);

@@ -238,6 +238,11 @@ so keep them quick. The label is the button's name and tooltip, translated with 
 package (`confluence.search` → `ai.json` → `compliance.save`) or read from compliance.yaml beside Zeff, with a dot while one
 isn't kept or waits for your tick.
 
+The popover's block gets the param `path`: the page you are at (drawn again when you go elsewhere). A `status` (`{ "flow": … }` of its
+package, or `{ "do": … }` a view action) is asked in the browser with `{ path }` when the page changes and every two minutes; of its
+answer only `icon` (an emoji, instead of the button's own), `dot` (true: the dot) and `tip` (the tooltip, 160 characters) are taken
+(`os/header-status.ts`). The Mind plugin (`plugins/mind-ext`) is the example: 🧠, 💡 with a dot when it has a thought about what you do.
+
 ```json
 "headerItems": [
   {
@@ -1059,7 +1064,8 @@ Pages a plugin gives the knowledge server (Zeff's export, space of your choice):
 ### `aiTasks` (named AI tasks, capability H)
 
 The AI tasks a plugin has Zeff run: `[{ id, label, what, idempotent? }]`. Each is a row in Settings → AI (its own backend and model; "Runs with now" shows what it uses) and is asked for
-as `<plugin id>.<id>` — the flow action `ai.json` with `task=…` (a lambda asks through a flow). A task nobody declared counts as the general one. Example: `{ "id": "summary", "label": "What you should know", "what": "…" }` of the plugin `know-ext` → task `know-ext.summary`.
+as `<plugin id>.<id>` — the flow action `ai.json` with `task=…` (a lambda asks through a flow). A task nobody declared counts as the general one. `small: true` (short and frequent — a status, a
+suggestion): when Settings → AI names no model for it, a small one of its backend is used (Claude: Haiku; Copilot: claude-haiku-4.5). Example: `{ "id": "summary", "label": "What you should know", "what": "…" }` of the plugin `know-ext` → task `know-ext.summary`.
 
 ### `prompts` (your AI prompts as pages you can change)
 
