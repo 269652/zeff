@@ -73,6 +73,8 @@ export async function shownOffers(): Promise<Attention[]> {
  * came of it (the answer's `what`), or that it was done. One that no longer holds is not done again.
  */
 export async function takeOffer(key: string): Promise<string> {
+  // (what the agents lack: set up or built — needs.ts)
+  if (key.startsWith("need:")) return (await import("./needs")).takeNeed(key);
   const o = declared().find((d) => d.key === key);
   if (!o) throw new Error(t("That offer isn't there any more."));
   const { checkHolds, doViewAction } = await import("@/os/apps");
@@ -85,6 +87,7 @@ export async function takeOffer(key: string): Promise<string> {
 /** "Not now": the offer stays away for this account (a new offer of the plugin's, under another id, is shown). */
 export function dismissOffer(key: string): void {
   const k = String(key ?? "");
+  if (k.startsWith("need:")) return void import("./needs").then((m) => m.dismissNeed(k));
   if (!/^offer:[\w.-]+:[\w-]+$/.test(k)) throw new Error(t("That offer isn't there any more."));
   const had = dismissed();
   if (!had.includes(k)) setPref(DISMISSED, [...had, k].slice(-200));

@@ -10,7 +10,7 @@ import { sameTodo } from "@/lib/todos/similar";
 
 export { sameTodo };
 import { applyTodoRules } from "@/lib/todos/rules";
-import { WORK_RESULT_SCHEMA, workRef, type Channel, type WorkFollowUp, type WorkResult } from "./shared";
+import { NEED_KINDS, WORK_RESULT_SCHEMA, workRef, type Channel, type WorkFollowUp, type WorkNeed, type WorkResult } from "./shared";
 
 const channelOf = (c: unknown): Channel | null => (c === "jira" || c === "teams" || c === "gitlab" ? c : null);
 
@@ -62,6 +62,15 @@ export function normalizeResult(raw: unknown): WorkResult | null {
     changes: list(o.changes),
     checks: list(o.checks),
     ...(o.verdict === "pass" || o.verdict === "changes" || o.verdict === "blocked" ? { verdict: o.verdict } : {}),
+    ...(Array.isArray(o.needs) && o.needs.length
+      ? {
+          needs: o.needs.flatMap((n) => {
+            const x = (n ?? {}) as Record<string, unknown>;
+            const kind = (NEED_KINDS as readonly string[]).includes(String(x.kind)) ? (x.kind as WorkNeed["kind"]) : null;
+            return kind && str(x.what, 300) ? [{ kind, what: str(x.what, 300), why: str(x.why, 600), ...(str(x.link, 500) ? { link: str(x.link, 500) } : {}), ...(str(x.preset, 60) ? { preset: str(x.preset, 60) } : {}) }] : [];
+          }).slice(0, 10),
+        }
+      : {}),
     ...(str(o.ticketComment, 4000) ? { ticketComment: str(o.ticketComment, 4000) } : {}),
     ...(Array.isArray(o.setupMissing) && o.setupMissing.length ? { setupMissing: o.setupMissing.flatMap((m) => (str(m, 600) ? [str(m, 600)] : [])).slice(0, 20) } : {}),
     ...(Array.isArray(o.blocked) && o.blocked.length

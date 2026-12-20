@@ -117,6 +117,22 @@ and what the log shows refused is read too (`blockedOf` in after-stages.ts). The
 the tools are handed to the CLI (`approvedTools`); the step runs again from its last report (*incremental*: it proves each point first
 and does only what is missing or was blocked). A tool refused again after you approved it isn't asked twice — the report stands.
 
+## What the agents lack is asked of you: set up or built
+
+A worker names in its result what it lacked (`needs`, src/lib/work/shared.ts): `mcp` (a server to read or do something — a Figma link
+it couldn't open), `tool` (one it worked around by clicking or guessing), `mirror` (context Zeff should keep from a service), `plugin`,
+`app` (a view the person needs), `helper` (a building block several plugins need) — each with what, why and the link. When a run ends,
+the RSI layer keeps each once per thing and project (`src/rsi/needs.ts`, counted when it comes again) and asks in the 🔔:
+
+- **a server the presets know** (by its name or the kind of link): *Set up* adds it to the agent's program for the project's folder only
+  (scope local — nothing written into the repository), the project needs it from now on, and its sign-in opens;
+- **anything else**: *Build it* starts the builder (`rsi-improve`, intent `build-tool (<kind>)`): it builds it in the kit as a plugin,
+  saved switched off — the 🔔 asks again to switch it on. *Not now* puts it away.
+
+Without the agent: a ticket whose links a known server reads (a Figma design) while the program has none shows it red on the ticket's
+tool lights, with *Set up* — and *Sign in* once it is added (`setUpTool`, src/plugins/work/mcp-tools.ts). The worker is told it is
+missing and to name it in `needs` instead of guessing.
+
 ## The parts
 
 **Situations** (`situations.ts`). What is going on with a part. They are read from what Zeff keeps; nothing new is recorded:

@@ -9,6 +9,26 @@ import type { ToolLight } from "@/plugins/work/mcp-tools";
 
 const runOf = (v: unknown): number | null => Number(/^W-(\d+)$/.exec(String(v ?? ""))?.[1]) || null;
 
+/** The server the presets know that a need means (its name, or the kind of link it is about) — null: none, it is to be built. */
+export async function knownServerFor(need: { preset?: string; link?: string; what?: string }): Promise<{ name: string; label: string } | null> {
+  const { MCP_PRESETS, presetFor } = await import("@/plugins/work/mcp-shared");
+  const p = (need.preset ? presetFor(need.preset) : null) ?? (need.link ? MCP_PRESETS.find((x) => x.links && new RegExp(x.links, "i").test(need.link!)) : null);
+  return p ? { name: p.spec.name, label: p.label } : null;
+}
+
+/** A server the presets know, set up for a program (`provider`) in a project's folder, and signed in — what to tell you. */
+export async function setUpServer(provider: string, repo: string, name: string): Promise<string> {
+  return (await import("@/plugins/work/mcp-tools")).setUpTool(provider, repo, name);
+}
+
+/** A red light's fix, by your click (its `fix`): the server set up for the job's project, or signed in — what to tell you. Only what its light offers. */
+export async function fixJobTool(rowId: number, name: string): Promise<string> {
+  const tools = await jobToolLights(rowId);
+  const light = tools?.lights.find((l) => l.name === name);
+  if (!tools || !light?.fix) throw new Error("Nothing to set up there any more.");
+  return (await import("@/plugins/work/mcp-tools")).setUpTool(tools.provider, tools.repo, name);
+}
+
 /** The lights for a job — null: it has no run yet (no program, no project to look at). */
 export async function jobToolLights(rowId: number, check = false): Promise<{ provider: string; repo: string; ticket: string | null; lights: ToolLight[] } | null> {
   const { JOB, linkedTicket } = await import("./jobs");

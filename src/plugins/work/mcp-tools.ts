@@ -2,7 +2,7 @@ import { getSqlite } from "@/db";
 import { errorMessage } from "@/lib/errors";
 import { listRepos, type RepoView } from "@/lib/repos";
 import { mcpHostsPoint, ticketTextsPoint, type McpHost, type TicketText } from "./mcp-point";
-import { presetFor, type McpEntry, type McpHostView, type McpNeed, type McpOverview } from "./mcp-shared";
+import { MCP_PRESETS, presetFor, type McpEntry, type McpHostView, type McpNeed, type McpOverview } from "./mcp-shared";
 
 /**
  * The MCP servers a project's workers work with: what each worker program (its plugin's host) has, how each stands, which ones a project
@@ -201,7 +201,7 @@ const when = (at?: string | null) => (at ? new Date(at).toLocaleDateString("de-D
  * stood connected at the last check. Its program's servers read quickly (no connecting) — never a reason to hold the worker back.
  */
 /** A tool a ticket's worker needs: the project needs it, or its ticket carries links of its kind — and how it stands with the program. */
-export type TicketTool = McpNeed & { needed: boolean; there: boolean; status: McpEntry["status"] | null; /** The links of its kind on the ticket, each with where it is. */ found: { url: string; where: TicketText }[] };
+export type TicketTool = McpNeed & { needed: boolean; there: boolean; /** A server the presets know (its id) — what sets it up. */ preset?: string; status: McpEntry["status"] | null; /** The links of its kind on the ticket, each with where it is. */ found: { url: string; where: TicketText }[] };
 
 async function ticketTools(v: { repo: string; ticket: string | null; provider: string; check?: boolean }): Promise<TicketTool[]> {
   const repo = listRepos().find((r) => r.path === v.repo);
@@ -223,18 +223,21 @@ async function ticketTools(v: { repo: string; ticket: string | null; provider: s
     const p = presetFor(s.name);
     if (p && !items.some((i) => i.name === s.name)) items.push({ name: s.name, hint: p.hint, links: p.links, needed: false });
   }
+  // (and the ones the presets know a kind of link for that the program doesn't have — offered to set up; one server for a kind of link is enough)
+  for (const p of MCP_PRESETS)
+    if (p.links && !items.some((i) => i.name === p.spec.name || i.links === p.links)) items.push({ name: p.spec.name, hint: p.hint, links: p.links, needed: false, preset: p.id } as McpNeed & { needed: boolean; preset: string });
   const out: TicketTool[] = [];
   for (const i of items) {
     const links = v.ticket && i.links ? await ticketLinks(v.ticket, i.links) : [];
     // (one it merely has, with nothing on the ticket for it: not needed here)
     if (!i.needed && !links.length) continue;
-    out.push({ ...i, found: links, there: has.some((s) => s.name === i.name), status: statusOf(i.name) });
+    out.push({ ...i, found: links, there: has.some((s) => s.name === i.name), status: statusOf(i.name), ...(presetFor(i.name) ? { preset: presetFor(i.name)!.id } : {}) });
   }
   return out;
 }
 
 /** A precondition of a ticket's work at a glance: green (ready), yellow (not known yet), red (in the way) — and why. */
-export type ToolLight = { name: string; light: "green" | "yellow" | "red"; note: string };
+export type ToolLight = { name: string; light: "green" | "yellow" | "red"; note: string; /** What a click does about it (setUpTool): set-up — the presets know it; sign-in — added, not signed in. */ fix?: "set-up" | "sign-in" };
 
 /** The lights for the tools a ticket's worker (`provider`) needs in `repo` — from what was last checked (the MCP menu checks anew). */
 export async function toolLights(v: { repo: string; ticket: string | null; provider: string; check?: boolean }): Promise<ToolLight[]> {
@@ -242,13 +245,32 @@ export async function toolLights(v: { repo: string; ticket: string | null; provi
   const who = host?.name ?? v.provider;
   return (await ticketTools(v)).map((i) => {
     const why = i.needed ? "the project needs it" : `the ticket links to it (${i.found.length})`;
-    if (!i.there) return { name: i.name, light: "red", note: `not set up for ${who} — ${why}` };
+    if (!i.there) return { name: i.name, light: "red", note: `not set up for ${who} — ${why}`, ...(i.preset ? { fix: "set-up" as const } : {}) };
     if (i.status === "connected") return { name: i.name, light: "green", note: `connected (${who})` };
-    if (i.status === "needs-auth") return { name: i.name, light: "red", note: `not signed in (${who}) — ${why}` };
+    if (i.status === "needs-auth") return { name: i.name, light: "red", note: `not signed in (${who}) — ${why}`, ...(host?.login ? { fix: "sign-in" as const } : {}) };
     if (i.status === "failed") return { name: i.name, light: "red", note: `not reachable at the last check (${who})` };
     if (i.status === "disabled") return { name: i.name, light: "red", note: `turned off (${who})` };
     return { name: i.name, light: "yellow", note: `set up, not checked yet (${who}) — “Check again” connects to it` };
   });
+}
+
+/**
+ * A tool a ticket needs, set up by your click: a server the presets know added to the program for the project's folder only (scope local —
+ * nothing written into the repository), the project needing it from now on — then its sign-in (a browser opens on this computer). One
+ * there already: only the sign-in. What to tell you.
+ */
+export async function setUpTool(hostId: string, repoPath: string, name: string): Promise<string> {
+  const p = presetFor(name);
+  if (!p) throw new Error(`"${name}" is no server Zeff knows how to set up — the agents can build one (🔔).`);
+  const h = (await hosts()).find((x) => x.id === hostId);
+  if (!h) throw new Error(`No program "${hostId}" here.`);
+  const repo = listRepos().find((r) => r.path === repoPath) ?? null;
+  const there = (await within(h.list(repoPath, false), 20000).catch(() => [] as McpEntry[])).some((s) => s.name === p.spec.name);
+  if (!there) await mcpAdd(hostId, { ...p.spec, scope: "local" }, repo?.id ?? null);
+  if (repo) setMcpNeed(repo.id, p.spec.name, {});
+  checked.delete(keyOf(h.id, repoPath));
+  if (!h.login) return `${p.label}: ${there ? "there already" : "added"}. ${h.signInNote ?? ""}`.trim();
+  return h.login(p.spec.name, repoPath);
 }
 
 export async function projectToolsNote(v: { repo: string; ticket: string | null; provider: string }): Promise<string> {
@@ -264,6 +286,6 @@ export async function projectToolsNote(v: { repo: string; ticket: string | null;
     "### Werkzeuge (MCP) für dieses Ticket",
     "Diese MCP-Server sind für das Projekt vorgesehen — nutz sie, bevor du umsetzt; die Links stehen im Ticket:",
     ...lines,
-    "Ist ein Server nicht erreichbar oder nicht angemeldet: schreib das in deinen Bericht (unter Rückfragen) und setz nichts nach Vermutung um.",
+    "Ist ein Server nicht eingerichtet, nicht erreichbar oder nicht angemeldet: nenn ihn im Ergebnisfeld `needs` (kind mcp, mit dem Link) und in deinem Bericht (unter Rückfragen), und setz nichts nach Vermutung um — Zeff bietet dem Nutzer an, ihn einzurichten.",
   ].join("\n");
 }

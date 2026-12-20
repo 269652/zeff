@@ -9,6 +9,7 @@ import { fullScreen } from "@/lib/full-screen";
 import { useT } from "@/components/I18nProvider";
 import { toast } from "@/components/Toaster";
 import { recheckCommentsAction, setCommentDoneAction } from "../actions/ai";
+import { fixJobToolAction } from "../actions/pages";
 import { FixIt } from "./fix-it";
 import { Markdown } from "@/components/Markdown";
 import type { JobPanel as JobPanelData } from "../jobs";
@@ -668,6 +669,7 @@ function ToolLights({ rowId }: { rowId: number }) {
   const t = useT();
   const [tools, setTools] = useState<{ provider: string; lights: { name: string; light: "green" | "yellow" | "red"; note: string }[] } | null>(null);
   const [checking, setChecking] = useState(false);
+  const [fixing, setFixing] = useState<string | null>(null);
   const load = useCallback(async (check = false) => {
     if (check) setChecking(true);
     const r = await postJson<{ tools: NonNullable<typeof tools> }>("/api/workspace/read", { what: "tools", rowId, check });
@@ -693,6 +695,24 @@ function ToolLights({ rowId }: { rowId: number }) {
           <span className={`size-2 rounded-full ${DOT[l.light]}`} aria-hidden />
           {l.name}
           {l.light !== "green" && <span className="text-zinc-400">— {l.note}</span>}
+          {l.fix && (
+            <button
+              type="button"
+              disabled={fixing === l.name}
+              onClick={() => {
+                setFixing(l.name);
+                void fixJobToolAction(rowId, l.name).then((r) => {
+                  setFixing(null);
+                  toast(r.ok ? r.message : (r.error ?? t("That didn't work.")), { tone: r.ok ? "ok" : "error" });
+                  void load();
+                });
+              }}
+              title={l.fix === "set-up" ? t("Adds it to the agent's program for this project only — then you sign in") : t("A browser opens on this computer to sign in")}
+              className={PILL_QUIET}
+            >
+              {fixing === l.name ? "…" : l.fix === "set-up" ? t("Set up {name}", { name: l.name }) : t("Sign in")}
+            </button>
+          )}
         </span>
       ))}
       <span className="ml-auto flex items-center gap-1.5">

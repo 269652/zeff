@@ -82,6 +82,12 @@ export async function rsiAttention(): Promise<Attention[]> {
   }
 
   try {
+    out.push(...(await (await import("./needs")).needAttention()));
+  } catch (e) {
+    console.error("[notifications] what the agents lack:", e instanceof Error ? e.message : e);
+  }
+
+  try {
     out.push(...(await (await import("./offers")).shownOffers()));
   } catch (e) {
     console.error("[notifications] offers:", e instanceof Error ? e.message : e);

@@ -107,12 +107,66 @@ test("a worker is told the servers its project needs and the links on its ticket
   note = await projectToolsNote({ repo: repo.path, ticket: "BMG-567", provider: "testprog" });
   assert.match(note, /\*\*storybook\*\* — ⚠ bei dir nicht eingerichtet — Prüf jede Komponente/);
 
-  // Nothing on the ticket for it and not needed: not a word.
+  // Nothing on the ticket for it and not needed: not a word of it — but the ticket's Figma link, which nothing it has reads, is said (not set up)
   has = [{ name: "sentry", kind: "http", scope: "user", status: "unchecked", can: {} }];
   setMcpNeed(repo.id, "storybook", null);
-  assert.equal(await projectToolsNote({ repo: repo.path, ticket: "BMG-567", provider: "testprog" }), "");
+  note = await projectToolsNote({ repo: repo.path, ticket: "BMG-567", provider: "testprog" });
+  assert.doesNotMatch(note, /sentry/);
+  assert.match(note, /\*\*figma\*\* — ⚠ bei dir nicht eingerichtet/);
   // A link pattern that isn't one: refused when it is set, not when a worker starts.
   assert.throws(() => setMcpNeed(repo.id, "x", { hint: "", links: "figma(" }));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("a ticket links to something a known server reads that the program doesn't have: red, with Set up — added for the project's folder, then the sign-in", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zeff-mcp-setup-"));
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  const { saveRepo } = await import("@/lib/repos");
+  const repo = saveRepo({ name: "shop", path: dir, gitlabProject: null, boards: [], tickets: ["SHOP-1"], instructions: "", delivery: "mr" });
+  await import("@/plugins/contributions");
+  const { mcpHostsPoint, ticketTextsPoint } = await import("@/plugins/work/mcp-point");
+  ticketTextsPoint.contribute("core:test-tracker-2", (key) => (key === "SHOP-1" ? [{ what: "Beschreibung", text: "Bitte so: https://www.figma.com/design/AbC12/Shop?node-id=1-2" }] : []));
+  let has: { name: string; kind: string; scope: string; status: "unchecked" | "needs-auth" | "connected"; can: object }[] = [];
+  const added: unknown[] = [];
+  const signedIn: string[] = [];
+  mcpHostsPoint.contribute("core:test-program-2", {
+    id: "testprog2",
+    name: "Test 2",
+    available: () => true,
+    list: async () => has,
+    add: async (spec, folder) => {
+      added.push({ ...spec, folder });
+      has = [{ name: spec.name, kind: "http", scope: "local", status: "needs-auth", can: {} }];
+    },
+    login: async (name) => {
+      signedIn.push(name);
+      return `A browser opens to sign in to ${name}.`;
+    },
+  });
+  const { toolLights, projectToolsNote, setUpTool, mcpNeeds } = await import("@/plugins/work/mcp-tools");
+
+  // Not set up: the worker hears so (and that it is offered), the card shows it red — with what sets it up
+  assert.match(await projectToolsNote({ repo: dir, ticket: "SHOP-1", provider: "testprog2" }), /\*\*figma\*\* — ⚠ bei dir nicht eingerichtet/);
+  let lights = await toolLights({ repo: dir, ticket: "SHOP-1", provider: "testprog2" });
+  assert.deepEqual(lights.map((l) => [l.name, l.light, l.fix]), [["figma", "red", "set-up"]]);
+
+  // Set up: added for this project's folder only (local — nothing written into the repository), needed by the project from now on, signing in
+  const said = await setUpTool("testprog2", dir, "figma");
+  assert.deepEqual(added, [{ name: "figma", transport: "http", url: "https://mcp.figma.com/mcp", scope: "local", folder: dir }]);
+  assert.deepEqual(mcpNeeds(repo.id).map((n) => n.name), ["figma"]);
+  assert.deepEqual(signedIn, ["figma"]);
+  assert.match(said, /sign in to figma/);
+  lights = await toolLights({ repo: dir, ticket: "SHOP-1", provider: "testprog2" });
+  assert.deepEqual(lights.map((l) => [l.name, l.light, l.fix]), [["figma", "red", "sign-in"]], "added, not signed in yet: Sign in");
+  assert.match(await setUpTool("testprog2", dir, "figma"), /sign in to figma/, "Sign in again");
+  assert.equal(added.length, 1, "not added twice");
+
+  // The desktop app's server reads the same links: one of them is enough, none offered
+  has = [{ name: "figma-desktop", kind: "http", scope: "user", status: "connected", can: {} }];
+  (await import("@/plugins/work/mcp-tools")).setMcpNeed(repo.id, "figma", null);
+  lights = await toolLights({ repo: dir, ticket: "SHOP-1", provider: "testprog2" });
+  assert.deepEqual(lights.map((l) => [l.name, l.light, l.fix ?? null]), [["figma-desktop", "green", null]]);
+  await assert.rejects(setUpTool("testprog2", dir, "nothing-known"), /no server Zeff knows/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

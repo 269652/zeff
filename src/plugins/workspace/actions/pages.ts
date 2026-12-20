@@ -248,6 +248,11 @@ export async function jobToolsAction(rowId: number, check = false) {
   return run(async () => ({ tools: await (await import("../job-tools")).jobToolLights(Number(rowId), !!check) }));
 }
 
+/** A tool its ticket needs, set up (or signed in) by your click — only what its light offers. */
+export async function fixJobToolAction(rowId: number, name: string) {
+  return run(async () => ({ message: await (await import("../job-tools")).fixJobTool(Number(rowId), String(name ?? "")) }));
+}
+
 export async function fixStateAction(rowId: number, kind: import("../fix-session").FixKind) {
   return run(async () => ({ fix: await (await import("../fix-session")).fixState(Number(rowId), kind) }));
 }

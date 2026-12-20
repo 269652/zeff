@@ -107,6 +107,10 @@ export function workModeOf(
 
 /** What a worker answers at the end (see WORK_RESULT_SCHEMA). */
 export type WorkFollowUp = { kind: TodoKind; text: string; channel?: Channel | "none"; target?: string; draft?: string; ops?: unknown[] };
+/** A need a worker names (WorkResult.needs). */
+export const NEED_KINDS = ["mcp", "tool", "mirror", "plugin", "app", "helper"] as const;
+export type WorkNeed = { kind: (typeof NEED_KINDS)[number]; what: string; why: string; link?: string; preset?: string };
+
 export type WorkResult = {
   outcome: "done" | "partial" | "blocked";
   summary: string;
@@ -125,6 +129,8 @@ export type WorkResult = {
   setupMissing?: string[];
   /** A checking step that found something: its findings as the ticket comment, written for people (short) — the draft the findings step offers instead of the report. */
   ticketComment?: string;
+  /** What the worker lacked — Zeff offers to set it up (a server it knows) or to build it (a tool, a mirror, a plugin, an app, a building block), on your click. */
+  needs?: WorkNeed[];
   /** Draft mode: the message, and where it goes. */
   draft?: string;
   channel?: Channel | "none";
@@ -180,6 +186,21 @@ export const WORK_RESULT_SCHEMA = {
       type: "array",
       items: { type: "string" },
       description: "Nur ein prüfender Schritt: jede Einrichtung, die auf dem Testsystem fehlt und keine Umsetzung betrifft (Einstellung, Seite, Plugin-Wert, Inhalt), ein Punkt je Eintrag: was genau, wo, welcher Wert. Zeff schickt sie an den einrichtenden Schritt zurück — sie sind kein Befund gegen die Änderung.",
+    },
+    needs: {
+      type: "array",
+      description: "Was dir gefehlt hat, um es gut (oder überhaupt) zu machen — und was Zeff dafür einrichten oder bauen kann. Je Eintrag eins: mcp (ein MCP-Server, um etwas zu lesen oder zu tun — z. B. ein Figma-Link, den du nicht öffnen konntest; preset: sein Name, wenn du ihn kennst, z. B. figma), tool (ein Werkzeug, das du stattdessen mühsam umgangen hast — klicken, Text suchen, raten), mirror (Kontext aus einem Dienst, den Zeff spiegeln sollte, damit er da ist — ein Board, Dokumente, ein Kalender), plugin (ein Zeff-Plugin für etwas, das Zeff noch nicht kann), app (eine Ansicht oder App in Zeff, die der Nutzer dafür braucht), helper (ein Baustein, den mehrere Plugins brauchen). what: was genau, why: woran du es gemerkt hast, link: der Link, um den es geht. Zeff fragt den Nutzer, ob es eingerichtet oder gebaut werden soll — umgehe es nicht und erfinde nichts. Leer lassen, wenn nichts fehlte.",
+      items: {
+        type: "object",
+        required: ["kind", "what", "why"],
+        properties: {
+          kind: { type: "string", enum: ["mcp", "tool", "mirror", "plugin", "app", "helper"] },
+          what: { type: "string" },
+          why: { type: "string" },
+          link: { type: "string" },
+          preset: { type: "string" },
+        },
+      },
     },
     ticketComment: {
       type: "string",

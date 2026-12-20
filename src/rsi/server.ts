@@ -39,6 +39,12 @@ proposalSources.contribute("core:rsi", [
   },
 ]);
 
+async function noteRunNeeds(id: number): Promise<void> {
+  const run = (await import("@/lib/work/store")).getRun(id);
+  const res = run?.result ? (await import("@/lib/work/outcome")).normalizeResult(JSON.parse(run.result)) : null;
+  if (run && res?.needs?.length) await (await import("./needs")).noteNeeds({ id: run.id, repo: run.repo, provider: run.provider, ticket: run.ticket }, res.needs);
+}
+
 // What the layers below signal, taken up: a run that ended — a plugin's tool that kept failing in it is a problem (tool-failures.ts).
 const g = globalThis as { __zeffRsiListening?: boolean };
 if (!g.__zeffRsiListening) {
@@ -47,6 +53,8 @@ if (!g.__zeffRsiListening) {
     (s) => {
       const id = Number(s.data?.runId);
       if (Number.isInteger(id)) void import("./tool-failures").then((m) => m.noteToolFailures(id)).catch(() => undefined);
+      // (what it lacked, named in its result: offered in the 🔔 — set up or built on your click: needs.ts)
+      if (Number.isInteger(id)) void noteRunNeeds(id).catch(() => undefined);
     },
     ["run.ended"],
   );
